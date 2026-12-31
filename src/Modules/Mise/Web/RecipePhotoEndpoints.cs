@@ -21,9 +21,11 @@ internal static class RecipePhotoEndpoints
     {
         app.MapGet("/recipe-photos/{photo:guid}/{size:regex(^(small|large)$)}", async Task<IResult> (Guid photo, string size, HttpContext http, MiseApiClient api) =>
         {
-            if (await api.GetRecipePhotoFileAsync(photo.ToString(), size == "small" ? RecipePhotoSize.Small : RecipePhotoSize.Large, http.RequestAborted) is not { } file) return Results.NotFound();
+            var (file, answer) = await api.OpenRecipePhotoFileAsync(photo.ToString(), size == "small" ? RecipePhotoSize.Small : RecipePhotoSize.Large, http.RequestAborted);
+            if (file is null) return Results.StatusCode((int)answer);
+            http.Response.RegisterForDisposeAsync(file);
             RecipePhotoFile.Say(http.Response.Headers);
-            return Results.Bytes(file, RecipePhotoFile.Type);
+            return Results.Stream(file.Content, RecipePhotoFile.Type);
         }).RequireAuthorization(MisePolicies.Member);
 
         app.MapGet("/recipes/{id}/photos/_add", async Task<IResult> (string id, int? step, string? back, MiseApiClient api, CancellationToken ct) => await api.GetRecipeAsync(id, ct) is { } recipe

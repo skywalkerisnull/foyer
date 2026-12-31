@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -8,7 +7,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Mise.Server.Data;
 using SkiaSharp;
 
@@ -189,44 +187,6 @@ public sealed class RecipePhotoApiTests(MiseFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Removed_or_with_its_recipe_both_pictures_go()
-    {
-        var recipe = await RecipeAsync();
-        var (one, two) = (Guid.Parse(await AddAsync(recipe)), Guid.Parse(await AddAsync(recipe, 1)));
-        Task<int> KeptAsync() => DbAsync(async db => await db.RecipePhotos.CountAsync(p => p.Id == one || p.Id == two, Ct) + (10 * await db.RecipePhotoFiles.CountAsync(p => p.PhotoId == one || p.PhotoId == two, Ct)));
-        Assert.Equal(22, await KeptAsync());
-        await OkAsync(await parent.DeleteAsync($"/mise/v1/recipe-photos/{one}", Ct));
-        Assert.Equal(11, await KeptAsync());
-        await RefusedAsync(await parent.GetAsync($"/mise/v1/recipe-photos/{one}/file", Ct), HttpStatusCode.NotFound);
-        await OkAsync(await parent.DeleteAsync($"/mise/v1/recipes/{recipe}", Ct));
-        Assert.Equal(0, await KeptAsync());
-    }
-
-    [Fact]
-    public async Task Nothing_that_reads_recipes_reads_a_picture()
-    {
-        var recipe = await RecipeAsync();
-        var photo = await AddAsync(recipe);
-        await AddAsync(recipe, 2);
-        await OkAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = "2062-04-05", slot = "MEAL_SLOT_DINNER", recipeId = recipe }, Ct));
-
-        var heard = new Heard();
-        using var client = await OnAsync(b => b.UseSetting("Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command", "Information").ConfigureLogging(l => l.AddProvider(heard)));
-        await OkAsync(await client.GetAsync("/mise/v1/recipes/" + recipe, Ct));
-        heard.Said.Clear();
-        foreach (var read in new[] { $"recipes/{recipe}", $"recipes?query={tag}", "weeks/2062-04-05", $"recipes/{recipe}/cook-plan?servings=4" }) await OkAsync(await client.GetAsync("/mise/v1/" + read, Ct));
-        var cook = S(await OkAsync(await client.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe, servings = 4 }, Ct)), "id");
-        var plan = await OkAsync(await client.GetAsync($"/mise/v1/cook-sessions/{cook}", Ct));
-        Assert.Single(plan["plan"]!["steps"]![1]!["photos"]!.AsArray());
-
-        Assert.Contains(heard.Said, s => s.Contains("recipe_photos", StringComparison.Ordinal));
-        Assert.DoesNotContain(heard.Said, s => s.Contains("recipe_photo_files", StringComparison.Ordinal));
-        // And it would have been heard.
-        Assert.True((await client.GetAsync($"/mise/v1/recipe-photos/{photo}/file", Ct)).IsSuccessStatusCode);
-        Assert.Contains(heard.Said, s => s.Contains("recipe_photo_files", StringComparison.Ordinal));
-    }
-
-    [Fact]
     [Setting("mise.recipe_photo_side")]
     public async Task A_photo_is_kept_as_large_as_the_home_says()
     {
@@ -303,19 +263,5 @@ public sealed class RecipePhotoApiTests(MiseFixture fixture) : IAsyncLifetime
         Assert.DoesNotContain("data-add-photo", await child.GetStringAsync($"/mise/recipes/{recipe}", Ct));
         Assert.NotEqual(HttpStatusCode.OK, (await child.GetAsync($"/mise/recipes/{recipe}/photos/add", Ct)).StatusCode);
         Assert.DoesNotContain("/delete", await child.GetStringAsync($"/mise/recipes/{recipe}/photos/{photo.Id}", Ct));
-    }
-
-    private sealed class Heard : ILoggerProvider
-    {
-        public ConcurrentQueue<string> Said { get; } = new();
-        public ILogger CreateLogger(string categoryName) => new Writes(categoryName.EndsWith("Database.Command", StringComparison.Ordinal) ? Said : null);
-        public void Dispose() { }
-
-        private sealed class Writes(ConcurrentQueue<string>? to) : ILogger
-        {
-            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-            public bool IsEnabled(LogLevel level) => to is not null;
-            public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => to?.Enqueue(formatter(state, exception));
-        }
     }
 }

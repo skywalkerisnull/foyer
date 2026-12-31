@@ -1,10 +1,15 @@
 @page "/mise/recipes/{Id}/photos/add"
 @attribute [Authorize(Policy = MisePolicies.Recipes)]
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 
 @* "Add a photo" without JavaScript. *@
 <PageTitle>Add a photo · Mise</PageTitle>
-@if (recipe is not null)
+@if (recipe is not null && !Photos.Anywhere)
+{
+    <EmptyState Title="Photos aren't kept here" Icon="IconName.Book" IsPageTitle="true"><ChildContent>Whoever runs Foyer can set that up.</ChildContent><Actions><Button Href="@back" Variant="ButtonVariant.Secondary">Back</Button></Actions></EmptyState>
+}
+else if (recipe is not null)
 {
     <PageHeader Title="@(step > 0 ? "A photo of this step" : "A photo of the dish")" Sub="@PhotoAddForm.Of(recipe, step)" BackHref="@back" BackLabel="Back" />
     <Card Variant="CardVariant.Plain"><PhotoAddForm Recipe="recipe" Step="step" Back="@back" Error="@Error" /></Card>

@@ -70,7 +70,7 @@
         }
     </ol>
     <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage); Long wait (hours or days with nothing to do, so the plan spreads the recipe over its days).</p>
-    <p class="t-small muted">@if (Form.Steps.Any(s => s.TakesPhotos)) { <text>A photo is kept as soon as it's added. To change or remove one, open it from the recipe. </text> }@if (Form.Steps.Any(s => s.Was == 0)) { <text>@SaveFirst</text> }</p>
+    @if (PhotosKept) { <p class="t-small muted">@if (Form.Steps.Any(s => s.TakesPhotos)) { <text>A photo is kept as soon as it's added. To change or remove one, open it from the recipe. </text> }@if (Form.Steps.Any(s => s.Was == 0)) { <text>@SaveFirst</text> }</p> }
     <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="add" formnovalidate class="steps-editor__add" @attributes="Htmx">Add a step</Button>
     <StepAmounts Ingredients="IngredientParser.ParseLines(RecipeForm.Lines(Form.IngredientsText))" StepCount="Form.Steps.Count" Step="Form.AmountStep ?? 0" />
 </section>
@@ -86,6 +86,8 @@
 
     /// <summary>The recipe is saved, so it can have photos.</summary>
     [Parameter] public bool TakesPhotos { get; set; }
+    /// <summary>There's somewhere to keep photos, so they may be spoken of.</summary>
+    [Parameter] public bool PhotosKept { get; set; } = true;
     /// <summary>The recipe's photos, to show each step's.</summary>
     [Parameter] public IReadOnlyList<RecipePhoto> Photos { get; set; } = [];
     /// <summary>Why a photo couldn't be kept.</summary>

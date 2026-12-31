@@ -71,6 +71,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<CookHelpStore>();
         services.AddSingleton<CookHelpTyped>();
         services.AddHostedService<CookHelpTidy>();
+        services.AddScoped<IFilesInUse, RecipePhotoFiles>();
+        services.AddSingleton<PhotosOffered>();
         // A photo in, as it comes from the phone.
         services.AddGrpc().AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
             .AddServiceOptions<RecipePhotoGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));

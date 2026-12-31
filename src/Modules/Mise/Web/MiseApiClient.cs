@@ -73,23 +73,35 @@ public sealed class MiseApiClient(HttpClient http)
 
     /// <param name="step">The step it's of, from 1; 0 for the dish.</param>
     /// <param name="id">A UUID of the form's own, so one sent twice is kept once.</param>
-    public Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default) =>
-        SendAsync<RecipePhoto>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos",
-            new AddRecipePhotoRequest { RecipeId = recipeId, StepNumber = step, Caption = caption, Id = id, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
-
-    /// <summary>The JPEG; null when it isn't there.</summary>
-    public async Task<byte[]?> GetRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
+    public async Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default)
     {
-        using var response = await http.GetAsync($"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(size == RecipePhotoSize.Small ? "RECIPE_PHOTO_SIZE_SMALL" : "RECIPE_PHOTO_SIZE_LARGE")}", ct);
-        switch (response.StatusCode)
+        try
         {
-            case HttpStatusCode.NotFound: return null;
-            case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
-            case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+            return await SendAsync<RecipePhoto>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos",
+                new AddRecipePhotoRequest { RecipeId = recipeId, StepNumber = step, Caption = caption, Id = id, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
         }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            throw new ApiValidationException("Photos can't be kept just now. Try again in a while.", new Dictionary<string, string>());
+        }
+    }
 
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadAsByteArrayAsync(ct);
+    /// <summary>The JPEG as it comes, to dispose of; or none, and 404 when it isn't there or 503 when it can't be reached just now.</summary>
+    public async Task<(KeptFile? File, HttpStatusCode Answer)> OpenRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(size == RecipePhotoSize.Small ? "RECIPE_PHOTO_SIZE_SMALL" : "RECIPE_PHOTO_SIZE_LARGE")}");
+        var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.IsSuccessStatusCode) return (new(await response.Content.ReadAsStreamAsync(ct), "image/jpeg", response.Content.Headers.ContentLength ?? 0, response), response.StatusCode);
+        using (response)
+        {
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable => (null, response.StatusCode),
+                HttpStatusCode.Unauthorized => throw new ApiUnauthorizedException(),
+                HttpStatusCode.Forbidden => throw new ApiForbiddenException(),
+                _ => throw new HttpRequestException("The API didn't give the photo.", null, response.StatusCode),
+            };
+        }
     }
 
     /// <summary>What's null stays as it is.</summary>

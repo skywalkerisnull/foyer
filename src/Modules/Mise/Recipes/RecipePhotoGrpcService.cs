@@ -2,6 +2,7 @@ using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Auth;
 using Mise.Server.Data;
@@ -11,12 +12,13 @@ namespace Mise.Server.Recipes;
 
 /// <summary>Photos of recipes and their steps (ADR-0015). They stay here: nothing gives one to a model or to anyone outside the home.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class RecipePhotoGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings) : RecipePhotoService.RecipePhotoServiceBase
+public sealed class RecipePhotoGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings, [FromKeyedServices(MiseModule.Id)] IFiles files) : RecipePhotoService.RecipePhotoServiceBase
 {
     [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<AddRecipePhotoResponse> AddRecipePhoto(AddRecipePhotoRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
+        if (!files.AreKept) throw new RpcException(new(StatusCode.FailedPrecondition, "This Foyer has nowhere to keep photos."));
         var recipeId = Id(request.RecipeId, "Recipe");
         var caption = Caption(request.Caption);
         var id = request.Id.Length == 0 ? Guid.CreateVersion7() : Guid.TryParse(request.Id, out var own) && own != Guid.Empty ? own : throw RpcErrors.Invalid("id", "Give a UUID, or leave it out.");
@@ -31,30 +33,61 @@ public sealed class RecipePhotoGrpcService(MiseDbContext db, TimeProvider clock,
         var (small, wrong) = await PhotoMaker.ReadAsync(large.Jpeg, RecipePhotos.SmallSide, ct);
         if (small is null) throw RpcErrors.Invalid("content", wrong!);
 
-        // Everything is checked again now that nobody else can change the recipe: making the pictures takes a while.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (!await db.HoldRecipeAsync(recipeId, ct)) throw RpcErrors.NotFound("Recipe");
+        // The same photo sent twice at once: the second waits, and finds it kept. So nobody else has these files in hand, and they may be removed if this comes to nothing.
+        await db.TakeTurnAsync($"mise.recipe-photo.{id}", ct);
         if (await KeptAsync(id, recipeId, ct) is { } meanwhile) return meanwhile;
-        await CheckRoomAsync(recipeId, request.StepNumber, ct);
-        var photo = new RecipePhotoEntity
+        var row = false;
+        try
         {
-            Id = id, RecipeId = recipeId, Position = (await db.RecipePhotos.Where(p => p.RecipeId == recipeId).MaxAsync(p => (int?)p.Position, ct) ?? -1) + 1, StepPosition = At(request.StepNumber), Caption = caption,
-            Width = large.Width, Height = large.Height, SmallWidth = small.Width, SmallHeight = small.Height, SizeBytes = large.Jpeg.Length, AddedAt = clock.GetUtcNow(),
-        };
-        db.RecipePhotos.Add(photo);
-        db.RecipePhotoFiles.Add(new RecipePhotoFileEntity { PhotoId = id, Large = large.Jpeg, Small = small.Jpeg });
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return new() { Photo = photo.ToContract() };
+            // The files first: a photo is never there without them.
+            await db.WantFilesAsync(RecipePhotoFiles.Both(id), ct);
+            await files.PutAsync(RecipePhotoFiles.Large(id), new MemoryStream(large.Jpeg, writable: false), RecipePhotoFile.Type, ct);
+            await files.PutAsync(RecipePhotoFiles.Small(id), new MemoryStream(small.Jpeg, writable: false), RecipePhotoFile.Type, ct);
+
+            // Everything is checked again now that nobody else can change the recipe: making the pictures and keeping them takes a while.
+            if (!await db.HoldRecipeAsync(recipeId, ct)) throw RpcErrors.NotFound("Recipe");
+            await CheckRoomAsync(recipeId, request.StepNumber, ct);
+            var photo = new RecipePhotoEntity
+            {
+                Id = id, RecipeId = recipeId, Position = (await db.RecipePhotos.Where(p => p.RecipeId == recipeId).MaxAsync(p => (int?)p.Position, ct) ?? -1) + 1, StepPosition = At(request.StepNumber), Caption = caption,
+                Width = large.Width, Height = large.Height, SmallWidth = small.Width, SmallHeight = small.Height, SizeBytes = large.Jpeg.Length, AddedAt = clock.GetUtcNow(),
+            };
+            db.RecipePhotos.Add(photo);
+            await db.SaveChangesAsync(ct);
+            // From here it may be kept whatever is heard back.
+            row = true;
+            await transaction.CommitAsync(ct);
+            return new() { Photo = photo.ToContract() };
+        }
+        catch (FilesAwayException)
+        {
+            throw Away();
+        }
+        finally
+        {
+            if (!row) await RemoveAsync(id);
+        }
     }
 
     public override async Task<Google.Api.HttpBody> GetRecipePhotoFile(GetRecipePhotoFileRequest request, ServerCallContext context)
     {
+        var ct = context.CancellationToken;
         var id = Id(request.Id, "Photo");
-        var files = db.RecipePhotoFiles.AsNoTracking().Where(f => f.PhotoId == id);
-        var file = await (request.Size == RecipePhotoSize.Small ? files.Select(f => f.Small) : files.Select(f => f.Large)).FirstOrDefaultAsync(context.CancellationToken) ?? throw RpcErrors.NotFound("Photo");
-        RecipePhotoFile.Say(context.GetHttpContext().Response.Headers);
-        return new() { ContentType = RecipePhotoFile.Type, Data = UnsafeByteOperations.UnsafeWrap(file) };
+        // One that was removed has its file for a while yet.
+        if (!await db.RecipePhotos.AnyAsync(p => p.Id == id, ct)) throw RpcErrors.NotFound("Photo");
+        try
+        {
+            await using var file = await files.OpenAsync(request.Size == RecipePhotoSize.Small ? RecipePhotoFiles.Small(id) : RecipePhotoFiles.Large(id), ct) ?? throw RpcErrors.NotFound("Photo");
+            // Whole, as it's a picture made here and never large. A stream of these would have a line's end after each piece over HTTP, and so be no picture.
+            var data = await ByteString.FromStreamAsync(file.Content, ct);
+            RecipePhotoFile.Say(context.GetHttpContext().Response.Headers);
+            return new() { ContentType = RecipePhotoFile.Type, Data = data };
+        }
+        catch (Exception e) when (e is FilesAwayException or IOException or HttpRequestException)
+        {
+            throw Away();
+        }
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]
@@ -96,8 +129,28 @@ public sealed class RecipePhotoGrpcService(MiseDbContext db, TimeProvider clock,
     [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<DeleteRecipePhotoResponse> DeleteRecipePhoto(DeleteRecipePhotoRequest request, ServerCallContext context)
     {
+        var ct = context.CancellationToken;
         var id = Id(request.Id, "Photo");
-        return await db.RecipePhotos.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 1 ? new() : throw RpcErrors.NotFound("Photo");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.RecipePhotos.Where(p => p.Id == id).ExecuteDeleteAsync(ct) == 0) throw RpcErrors.NotFound("Photo");
+        await db.LetFilesGoAsync(RecipePhotoFiles.Both(id), clock.GetUtcNow(), ct);
+        await transaction.CommitAsync(ct);
+        return new();
+    }
+
+    private static RpcException Away() => new(new(StatusCode.Unavailable, "Photos can't be reached just now."));
+
+    /// <summary>After a photo that came to nothing. If this can't be done either, they're removed with whatever else nothing names.</summary>
+    private async Task RemoveAsync(Guid id)
+    {
+        try
+        {
+            foreach (var name in RecipePhotoFiles.Both(id)) await files.RemoveAsync(name, CancellationToken.None);
+        }
+        catch (FilesAwayException)
+        {
+            // Later, then.
+        }
     }
 
     private static Guid Id(string id, string what) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound(what);

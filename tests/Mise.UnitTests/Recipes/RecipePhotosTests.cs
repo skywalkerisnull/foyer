@@ -78,15 +78,15 @@ public class RecipePhotosTests
         Assert.Null(recipe.ToContract().Main());
     }
 
-    /// <summary>Nothing leads from a recipe, or from its photo, to the pictures: they can only be asked for by name.</summary>
+    /// <summary>Pictures are where files are kept, and never in the database's own tables of recipes.</summary>
     [Fact]
-    public void No_recipe_can_bring_a_picture_with_it()
+    public void Mise_has_no_table_with_a_picture_of_a_recipe_in_it()
     {
         using var db = new MiseDbContext(new DbContextOptionsBuilder<MiseDbContext>().UseNpgsql("Host=nowhere.example").Options);
-        var files = db.Model.FindEntityType(typeof(RecipePhotoFileEntity))!;
-        Assert.DoesNotContain(db.Model.GetEntityTypes().SelectMany(e => e.GetNavigations()), n => n.TargetEntityType == files);
-        Assert.DoesNotContain(db.Model.FindEntityType(typeof(RecipePhotoEntity))!.GetProperties(), p => p.ClrType == typeof(byte[]));
-        Assert.DoesNotContain("recipe_photo_files", db.Recipes.Include(r => r.Photos).ToQueryString());
+        Assert.DoesNotContain(db.Model.GetEntityTypes().Where(e => e.GetTableName() is { } t && t.StartsWith("recipe", StringComparison.Ordinal)).SelectMany(e => e.GetProperties()), p => p.ClrType == typeof(byte[]));
+        var id = Guid.CreateVersion7();
+        Assert.Equal([$"recipe-photos/{id}/large.jpg", $"recipe-photos/{id}/small.jpg"], RecipePhotoFiles.Both(id));
+        Assert.All(RecipePhotoFiles.Both(id), name => Assert.True(FileNames.IsOne(name)));
     }
 
     [Fact]

@@ -112,11 +112,3 @@ public sealed class RecipePhotoEntity
     public int SizeBytes { get; set; }
     public DateTimeOffset AddedAt { get; set; }
 }
-
-/// <summary>A photo's two pictures, both JPEGs. By themselves, so that nothing that reads recipes can read them too.</summary>
-public sealed class RecipePhotoFileEntity
-{
-    public Guid PhotoId { get; set; }
-    public required byte[] Large { get; set; }
-    public required byte[] Small { get; set; }
-}

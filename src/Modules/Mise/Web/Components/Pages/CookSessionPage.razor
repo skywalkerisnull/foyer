@@ -5,6 +5,7 @@
 @page "/mise/cook/sessions/{Id}/timeline"
 @layout CookLayout
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
 @inject IZones Zones
@@ -54,7 +55,7 @@
         var view = CookSessionModel.ParseBack(Id, path).View;
         mayAskLumen = Settings.Get(MiseSettings.CookHelp) && HttpContext is { } asking && asking.User.May(MisePolicies.CookHelp);
         model = await CookSessionModel.LoadAsync(Api, Id, view, Step, Clock.GetUtcNow(), Zones.Home,
-            HttpContext is { } http && http.User.May(MisePolicies.Freezer), mayAskLumen, HttpContext is { } me && me.User.May(MisePolicies.Recipes), HttpContext?.RequestAborted ?? default);
+            HttpContext is { } http && http.User.May(MisePolicies.Freezer), mayAskLumen, HttpContext is { } me && Photos.To(me.User), HttpContext?.RequestAborted ?? default);
         if (model is not null && Error is { Length: > 0 } error) model = model with { Error = error.Length > 300 ? error[..300] : error };
         loaded = true;
     }

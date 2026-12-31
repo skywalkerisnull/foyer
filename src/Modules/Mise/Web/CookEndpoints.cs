@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Mise.Server.Auth;
 using Mise.Server.Plans;
+using Mise.Server.Recipes;
 using Mise.Server.Web.Components.Cooking;
 using Mise.Server.Web.Components.Cooking.Session;
 
@@ -161,11 +162,11 @@ internal static class CookEndpoints
 
         // The live fragment: this view at this step, re-fetched by cook-live.js (Task 8).
         app.MapGet("/cook/sessions/{id}/_live", async Task<IResult> (string id, string? view, string? step, HttpContext http, MiseApiClient api,
-            TimeProvider clock, IZones zones, CancellationToken ct) =>
+            TimeProvider clock, IZones zones, PhotosOffered photos, CancellationToken ct) =>
         {
             var v = Enum.TryParse<CookView>(view, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : CookView.Step;
             int? n = int.TryParse(step, out var s) && s > 0 ? s : null;
-            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), http.User.May(MisePolicies.Recipes), ct);
+            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), photos.To(http.User), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
@@ -235,7 +236,7 @@ internal static class CookEndpoints
         var services = http.RequestServices;
         var model = await CookSessionModel.LoadAsync(services.GetRequiredService<MiseApiClient>(), id, target.View, target.Step,
             services.GetRequiredService<TimeProvider>().GetUtcNow(), services.GetRequiredService<IZones>().Home,
-            http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), http.User.May(MisePolicies.Recipes), http.RequestAborted);
+            http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), services.GetRequiredService<PhotosOffered>().To(http.User), http.RequestAborted);
         if (model is null) return Results.NotFound();
         if (target.Url != back.Url) http.Response.Headers["HX-Replace-Url"] = target.Url;
         return new RazorComponentResult<CookLive>(new { Model = model with { Error = error } });

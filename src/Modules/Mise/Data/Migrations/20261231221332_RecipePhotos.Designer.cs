@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20261231214005_RecipePhotos")]
-partial class _20261231214005_RecipePhotos
+[Migration("20261231221332_RecipePhotos")]
+partial class _20261231221332_RecipePhotos
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -24,6 +24,24 @@ partial class _20261231214005_RecipePhotos
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.FileToRemoveEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Since")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("since");
+
+                b.HasKey("Name");
+
+                b.HasIndex("Since");
+
+                b.ToTable("files_to_remove");
+            });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
             {
@@ -1585,27 +1603,6 @@ partial class _20261231214005_RecipePhotos
                 b.ToTable("recipe_photos");
             });
 
-        modelBuilder.Entity("Mise.Server.Data.RecipePhotoFileEntity", b =>
-            {
-                b.Property<Guid>("PhotoId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("photo_id");
-
-                b.Property<byte[]>("Large")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("large");
-
-                b.Property<byte[]>("Small")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("small");
-
-                b.HasKey("PhotoId");
-
-                b.ToTable("recipe_photo_files");
-            });
-
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>
             {
                 b.Property<Guid>("RecipeId")
@@ -2463,15 +2460,6 @@ partial class _20261231214005_RecipePhotos
                 b.HasOne("Mise.Server.Data.RecipeEntity", null)
                     .WithMany("Photos")
                     .HasForeignKey("RecipeId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Mise.Server.Data.RecipePhotoFileEntity", b =>
-            {
-                b.HasOne("Mise.Server.Data.RecipePhotoEntity", null)
-                    .WithOne()
-                    .HasForeignKey("Mise.Server.Data.RecipePhotoFileEntity", "PhotoId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

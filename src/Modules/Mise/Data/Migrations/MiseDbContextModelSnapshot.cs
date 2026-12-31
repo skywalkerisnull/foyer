@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231214005_RecipePhotos";
+    public override string LastMigrationId => "20261231221332_RecipePhotos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,24 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.FileToRemoveEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Since")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("since");
+
+                b.HasKey("Name");
+
+                b.HasIndex("Since");
+
+                b.ToTable("files_to_remove");
+            });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
             {
@@ -1587,27 +1605,6 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recipe_photos");
             });
 
-        modelBuilder.Entity("Mise.Server.Data.RecipePhotoFileEntity", b =>
-            {
-                b.Property<Guid>("PhotoId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("photo_id");
-
-                b.Property<byte[]>("Large")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("large");
-
-                b.Property<byte[]>("Small")
-                    .IsRequired()
-                    .HasColumnType("bytea")
-                    .HasColumnName("small");
-
-                b.HasKey("PhotoId");
-
-                b.ToTable("recipe_photo_files");
-            });
-
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>
             {
                 b.Property<Guid>("RecipeId")
@@ -2465,15 +2462,6 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Mise.Server.Data.RecipeEntity", null)
                     .WithMany("Photos")
                     .HasForeignKey("RecipeId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Mise.Server.Data.RecipePhotoFileEntity", b =>
-            {
-                b.HasOne("Mise.Server.Data.RecipePhotoEntity", null)
-                    .WithOne()
-                    .HasForeignKey("Mise.Server.Data.RecipePhotoFileEntity", "PhotoId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -23,6 +23,7 @@ service RecipePhotoService {
   }
 
   // The picture itself, a JPEG. Over HTTP the answer is the file, not JSON. It never changes under its id, so it can be kept.
+  // UNAVAILABLE while where the files are kept doesn't answer; what's known of the photo still is.
   // Only an answer that is an HttpBody is sent as it is, so this one has no message of its own.
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   rpc GetRecipePhotoFile(GetRecipePhotoFileRequest) returns (google.api.HttpBody) {

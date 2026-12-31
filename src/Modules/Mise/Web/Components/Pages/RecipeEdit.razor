@@ -4,6 +4,7 @@
 @* A photo in it stays in memory on its way in: a container's disk is read-only. *@
 @attribute [Microsoft.AspNetCore.Mvc.RequestFormLimits(MemoryBufferThreshold = RecipePhotoEndpoints.MostForm, MultipartBodyLengthLimit = RecipePhotoEndpoints.MostForm)]
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject ISettings Settings
 @inject NavigationManager Nav
 
@@ -74,7 +75,7 @@ else
 
             <StepsEditor Form="Form!" Profile="@roastProfiles.FirstOrDefault(p => p.Id == Form!.RoastProfileId)"
                          HasGuide="@(!string.IsNullOrWhiteSpace(Form!.RoastProfileId))" Error="@(ErrorFor("method") ?? ErrorFor("steps"))"
-                         TakesPhotos="!IsNew" Photos="photos" PhotoError="@photoError" />
+                         TakesPhotos="!IsNew && Photos.Anywhere" PhotosKept="Photos.Anywhere" Photos="photos" PhotoError="@photoError" />
 
             <div class="field-row">
                 <TextField Id="tags" Label="Tags" Hint="Comma separated." Error="@ErrorFor("tags")">

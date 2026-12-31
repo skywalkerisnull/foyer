@@ -31,7 +31,6 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<CookSessionTimerEntity> CookSessionTimers => Set<CookSessionTimerEntity>();
     public DbSet<CookHelpMessageEntity> CookHelpMessages => Set<CookHelpMessageEntity>();
     public DbSet<RecipePhotoEntity> RecipePhotos => Set<RecipePhotoEntity>();
-    public DbSet<RecipePhotoFileEntity> RecipePhotoFiles => Set<RecipePhotoFileEntity>();
     public DbSet<CookHelpPhotoEntity> CookHelpPhotos => Set<CookHelpPhotoEntity>();
     public DbSet<CookHelpDraftEntity> CookHelpDrafts => Set<CookHelpDraftEntity>();
     public DbSet<CookHelpUseEntity> CookHelpUses => Set<CookHelpUseEntity>();
@@ -156,15 +155,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasOne<RecipeEntity>().WithMany(r => r.Photos).HasForeignKey(p => p.RecipeId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        model.Entity<RecipePhotoFileEntity>(e =>
-        {
-            e.ToTable("recipe_photo_files");
-            e.HasKey(f => f.PhotoId);
-            e.Property(f => f.PhotoId).HasColumnName("photo_id").ValueGeneratedNever();
-            e.Property(f => f.Large).HasColumnName("large").IsRequired();
-            e.Property(f => f.Small).HasColumnName("small").IsRequired();
-            e.HasOne<RecipePhotoEntity>().WithOne().HasForeignKey<RecipePhotoFileEntity>(f => f.PhotoId).OnDelete(DeleteBehavior.Cascade);
-        });
+        model.HasFiles();
 
         model.Entity<MealEntryEntity>(e =>
         {

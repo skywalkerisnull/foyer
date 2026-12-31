@@ -97,13 +97,19 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
     [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<DeleteRecipeResponse> DeleteRecipe(DeleteRecipeRequest request, ServerCallContext context)
     {
+        var ct = context.CancellationToken;
         var id = ParseId(request.Id);
-        var deleted = await db.Recipes.Where(r => r.Id == id).ExecuteDeleteAsync(context.CancellationToken);
-        if (deleted == 0)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Held, so that no photo is added between: its photos go with it, and their files are to go too.
+        if (!await db.HoldRecipeAsync(id, ct))
         {
             throw new RpcException(new Status(StatusCode.NotFound, "Recipe not found."));
         }
 
+        var photos = await db.RecipePhotos.Where(p => p.RecipeId == id).Select(p => p.Id).ToListAsync(ct);
+        await db.LetFilesGoAsync(photos.SelectMany(RecipePhotoFiles.Both), clock.GetUtcNow(), ct);
+        await db.Recipes.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         return new DeleteRecipeResponse();
     }
 

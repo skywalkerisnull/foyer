@@ -1,5 +1,6 @@
 @page "/mise/recipes/{Id}"
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject NavigationManager Nav
 @inject TimeProvider Clock
 @inject IZones Zones
@@ -52,7 +53,7 @@ else
             {
                 <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/mise/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
             }
-            <AuthorizeView Policy="@MisePolicies.Recipes"><PhotoAdd RecipeId="@recipe.Id" Id="add-photo" /></AuthorizeView>
+            @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><PhotoAdd RecipeId="@recipe.Id" Id="add-photo" /></AuthorizeView> }
         </div>
 
         <FoodAlerts Warnings="eatersWarnings" />
