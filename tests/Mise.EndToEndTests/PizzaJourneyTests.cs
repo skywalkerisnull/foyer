@@ -79,13 +79,24 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         foreach (var scheme in new[] { ColorScheme.Dark, ColorScheme.Light })
         {
             await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+            await AtRestAsync(page);
             await PlanUi.ShotAsync(page, $"pizza-{name}-{page.ViewportSize!.Width}-{(scheme == ColorScheme.Dark ? "dark" : "light")}");
         }
     }
 
-    private static async Task FitsAsync(IPage page) =>
-        Assert.True(await page.EvaluateAsync<bool>(
-            "document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('main :is(.btn, .btn-icon, .input, .select), dialog[open] :is(.btn, .btn-icon, .input, .select)')].filter(b => b.offsetParent).every(b => b.getBoundingClientRect().right <= innerWidth)"), "something runs off the side");
+    /// <summary>A bar or a sheet on its way in would be caught half there.</summary>
+    private static Task AtRestAsync(IPage page) =>
+        page.EvaluateAsync("Promise.all(document.getAnimations().filter(a => a.effect.getComputedTiming().endTime < 1e6).map(a => a.finished.catch(() => 0))).then(() => 0)");
+
+    private static async Task FitsAsync(IPage page)
+    {
+        await AtRestAsync(page);
+        Assert.Equal("", await page.EvaluateAsync<string>("""
+            [...(document.documentElement.scrollWidth > innerWidth ? ['the page'] : []),
+             ...[...document.querySelectorAll('main :is(.btn, .btn-icon, .input, .select), dialog[open] :is(.btn, .btn-icon, .input, .select)')]
+                .filter(b => b.checkVisibility() && b.getBoundingClientRect().right > innerWidth).map(b => b.outerHTML.slice(0, 200))].join('\n')
+            """));
+    }
 
     [Theory]
     [InlineData(390, 844)]
@@ -122,6 +133,13 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.Locator("#pizza-left")).ToContainTextAsync("2 pizzas left over");
         await FitsAsync(page);
         await ShotsAsync(page, "page");
+        await page.EvaluateAsync("(document.getElementById('main') ?? document.scrollingElement).scrollTo(0, 0)");
+        await ShotsAsync(page, "page-top");
+        // Side by side on a computer, one under the other on a phone.
+        var (make, give) = ((await page.Locator(".pizza-make").BoundingBoxAsync())!, (await page.Locator(".pizza-give").BoundingBoxAsync())!);
+        Assert.Equal(width >= 1000, give.X >= make.X + make.Width);
+        var plan = (await page.Locator("#pizza-do").GetByRole(AriaRole.Button, new() { Name = "Plan pizza" }).BoundingBoxAsync())!;
+        Assert.Equal(give.Width, plan.Width, 1.0);
 
         await page.ClickAsync("#pizza-plan-later");
         await page.SelectOptionAsync("#later-0-date", D(Saturday.AddDays(3)));
@@ -133,17 +151,19 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Locator("#pizza-do").GetByRole(AriaRole.Button, new() { Name = "Plan pizza" }).ClickAsync();
         await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == $"/mise/plan/{D(Saturday)}");
         await Expect(page.Locator("main")).ToContainTextAsync($"{kept} × 4, Ham {tag} × 2");
+        if (width >= 1000) await Expect(page.Locator(".board__card", new() { HasText = kept }).GetByRole(AriaRole.Link, new() { Name = "Dough", Exact = true })).ToBeVisibleAsync();
         await ShotsAsync(page, "plan");
 
         // Three days in the fridge: the dough is Wednesday's, in the week before.
         await page.GotoAsync(DayUrl(Saturday.AddDays(-3)));
         var part = PlanUi.DayPanel(page).Locator(".part");
-        await Expect(part).ToContainTextAsync("Make the dough for Saturday's pizza");
+        await Expect(part).ToContainTextAsync($"Make the dough for the pizza on {Saturday.ToString("ddd d MMM", CultureInfo.GetCultureInfo("en-AU"))}");
         await ShotsAsync(page, "wednesday");
 
         await page.GotoAsync(DayUrl(Saturday));
         var section = PlanUi.DayPanel(page).Locator(".pizza-section");
         await Expect(section).ToContainTextAsync($"6 pizzas, 30 cm (12\"): 4 that night, 2 for later. Dough: {slow.Title}.");
+        await Expect(PlanUi.DayPanel(page).Locator(".chip", new() { HasText = "Pizza" }).First).ToBeVisibleAsync();
         await FitsAsync(page);
         await ShotsAsync(page, "day");
         await page.GotoAsync(DayUrl(Saturday.AddDays(3)));
@@ -152,8 +172,10 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         // The dough's things are wanted by Wednesday, and the toppings are on the meal's own list, the cheese of both kinds on one line.
         await page.GotoAsync(Url($"/shopping/{D(Saturday.AddDays(-7))}?view=all"));
-        await Expect(page.Locator(".shopping-item", new() { HasText = $"flour {tag}" })).ToContainTextAsync("900 g");
-        await Expect(page.Locator(".shopping-item", new() { HasText = $"flour {tag}" }).Locator(".shopping-item__by")).ToContainTextAsync("Needed by Wed");
+        // Flour is usually in the pantry, so it's one to check.
+        var flour = page.Locator(".shopping-check__item", new() { HasText = $"flour {tag}" });
+        await Expect(flour).ToContainTextAsync("900 g");
+        await Expect(flour).ToContainTextAsync("needed by Wed");
         await page.GotoAsync(Url($"/shopping/{D(Saturday)}?view=all"));
         await Expect(page.Locator(".shopping-item", new() { HasText = $"mozzarella {tag}" })).ToContainTextAsync("600 g");
         await ShotsAsync(page, "shopping");
@@ -243,14 +265,15 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).Last.ClickAsync();
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/", StringComparison.Ordinal));
         var cook = new Uri(page.Url).GetLeftPart(UriPartial.Path);
+        var (topped, ready) = (false, false);
 
         await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 1 of 4");
         for (var step = 2; step <= 4; step++)
         {
             await page.WaitForTimeoutAsync(1000); // the second tap of a double tap on Next is ignored
-            await page.Locator("#next:visible").ClickAsync();
+            await page.Locator("#next:visible, #d-next:visible").ClickAsync();
             await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync($"Step {step} of 4");
-            var words = await page.Locator("main").InnerTextAsync();
+            var words = await page.Locator(".step__text:visible").First.InnerTextAsync(); // this step's: the board names the others too
             if (words.Contains("Stretch each ball", StringComparison.Ordinal)) await Expect(page.Locator("main")).ToContainTextAsync("Stretch each ball to 23 cm.");
             if (await page.Locator(".cook-pizzas:visible").CountAsync() > 0)
             {
@@ -258,6 +281,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
                 await Expect(page.Locator(".cook-pizza", new() { HasText = kept }).Locator("visible=true").First).ToContainTextAsync("53");
                 await FitsAsync(page);
                 await ShotsAsync(page, "top");
+                topped = true;
             }
             else if (words.Contains("Get the toppings ready", StringComparison.Ordinal))
             {
@@ -266,10 +290,11 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
                 await Expect(ham).ToHaveAttributeAsync("aria-checked", "true");
                 await FitsAsync(page);
                 await ShotsAsync(page, "ready");
+                ready = true;
             }
         }
 
-        await Expect(page.Locator(".cook-pizzas").First).ToBeAttachedAsync();
+        Assert.True(ready && topped, "both the toppings to get ready and each pizza's list are seen on the way");
         await ReadAsync(await api.PostAsJsonAsync($"mise/v1/cook-sessions/{cook[(cook.LastIndexOf('/') + 1)..]}:finish", new { }, Ct));
     }
 
@@ -291,6 +316,11 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1:visible")).ToHaveTextAsync(title);
         recipes.Add(new Uri(page.Url).Segments[^1]);
+        using var api = await fixture.ApiClientAsync("parent");
+        var dough = JsonNode.Parse(await api.GetStringAsync($"mise/v1/recipes/{recipes[^1]}", Ct))!;
+        Assert.Equal((2, 250), (dough["bases"]!.GetValue<int>(), dough["baseMm"]!.GetValue<int>()));
+        // What it makes goes with the servings shown, as its amounts do: all of it at the 4 it's written for.
+        await page.GotoAsync(Url($"/recipes/{recipes[^1]}?servings=4"));
         await Expect(page.Locator("main")).ToContainTextAsync("Makes 2 pizza bases of 25 cm (10\")");
         await Expect(page.Locator(".method")).ToContainTextAsync("Stretch each ball to 25 cm.");
         await ShotsAsync(page, "recipe");

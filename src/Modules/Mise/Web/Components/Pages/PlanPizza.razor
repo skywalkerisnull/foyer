@@ -35,126 +35,131 @@ else
         @if (kept is not null) { <Alert Tone="AlertTone.Success">@kept</Alert> }
         @if (entry?.Pizza is { } now && PizzaText.Short(now) is { } tooFew && error is null) { <Alert Tone="AlertTone.Warn">@tooFew</Alert> }
 
-        <div class="pizza-first">
-            @if (entry is null)
-            {
-                <div class="field-row">
-                    <TextField Id="pizza-date" Name="Form.Date" Label="Day" Type="date" Value="@Form.Date" required />
-                    <SelectField Id="pizza-slot" Name="Form.Slot" Label="Meal" Value="@Number(Form.Slot)" Options="Slots" />
+        @* Two columns on a computer: what to make, then who gets it and the buttons. *@
+        <div class="pizza-make">
+            <div class="pizza-first">
+                @if (entry is null)
+                {
+                    <div class="field-row">
+                        <TextField Id="pizza-date" Name="Form.Date" Label="Day" Type="date" Value="@Form.Date" required />
+                        <SelectField Id="pizza-slot" Name="Form.Slot" Label="Meal" Value="@Number(Form.Slot)" Options="Slots" />
+                    </div>
+                }
+                @if (doughs.Count > 1)
+                {
+                    <SelectField Id="pizza-dough" Name="Form.DoughId" Label="Dough" Value="@Form.DoughId" Options="DoughOptions" Hint="@DoughSays" />
+                }
+                else
+                {
+                    <input type="hidden" name="Form.DoughId" value="@Form.DoughId" />
+                    <p class="pizza-dough"><span class="field__label">Dough</span><span>@(DoughOf?.Title ?? entry?.Pizza?.DoughTitle)</span>@if (DoughSays is not null) { <span class="field__hint">@DoughSays</span> }</p>
+                }
+                <div class="field-row pizza-much">
+                    <TextField Id="pizza-size" Name="Form.Size" Label="Size across" Value="@Form.Size" Unit="@(inches ? "inches" : "cm")" Hint="@SizeSays" inputmode="decimal" autocomplete="off" required />
+                    <InputStepper Id="pizza-total" Name="Form.Total" Label="How many" Value="Form.Total" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One pizza fewer" IncreaseLabel="One pizza more" @attributes="Recount" />
                 </div>
-            }
-            @if (doughs.Count > 1)
-            {
-                <SelectField Id="pizza-dough" Name="Form.DoughId" Label="Dough" Value="@Form.DoughId" Options="DoughOptions" Hint="@DoughSays" />
-            }
-            else
-            {
-                <input type="hidden" name="Form.DoughId" value="@Form.DoughId" />
-                <p class="pizza-dough"><span class="field__label">Dough</span><span>@(DoughOf?.Title ?? entry?.Pizza?.DoughTitle)</span>@if (DoughSays is not null) { <span class="field__hint">@DoughSays</span> }</p>
-            }
-            <div class="field-row pizza-much">
-                <TextField Id="pizza-size" Name="Form.Size" Label="Size across" Value="@Form.Size" Unit="@(inches ? "inches" : "cm")" Hint="@SizeSays" inputmode="decimal" autocomplete="off" required />
-                <InputStepper Id="pizza-total" Name="Form.Total" Label="How many" Value="Form.Total" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One pizza fewer" IncreaseLabel="One pizza more" @attributes="Recount" />
             </div>
+
+            <section class="list pizza-kinds" aria-labelledby="pizza-kinds">
+                <div class="pizza-kinds__head">
+                    <h2 id="pizza-kinds" class="t-h2">Pizzas</h2>
+                    <strong id="pizza-chosen" class="@Css.Join("pizza-chosen", Form.NotAll is null ? null : "pizza-chosen--not")" role="status">@Form.ChosenText</strong>
+                </div>
+                @if (saved.Count > 0)
+                {
+                    <div class="tags" role="group" aria-label="Add a saved pizza">
+                        @foreach (var s in saved)
+                        {
+                            <Chip Element="ChipElement.Button" name="Form.Command" value="@(PizzaForm.Saved + s.Id)" formnovalidate aria-label="@($"Add {s.Name}")" id="@($"pizza-saved-{s.Id}")" @attributes="Again"><Icon Name="IconName.Plus" Size="14" />@s.Name</Chip>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="t-small muted">Pizzas you save are here to add in one press. <a class="product-link" href="/mise/pizzas">Start with some of ours</a></p>
+                }
+                @for (var i = 0; i < Form.Kinds.Count; i++)
+                {
+                    var (n, row) = (i, Form.Kinds[i]);
+                    var called = string.IsNullOrWhiteSpace(row.Name) ? $"pizza {n + 1}" : row.Name;
+                    <div class="card card--plain pizza-card" role="group" aria-label="@called">
+                        <input type="hidden" name="@Field(n, "WrittenMm")" value="@row.WrittenMm" />
+                        <div class="pizza-card__head">
+                            <TextField Id="@($"pizza-{n}-name")" Name="@Field(n, "Name")" Label="Name" HideLabel="true" Value="@row.Name" maxlength="80" autocomplete="off" placeholder="Margherita" />
+                            <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} off")" name="Form.Command" value="@(PizzaForm.Remove + n)" formnovalidate @attributes="Again" />
+                        </div>
+                        <InputStepper Id="@($"pizza-{n}-count")" Name="@Field(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {called} fewer")" IncreaseLabel="@($"One {called} more")" @attributes="Recount" />
+                        <details class="pizza-card__on" open="@(string.IsNullOrWhiteSpace(row.Toppings))">
+                            <summary><span class="t-small">@(row.ToppingsLine is { Length: > 0 } on ? on : "What's on it")</span></summary>
+                            <TextField Id="@($"pizza-{n}-toppings")" Name="@Field(n, "Toppings")" Label="Toppings for one" Value="@row.Toppings" Multiline="true" Rows="5" maxlength="4000"
+                                       Hint="@($"One on each line, with how much one {PizzaSize.Text(row.WrittenMm > 0 ? row.WrittenMm : usualMm, inches)} pizza has. Another size has more or less, by its area.")" placeholder="80 g tomato passata" />
+                            <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Book" name="Form.Command" value="@(PizzaForm.Keep + n)" formnovalidate @attributes="Again">@(KeptAs(row) is null ? "Save this one" : "Change the saved one")</Button>
+                        </details>
+                    </div>
+                }
+                @if (Form.Kinds.Count < PizzaRules.KindsMax)
+                {
+                    <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="@PizzaForm.Add" formnovalidate id="pizza-another" @attributes="Again">@(Form.Kinds.Count == 0 ? "Add a pizza" : "Add another kind")</Button>
+                }
+            </section>
         </div>
 
-        <section class="list pizza-kinds" aria-labelledby="pizza-kinds">
-            <div class="pizza-kinds__head">
-                <h2 id="pizza-kinds" class="t-h2">Pizzas</h2>
-                <strong id="pizza-chosen" class="@Css.Join("pizza-chosen", Form.NotAll is null ? null : "pizza-chosen--not")" role="status">@Form.ChosenText</strong>
-            </div>
-            @if (saved.Count > 0)
-            {
-                <div class="tags" role="group" aria-label="Add a saved pizza">
-                    @foreach (var s in saved)
+        <div class="pizza-give">
+            <section class="list pizza-shares" id="pizza-shares" aria-labelledby="pizza-shares-title">
+                <h2 id="pizza-shares-title" class="t-h2">Who gets them</h2>
+                <InputStepper Id="pizza-tonight" Name="Form.Tonight" Label="@($"For {Night}")" Hint="@(Form.Tonight is null ? TonightSays : null)" Value="Form.Tonight" Min="0" Max="PizzaRules.MadeMax" placeholder="@Number(Tonight)"
+                              DecreaseLabel="One fewer that night" IncreaseLabel="One more that night" @attributes="Recount" />
+                @if (entry is not null)
+                {
+                    foreach (var use in entry.Leftovers)
                     {
-                        <Chip Element="ChipElement.Button" name="Form.Command" value="@(PizzaForm.Saved + s.Id)" formnovalidate aria-label="@($"Add {s.Name}")" id="@($"pizza-saved-{s.Id}")" @attributes="Again"><Icon Name="IconName.Plus" Size="14" />@s.Name</Chip>
+                        if (Weeks.TryParse(use.Date, out var on))
+                        {
+                            <p class="t-small"><a href="@PlanLinks.Day(use.Date, on)">@MealText.DayName(on)</a>: @PizzaRules.Pizzas(use.Pizzas.Sum(p => p.Count))@(PizzaText.Which(use.Pizzas) is { Length: > 0 } which ? ", " + which : ""), reheated</p>
+                        }
                     }
-                </div>
-            }
-            else
-            {
-                <p class="t-small muted">Pizzas you save are here to add in one press. <a class="product-link" href="/mise/pizzas">Start with some of ours</a></p>
-            }
-            @for (var i = 0; i < Form.Kinds.Count; i++)
-            {
-                var (n, row) = (i, Form.Kinds[i]);
-                var called = string.IsNullOrWhiteSpace(row.Name) ? $"pizza {n + 1}" : row.Name;
-                <div class="card card--plain pizza-card" role="group" aria-label="@called">
-                    <input type="hidden" name="@Field(n, "WrittenMm")" value="@row.WrittenMm" />
-                    <div class="pizza-card__head">
-                        <TextField Id="@($"pizza-{n}-name")" Name="@Field(n, "Name")" Label="Name" HideLabel="true" Value="@row.Name" maxlength="80" autocomplete="off" placeholder="Margherita" />
-                        <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} off")" name="Form.Command" value="@(PizzaForm.Remove + n)" formnovalidate @attributes="Again" />
+                }
+                @for (var i = 0; i < Form.Later.Count; i++)
+                {
+                    var (n, row) = (i, Form.Later[i]);
+                    <div class="card card--plain pizza-later" role="group" aria-label="@($"Leftovers {n + 1}")">
+                        <SelectField Id="@($"later-{n}-date")" Name="@Later(n, "Date")" Label="Day" Value="@row.Date" Options="Days" />
+                        <SelectField Id="@($"later-{n}-slot")" Name="@Later(n, "Slot")" Label="Meal" Value="@Number(row.Slot)" Options="Slots" />
+                        <SelectField Id="@($"later-{n}-which")" Name="@Later(n, "Which")" Label="Which" Value="@row.Which" Options="WhichOptions" />
+                        <InputStepper Id="@($"later-{n}-count")" Name="@Later(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One fewer to reheat" IncreaseLabel="One more to reheat" @attributes="Recount" />
+                        <IconButton Icon="IconName.Trash" Small="true" Label="@($"Don't plan leftovers {n + 1}")" name="Form.Command" value="@(PizzaForm.NotLater + n)" formnovalidate @attributes="Again" />
                     </div>
-                    <InputStepper Id="@($"pizza-{n}-count")" Name="@Field(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {called} fewer")" IncreaseLabel="@($"One {called} more")" @attributes="Recount" />
-                    <details class="pizza-card__on" open="@(string.IsNullOrWhiteSpace(row.Toppings))">
-                        <summary><span class="t-small">@(row.ToppingsLine is { Length: > 0 } on ? on : "What's on it")</span></summary>
-                        <TextField Id="@($"pizza-{n}-toppings")" Name="@Field(n, "Toppings")" Label="Toppings for one" Value="@row.Toppings" Multiline="true" Rows="5" maxlength="4000"
-                                   Hint="@($"One on each line, with how much one {PizzaSize.Text(row.WrittenMm > 0 ? row.WrittenMm : usualMm, inches)} pizza has. Another size has more or less, by its area.")" placeholder="80 g tomato passata" />
-                        <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Book" name="Form.Command" value="@(PizzaForm.Keep + n)" formnovalidate @attributes="Again">@(KeptAs(row) is null ? "Save this one" : "Change the saved one")</Button>
-                    </details>
-                </div>
-            }
-            @if (Form.Kinds.Count < PizzaRules.KindsMax)
-            {
-                <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="@PizzaForm.Add" formnovalidate id="pizza-another" @attributes="Again">@(Form.Kinds.Count == 0 ? "Add a pizza" : "Add another kind")</Button>
-            }
-        </section>
-
-        <section class="list pizza-shares" id="pizza-shares" aria-labelledby="pizza-shares-title">
-            <h2 id="pizza-shares-title" class="t-h2">Who gets them</h2>
-            <InputStepper Id="pizza-tonight" Name="Form.Tonight" Label="@($"For {Night}")" Hint="@(Form.Tonight is null ? TonightSays : null)" Value="Form.Tonight" Min="0" Max="PizzaRules.MadeMax" placeholder="@Number(Tonight)"
-                          DecreaseLabel="One fewer that night" IncreaseLabel="One more that night" @attributes="Recount" />
-            @if (entry is not null)
-            {
-                foreach (var use in entry.Leftovers)
-                {
-                    if (Weeks.TryParse(use.Date, out var on))
+                }
+                <div id="pizza-left" class="pizza-left" role="status">
+                    @if (Spare > 0)
                     {
-                        <p class="t-small"><a href="@PlanLinks.Day(use.Date, on)">@MealText.DayName(on)</a>: @PizzaRules.Pizzas(use.Pizzas.Sum(p => p.Count))@(PizzaText.Which(use.Pizzas) is { Length: > 0 } which ? ", " + which : ""), reheated</p>
+                        <span class="t-small">@PizzaRules.Pizzas(Spare) left over, to reheat another day.</span>
                     }
-                }
-            }
-            @for (var i = 0; i < Form.Later.Count; i++)
-            {
-                var (n, row) = (i, Form.Later[i]);
-                <div class="card card--plain pizza-later" role="group" aria-label="@($"Leftovers {n + 1}")">
-                    <SelectField Id="@($"later-{n}-date")" Name="@Later(n, "Date")" Label="Day" Value="@row.Date" Options="Days" />
-                    <SelectField Id="@($"later-{n}-slot")" Name="@Later(n, "Slot")" Label="Meal" Value="@Number(row.Slot)" Options="Slots" />
-                    <SelectField Id="@($"later-{n}-which")" Name="@Later(n, "Which")" Label="Which" Value="@row.Which" Options="WhichOptions" />
-                    <InputStepper Id="@($"later-{n}-count")" Name="@Later(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One fewer to reheat" IncreaseLabel="One more to reheat" @attributes="Recount" />
-                    <IconButton Icon="IconName.Trash" Small="true" Label="@($"Don't plan leftovers {n + 1}")" name="Form.Command" value="@(PizzaForm.NotLater + n)" formnovalidate @attributes="Again" />
+                    else if (Spare < 0)
+                    {
+                        <span class="t-small pizza-chosen--not">That's @(-Spare) more than you're making. Make more, or plan fewer.</span>
+                    }
+                    else if (Form.Chosen > 0)
+                    {
+                        <span class="t-small muted">None left over. Making more leaves some to reheat.</span>
+                    }
+                    @* Always there: without script nobody has counted again since the numbers were typed. *@
+                    <Button Variant="@(Spare > 0 ? ButtonVariant.Secondary : ButtonVariant.Ghost)" Size="UiSize.Sm" Icon="IconName.Leftovers" name="Form.Command" value="@PizzaForm.PlanLater" formnovalidate id="pizza-plan-later" @attributes="Again">@(Spare > 0 ? $"Plan the other {Spare}" : "Plan some for another day")</Button>
                 </div>
-            }
-            <div id="pizza-left" class="pizza-left" role="status">
-                @if (Spare > 0)
-                {
-                    <span class="t-small">@PizzaRules.Pizzas(Spare) left over, to reheat another day.</span>
-                }
-                else if (Spare < 0)
-                {
-                    <span class="t-small pizza-chosen--not">That's @(-Spare) more than you're making. Make more, or plan fewer.</span>
-                }
-                else if (Form.Chosen > 0)
-                {
-                    <span class="t-small muted">None left over. Making more leaves some to reheat.</span>
-                }
-                @* Always there: without script nobody has counted again since the numbers were typed. *@
-                <Button Variant="@(Spare > 0 ? ButtonVariant.Secondary : ButtonVariant.Ghost)" Size="UiSize.Sm" Icon="IconName.Leftovers" name="Form.Command" value="@PizzaForm.PlanLater" formnovalidate id="pizza-plan-later" @attributes="Again">@(Spare > 0 ? $"Plan the other {Spare}" : "Plan some for another day")</Button>
-            </div>
-        </section>
+            </section>
 
-        <div class="form-actions pizza-do" id="pizza-do">
-            <Button Size="UiSize.Lg">@SaveText</Button>
-            @if (Form.NotAll is not null)
-            {
-                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.MakeChosen" formnovalidate id="pizza-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
-            }
-            else if (entry is null)
-            {
-                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.Vote">Add as an option to vote on</Button>
-            }
-            <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button>
+            <div class="form-actions pizza-do" id="pizza-do">
+                <Button Size="UiSize.Lg">@SaveText</Button>
+                @if (Form.NotAll is not null)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.MakeChosen" formnovalidate id="pizza-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
+                }
+                else if (entry is null)
+                {
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.Vote">Add as an option to vote on</Button>
+                }
+                <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button>
+            </div>
         </div>
     </EditForm>
 }

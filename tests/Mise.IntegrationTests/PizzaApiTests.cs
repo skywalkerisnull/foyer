@@ -170,7 +170,7 @@ public class PizzaApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var (saturday, dough) = (FreshSaturday(), await DoughAsync(parent, waits: false));
-        var person = await MadeAsync(parent, "/mise/v1/people", new { name = $"Guest {tag}", portion = 1.0, allergies = new[] { $"ham{tag}" } });
+        var person = await MadeAsync(parent, "/mise/v1/people", new { name = $"Guest {tag}", role = "HOUSEHOLD_ROLE_CHILD", portion = 1.0, allergies = new[] { $"ham{tag}" } });
         try
         {
             var meal = await MadeAsync(parent, Planned, new { date = D(saturday), slot = "MEAL_SLOT_DINNER", recipeId = dough, eaterIds = new[] { Str(person, "id") }, pizza = new { pizzas = new[] { Kind("Ham", 1) } } });

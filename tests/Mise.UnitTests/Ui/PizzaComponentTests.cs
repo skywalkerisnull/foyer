@@ -7,6 +7,7 @@ using Mise.Server.Recipes;
 using Mise.Server.Web;
 using Mise.Server.Web.Components.Cooking.Session;
 using Mise.Server.Web.Components.Plan;
+using Mise.Server.Web.Components.Ui;
 using static Mise.UnitTests.Web.PlanSamples;
 
 namespace Mise.UnitTests.Ui;
@@ -87,7 +88,8 @@ public class PizzaComponentTests
     [Fact]
     public void The_plan_names_the_pizzas_and_counts_leftovers_in_them()
     {
-        Assert.Equal("Recipe · Margherita × 4, Ham × 2", MealText.Detail(Pizzas()));
+        Assert.Equal("Margherita × 4, Ham × 2", MealText.Detail(Pizzas()));
+        Assert.Equal(("Pizza", IconName.PizzaOven, KindTone.Recipe, "Dough"), (MealText.Word(Pizzas()), MealText.Icon(Pizzas()), MealText.Tone(Pizzas()), MealText.RecipeWord(Pizzas())));
         var left = Entry("left", "2026-12-22", "Pizza leftovers", MealKind.Leftovers);
         left.LeftoversSourceDate = "2026-12-19";
         left.LeftoverPizzas.Add(new LeftoverPizza { Name = "Ham", Count = 2 });
