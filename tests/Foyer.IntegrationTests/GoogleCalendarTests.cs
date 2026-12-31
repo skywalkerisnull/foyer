@@ -72,8 +72,9 @@ public sealed class GoogleCalendarTests(Services services)
 
     private static Task<Arrangement> StartAsync(Services services, bool split = false) => Arrangement.StartAsync(services, split, null, Arrangement.WithGoogle);
 
-    private static async Task<string> StateAsync(HttpClient api, string id) => (await api.GetFromJsonAsync<JsonElement>("/v1/connections", Ct)).GetProperty("connections").EnumerateArray()
-        .Single(c => c.GetProperty("id").GetString() == id).GetProperty("state").GetString()!["CONNECTION_STATE_".Length..];
+    /// <summary>What someone's own Connections page says of their Google. A connection is its owner's: an API client here is another person, who has none.</summary>
+    private static async Task<string> GoogleAsync(HttpClient browser) =>
+        System.Text.RegularExpressions.Regex.Match(await browser.GetStringAsync("/connections", Ct), "<section aria-labelledby=\"google\".*?</section>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
 
     private static async Task<JsonElement> OnAsync(HttpClient http) => await http.GetFromJsonAsync<JsonElement>($"/v1/calendar?first_day={Day(0)}&last_day={Day(6)}", Ct);
     private static List<string> Titles(JsonElement on) => [.. on.GetProperty("entries").EnumerateArray().Where(e => !e.TryGetProperty("part", out var p) || p.GetString() is "")
@@ -137,7 +138,6 @@ public sealed class GoogleCalendarTests(Services services)
     {
         await using var foyer = await StartAsync(services);
         var (alex, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("child-robin"));
-        using var api = await foyer.ApiAsync("parent");
         var back = await AgreeAsync(alex);
         Assert.Contains("error=", await BackAsync(alex, "/connections/google/callback?code=made-up&state=another"));
         // The cookie went with that answer; someone else's browser never had it.
@@ -150,7 +150,8 @@ public sealed class GoogleCalendarTests(Services services)
         foyer.Outside.GoogleScope = all.Split(' ')[0];
         Assert.Contains("tick both", await BackAsync(alex, await AgreeAsync(alex)));
         foyer.Outside.GoogleScope = all;
-        Assert.Equal("NOT_CONNECTED", await StateAsync(api, "google"));
+        Assert.Contains("aria-label=\"Connect Google Calendar\"", await GoogleAsync(alex));
+        Assert.DoesNotContain("alex@example.com", await GoogleAsync(alex));
 
         Assert.Contains("done=connected", await BackAsync(alex, await AgreeAsync(alex)));
         // On a shared tablet Google may offer someone else's account.
@@ -167,20 +168,17 @@ public sealed class GoogleCalendarTests(Services services)
         // Shorter than the five minutes to spare, so each use has to ask for another.
         foyer.Outside.GoogleLasts = 60;
         var alex = await ConnectAsync(foyer);
-        using var api = await foyer.ApiAsync("parent");
         Assert.True(await ReadAsync(foyer));
         Assert.Contains(foyer.Outside.GoogleTokenRequests, r => r.Contains("grant_type=refresh_token", StringComparison.Ordinal) && r.Contains("refresh_token=google-refresh-token", StringComparison.Ordinal));
-        Assert.Equal("WORKING", await StateAsync(api, "google"));
+        Assert.Contains("Working.", await GoogleAsync(alex));
 
         foyer.Outside.GoogleRefreshRefused = "invalid_grant";
         Assert.False(await ReadAsync(foyer));
-        Assert.Equal("NEEDS_AGAIN", await StateAsync(api, "google"));
+        Assert.Contains("Needs connecting again.", await GoogleAsync(alex));
         var asked = foyer.Outside.GoogleTokenRequests.Count;
         Assert.False(await ReadAsync(foyer));
         Assert.Equal(asked, foyer.Outside.GoogleTokenRequests.Count);
-        var page = await alex.GetStringAsync("/connections", Ct);
-        Assert.Contains("Needs connecting again.", page);
-        Assert.Contains("Connect Google Calendar again", page);
+        Assert.Contains("Connect Google Calendar again", await GoogleAsync(alex));
     }
 
     [Theory]
@@ -189,8 +187,7 @@ public sealed class GoogleCalendarTests(Services services)
     public async Task Told_to_slow_down_it_waits(HttpStatusCode status, string reason)
     {
         await using var foyer = await StartAsync(services);
-        await ConnectAsync(foyer);
-        using var api = await foyer.ApiAsync("parent");
+        var alex = await ConnectAsync(foyer);
         Assert.True(await ReadAsync(foyer));
         foyer.Outside.GoogleSays = (status, reason);
         Assert.False(await ReadAsync(foyer));
@@ -198,7 +195,7 @@ public sealed class GoogleCalendarTests(Services services)
         foyer.Outside.GoogleSays = null;
         Assert.False(await ReadAsync(foyer));
         Assert.Equal(asked, foyer.Outside.GoogleAsked.Count);
-        Assert.Equal("NOT_ANSWERING", await StateAsync(api, "google"));
+        Assert.Contains("Not answering.", await GoogleAsync(alex));
     }
 
     [Fact]
