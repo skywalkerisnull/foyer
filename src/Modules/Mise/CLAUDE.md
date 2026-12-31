@@ -46,7 +46,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   (`?earlier=1` shows the rest of this week). A rolling range crosses weeks, so a day's links carry its own week (`PlanModel.WeekOf`) and htmx answers go through `PlanBehindAsync`.
   A meal's `serve_time` (HH:mm, `:serveTime`, anyone may set it; a dish reports and sets its meal's) is what the start sheet eats at by default and what the Cook tab works back from ("Start by 2:01 pm · Out of the fridge").
   **Pizza nights** (ADR-0016): a dough is a recipe with `bases` and `base_mm`, and a pizza meal is its RECIPE entry with `MealEntry.pizza`. Dough and toppings go by area for the number made (`PizzaAmounts`, mirrored in
-  `cook-calc.js`), never by who's eating; how many are that night and what's left over is `PizzaRules`. The page is `/mise/plan/{week}/pizza` (`PizzaForm`), saved pizzas `/mise/pizzas`. A step's `{size}` reads as the night's. It's never a dish, a cook-once offer or a saved meal.
+  `cook-calc.js`), never by who's eating; how many are that night and what's left over is `PizzaRules`. The page is `/mise/plan/{week}/pizza` (`PizzaForm`), saved pizzas `/mise/pizzas`. A step's `{size}` and `{count}` read as the night's (a dough by itself: its bases at the servings shown, `PizzaAmounts.Bases`). It's never a dish, a cook-once offer or a saved meal.
   **Saved meals** (`SavedMealService`, `/mise/v1/saved-meals`, page `/mise/meals`) keep such a combination by name; `:planSaved` plans it whole, and it's the
   `s:` pick in the add sheet.
 - **Freezer** — `FreezerGrpcService` (`freezer.proto`): batches of pre-made meals, optionally linked to a recipe.

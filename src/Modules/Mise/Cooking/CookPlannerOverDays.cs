@@ -121,7 +121,7 @@ public static partial class CookPlanner
             foreach (var (step, start) in laid.Steps)
             {
                 step.Step.Part = p + 1;
-                step.Step.Text = Recipes.StepText.Show(step.Step.Text, input.Recipe.Ingredients, scale, input.Picks, input.Size);
+                step.Step.Text = Recipes.StepText.Show(step.Step.Text, input.Recipe.Ingredients, scale, input.Picks, input.Size, input.Bases(scale));
                 steps.Add(step);
                 starts.Add(start);
             }

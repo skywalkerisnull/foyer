@@ -46,7 +46,7 @@ internal static class RecipeMapping
             }));
             foreach (var step in e.Steps.OrderBy(s => s.Position))
             {
-                var shown = StepText.Show(step.Text, r.Ingredients, size: e.BaseMm > 0 ? Plans.PizzaSize.Text(e.BaseMm, inches) : null);
+                var shown = StepText.Show(step.Text, r.Ingredients, size: e.BaseMm > 0 ? Plans.PizzaSize.Text(e.BaseMm, inches) : null, count: e.Bases);
                 r.Method.Add(new RecipeStep { Text = step.Text, ShownText = shown, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius });
                 r.Steps.Add(shown);
             }

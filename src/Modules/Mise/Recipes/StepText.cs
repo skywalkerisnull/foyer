@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Pantry;
@@ -17,10 +18,12 @@ public static partial class StepText
     /// <param name="scale">What the amounts are multiplied by.</param>
     /// <param name="picks">What's picked from its pick groups (null: the defaults). A line that isn't used has no amount to give.</param>
     /// <param name="size">For a pizza dough, how big each pizza is: what <c>{size}</c> is read as.</param>
-    public static string Show(string text, IReadOnlyList<Ingredient> lines, double scale = 1, IngredientPicks? picks = null, string? size = null) => Replace(text, name =>
+    /// <param name="count">For a pizza dough, how many bases are being made: what <c>{count}</c> is read as; 0 for any other recipe.</param>
+    public static string Show(string text, IReadOnlyList<Ingredient> lines, double scale = 1, IngredientPicks? picks = null, string? size = null, int count = 0) => Replace(text, name =>
     {
         var said = Said(name);
-        if (size is not null && IsSize(said)) return size;
+        if (size is not null && IsSize(said) && !Called(said, lines)) return size;
+        if (count > 0 && IsCount(said) && !Called(said, lines)) return count.ToString(CultureInfo.InvariantCulture);
         if (Find(name, lines, picks).Line is not { HasQuantity: true } line || !IngredientPicking.Uses(line, lines, picks)) return said;
         return $"{AmountText.InWords(AmountText.Scaled(line, scale))} {said}";
     });
@@ -29,7 +32,7 @@ public static partial class StepText
     public static string Plain(string text) => Replace(text, Said);
 
     /// <summary>What to tell someone saving it, or null when every name is one of the recipe's ingredients.</summary>
-    /// <param name="sized">Whether the recipe says how big its bases are, so <c>{size}</c> may be written.</param>
+    /// <param name="sized">Whether the recipe says what bases it makes, so <c>{size}</c> and <c>{count}</c> may be written.</param>
     public static string? Problem(string text, IReadOnlyList<Ingredient> lines, bool sized = false)
     {
         if (!Bracketed(text)) return null;
@@ -38,8 +41,9 @@ public static partial class StepText
             var name = m.Groups["name"].Value.Trim();
             if (IngredientMatch.Words(name).Length == 0) return "write an ingredient's name between the { and }, like {flour}.";
             var (line, could) = Find(name, lines, null);
-            if (line is not null || (sized && IsSize(name))) continue;
+            if (line is not null || (sized && (IsSize(name) || IsCount(name)))) continue;
             if (IsSize(name) && could.Count == 0) return "“{size}” is how big a pizza is: say what bases the recipe makes, under Advanced, to write it.";
+            if (IsCount(name) && could.Count == 0) return "“{count}” is how many pizzas are made: say what bases the recipe makes, under Advanced, to write it.";
             if (could.Count == 0) return $"“{{{name}}}” isn't one of the ingredients. Write it as the ingredients do, or take off the {{ and }}.";
             var names = could.Select(l => NameOf(l, lines)).OfType<string>().Distinct().Take(3).ToList();
             return names.Count < 2
@@ -119,6 +123,12 @@ public static partial class StepText
 
     /// <summary>What a dough's step writes for how big the pizza is that night: "Stretch each ball to {size}."</summary>
     private static bool IsSize(string name) => name.Trim().Equals("size", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>And for how many are made: "Divide into {count} equal pieces."</summary>
+    private static bool IsCount(string name) => name.Trim().Equals("count", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether an ingredient has just this name, and so keeps it.</summary>
+    private static bool Called(string name, IReadOnlyList<Ingredient> lines) => IngredientMatch.Words(name) is var words && lines.Any(l => IngredientMatch.Words(l.Name).SequenceEqual(words));
 
     private static bool Within(string[] words, string[] all) =>
         Enumerable.Range(0, Math.Max(0, all.Length - words.Length + 1)).Any(at => all.AsSpan(at, words.Length).SequenceEqual(words));

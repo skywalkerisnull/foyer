@@ -388,13 +388,16 @@ public class CookCalculatorTests(E2eFixture fixture)
 
         var doughs = new[]
         {
-            Dough(4, 300, Step("Mix the {bread flour} and {yeast}.", StepTimingKind.Fixed, 20), Wait("Into the fridge.", 3 * day, 2 * day, 3 * day, "Make the dough"), Step("Roll each to {size}.", StepTimingKind.Fixed, 20),
+            Dough(4, 300, Step("Mix the {bread flour} and {yeast}.", StepTimingKind.Fixed, 20), Wait("Into the fridge.", 3 * day, 2 * day, 3 * day, "Make the dough"), Step("Divide into {count}, roll each to {size}.", StepTimingKind.Fixed, 20),
                 Step("Add the toppings."), Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250)),
-            Dough(3, 250, Step("Knead.", StepTimingKind.Fixed, 10), Heat(Step("Bake the bases.", StepTimingKind.Fixed, 5), Appliance.Oven, 220), Heat(Step("Top each and bake again.", StepTimingKind.Fixed, 8), Appliance.Oven, 250), Step("Serve.")),
+            Dough(3, 250, Step("Knead, and divide into {count} equal pieces.", StepTimingKind.Fixed, 10), Heat(Step("Bake the bases.", StepTimingKind.Fixed, 5), Appliance.Oven, 220), Heat(Step("Top each and bake again.", StepTimingKind.Fixed, 8), Appliance.Oven, 250), Step("Serve.")),
             Dough(2, 330, Step("Stretch it out on a tray.", StepTimingKind.Fixed, 5), Step("Cook until golden."), Step("Rest.")),
             Dough(0, 0, Step("Mix."), Step("Finish.")),
-            Dough(6, 230, Step("Mix.", StepTimingKind.Fixed, 5), Wait("Leave it.", day, 0, 0, "Dough")),
+            Dough(6, 230, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 5), Wait("Leave it.", day, 0, 0, "Dough")),
         };
+        // An ingredient of just that name keeps it.
+        doughs[2].Method.Insert(0, Step("Add {count}, then roll to {size}."));
+        doughs[2].Ingredients.Add(Line(2, "cup", "count"));
         Ingredient[] toppings = [Line(80, "g", "tomato passata"), Line(1.0 / 3, "cup", "cherry tomatoes"), Line(1, "tbsp", 20, "ml", "olive oil"), Line(null, "", "basil")];
         var kinds = new[]
         {
@@ -446,6 +449,14 @@ public class CookCalculatorTests(E2eFixture fixture)
             Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
             Assert.Equal(mine.Ingredients.Select((_, n) => CookText.ScaleOf(mine, n).ToString("R", System.Globalization.CultureInfo.InvariantCulture)), Texts(answered[i], "scales"));
         }
+
+        // A dough by itself: its own size, and as many bases as the servings come to.
+        var alone = (from dough in doughs from servings in new[] { 0, 1, 3, 4, 7, 10 }
+            select new CookPlanInput(dough, null, servings, 0, Doneness.Unspecified, Now.AddMinutes(5 * day), null, Now) { Inches = inches, Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }).ToList();
+        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("asked => JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text)))",
+            new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString())).RootElement;
+        for (var i = 0; i < alone.Count; i++)
+            Assert.Equal(CookPlanner.Plan(alone[i]).Steps.Select(s => s.Text), said[i].EnumerateArray().Select(t => t.GetString()));
 
         await page.Context.CloseAsync();
     }

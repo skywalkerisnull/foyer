@@ -139,9 +139,11 @@
     }
     return null;
   }
-  function stepText(step, lines, scale, picks, size) {
+  function called(name, lines) { return lines.some(function (l) { return whole(words(name), words(l.name)); }); }
+  function stepText(step, lines, scale, picks, size, count) {
     return named(step, function (name) {
-      if (size && said(name).toLowerCase() === 'size') return size;
+      var dough = { size: size, count: count > 0 && String(count) }, asked = said(name).toLowerCase();
+      if ((asked === 'size' || asked === 'count') && dough[asked] && !called(asked, lines)) return dough[asked];
       var line = find(name, lines, picks);
       return line && hasQuantity(line) && usesLine(line, lines, picks) ? inWords(scaled(line, scale)) + ' ' + said(name) : said(name);
     });
@@ -356,6 +358,8 @@
   function sizeBoth(mm, inches) { return sizeText(mm, inches) + ' (' + sizeText(mm, !inches) + ')'; }
   // For a dough, how big each pizza is, as the home says it.
   function sizeOf(input) { var mm = input.pizza ? input.pizza.sizeMm : input.recipe.baseMm; return mm > 0 ? sizeText(mm, ways.inches) : null; }
+  function basesAt(bases, scale) { return !(bases > 0) ? 0 : Math.max(1, Math.floor(bases * (scale > 0 ? scale : 1) + 0.5)); }
+  function basesOf(input, scale) { return input.pizza ? pizzasMade(input.pizza.pizzas) : basesAt(input.recipe.bases, scale); }
   function topOf(method) {
     var first = 0, bake = -1, i;
     method.forEach(function (s, n) { if (waitOf(s.timing)) first = n + 1; });
@@ -560,7 +564,7 @@
     m.parts.forEach(function (part, p) {
       var laid = layOut(input, grams, m.parts, p, m.roastPart, times.parts[p].end);
       meat = meat || laid.roast;
-      laid.steps.forEach(function (s, i) { s.step.part = p + 1; s.step.text = stepText(s.step.text, input.recipe.ingredients, scale, input.picks, sizeOf(input)); steps.push(s); starts.push(laid.starts[i]); });
+      laid.steps.forEach(function (s, i) { s.step.part = p + 1; s.step.text = stepText(s.step.text, input.recipe.ingredients, scale, input.picks, sizeOf(input), basesOf(input, scale)); steps.push(s); starts.push(laid.starts[i]); });
       if (part.wait) {
         starts[starts.length - 1] = times.parts[p].doneAt || times.parts[p].end;
         steps[steps.length - 1].step.waitEndTime = iso(times.parts[p + 1].start);
@@ -626,7 +630,7 @@
     var meat = profile ? roast(profile, grams, input.doneness, serve) : null;
     // What's saved for offline has a step as it's written beside its words (/offline/recipes).
     var written = recipe.method.map(function (s) { return s.written || s.text; });
-    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, stepText(written[i], recipe.ingredients, scale, input.picks, sizeOf(input)), profile, meat, grams); });
+    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, stepText(written[i], recipe.ingredients, scale, input.picks, sizeOf(input), basesOf(input, scale)), profile, meat, grams); });
 
     var cursor = serve, starts = [], i;
     for (i = steps.length - 1; i >= 0; i--) {

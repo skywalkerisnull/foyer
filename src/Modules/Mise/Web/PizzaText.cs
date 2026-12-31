@@ -15,8 +15,8 @@ public static class PizzaText
     public static string? Bases(Recipe recipe, double factor, bool inches)
     {
         if (recipe.Bases <= 0) return null;
-        var many = recipe.Bases * (factor > 0 ? factor : 1);
-        return $"Makes {Recipes.QuantityFormatter.Format(many)} pizza {(many > 1.02 ? "bases" : "base")} of {PizzaSize.Both(recipe.BaseMm, inches)}";
+        var many = PizzaAmounts.Bases(recipe.Bases, factor);
+        return $"Makes {many} pizza {(many > 1 ? "bases" : "base")} of {PizzaSize.Both(recipe.BaseMm, inches)}";
     }
 
     /// <summary>"Margherita × 2, Ham".</summary>

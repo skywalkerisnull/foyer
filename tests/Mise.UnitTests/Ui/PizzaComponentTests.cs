@@ -149,4 +149,17 @@ public class PizzaComponentTests
         Assert.Equal("Makes 6 pizza bases of 23 cm (9\")", PizzaText.Bases(dough, 2, inches: false));
         Assert.Null(PizzaText.Bases(plain, 1, inches: false));
     }
+
+    [Theory]
+    [InlineData(1, 3)]
+    [InlineData(2, 6)]
+    [InlineData(0.5, 2)]
+    [InlineData(0.1, 1)]
+    public async Task A_doughs_page_says_one_number_of_bases_in_its_line_and_its_steps(double factor, int many)
+    {
+        var dough = new Recipe { Title = "Dough", Servings = 4, Bases = 3, BaseMm = 230, Method = { new RecipeStep { Text = "Divide into {count} equal pieces." } } };
+        var page = Text((await UiRenderer.RenderAsync<Mise.Server.Web.Components.Partials.ScaledRecipe>(new Dictionary<string, object?> { ["Recipe"] = dough, ["Factor"] = factor })));
+        Assert.Contains($"Makes {many} pizza base", page, StringComparison.Ordinal);
+        Assert.Contains($"Divide into {many} equal pieces.", page, StringComparison.Ordinal);
+    }
 }

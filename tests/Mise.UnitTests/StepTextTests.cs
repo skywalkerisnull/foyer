@@ -35,6 +35,20 @@ public class StepTextTests
     public void Saving_says_what_a_name_cannot_be(string written, string? problem) => Assert.Equal(problem, StepText.Problem(written, Bread));
 
     [Fact]
+    public void A_dough_says_how_big_and_how_many_and_an_ingredient_of_that_name_keeps_it()
+    {
+        Assert.Equal("Divide into 6, each 30 cm", StepText.Show("Divide into { Count }, each {size}", Bread, 1, size: "30 cm", count: 6));
+        Assert.Equal("Divide into count", StepText.Show("Divide into {count}", Bread));
+        Assert.Null(StepText.Problem("Divide into {count}", Bread, sized: true));
+        Assert.Equal("“{count}” is how many pizzas are made: say what bases the recipe makes, under Advanced, to write it.", StepText.Problem("Divide into {count}", Bread));
+
+        var odd = IngredientParser.ParseLines(["2 cups count", "3 cups size", "4 large count eggs"]);
+        Assert.Equal("Add 2 cups count and 3 cups size", StepText.Show("Add {count} and {size}", odd, 1, size: "30 cm", count: 6));
+        Assert.Equal("Divide into 6", StepText.Show("Divide into {count}", [.. odd.Skip(2)], 1, size: "30 cm", count: 6)); // only part of a name
+        Assert.Null(StepText.Problem("Add {count}", odd));
+    }
+
+    [Fact]
     public void Two_lines_exactly_alike_need_a_note()
     {
         var lines = IngredientParser.ParseLines(["100 g butter", "50 g butter"]);

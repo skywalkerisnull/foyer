@@ -113,7 +113,7 @@ else
                         <TextField Id="bases" Label="Pizza bases it makes" Hint="For a pizza dough. Then a pizza night can be planned with it." Error="@ErrorFor("bases")">
                             <InputNumber id="bases" class="input" @bind-Value="Form!.Bases" min="0" max="50" inputmode="numeric" aria-describedby="@DescribedBy("bases", "bases", hint: true)" />
                         </TextField>
-                        <TextField Id="base-size" Label="@($"Each across, in {(Settings.Inches() ? "inches" : "cm")}")" Hint="@("Then a step may say {size}, which reads as that night's.")">
+                        <TextField Id="base-size" Label="@($"Each across, in {(Settings.Inches() ? "inches" : "cm")}")" Hint="@("Then a step may say {size} and {count}: how big and how many that night's are.")">
                             <input type="hidden" name="Form.BaseMm" value="@Form!.BaseMm" />
                             <InputText id="base-size" class="input" @bind-Value="Form!.BaseSize" maxlength="20" inputmode="decimal" autocomplete="off" aria-describedby="base-size-hint" />
                         </TextField>

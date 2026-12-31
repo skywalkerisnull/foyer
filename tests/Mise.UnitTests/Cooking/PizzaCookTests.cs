@@ -85,6 +85,23 @@ public class PizzaCookTests
     }
 
     [Fact]
+    public void How_many_are_made_is_the_nights_pizzas_and_for_the_dough_alone_its_bases_at_the_servings()
+    {
+        var dough = Dough(Step("Divide into {count} equal pieces."), Step("Bake."));
+        Assert.Equal("Divide into 6 equal pieces.", Plan(dough).Steps[0].Text);
+        Assert.Equal("Divide into 6 equal pieces.", Plan(dough, 200).Steps[0].Text); // however small, not by the dough's amounts
+        var days = Dough(Step("Divide into {count} equal pieces.", 5), Wait(), Step("Shape all {count}."), Step("Bake."));
+        Assert.Equal(["Divide into 6 equal pieces.", "Shape all 6."], Plan(days).Steps.Where(s => s.Text.Contains('6')).Select(s => s.Text));
+        string[] Alone(Recipe recipe, int servings) => [.. CookPlanner.Plan(new CookPlanInput(recipe, null, servings, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-6)) { Days = new OverDays { Zone = Brisbane, EarlyAt = new(18, 0), EatAt = new(18, 30) } }).Steps.Select(s => s.Text)];
+        Assert.Equal("Divide into 4 equal pieces.", Alone(dough, 0)[0]);
+        Assert.Equal("Divide into 8 equal pieces.", Alone(dough, 8)[0]);
+        Assert.Equal("Divide into 8 equal pieces.", Alone(days, 8)[0]);
+        dough.Bases = 2;
+        Assert.Equal("Divide into 2 equal pieces.", Alone(dough, 3)[0]); // one and a half is no number of pizzas
+        Assert.Equal("Divide into 1 equal pieces.", Alone(dough, 1)[0]);
+    }
+
+    [Fact]
     public void Cooked_with_a_dish_its_toppings_stay_where_they_are()
     {
         var main = PizzaCook.Of(new CookPlanInput(Dough(Step("Shape.", 5), Step("Bake.", 10, 250)), null, 0, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-1)), 300, Kinds);

@@ -43,13 +43,13 @@ public class PizzaApiTests(MiseFixture fixture)
     private static int Int(JsonNode? node, string name) => node?[name]?.GetValue<int>() ?? 0;
     private static List<JsonNode> List(JsonNode? node, string name) => [.. (node?[name]?.AsArray() ?? []).Select(n => n!)];
 
-    /// <summary>4 bases of 30 cm from 600 g of flour, made in 90 minutes, left 3 days, then shaped to {size}, topped and baked.</summary>
+    /// <summary>4 bases of 30 cm from 600 g of flour, made in 90 minutes, left 3 days, then divided into {count} and shaped to {size}, topped and baked.</summary>
     private async Task<string> DoughAsync(HttpClient who, string name = "Dough", bool waits = true, int bases = 4)
     {
         static object Fixed(string text, int minutes) => new { text, timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes } };
         object[] make = [Fixed($"Mix the {{flour{tag}}} with water and knead it.", 90)];
         object[] wait = waits ? [new { text = "Leave it in the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } }] : [];
-        object[] bake = [Fixed("Stretch each ball to {size}.", 30), Fixed("Top and bake them.", 10)];
+        object[] bake = [Fixed("Divide into {count} and stretch each to {size}.", 30), Fixed("Top and bake them.", 10)];
         return Str(await MadeAsync(who, "/mise/v1/recipes", new
         {
             title = $"{name} {tag}", servings = 4, bases, baseMm = bases == 0 ? 0 : 300, ingredients = new[] { new { name = $"flour{tag}", quantity = 600.0, unit = "g" } }, method = make.Concat(wait).Concat(bases == 0 ? [] : bake).ToArray(),
@@ -108,7 +108,10 @@ public class PizzaApiTests(MiseFixture fixture)
         Assert.Equal(900, List(plan, "ingredients").Single(i => Str(i, "name") == $"flour{tag}")["quantity"]!.GetValue<double>(), 4);
         Assert.Equal([("Margherita", 4), ("Ham", 2)], List(plan, "pizzas").Select(p => (Str(p, "name"), Int(p, "count"))));
         Assert.Contains(List(plan, "steps"), s => Str(s, "pizzaStep") == "PIZZA_STEP_GET_READY");
-        Assert.Contains(List(plan, "steps"), s => Str(s, "text").StartsWith("Stretch each ball to 30 cm", StringComparison.Ordinal));
+        Assert.Contains(List(plan, "steps"), s => Str(s, "text").StartsWith("Divide into 6 and stretch each to 30 cm", StringComparison.Ordinal));
+        // The dough by itself is read at its own four.
+        var recipe = JsonNode.Parse(await parent.GetStringAsync($"/mise/v1/recipes/{dough}", Ct))!;
+        Assert.Contains(List(recipe, "method"), s => Str(s, "shownText") == "Divide into 4 and stretch each to 30 cm.");
     }
 
     [Fact]

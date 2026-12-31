@@ -97,7 +97,7 @@ else
                 }
             </section>
 
-            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Size="@(recipe.BaseMm > 0 ? PizzaSize.Text(recipe.BaseMm, Settings.Inches()) : null)" />
+            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Size="@(recipe.BaseMm > 0 ? PizzaSize.Text(recipe.BaseMm, Settings.Inches()) : null)" Bases="recipe.Bases" />
         </div>
 
         @* Phone (m-recipe): the sticky action bar above the tabs. *@

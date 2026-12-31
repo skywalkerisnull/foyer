@@ -53,7 +53,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
     {
         var title = $"{(waits ? "Slow" : "Quick")} dough {tag}";
         var wait = new { text = "Put the balls in the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } };
-        object[] method = [Fixed("Mix the flour with water, knead it and divide into balls.", 30), .. waits ? [wait] : Array.Empty<object>(), Fixed("Stretch each ball to {size}.", 20), Fixed("Top and bake each one.", 15)];
+        object[] method = [Fixed("Mix the flour with water, knead it and divide into {count} balls.", 30), .. waits ? [wait] : Array.Empty<object>(), Fixed("Stretch each ball to {size}.", 20), Fixed("Top and bake each one.", 15)];
         var id = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title, servings = 4, bases = 4, baseMm = 300, ingredients = new object[] { new { name = $"flour {tag}", quantity = 600.0, unit = "g" }, new { name = $"yeast {tag}", quantity = 4.0, unit = "g" } }, method,
@@ -265,6 +265,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).Last.ClickAsync();
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/", StringComparison.Ordinal));
         var cook = new Uri(page.Url).GetLeftPart(UriPartial.Path);
+        await Expect(page.Locator(".step__text:visible").First).ToContainTextAsync("divide into 3 balls");
         var (topped, ready) = (false, false);
 
         await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 1 of 4");
@@ -307,7 +308,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.GotoAsync(Url("/recipes/new"));
         var title = $"Flat dough {tag}";
         await page.FillAsync("#title", title);
-        await StepsUi.FillAsync(page, "Stretch each ball to {size}.");
+        await StepsUi.FillAsync(page, "Divide into {count} and stretch each to {size}.");
         await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.FillAsync("#bases", "2");
         await page.FillAsync("#base-size", "25");
@@ -322,7 +323,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         // What it makes goes with the servings shown, as its amounts do: all of it at the 4 it's written for.
         await page.GotoAsync(Url($"/recipes/{recipes[^1]}?servings=4"));
         await Expect(page.Locator("main")).ToContainTextAsync("Makes 2 pizza bases of 25 cm (10\")");
-        await Expect(page.Locator(".method")).ToContainTextAsync("Stretch each ball to 25 cm.");
+        await Expect(page.Locator(".method")).ToContainTextAsync("Divide into 2 and stretch each to 25 cm.");
         await ShotsAsync(page, "recipe");
 
         await page.GotoAsync(Url("/more"));

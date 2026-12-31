@@ -16,6 +16,9 @@ public static class PizzaAmounts
     public static double DoughScale(int made, int sizeMm, int bases, int baseMm) =>
         made <= 0 || sizeMm <= 0 || bases <= 0 || baseMm <= 0 ? 1 : (double)((long)made * sizeMm * sizeMm) / ((long)bases * baseMm * baseMm);
 
+    /// <summary>How many bases a dough makes at <paramref name="scale"/> times what's written: always whole, and at least one. 0 for a recipe that isn't a dough.</summary>
+    public static int Bases(int bases, double scale) => bases <= 0 ? 0 : (int)Math.Max(1, Math.Floor((bases * (scale > 0 ? scale : 1)) + 0.5));
+
     /// <summary>What the toppings of one pizza, written for <paramref name="writtenMm"/>, are multiplied by on one of <paramref name="sizeMm"/>.</summary>
     public static double ToppingScale(int sizeMm, int writtenMm) => sizeMm <= 0 || writtenMm <= 0 ? 1 : (double)((long)sizeMm * sizeMm) / ((long)writtenMm * writtenMm);
 

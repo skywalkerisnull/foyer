@@ -110,7 +110,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("True when it can only be made in whole batches (ice cream), false when any number of servings works. Leave out to go by makes.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with. Leave out to have it worked out from the steps.")] Equipment? madeWith = null,
         [Description("For a roast: its guide, from list_roast_guides.")] string? roastGuideId = null,
-        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size}.")] int pizzaBases = 0,
+        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size} and {count}, read as how big and how many that night's pizzas are (Divide into {count} equal pieces).")] int pizzaBases = 0,
         [Description("How big each of those bases is across, in centimetres.")] double pizzaBaseCm = 0,
         CancellationToken ct = default)
     {
@@ -155,7 +155,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("True when it can only be made in whole batches, false when any number of servings works.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with; Unspecified works it out from the steps.")] Equipment? madeWith = null,
         [Description("From list_roast_guides; empty takes it off.")] string? roastGuideId = null,
-        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size}. 0 with a pizzaBaseCm of 0 takes it off.")] int? pizzaBases = null,
+        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size} and {count}, read as how big and how many that night's pizzas are (Divide into {count} equal pieces). 0 with a pizzaBaseCm of 0 takes it off.")] int? pizzaBases = null,
         [Description("How big each of those bases is across, in centimetres.")] double? pizzaBaseCm = null,
         string? sourceUrl = null,
         CancellationToken ct = default)

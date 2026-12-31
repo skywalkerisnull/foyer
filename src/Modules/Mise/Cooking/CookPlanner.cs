@@ -24,6 +24,9 @@ public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Ser
     public bool Inches { get; init; }
     /// <summary>For a pizza dough, how big each pizza is, as the home says it; null for any other recipe.</summary>
     public string? Size => (Pizza?.SizeMm ?? Recipe.BaseMm) is > 0 and var mm ? Plans.PizzaSize.Text(mm, Inches) : null;
+
+    /// <summary>For a dough, how many bases are made: the night's pizzas, or by itself what it makes at <paramref name="scale"/>. 0 for any other recipe.</summary>
+    public int Bases(double scale) => Pizza?.Made ?? Plans.PizzaAmounts.Bases(Recipe.Bases, scale);
     /// <summary>For a pizza meal, its pizzas (<see cref="PizzaCook.Of"/> puts them here, and their step in <see cref="Recipe"/>); null for the recipe by itself.</summary>
     public PizzaCook? Pizza { get; init; }
 }
@@ -301,7 +304,7 @@ public static partial class CookPlanner
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve, input.Heats);
 
-        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks, input.Size), profile, roast, grams)).ToList();
+        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks, input.Size, input.Bases(scale)), profile, roast, grams)).ToList();
 
         // Walk back from the serve time, last step first.
         var cursor = serve;

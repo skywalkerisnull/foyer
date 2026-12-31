@@ -23,7 +23,7 @@ note or were made up as dishes, and nobody could say how big. And more are often
   days, fridge window and freezing, counted in pizzas and, if wanted, by kind. No more can be planned than are left. Making fewer afterwards is allowed: the meal then says how many short it is, and nothing goes below nothing.
 - **D6: toppings are ingredients,** read by the same parser, so products, the pantry, allergies and one line for the same thing all work. The dough's are wanted by the day it's made, the toppings by the night. Each kind remembers the size its toppings
   were written for, so changing the home's usual size changes no plan.
-- **D7: cooking adds one step, "Get the toppings ready",** before the last bake, with every pizza's toppings to tick, and the step that tops them shows what goes on each. A step may write `{size}`. A cook under way
+- **D7: cooking adds one step, "Get the toppings ready",** before the last bake, with every pizza's toppings to tick, and the step that tops them shows what goes on each. A step may write `{size}` and `{count}`, how big and how many are made ("Divide into {count} equal pieces"): the night's, or for the dough by itself its own at the servings shown, always whole. An ingredient with just that name keeps it. A cook under way
   follows a change to the pizzas and forgets its topping ticks.
 - **D8: pizzas kept by name** are copied onto a meal, so changing or removing one never touches a plan. Mise's own are added only by choice.
 - **D9: settings** (the home's): `mise.pizza_size` (300 mm), `mise.pizza_count` (4), `mise.pizza_sizes_in` (cm). Sizes are kept in millimetres.

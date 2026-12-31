@@ -228,7 +228,8 @@ message RecipeStep {
   // needs: "Whisk in the {flour}." The name is the ingredient's or some of its words together,
   // with its note after a comma when two are called the same ("{butter, melted}"). One that
   // is no ingredient of the recipe, or could be several, is refused (method). To show a step
-  // to someone use shown_text.
+  // to someone use shown_text. A pizza dough's step (Recipe.bases) may also write {size} and
+  // {count}: how big the pizzas are and how many are made, "Divide into {count} equal pieces."
   string text = 1;
   // How long the step takes, if it has a timer. Absent means no timer.
   StepTiming timing = 2;
