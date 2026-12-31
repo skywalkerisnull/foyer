@@ -2,7 +2,7 @@ using Potager.Rules;
 
 namespace Potager.UnitTests;
 
-/// <summary>How long a wicking box lasts. The worked example is the plan's (its own notes, 10.2); the weather is invented.</summary>
+/// <summary>How long a wicking box lasts. The example is worked by hand; the weather is invented.</summary>
 public sealed class ReservoirTests
 {
     private static readonly DateOnly Day0 = new(2026, 11, 30);

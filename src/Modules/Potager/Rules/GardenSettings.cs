@@ -9,7 +9,7 @@ public static class GardenSettings
     public static readonly Setting<int> SowSoon = Setting.Number("potager.sow_soon", Section + nameof(SowSoon), "How far ahead to look for what to sow",
         "What can be sown within this is shown as coming up, and its seeds are on the list to buy.", 42, 7, 90) with { Measure = "days", Group = Group, Needs = PotagerPolicies.Plan };
 
-    /// <summary>The sources in its own notes say three or four.</summary>
+    /// <summary>Gardeners rest a bed three years or four.</summary>
     public static readonly Setting<int> RotationRest = Setting.Number("potager.rotation_rest", Section + nameof(RotationRest), "How long a bed rests from a plant family",
         "Before the same family of plants is suggested there again.", 3, 3, 4) with { Measure = "years", Group = Group, Needs = PotagerPolicies.Plan };
 
@@ -86,7 +86,7 @@ public static class GardenSettings
     public static readonly Setting<int> WindAhead = Setting.Number("potager.wind_ahead", Section + nameof(WindAhead), "How far ahead to look for wind",
         "Long enough to tie things up in daylight.", 24, 6, 72) with { Measure = "hours", Group = Supports, Needs = PotagerPolicies.Plan };
 
-    /// <summary>Never more than the sources in docs/potager/spraying.md say.</summary>
+    /// <summary>Never more than the figures in docs/potager/spraying.md.</summary>
     public static readonly Setting<int> SprayWind = Setting.Number("potager.spray_wind", Section + nameof(SprayWind), "The most wind to spray in",
         "By the forecast. Departments of agriculture say no more than 15.", SprayRules.WindMost, 8, SprayRules.WindMost) with { Measure = "km/h", Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 

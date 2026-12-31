@@ -66,8 +66,8 @@ dotnet ef migrations add <Name> --project src/Foyer.Host --output-dir Data/Migra
 - A link that changes something in another part (Potager's "put it in Mise's pantry", `Links/MisePantry.cs`) uses `AddOtherPartClient`: the other part's REST API, as the person, with a time limit, after this part's own
   change is saved. A part in its own container needs `Self:FrontUrl` (`http://foyer:8080/`) for it, and won't start without.
 - Feeding (`src/Modules/Feeding.Module`) is the baby: read its `CLAUDE.md` before changing it.
-- Potager (`src/Modules/Potager`) is the garden. Jobs are worked out when they're read (`Rules/JobRules`) and only ticks are stored. `Rules/Rotation` only ever says something and never refuses. Its starting plants went in with the first migration, and their sources are in
-  `its own notes`: never add a figure without one. `Api/GardenConditions` is the one place that says whether to start something now, for the guide, packets and jobs.
+- Potager (`src/Modules/Potager`) is the garden. Jobs are worked out when they're read (`Rules/JobRules`) and only ticks are stored. `Rules/Rotation` only ever says something and never refuses. Its starting plants went in with the first migrations: figures and
+  facts only, each row naming its source, never a source's words, and never read from a site that asks programs not to. `Api/GardenConditions` is the one place that says whether to start something now, for the guide, packets and jobs.
   The garden is one or more areas (`areas`, each with its own map); with one, nothing names it, and lists that go across them say `area_name` only when there's more than one (`AreaNames`, `Web/AreaPages`).
   Its map (`docs/adr/0016`) is SVG drawn by `Web/Parts/GardenMap.razor` in centimetres; what stays one size on the screen is scaled by `--u`. `/potager/garden` never moves anything; `/potager/garden/edit` does, and `assets/map.js` only fills in and sends that
   page's forms. A change to a bed's place goes through `Api/MapPlaces`, which holds the rows in one order and remembers it for Undo.

@@ -8,8 +8,8 @@ import "potager/garden/v1/packets.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
-// What the family grows or might, and when each can go in. It starts with a short list for south-east Queensland, whose
-// sources are in its own notes; every value is the family's to change. Changing them needs "potager.plan".
+// What the family grows or might, and when each can go in. It starts with a short list, each figure
+// naming its source; every value is the family's to change. Changing them needs "potager.plan".
 service PlantService {
   // Lists every plant by name.
   rpc ListPlants(ListPlantsRequest) returns (ListPlantsResponse) {

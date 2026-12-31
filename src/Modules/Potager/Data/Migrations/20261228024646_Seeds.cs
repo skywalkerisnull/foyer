@@ -154,7 +154,7 @@ public partial class _20261228024646_Seeds : Migration
             principalColumn: "id",
             onDelete: ReferentialAction.SetNull);
 
-        // How long the starting plants' seed keeps, but not of one that's been renamed, perhaps to something else. from here on they're the family's.
+        // How long the starting plants' seed keeps, but not of one that's been renamed, perhaps to something else. From here on they're the family's.
         migrationBuilder.Sql("""
             UPDATE potager.plants p SET seed_keeps_years = k.years FROM (VALUES
                 ('018f0000-0000-7000-8000-000000000002'::uuid, 'beans', 3),
