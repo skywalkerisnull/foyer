@@ -149,7 +149,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     }
 
     /// <summary>One at a time for what Mise is told of a plant, until the transaction ends.</summary>
-    internal static Task AloneAsync(PotagerDbContext db, Guid plant, CancellationToken ct) => db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"potager.pantry " + plant}, 0))", ct);
+    internal static Task AloneAsync(PotagerDbContext db, Guid plant, CancellationToken ct) => db.TakeTurnAsync($"potager.pantry {plant}", ct);
 
     /// <summary>The notes in Mise's pantry that are this part's: the last one Mise confirmed, or one it may have taken without our hearing.</summary>
     internal static async Task<HashSet<string>> OursAsync(PotagerDbContext db, Guid plant, CancellationToken ct) =>

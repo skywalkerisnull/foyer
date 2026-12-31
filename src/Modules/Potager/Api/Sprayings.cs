@@ -95,16 +95,15 @@ public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings 
     /// </summary>
     public async Task CoverAsync(PlantingEntity planting, CancellationToken ct)
     {
+        var sprays = new HashSet<Guid>();
         foreach (var stay in Stays(planting, await db.PlantingMoves.AsNoTracking().Where(m => m.PlantingId == planting.Id).ToListAsync(ct)))
         {
             var (from, to) = (GardenClock.At(stay.From, TimeOnly.MinValue, clock.Zone), stay.To == DateOnly.MaxValue ? DateTimeOffset.MaxValue : GardenClock.At(stay.To.AddDays(1), TimeOnly.MinValue, clock.Zone));
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO potager.spray_plantings (spray_id, planting_id)
-                SELECT s.id, {planting.Id} FROM potager.sprays s JOIN potager.spray_beds b ON b.spray_id = s.id
-                WHERE b.bed_id = {stay.Bed} AND s.sprayed_at >= {from} AND s.sprayed_at < {to}
-                ON CONFLICT DO NOTHING
-                """, ct);
+            // Held, so none is removed before this is saved.
+            sprays.UnionWith(await db.Sprays.Where(s => s.Beds.Any(b => b.BedId == stay.Bed) && s.SprayedAt >= from && s.SprayedAt < to).OrderBy(s => s.Id).ForKeyShare().Select(s => s.Id).ToListAsync(ct));
         }
+
+        await db.InsertAllMissingAsync(sprays.Select(s => new SprayPlantingEntity { SprayId = s, PlantingId = planting.Id }), ct);
     }
 
     /// <summary>Whether it was in one of these beds that day, wherever it is now.</summary>

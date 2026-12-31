@@ -156,7 +156,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var ct = context.CancellationToken;
         var who = await gardeners.WhoAsync(context.User(), ct);
         await using var held = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM potager.plantings WHERE id = {planting.Id} FOR UPDATE", ct);
+        await db.Plantings.Where(p => p.Id == planting.Id).ForUpdate().Select(p => p.Id).ToListAsync(ct);
         if (await db.SeedPackets.AnyAsync(p => p.SavedFrom == planting.Id && p.PackedOn == on, ct)) return;
         db.SeedPackets.Add(SeedGrpcService.Kept(planting.Plant, planting, on, who, clock.Now));
         await db.SaveChangesAsync(ct);
@@ -190,7 +190,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var packet = planting.Packet;
         if (add && said.PacketId.Length > 0)
         {
-            packet = Guid.TryParse(said.PacketId, out var packetId) ? await db.SeedPackets.FromSql($"SELECT * FROM potager.seed_packets WHERE id = {packetId} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
+            packet = Guid.TryParse(said.PacketId, out var packetId) ? await db.SeedPackets.Where(p => p.Id == packetId).ForUpdate().FirstOrDefaultAsync(ct) : null;
             // Gone from the box since: what went in still did.
             problems.Check(packet is not null || said.PlantId.Length > 0, "packet_id", Gone);
         }
@@ -202,7 +202,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         BedEntity? bed = null;
         if (said.BedId.Length > 0)
         {
-            bed = Guid.TryParse(said.BedId, out var bedId) ? await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR SHARE").FirstOrDefaultAsync(ct) : null;
+            bed = Guid.TryParse(said.BedId, out var bedId) ? await db.Beds.Where(b => b.Id == bedId).ForShare().FirstOrDefaultAsync(ct) : null;
             problems.Check(bed is not null, "bed_id", Gone);
         }
 
@@ -210,7 +210,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var support = planting.Support;
         if (said.HasSupportId)
         {
-            support = said.SupportId.Length == 0 ? null : Guid.TryParse(said.SupportId, out var supportId) ? await db.Supports.FromSql($"SELECT * FROM potager.supports WHERE id = {supportId} FOR SHARE").Include(s => s.Bed).FirstOrDefaultAsync(ct) : null;
+            support = said.SupportId.Length == 0 ? null : Guid.TryParse(said.SupportId, out var supportId) ? await db.Supports.Where(s => s.Id == supportId).ForShare().Include(s => s.Bed).FirstOrDefaultAsync(ct) : null;
             problems.Check(support is not null || said.SupportId.Length == 0, "support_id", Gone);
         }
 

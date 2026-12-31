@@ -107,7 +107,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var id = Rpc.Id(request.Id, "Bed");
         // Its row is held first: whatever is being planted in it has either finished, and is seen here, or waits and finds it gone.
         await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(context.CancellationToken) ?? throw Rpc.NotFound("Bed");
+        var bed = await db.Beds.Where(b => b.Id == id).ForUpdate().AsNoTracking().FirstOrDefaultAsync(context.CancellationToken) ?? throw Rpc.NotFound("Bed");
         if (await db.Plantings.AnyAsync(p => p.BedId == id && p.FinishedOn == null, context.CancellationToken)) Problems.Throw("id", "Something is still growing there. Finish it first.");
         await db.Beds.Where(b => b.Id == id).ExecuteDeleteAsync(context.CancellationToken);
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);

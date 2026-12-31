@@ -78,7 +78,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
     internal async Task<FillEntity> FillAsync(Guid bedId, Found found, DateTimeOffset? at, Guid id, Guid? who, CancellationToken ct, DateOnly? day = null, bool onlyLooked = false)
     {
         await using var held = await db.Database.BeginTransactionAsync(ct);
-        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
+        var bed = await db.Beds.Where(b => b.Id == bedId).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
         // Its answer was lost, or it was pressed twice.
         if (await db.Fills.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is { } before)
         {
@@ -140,7 +140,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
     {
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var bedId = await db.Fills.Where(f => f.Id == id).Select(f => (Guid?)f.BedId).FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Fill");
-        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
+        var bed = await db.Beds.Where(b => b.Id == bedId).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
         var latest = await db.Fills.AsNoTracking().Where(f => f.BedId == bedId).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).Take(1).ToListAsync(ct);
         var fill = await db.Fills.FirstOrDefaultAsync(f => f.Id == id, ct) ?? throw Rpc.NotFound("Fill");
         if (!May(fill, who, anyones)) return false;

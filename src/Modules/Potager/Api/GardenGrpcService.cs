@@ -146,7 +146,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     private async Task<AreaEntity> HeldAreaAsync(string said, CancellationToken ct) =>
-        Rpc.Id(said, "Area") is var id && await db.Areas.FromSql($"SELECT * FROM potager.areas WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) is { } area ? area : throw Rpc.NotFound("Area");
+        Rpc.Id(said, "Area") is var id && await db.Areas.Where(a => a.Id == id).ForUpdate().FirstOrDefaultAsync(ct) is { } area ? area : throw Rpc.NotFound("Area");
 
     private void Say(AreaEntity area, Area said)
     {
@@ -194,7 +194,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var areas = await MapPlaces.AreasAsync(db, ct);
         // Then its bed, and only then this: whoever removes a bed takes them in that order too. Pressed twice, the second waits for the first and finds it done.
         var mine = db.MapMoves.AsNoTracking().Where(m => m.Id == id && m.MovedBy == who);
-        if (await mine.Select(m => (Guid?)m.BedId).FirstOrDefaultAsync(ct) is not { } its || await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {its} FOR UPDATE").FirstOrDefaultAsync(ct) is not { } bed
+        if (await mine.Select(m => (Guid?)m.BedId).FirstOrDefaultAsync(ct) is not { } its || await db.Beds.Where(b => b.Id == its).ForUpdate().FirstOrDefaultAsync(ct) is not { } bed
             || await mine.FirstOrDefaultAsync(ct) is not { } move) return new();
         await db.MapMoves.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
         var why = bed.UpdatedAt != move.MadeRevision || MapPlaces.IsKept(move) ? "It's been changed since, so that can't be undone."

@@ -69,21 +69,6 @@ public sealed partial class RawSqlTests
         "Modules/Mise/Plans/WeekStartGrpcService.cs",
         "Modules/Mise/Products/ProductLinkGrpcService.cs",
 
-        "Modules/Potager/Api/BedGrpcService.cs",
-        "Modules/Potager/Api/Boxes.cs",
-        "Modules/Potager/Api/GardenGrpcService.cs",
-        "Modules/Potager/Api/HarvestGrpcService.cs",
-        "Modules/Potager/Api/JobGrpcService.cs",
-        "Modules/Potager/Api/MapPlaces.cs",
-        "Modules/Potager/Api/PlantGrpcService.cs",
-        "Modules/Potager/Api/PlantingGrpcService.cs",
-        "Modules/Potager/Api/SprayGrpcService.Diary.cs",
-        "Modules/Potager/Api/Sprayings.cs",
-        "Modules/Potager/Api/SupportGrpcService.cs",
-        "Modules/Potager/Notifications/FillNotices.cs",
-        "Modules/Potager/Notifications/FrostNotices.cs",
-        "Modules/Potager/Notifications/SowNotices.cs",
-
         "Modules/Prospera/Accounts/AccountGrpcService.cs",
         "Modules/Prospera/Assistant/AssistantAgreements.cs",
         "Modules/Prospera/Auth/RuleQuestion.cs",
@@ -119,13 +104,6 @@ public sealed partial class RawSqlTests
         "Modules/Prospera/Transactions/TransactionGrpcService.Learnt.cs",
         "Modules/Prospera/Transactions/TransferCandidates.cs",
         "Modules/Prospera/Web/Forms/SentForms.cs",
-
-        "Modules/Tablinum/Data/TablinumDbContext.cs",
-        "Modules/Tablinum/Things/PaperGrpcService.cs",
-        "Modules/Tablinum/Things/ThingGrpcService.cs",
-        "Modules/Tablinum/Upkeep/ConsumableGrpcService.cs",
-        "Modules/Tablinum/Upkeep/TradeGrpcService.cs",
-        "Modules/Tablinum/Upkeep/UpkeepGrpcService.cs",
     ];
 
     [Fact]

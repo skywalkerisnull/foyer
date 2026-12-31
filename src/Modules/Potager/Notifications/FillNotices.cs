@@ -73,10 +73,13 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
             if (!await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, "boxes", new DateTimeOffset(today, TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) continue;
             sent++;
             said.AddRange(wanting);
+            // Held until it's kept: one removed meanwhile has nothing to keep.
+            await using var held = await db.Database.BeginTransactionAsync(ct);
+            Guid[] began = [.. wanting.Select(b => b.Began!.Id)];
+            var there = await db.Fills.Where(f => began.Contains(f.Id)).OrderBy(f => f.Id).ForKeyShare().Select(f => f.Id).ToListAsync(ct);
             // One that's empty needn't be said to be low as well, if a little rain falls on it.
-            foreach (var b in wanting)
-                foreach (var empty in b.Level!.Empty ? (bool[])[false, true] : [false])
-                    await db.Database.ExecuteSqlAsync($"INSERT INTO potager.fill_notices (fill_id, subject, empty) SELECT id, {to.Subject}, {empty} FROM potager.fills WHERE id = {b.Began!.Id} ON CONFLICT DO NOTHING", ct);
+            await db.InsertAllMissingAsync(wanting.Where(b => there.Contains(b.Began!.Id)).SelectMany(b => (b.Level!.Empty ? (bool[])[false, true] : [false]).Select(empty => new FillNoticeEntity { FillId = b.Began!.Id, Subject = to.Subject, Empty = empty })), ct);
+            await held.CommitAsync(ct);
         }
 
         // Filled, looked at or removed while it was being said: whoever did that had nothing to withdraw yet.

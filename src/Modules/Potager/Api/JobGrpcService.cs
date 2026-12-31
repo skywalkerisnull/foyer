@@ -68,7 +68,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
             return new();
         }
 
-        await db.Database.ExecuteSqlAsync($"INSERT INTO potager.job_ticks (kind, about, done_on, done_by) VALUES ({(short)key.Sort}, {key.About}, {on}, {who}) ON CONFLICT DO NOTHING", context.CancellationToken);
+        await db.InsertMissingAsync(new JobTickEntity { Kind = (short)key.Sort, About = key.About, DoneOn = on, DoneBy = who }, context.CancellationToken);
         if (key.Sort == JobSort.Harvest) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(key.About.ToString()), ct: CancellationToken.None);
         return new();
     }

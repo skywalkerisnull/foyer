@@ -34,12 +34,13 @@ public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenCl
             if (news.Count == 0) continue;
             if (!await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, About, new DateTimeOffset(today, TimeOnly.MinValue, TimeSpan.Zero), Say(news, today), ct)) continue;
             sent++;
-            foreach (var j in news)
-            {
-                // First heard of in its last weeks, it needn't be said to be open as well.
-                foreach (var last in j.Pressing ? (bool[])[false, true] : [false])
-                    await db.Database.ExecuteSqlAsync($"INSERT INTO potager.sow_notices (plant_id, subject, from_on, last_weeks) SELECT id, {to.Subject}, {j.From}, {last} FROM potager.plants WHERE id = {j.Key.About} ON CONFLICT DO NOTHING", ct);
-            }
+            // Held until it's kept: one removed meanwhile has nothing to keep.
+            await using var held = await db.Database.BeginTransactionAsync(ct);
+            Guid[] about = [.. news.Select(j => j.Key.About)];
+            var there = await db.Plants.Where(p => about.Contains(p.Id)).OrderBy(p => p.Id).ForKeyShare().Select(p => p.Id).ToListAsync(ct);
+            // First heard of in its last weeks, it needn't be said to be open as well.
+            await db.InsertAllMissingAsync(news.Where(j => there.Contains(j.Key.About)).SelectMany(j => (j.Pressing ? (bool[])[false, true] : [false]).Select(last => new SowNoticeEntity { PlantId = j.Key.About, Subject = to.Subject, FromOn = j.From, LastWeeks = last })), ct);
+            await held.CommitAsync(ct);
         }
 
         return sent;

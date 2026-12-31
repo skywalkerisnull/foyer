@@ -39,7 +39,7 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock, INot
     {
         var id = Checks.Known(request.Thing?.Id, "Thing");
         await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        var thing = await db.Things.FromSql($"SELECT * FROM tablinum.things WHERE id = {id} FOR NO KEY UPDATE").FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Thing");
+        var thing = await db.Things.Where(t => t.Id == id).ForNoKeyUpdate().FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Thing");
         Checks.Unchanged(request.Thing!.Revision, thing.Revision);
         Apply(thing, request.Thing);
         thing.Revision++;

@@ -208,6 +208,21 @@ public partial class TogetherTests(Services services)
     }
 
     [Fact]
+    public async Task A_spray_removed_as_something_is_found_to_have_had_it_holds_nothing_back()
+    {
+        await using var foyer = await StartAsync();
+        using var api = await foyer.ApiAsync("parent");
+        var (bed, beans) = (await api.BedAsync(), await api.PlantAsync("Beans"));
+        var planting = await api.PlantingAsync("Beans", bed, 2, 30);
+        var product = (string)(await api.AddAsync("/potager/v1/spray-products", new { name = "Copper", withholdingDays = 30 }))["id"]!;
+        await api.AddAsync("/potager/v1/sprays", new { spray = new { productId = product, bedIds = new[] { bed }, sprayedAt = DateTimeOffset.UtcNow.AddDays(-5).ToString("O", System.Globalization.CultureInfo.InvariantCulture) } });
+
+        // It went in before the spray after all.
+        Assert.Equal(HttpStatusCode.OK, await MeanwhileAsync(foyer, db => db.Sprays.ExecuteDeleteAsync(Ct), () => api.PutAsJsonAsync("/potager/v1/plantings/" + planting, new { plantId = beans, bedId = bed, startedOn = Garden.Day(-10) }, Ct)));
+        Assert.Equal("", (string?)(await OnlyAsync(api))["noPicking"] ?? "");
+    }
+
+    [Fact]
     public async Task Changing_what_someone_else_just_removed_is_not_found()
     {
         await using var foyer = await StartAsync();

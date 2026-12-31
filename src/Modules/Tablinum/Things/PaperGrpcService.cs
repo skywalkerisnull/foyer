@@ -1,10 +1,10 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Net.Http.Headers;
-using Npgsql;
 using Tablinum.Contracts.Things.V1;
 using Tablinum.Data;
 using Tablinum.Infrastructure;
@@ -62,8 +62,9 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
         };
         db.Papers.Add(paper);
         await db.SaveChangesAsync(ct);
-        // As it came, without a copy: they're big.
-        await db.Database.ExecuteSqlAsync($"INSERT INTO tablinum.paper_files (paper_id, content) VALUES ({paper.Id}, {new NpgsqlParameter<ReadOnlyMemory<byte>> { TypedValue = request.Content.Memory }})", ct);
+        // As it came, without a copy: they're big. What's read from JSON or gRPC is an array of its own, and it isn't tracked.
+        var content = MemoryMarshal.TryGetArray(request.Content.Memory, out var its) && its.Array is { } whole && whole.Length == its.Count ? whole : request.Content.ToByteArray();
+        await db.BulkInsertAsync([new PaperFileEntity { PaperId = paper.Id, Content = content }], ct);
         await transaction.CommitAsync(ct);
         return new AddPaperResponse { Paper = ToContract(paper, thing.Name, clock) };
     }
