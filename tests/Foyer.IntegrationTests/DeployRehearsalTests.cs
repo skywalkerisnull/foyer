@@ -235,7 +235,7 @@ public sealed class DeployRehearsalTests(Services services)
     }
 
     /// <summary>Settings, permissions and kinds of notification, which one version may have more of. Never anything a person has recorded: one of those gone is what this is for.</summary>
-    private static bool Grows(string path) => path is TheirSettings or "/v1/people/me/access" or "/v1/notification-preferences";
+    private static bool Grows(string path) => path is TheirSettings or TheirAccess or "/v1/notification-preferences";
 
     /// <param name="back">Whether what's seen now is by the version before.</param>
     private static void SeesTheSame(string path, string saw, string sees, bool back)
@@ -248,10 +248,30 @@ public sealed class DeployRehearsalTests(Services services)
             (saw, sees) = (LessWords(saw), LessWords(sees));
         }
 
+        // So may its words for what can be allowed. What it is, and whether it's allowed, stay.
+        if (path == TheirAccess) (saw, sees) = (LessSaid(saw), LessSaid(sees));
+
         Assert.Equal(path + " " + InBoth(saw, sees, Grows(path)), path + " " + InBoth(sees, saw, Grows(path)));
     }
 
-    private const string TheirSettings = "/v1/people/me/settings";
+    private const string TheirSettings = "/v1/people/me/settings", TheirAccess = "/v1/people/me/access";
+
+    private static string LessSaid(string access)
+    {
+        static void Less(JsonNode? of)
+        {
+            if (of is JsonObject o)
+            {
+                foreach (var words in (string[])["title", "description"]) o.Remove(words);
+                foreach (var (_, value) in o) Less(value);
+            }
+            else if (of is JsonArray all) foreach (var one in all) Less(one);
+        }
+
+        var all = JsonNode.Parse(access)!;
+        Less(all);
+        return all.ToJsonString();
+    }
 
     private static Dictionary<string, HashSet<string>> Offered(string settings) =>
         JsonNode.Parse(settings)!["settings"]!.AsArray().ToDictionary(s => (string)s!["id"]!, s => (s!["choices"]?.AsArray() ?? []).Select(c => (string?)c!["value"] ?? "").ToHashSet(StringComparer.Ordinal));
@@ -278,6 +298,21 @@ public sealed class DeployRehearsalTests(Services services)
             var (saw, sees) = back ? (after, Before) : (Before, after);
             if (same) SeesTheSame(TheirSettings, saw, sees, back);
             else Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => SeesTheSame(TheirSettings, saw, sees, back));
+        }
+    }
+
+    [Theory]
+    [InlineData("\"Asks Lumen\"", "\"Asks Foyer's Lumen\"", true), InlineData("\"Lumen\"", "\"Asking Lumen\"", true)]
+    [InlineData("\"allowed\":true", "\"allowed\":false", false)]
+    public void Of_a_permission_the_words_may_change_and_never_whether_its_allowed(string was, string now, bool same)
+    {
+        const string Before = """{"parts":[{"id":"feeding","permissions":[{"id":"feeding.lumen","title":"Lumen","description":"Asks Lumen","allowed":true}]}]}""";
+        Assert.Contains(was, Before, StringComparison.Ordinal);
+        var after = Before.Replace(was, now, StringComparison.Ordinal);
+        foreach (var back in new[] { false, true })
+        {
+            if (same) SeesTheSame(TheirAccess, Before, after, back);
+            else Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => SeesTheSame(TheirAccess, Before, after, back));
         }
     }
 
@@ -387,11 +422,22 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             using var first = JsonDocument.Parse(rows[0]);
-            var had = string.Join(',', first.RootElement.EnumerateObject().Select(c => $"'{c.Name}'"));
+            var had = string.Join(',', first.RootElement.EnumerateObject().Where(c => (table, c.Name) != WorkedOut).Select(c => $"'{c.Name}'"));
             var now = await ListAsync(data, $"SELECT (SELECT jsonb_object_agg(c.key, c.value) FROM jsonb_each(to_jsonb(t)) c WHERE c.key IN ({had}))::text FROM {table} t");
-            foreach (var row in now) rows.Remove(row);
-            Assert.True(rows.Count == 0, $"{table} lost or changed: {string.Join(" ", rows.Take(3))}");
+            var still = table == WorkedOut.Table ? [.. rows.Select(r => LessColumn(r, WorkedOut.Column))] : rows;
+            foreach (var row in now) still.Remove(table == WorkedOut.Table ? LessColumn(row, WorkedOut.Column) : row);
+            Assert.True(still.Count == 0, $"{table} lost or changed: {string.Join(" ", still.Take(3))}");
         }
+    }
+
+    /// <summary>What Mise reads out of a recipe's own steps, by itself, when it starts and nobody has yet: the version before leaves it empty.</summary>
+    private static readonly (string Table, string Column) WorkedOut = ("mise.recipes", "equipment_found");
+
+    private static string LessColumn(string row, string column)
+    {
+        var all = JsonNode.Parse(row)!.AsObject();
+        all.Remove(column);
+        return all.ToJsonString();
     }
 
     /// <summary>Prospera's count of its saves, which its own triggers move with every write: a migration that adds a category moves it too.</summary>
