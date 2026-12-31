@@ -92,6 +92,8 @@ public class FoyersLumenTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers, null, [.. model.ForFoyer, "--Home:TimeZone=Australia/Sydney"]);
         using var api = await app.ApiAsync();
         await AgreeAsync(api);
+        var offered = (await api.GetFromJsonAsync<JsonElement>("/v1/lumen?part=feeding", Ct)).GetProperty("parts").EnumerateArray().Single(p => p.GetProperty("id").GetString() == "feeding").GetProperty("starters").EnumerateArray().Select(s => s.GetProperty("text").GetString());
+        Assert.Superset(new HashSet<string?> { "Log a milestone or first:", "Add a meal or food:" }, offered.ToHashSet());
         model.Uses("log_event", new { title = "First laff", category = "Milestone" }).Says("Shall I?");
         var draft = Assert.Single(Drafts(await AskAsync(api, "Log the first laugh")));
         Assert.Contains(draft.GetProperty("fields").EnumerateArray(), f => f.GetProperty("id").GetString() == "title");

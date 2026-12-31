@@ -58,7 +58,7 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
         try
         {
             var asks = await TheirsAsync(facts, arguments, ct);
-            if (Of(facts.Part) is { } part && await part.RefuseAsync(Http.RequestServices, facts.Name, Elements(arguments), asks, ct) is { } refused) return (null, "Not suggested. " + refused, true);
+            if (Of(facts.Part) is { } part && await part.RefuseAsync(Http.RequestServices, await parts.WithRightsAsync(Http.User, ct), facts.Name, Elements(arguments), asks, ct) is { } refused) return (null, "Not suggested. " + refused, true);
             var says = words.For(tool.ProtocolTool, arguments, asks, out var wrong, facts);
             return (says, wrong, true);
         }

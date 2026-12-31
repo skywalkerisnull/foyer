@@ -93,6 +93,9 @@ internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoic
 {
     public bool On => settings.Get(LumenSettings.On);
 
+    /// <summary>Them, with what they may do in every part. Foyer's gate only adds that to a request for a part's own address, which a question to Lumen isn't.</summary>
+    public async Task<ClaimsPrincipal> WithRightsAsync(ClaimsPrincipal user, CancellationToken ct) => new([.. user.Identities, new Allowed(await parts.PermissionsAsync(user, ct))]);
+
     /// <param name="sentTo">Who receives this conversation. Null for the parts there are whoever that is.</param>
     public async Task<IReadOnlyList<ModuleInfo>> ForAsync(ClaimsPrincipal user, string? sentTo, CancellationToken ct) =>
         [.. (await TheirsAsync(user, ct)).Where(p => sentTo is null || choices.Agreed(modules.ChatOf(p.Id)!, sentTo))];

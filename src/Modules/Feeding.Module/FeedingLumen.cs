@@ -43,12 +43,11 @@ public sealed partial class FeedingModule : ILumen
     /// Nothing with a reaction to it, or anything it's part of or named for, is ever suggested, to any child it would be for. A person may still choose to, in the part itself. Drafts wait for a yes, and
     /// this is asked again then: a reaction may have been recorded since.
     /// </summary>
-    async Task<string?> ILumen.RefuseAsync(IServiceProvider services, string tool, IReadOnlyDictionary<string, JsonElement> arguments, string? asks, CancellationToken ct)
+    async Task<string?> ILumen.RefuseAsync(IServiceProvider services, ClaimsPrincipal user, string tool, IReadOnlyDictionary<string, JsonElement> arguments, string? asks, CancellationToken ct)
     {
-        var rights = services.GetRequiredService<Rights>();
-        if (tool == "log_event") return rights.Log ? null : "They may not log things here.";
+        if (tool == "log_event") return user.May(FeedingPolicies.Log) ? null : "They may not log things here.";
         if (!FeedingGuide.LumenDrafts.ContainsKey(tool)) return null;
-        if (!rights.Food) return "They may not change foods or the plan here.";
+        if (!user.May(FeedingPolicies.Food)) return "They may not change foods or the plan here.";
         // What it asks first is only ever about a reaction.
         if (asks is not null) return Reacted;
         if (arguments.TryGetValue("alsoFor", out var others) && others.ValueKind == JsonValueKind.Array && others.GetArrayLength() > 0) return "Plan for one child at a time.";

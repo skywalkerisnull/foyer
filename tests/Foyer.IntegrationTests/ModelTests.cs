@@ -368,7 +368,7 @@ public class ModelTests(Services services)
         var began = System.Diagnostics.Stopwatch.StartNew();
         var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         Assert.InRange(began.Elapsed.TotalSeconds, 0, 4);
-        Assert.Contains("The gateway isn't answering just now", page);
+        Assert.Contains("The AI service isn't answering just now", page);
         Assert.Contains("Far away", page);
     }
 

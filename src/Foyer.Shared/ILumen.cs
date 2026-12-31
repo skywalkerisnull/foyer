@@ -32,8 +32,9 @@ public interface ILumen
     /// Why Lumen may not suggest this change, for the model to go by, or null. Asked as it's drafted and again as it's pressed, as the person asking. A part whose rule is that something is never
     /// suggested says so here: a yes to a draft isn't the same as somebody choosing it themselves.
     /// </summary>
+    /// <param name="user">Who is asking, with what they may do. Lumen isn't in any one part, so a part's own service for that may know of nothing.</param>
     /// <param name="asks">What the tool would ask first, if anything (<see cref="AsksFirstAttribute"/>).</param>
-    Task<string?> RefuseAsync(IServiceProvider services, string tool, IReadOnlyDictionary<string, System.Text.Json.JsonElement> arguments, string? asks, CancellationToken ct) => Task.FromResult<string?>(null);
+    Task<string?> RefuseAsync(IServiceProvider services, System.Security.Claims.ClaimsPrincipal user, string tool, IReadOnlyDictionary<string, System.Text.Json.JsonElement> arguments, string? asks, CancellationToken ct) => Task.FromResult<string?>(null);
 
     /// <summary>A line under the box, wherever a question is asked from this part.</summary>
     string? Note => null;

@@ -176,16 +176,16 @@ public sealed class FeedingApp : IAsyncDisposable
     /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>
     private sealed class Cookies() : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        private readonly Dictionary<string, string> jar = [];
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> jar = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (jar.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
+            if (!jar.IsEmpty) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
             var response = await base.SendAsync(request, ct);
             foreach (var set in response.Headers.TryGetValues("Set-Cookie", out var all) ? all : [])
             {
                 var pair = set.Split(';')[0].Split('=', 2);
-                if (pair[1].Length == 0) jar.Remove(pair[0]); else jar[pair[0]] = pair[1];
+                if (pair[1].Length == 0) jar.TryRemove(pair[0], out _); else jar[pair[0]] = pair[1];
             }
 
             return response;

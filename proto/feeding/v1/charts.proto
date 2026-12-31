@@ -220,6 +220,7 @@ message ListRoomTemperaturesResponse {
 
 message GetForecastRequest {
   string time_zone = 1;
+  int32 baby_id = 2;
 }
 
 message GetForecastResponse {

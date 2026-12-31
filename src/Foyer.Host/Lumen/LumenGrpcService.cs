@@ -24,6 +24,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var day = await TodayAsync(context);
         var use = await db.LumenUse.AsNoTracking().FirstOrDefaultAsync(u => u.PersonId == me && u.Day == day, ct);
         var user = context.GetHttpContext().User;
+        var able = await parts.WithRightsAsync(user, ct);
         var from = request.ConversationId.Length > 0 ? (await TheirsAsync(request.ConversationId, me, ct)).Part : await BegunInAsync(user, request.Part, ct);
         var sentTo = choices.ForTalk(from).Model?.SentTo;
         var here = await parts.HereAsync(user, request.ConversationId.Length > 0 ? from ?? "" : request.Part, ct);
@@ -31,7 +32,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         {
             Here = here is not var (its, state, to) ? null : new() { Id = its.Id, Name = its.Name, State = state, SentTo = to, Note = Of(its.Id)?.Note is { } note ? HouseSettings.WithEmergency(note, settings) : "" },
             LeftOut = { sentTo is null ? [] : (await parts.LeftOutAsync(user, sentTo, ct)).Select(p => new LumenLeftOut { Id = p.Part.Id, Name = p.Part.Name, SentTo = { p.Only } }) },
-            Parts = { (sentTo is null ? [] : await parts.ForAsync(user, sentTo, ct)).Select(p => ToContract(p, user)) },
+            Parts = { (sentTo is null ? [] : await parts.ForAsync(user, sentTo, ct)).Select(p => ToContract(p, able)) },
             SentTo = sentTo ?? "", AnswersToday = use?.Answers ?? 0, AnswersADay = ADay, TokensSent = use?.TokensSent ?? 0, TokensWritten = use?.TokensWritten ?? 0,
         };
     }
