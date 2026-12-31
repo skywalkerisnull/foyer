@@ -51,7 +51,7 @@ public sealed partial class SprayGrpcService
         problems.Check(product is { PutAway: false }, "product_id", said.ProductId.Length == 0 ? "Choose what you sprayed." : Gone);
         var (bedIds, plantingIds) = (Ids(said.BedIds, "bed_ids"), Ids(said.PlantingIds, "planting_ids"));
         problems.Check(bedIds.Length + plantingIds.Length > 0, "bed_ids", "Choose what was sprayed.");
-        var beds = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = ANY({bedIds}) ORDER BY id FOR UPDATE").AsNoTracking().ToListAsync(ct);
+        var beds = await db.Beds.Where(b => bedIds.Contains(b.Id)).OrderBy(b => b.Id).ForUpdate().AsNoTracking().ToListAsync(ct);
         problems.Check(beds.Count == bedIds.Length || request.PassOverRemoved, "bed_ids", "One of those has been removed. Choose again.");
         var on = clock.DayOf(at);
         var plantings = await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Moves).AsSingleQuery()
@@ -130,7 +130,7 @@ public sealed partial class SprayGrpcService
         Guid? product = request.ProductId.Length == 0 ? null : Rpc.Id(request.ProductId, "Product");
         if (product is not null && !await db.SprayProducts.AnyAsync(p => p.Id == product && !p.PutAway, ct)) throw Rpc.NotFound("Product");
         var until = Revisions.At(clock.Now.AddDays(settings.Get(GardenSettings.SprayWaits)));
-        await db.Database.ExecuteSqlAsync($"INSERT INTO potager.spray_waits (id, product_id, subject, until) VALUES ({Guid.CreateVersion7()}, {product}, {who}, {until}) ON CONFLICT (subject, product_id) DO UPDATE SET until = EXCLUDED.until", ct);
+        await db.UpsertAsync(new SprayWaitEntity { Id = Guid.CreateVersion7(), ProductId = product, Subject = who, Until = until }, ct, on: w => new { w.Subject, w.ProductId }, change: w => w.Until);
         return new() { Wait = (await WaitsAsync(context.User(), ct)).First(w => w.ProductId == (product?.ToString() ?? "")) };
     }
 
@@ -151,7 +151,7 @@ public sealed partial class SprayGrpcService
 
     private static string Subject(ClaimsPrincipal user) => user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
 
-    private async Task<SprayProductEntity?> HeldAsync(Guid id, CancellationToken ct) => await db.SprayProducts.FromSql($"SELECT * FROM potager.spray_products WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct);
+    private async Task<SprayProductEntity?> HeldAsync(Guid id, CancellationToken ct) => await db.SprayProducts.Where(p => p.Id == id).ForUpdate().FirstOrDefaultAsync(ct);
 
     /// <summary>
     /// Sprays whose days nobody knew take them once they're said. One that had others keeps them, but while either would still hold something back it's asked whether they were wrong before too, and the longer is gone by until that's

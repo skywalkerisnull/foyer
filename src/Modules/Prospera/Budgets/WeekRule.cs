@@ -11,7 +11,7 @@ namespace Prospera.Server.Budgets;
 /// </summary>
 public sealed class WeekRule(ProsperaDbContext db)
 {
-    private const long Lock = 0x50726F73_5765656B; // "ProsWeek"
+    private const string Turn = "prospera.week";
 
     private DayOfWeek? supposed;
 
@@ -34,7 +34,7 @@ public sealed class WeekRule(ProsperaDbContext db)
     /// <summary>For whatever writes the first day of a week: first in its transaction, so the day can't change until that's done.</summary>
     public async Task<DayOfWeek> HoldAsync(CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared({Lock})", ct);
+        await db.ShareTurnAsync(Turn, ct);
         return (await ReadAsync(ct)).Starts;
     }
 
@@ -43,7 +43,7 @@ public sealed class WeekRule(ProsperaDbContext db)
     /// <param name="ct">Stops it.</param>
     public async Task<DayOfWeek> HoldAsync(uint number, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared({Lock})", ct);
+        await db.ShareTurnAsync(Turn, ct);
         var now = await ReadAsync(ct);
         return now.Number == number ? now.Starts : throw RpcErrors.Precondition($"Weeks start on {now.Starts} now, which has changed since you opened this. Check the week, then save again.");
     }
@@ -51,7 +51,7 @@ public sealed class WeekRule(ProsperaDbContext db)
     /// <summary>For changing it: waits until nobody is writing a week, and keeps others from it.</summary>
     internal async Task<InForce> TakeAsync(CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({Lock})", ct);
+        await db.TakeTurnAsync(Turn, ct);
         return await ReadAsync(ct);
     }
 }

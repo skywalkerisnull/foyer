@@ -7,11 +7,8 @@ namespace Foyer.Host.Home;
 /// <summary>Links a sign-in to its person as it arrives: the oldest unlinked person with the same first name who may ever sign in, else a new one.</summary>
 public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, TimeProvider clock)
 {
-    // One at a time, so two first sign-ins can't take the same person or the same new name.
-    private const long ClaimLock = 0x466f7965_50656f70; // "FoyePeop"
-
-    /// <summary>Until the transaction ends. Asked for before reading who there is.</summary>
-    internal static Task OneAtATimeAsync(HomeDbContext db, CancellationToken ct) => db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ClaimLock})", ct);
+    /// <summary>Until the transaction ends, so two first sign-ins can't take the same person or the same new name. Asked for before reading who there is.</summary>
+    internal static Task OneAtATimeAsync(HomeDbContext db, CancellationToken ct) => db.TakeTurnAsync("home.people", ct);
 
     public async Task<PersonEntity> EnsureAsync(SignIn signIn, CancellationToken ct)
     {
@@ -45,7 +42,7 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             person.SignedInAsAdult = signIn.IsAdult;
             await db.SaveChangesAsync(ct);
             // Let in as an adult, they aren't as a child, nor the other way: someone says so again.
-            if (changed) await db.Database.ExecuteSqlAsync($"DELETE FROM home.person_access WHERE person_id = {person.Id} AND allowed AND position('.' in what) = 0", ct);
+            if (changed) await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
         }
 
         await records.WriteAsync(person, signIn, ct);
@@ -75,7 +72,7 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
                     // So nothing is told them from now on (Notifier.MayOpen). Coming back, someone lets them in again, as when an adult comes back a child.
                     await db.People.Where(p => p.Subject == gone).ExecuteUpdateAsync(p => p.SetProperty(x => x.SignedInAsAdult, (bool?)null), CancellationToken.None);
                     await db.Notices.Where(n => db.People.Any(p => p.Id == n.PersonId && p.Subject == gone)).ExecuteDeleteAsync(CancellationToken.None);
-                    await db.Database.ExecuteSqlAsync($"DELETE FROM home.person_access WHERE person_id IN (SELECT id FROM home.people WHERE subject = {gone}) AND allowed AND position('.' in what) = 0", CancellationToken.None);
+                    await db.PersonAccess.Where(a => db.People.Any(p => p.Id == a.PersonId && p.Subject == gone) && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(CancellationToken.None);
                     if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
                     {
                         await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(Connections.ConnectionStore.Microsoft365, them);

@@ -47,13 +47,13 @@ internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardB
         var heard = keys.Where(k => k.About is not null && modules.Known.Any(m => m.Id == k.Part && m.HearsBack)).ToList();
         if (heard.Count == 0) return false;
         var now = clock.GetUtcNow();
-        var (ids, parts, items) = (heard.Select(_ => Guid.CreateVersion7()).ToArray(), heard.Select(k => k.Part).ToArray(), heard.Select(k => k.Item).ToArray());
-        var (abouts, occasions) = (heard.Select(k => k.About!).ToArray(), heard.Select(k => k.Occasion ?? "").ToArray());
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO home.heard_back (id, person_id, part, what, kind, about, occasion, at, tries, next_at)
-            SELECT k.id, {person}, k.part, {(short)what}, (SELECT n.kind FROM home.notices n WHERE n.person_id = {person} AND n.part = k.part AND n.item = k.item LIMIT 1), k.about, k.occasion, {now}, 0, {now}
-            FROM unnest({ids}, {parts}, {items}, {abouts}, {occasions}) AS k(id, part, item, about, occasion)
-            """, ct);
+        var items = heard.Select(k => k.Item).ToList();
+        // What kind it was told them as, if it's on their list.
+        var kinds = (await db.Notices.Where(n => n.PersonId == person && items.Contains(n.Item)).Select(n => new { n.Part, n.Item, n.Kind }).ToListAsync(ct)).ToLookup(n => (n.Part, n.Item), n => n.Kind);
+        await db.BulkInsertAsync(heard.Select(k => new HeardBackEntity
+        {
+            Id = Guid.CreateVersion7(), PersonId = person, Part = k.Part, What = (short)what, Kind = kinds[(k.Part, k.Item)].FirstOrDefault(), About = k.About!, Occasion = k.Occasion ?? "", At = now, NextAt = now,
+        }), ct);
         return true;
     }
 
@@ -108,11 +108,8 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings set
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The first about each thing for each person: what came later waits for it, even while another container has it.
-        var news = await db.HeardBack.FromSql($"""
-            SELECT h.* FROM home.heard_back h WHERE h.part = {part} AND h.next_at <= {now}
-                AND NOT EXISTS (SELECT 1 FROM home.heard_back e WHERE e.person_id = h.person_id AND e.part = h.part AND e.about = h.about AND e.turn < h.turn)
-            ORDER BY h.turn LIMIT 1 FOR UPDATE OF h SKIP LOCKED
-            """).FirstOrDefaultAsync(ct);
+        var news = await db.HeardBack.Where(h => h.Part == part && h.NextAt <= now && !db.HeardBack.Any(e => e.PersonId == h.PersonId && e.Part == h.Part && e.About == h.About && e.Turn < h.Turn))
+            .OrderBy(h => h.Turn).ForUpdateSkippingHeld().FirstOrDefaultAsync(ct);
         if (news is null) return false;
         if (now - news.At < settings.Get(ServerSettings.HeardBack))
         {

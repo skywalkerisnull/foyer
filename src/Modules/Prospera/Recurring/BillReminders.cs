@@ -110,14 +110,13 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         var ids = string.Join('\n', tell.Select(t => FormattableString.Invariant($"{t.Bill.What:N} {t.Bill.Due:yyyy-MM-dd} {t.Telling} {Again(t)}")));
         var notice = tell.Count == 1 ? $"bill:{tell[0].Bill.What:N}" : Several + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ids)))[..32];
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        foreach (var (bill, telling) in tell)
+        await db.InsertAllMissingAsync(tell.Select(t => new BillReminderEntity { PersonId = person, What = t.Bill.What, Due = t.Bill.Due, Telling = t.Telling, Notice = notice, Again = Again(t) }), ct);
+        // One that was there and taken back is told once more, unless another round has just seen to it.
+        foreach (var (bill, telling) in tell.Where(t => Again(t) > 0))
         {
             var again = Again((bill, telling));
-            await db.Database.ExecuteSqlAsync(
-                $"""
-                INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, again) VALUES ({person}, {bill.What}, {bill.Due}, {telling.ToString()}, {notice}, false, {again})
-                ON CONFLICT (person_id, what, due, telling) DO UPDATE SET notice = EXCLUDED.notice, over = false, at = NULL, again = EXCLUDED.again WHERE bill_reminders.over AND bill_reminders.again < EXCLUDED.again
-                """, ct);
+            await db.BillReminders.Where(r => r.PersonId == person && r.What == bill.What && r.Due == bill.Due && r.Telling == telling && r.Over && r.Again < again)
+                .ExecuteUpdateAsync(set => set.SetProperty(r => r.Notice, notice).SetProperty(r => r.Over, false).SetProperty(r => r.At, (DateTimeOffset?)null).SetProperty(r => r.Again, again), ct);
         }
 
         await transaction.CommitAsync(ct);

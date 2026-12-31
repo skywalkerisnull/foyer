@@ -10,12 +10,12 @@ namespace Potager.Api;
 internal static class MapPlaces
 {
     /// <summary>The areas as they are until this is saved: none is made smaller or removed meanwhile.</summary>
-    public static async Task<IReadOnlyList<AreaEntity>> AreasAsync(PotagerDbContext db, CancellationToken ct) => await db.Areas.FromSql($"SELECT * FROM potager.areas ORDER BY id FOR SHARE").AsNoTracking().ToListAsync(ct);
+    public static async Task<IReadOnlyList<AreaEntity>> AreasAsync(PotagerDbContext db, CancellationToken ct) => await db.Areas.OrderBy(a => a.Id).ForShare().AsNoTracking().ToListAsync(ct);
 
     /// <summary>A bed to change, held until it's saved, and still as it was when it was read.</summary>
     public static async Task<BedEntity> HeldAsync(PotagerDbContext db, Guid id, string revision, string changed, CancellationToken ct)
     {
-        var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
+        var bed = await db.Beds.Where(b => b.Id == id).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
         if (revision.Length > 0 && revision != Revisions.Of(bed.UpdatedAt)) Problems.Throw("revision", changed);
         return bed;
     }

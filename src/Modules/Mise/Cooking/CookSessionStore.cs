@@ -27,10 +27,9 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     /// </summary>
     public async Task<long> BumpAsync(Guid id, CancellationToken ct)
     {
-        var bumped = await db.Database
-            .SqlQuery<long>($"UPDATE cook_sessions SET version = version + 1 WHERE id = {id} AND state = 1 RETURNING version AS \"Value\"")
-            .ToListAsync(ct);
-        if (bumped.Count == 1) return bumped[0];
+        // Read back while its row is held by the change, so it's this one's own.
+        if (await db.CookSessions.Where(s => s.Id == id && s.State == CookSessionEntity.Active).ExecuteUpdateAsync(u => u.SetProperty(s => s.Version, s => s.Version + 1), ct) == 1)
+            return await db.CookSessions.Where(s => s.Id == id).Select(s => s.Version).SingleAsync(ct);
         if (await db.CookSessions.AnyAsync(s => s.Id == id, ct)) throw RpcErrors.FailedPrecondition(FinishedMessage);
         throw RpcErrors.NotFound("Cook session");
     }

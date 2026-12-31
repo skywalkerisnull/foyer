@@ -29,7 +29,7 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
     {
         var id = Checks.Known(request.Trade?.Id, "Trade");
         await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        var trade = await db.Trades.FromSql($"SELECT * FROM tablinum.trades WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Trade");
+        var trade = await db.Trades.Where(t => t.Id == id).ForUpdate().FirstOrDefaultAsync(context.CancellationToken) ?? throw Checks.NotFound("Trade");
         Checks.Unchanged(request.Trade!.Revision, trade.Revision);
         Apply(trade, request.Trade);
         trade.Revision++;

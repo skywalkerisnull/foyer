@@ -53,7 +53,10 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
         if (dropped.Count > 0)
         {
             // The bell and the page often ask together: one leaves to the other what it's already deleting.
-            await db.Database.ExecuteSqlAsync($"DELETE FROM home.notices WHERE id IN (SELECT id FROM home.notices WHERE id = ANY({dropped.ToArray()}) FOR UPDATE SKIP LOCKED)", ct);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var held = await db.Notices.Where(n => dropped.Contains(n.Id)).ForUpdateSkippingHeld().Select(n => n.Id).ToListAsync(ct);
+            await db.Notices.Where(n => held.Contains(n.Id)).ExecuteDeleteAsync(ct);
+            await transaction.CommitAsync(ct);
         }
 
         return found;
@@ -63,7 +66,7 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
     public async Task<string?> OpenAsync(Guid person, ClaimsPrincipal user, AttentionKey key, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var notice = await db.Notices.FromSql($"SELECT * FROM home.notices WHERE person_id = {person} AND part = {key.Part} AND item = {key.Item} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(ct);
+        var notice = await db.Notices.AsNoTracking().Where(n => n.PersonId == person && n.Part == key.Part && n.Item == key.Item).ForUpdate().FirstOrDefaultAsync(ct);
         if (notice is null || notice.Until <= clock.GetUtcNow() || !await MayAsync(notice, user, ct)) return null;
         var told = await queue.AddAsync(person, Did.Opened, [AttentionKey.Kept(notice)], ct);
         await db.NotificationsSent.Where(s => s.Held && s.PersonId == person && s.Item == notice.Item).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
@@ -111,9 +114,20 @@ internal sealed class NoticesTidy(IServiceScopeFactory scopes, ISettings setting
 
     internal static async Task TidyAsync(HomeDbContext db, DateTimeOffset now, TimeSpan tried, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"DELETE FROM home.notices WHERE id IN (SELECT id FROM home.notices WHERE until <= {now} FOR UPDATE SKIP LOCKED)", ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var over = await db.Notices.Where(n => n.Until <= now).ForUpdateSkippingHeld().Select(n => n.Id).ToListAsync(ct);
+            if (over.Count > 0) await db.Notices.Where(n => over.Contains(n.Id)).ExecuteDeleteAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+
         // For a part whose container has gone for good. One that's there drops its own.
         var before = now - tried - TimeSpan.FromHours(1);
-        await db.Database.ExecuteSqlAsync($"DELETE FROM home.heard_back WHERE id IN (SELECT id FROM home.heard_back WHERE at < {before} FOR UPDATE SKIP LOCKED)", ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var unheard = await db.HeardBack.Where(h => h.At < before).ForUpdateSkippingHeld().Select(h => h.Id).ToListAsync(ct);
+            if (unheard.Count > 0) await db.HeardBack.Where(h => unheard.Contains(h.Id)).ExecuteDeleteAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
     }
 }

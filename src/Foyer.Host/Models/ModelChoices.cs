@@ -60,16 +60,20 @@ internal sealed record Answerer(string? Alias, Model? Model);
 internal sealed class ModelChoices(ModuleSet modules, IConfiguration configuration)
 {
     public const string Home = ModuleSet.Home;
-    private const string Choice = "home.model:", Agreement = "home.agreed:";
+    internal const string Choice = "home.model:", Agreement = "home.agreed:";
     private volatile IReadOnlyDictionary<string, string> kept = new Dictionary<string, string>();
 
-    public static bool IsOne(string row) => row.StartsWith(Choice, StringComparison.Ordinal) || row.StartsWith(Agreement, StringComparison.Ordinal);
+    public static bool IsOne(string row) => row.StartsWith(Choice, StringComparison.Ordinal) || IsAgreement(row);
 
     public void TakeUp(IReadOnlyDictionary<string, string> rows) => kept = rows;
 
     /// <summary>The row of a choice: of a use, a part or the home.</summary>
     public static string RowOf(string of) => Choice + of;
-    public static string RowOf(string part, string sentTo) => $"{Agreement}{part}:{KeyOf(sentTo)}";
+    public static string RowOf(string part, string sentTo) => AgreementsOf(part) + KeyOf(sentTo);
+
+    /// <summary>What the rows of a part's agreements begin with.</summary>
+    public static string AgreementsOf(string part) => $"{Agreement}{part}:";
+    public static bool IsAgreement(string row) => row.StartsWith(Agreement, StringComparison.Ordinal);
 
     /// <summary>Who receives it, for where the words themselves are too long or nobody's business.</summary>
     public static string KeyOf(string sentTo) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sentTo)))[..12];

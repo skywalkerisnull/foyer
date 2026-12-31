@@ -1,8 +1,9 @@
 using Foyer.Contracts.Home.V1;
+using Foyer.Host.Data;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
-using Npgsql;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Home;
 
@@ -34,21 +35,19 @@ internal static class SettingChanges
 
     /// <param name="id">One's alone, or empty for them all.</param>
     /// <returns>With each subject's id where its name goes.</returns>
-    public static async Task<List<PastChange>> ReadAsync(NpgsqlDataSource data, ModuleSet modules, ModelChoices models, Seen seen, string id, CancellationToken ct)
+    public static async Task<List<PastChange>> ReadAsync(HomeDbContext db, ModuleSet modules, ModelChoices models, Seen seen, string id, CancellationToken ct)
     {
         // What someone chose for themselves is theirs, so only the home's and what's for one of what a part looks after.
-        await using var command = data.CreateCommand("""
-            SELECT c.setting, c.subject, c.value_before, c.value, p.name, c.at FROM home.setting_changes c LEFT JOIN home.people p ON p.id = c.changed_by
-            WHERE c.level = ANY($1) AND ($2 = '' OR c.setting = $2) AND (c.setting = ANY($3) OR starts_with(c.setting, 'home.agreed:') AND split_part(c.setting, ':', 2) = ANY($4))
-                AND c.value IS DISTINCT FROM c.value_before
-            ORDER BY c.at DESC, c.id DESC LIMIT $5
-            """);
-        foreach (var value in new object[] { new[] { (short)From.Household, (short)From.Subject }, id, seen.Of.Keys.ToArray(), seen.Open.ToArray(), Most }) command.Parameters.Add(new() { Value = value });
+        var (all, agreements) = (seen.Of.Keys.ToList(), seen.Open.Select(ModelChoices.AgreementsOf).ToList());
+        var rows = await (from c in db.Set<SettingChangeEntity>()
+                          where (c.Level == (short)From.Household || c.Level == (short)From.Subject) && (id == "" || c.Setting == id) && c.Value != c.ValueBefore
+                              && (all.Contains(c.Setting) || agreements.Any(a => c.Setting.StartsWith(a)))
+                          orderby c.At descending, c.Id descending
+                          select new { c.Setting, c.Subject, c.ValueBefore, c.Value, By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault(), c.At }).Take(Most).ToListAsync(ct);
         var changes = new List<PastChange>();
-        await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct))
+        foreach (var c in rows)
         {
-            var (row, was, became) = (read.GetString(0), read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetString(3));
+            var (row, was, became) = (c.Setting, c.ValueBefore, c.Value);
             // The words an adult agreed to are kept with the yes, not in its id.
             var agreed = !seen.Of.TryGetValue(row, out var known);
             var (part, title) = agreed ? (row.Split(':')[1], "May send to " + (became ?? was)!.Split('\n')[0]) : known;
@@ -57,8 +56,8 @@ internal static class SettingChanges
             if (!agreed && row == ModuleSet.OrderId && before == after) continue;
             changes.Add(new()
             {
-                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : before, Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : after,
-                ChangedBy = read.IsDBNull(4) ? "" : read.GetString(4), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(5)),
+                Id = row, Part = part, Title = title, Subject = c.Subject, Was = agreed ? YesOrNo(was) : before, Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : after,
+                ChangedBy = c.By ?? "", At = Timestamp.FromDateTimeOffset(c.At),
             });
         }
 
@@ -67,27 +66,22 @@ internal static class SettingChanges
 
     /// <summary>What whoever runs Foyer changed, for all of it. What was said before is the row before, as all of what's said is in each.</summary>
     /// <param name="settings">Those they may see.</param>
-    public static async Task<List<PastChange>> RunningAsync(NpgsqlDataSource data, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings, string id, CancellationToken ct)
+    public static async Task<List<PastChange>> RunningAsync(HomeDbContext db, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings, string id, CancellationToken ct)
     {
         var known = settings.ToDictionary(s => s.Setting.Id, StringComparer.Ordinal);
-        await using var command = data.CreateCommand("""
-            SELECT c.setting, c.value, c.least, c.most, c.choices, c.locked, c.old_value, c.old_least, c.old_most, c.old_choices, coalesce(c.old_locked, false), p.name, c.at FROM (
-                SELECT *, lag(value) OVER w AS old_value, lag(least) OVER w AS old_least, lag(most) OVER w AS old_most, lag(choices) OVER w AS old_choices, lag(locked) OVER w AS old_locked
-                FROM home.setting_changes WHERE level = $1 AND ($2 = '' OR setting = $2) AND setting = ANY($3) WINDOW w AS (PARTITION BY setting ORDER BY id)) c
-            LEFT JOIN home.people p ON p.id = c.changed_by ORDER BY c.at DESC, c.id DESC LIMIT $4
-            """);
-        foreach (var value in new object[] { (short)From.Platform, id, known.Keys.ToArray(), Most }) command.Parameters.Add(new() { Value = value });
-        var changes = new List<PastChange>();
-        await using var read = await command.ExecuteReaderAsync(ct);
-        Said At(int first) => new(read.IsDBNull(first) ? null : read.GetString(first), read.IsDBNull(first + 1) ? null : read.GetInt32(first + 1), read.IsDBNull(first + 2) ? null : read.GetInt32(first + 2),
-            read.IsDBNull(first + 3) ? null : read.GetFieldValue<string[]>(first + 3), read.GetBoolean(first + 4));
-        while (await read.ReadAsync(ct))
+        var all = known.Keys.ToList();
+        var said = db.Set<SettingChangeEntity>().Where(c => c.Level == (short)From.Platform);
+        var rows = await (from c in said
+                          where (id == "" || c.Setting == id) && all.Contains(c.Setting)
+                          orderby c.At descending, c.Id descending
+                          select new { Now = c, Before = said.Where(b => b.Setting == c.Setting && b.Id < c.Id).OrderByDescending(b => b.Id).FirstOrDefault(), By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault() })
+            .Take(Most).AsNoTracking().ToListAsync(ct);
+        return [.. rows.Select(r => (Row: r, known[r.Now.Setting].Part, known[r.Now.Setting].Setting)).Select(c => new PastChange
         {
-            var (part, setting) = known[read.GetString(0)];
-            changes.Add(new() { Id = setting.Id, Part = part, Title = setting.Title, Was = SettingWords.Of(setting, At(6)), Became = SettingWords.Of(setting, At(1)), ChangedBy = read.IsDBNull(11) ? "" : read.GetString(11), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(12)) });
-        }
+            Id = c.Setting.Id, Part = c.Part, Title = c.Setting.Title, Was = SettingWords.Of(c.Setting, SaidIn(c.Row.Before)), Became = SettingWords.Of(c.Setting, SaidIn(c.Row.Now)), ChangedBy = c.Row.By ?? "", At = Timestamp.FromDateTimeOffset(c.Row.Now.At),
+        })];
 
-        return changes;
+        static Said SaidIn(SettingChangeEntity? c) => c is null ? new() : new(c.Value, c.Least, c.Most, c.Choices, c.Locked);
     }
 
     private static string YesOrNo(string? value) => value is null ? "no" : "yes";

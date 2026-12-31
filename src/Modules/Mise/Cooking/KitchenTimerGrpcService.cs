@@ -104,7 +104,7 @@ public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory pe
         bool done;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            timer = await db.KitchenTimers.FromSql($"SELECT * FROM kitchen_timers WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct)
+            timer = await db.KitchenTimers.Where(t => t.Id == id).ForUpdate().SingleOrDefaultAsync(ct)
                 ?? throw RpcErrors.NotFound("Timer");
             now = Now();
             done = KitchenTimers.StateAt(timer, now) == KitchenTimerState.Done;

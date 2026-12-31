@@ -165,7 +165,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     /// <summary>By name, and held until they're saved, so nothing typed meanwhile is written over.</summary>
     private async Task<List<PlantEntity>> HeldAsync(Guid[] ids, CancellationToken ct)
     {
-        var plants = await db.Plants.FromSql($"SELECT * FROM potager.plants WHERE id = ANY({ids}) ORDER BY id FOR UPDATE").ToListAsync(ct);
+        var plants = await db.Plants.Where(p => ids.Contains(p.Id)).OrderBy(p => p.Id).ForUpdate().ToListAsync(ct);
         return plants.Count < ids.Length ? throw Rpc.NotFound("Plant") : [.. plants.OrderBy(p => p.NameKey, StringComparer.Ordinal)];
     }
 

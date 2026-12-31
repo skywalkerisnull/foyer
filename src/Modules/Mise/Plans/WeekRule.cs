@@ -9,7 +9,7 @@ namespace Mise.Server.Plans;
 /// </summary>
 public sealed class WeekRule(DayOfWeek starts = DayOfWeek.Saturday)
 {
-    private const long Lock = 0x4D697365_5765656B; // "MiseWeek"
+    private const string Turn = "mise.week";
 
     private InForce last = new(starts, 0);
 
@@ -30,14 +30,14 @@ public sealed class WeekRule(DayOfWeek starts = DayOfWeek.Saturday)
     /// <summary>For whatever writes a week: first in its transaction, so the day can't change until that's done.</summary>
     public async Task<DayOfWeek> HoldAsync(MiseDbContext db, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared({Lock})", ct);
+        await db.ShareTurnAsync(Turn, ct);
         return (await ReadAsync(db, ct)).Starts;
     }
 
     /// <summary>For changing it: waits until nobody is writing a week, and keeps others from it.</summary>
     internal async Task<InForce> TakeAsync(MiseDbContext db, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({Lock})", ct);
+        await db.TakeTurnAsync(Turn, ct);
         return await ReadAsync(db, ct);
     }
 }

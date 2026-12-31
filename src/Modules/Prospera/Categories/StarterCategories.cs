@@ -33,7 +33,7 @@ internal static class StarterCategories
     /// <summary>The same, in a transaction that is open already.</summary>
     public static async Task AddStarterCategoriesAsync(this ProsperaDbContext db, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE", ct);
+        await db.HoldTableAsync<CategoryEntity>(ct);
         if (await db.Categories.AnyAsync(ct)) return;
         db.Categories.AddRange(All.SelectMany(g => g.Names.Select(name =>
             new CategoryEntity { Id = Guid.CreateVersion7(), Name = name, Group = g.Group, Kind = g.Kind })));

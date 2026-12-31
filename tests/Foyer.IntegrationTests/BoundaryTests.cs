@@ -341,7 +341,7 @@ public partial class BoundaryTests(Services services)
         try
         {
             // Not known at all, in a server that has just come up: a page of ours, whole.
-            var store = new Foyer.Host.Parts.PartsStore(foyer.Front.Services.GetRequiredService<NpgsqlDataSource>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>(),
+            var store = new Foyer.Host.Parts.PartsStore(foyer.Front.Services.GetRequiredService<IServiceScopeFactory>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>(),
                 foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), foyer.Front.Services.GetRequiredService<ISettings>(), TimeProvider.System);
             await Assert.ThrowsAsync<Foyer.Host.Parts.PartsUnknownException>(() => store.AllAsync(Ct));
         }
@@ -377,7 +377,7 @@ public partial class BoundaryTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var here = foyer.Front.Services;
-        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<NpgsqlDataSource>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), TimeProvider.System);
+        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<IServiceScopeFactory>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), TimeProvider.System);
         var (older, newer) = (New(), New());
         await older.BeatAsync(Ct);
         await newer.BeatAsync(Ct);
@@ -480,6 +480,25 @@ public partial class BoundaryTests(Services services)
         alex = await foyer.SignInAsync("alex");
         token = TokenField().Match(await alex.GetStringAsync("/denied", Ct)).Groups[1].Value;
         Assert.Equal(HttpStatusCode.Redirect, (await SendAsync()).StatusCode);
+    }
+
+    /// <summary>A phone that hears nothing sends it again while the first is still on its way.</summary>
+    [Fact]
+    public async Task A_change_sent_many_times_at_once_is_done_once()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        var id = Guid.NewGuid().ToString();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "Once")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            using var answer = await alex.SendAsync(post, Ct);
+            return answer.StatusCode;
+        }));
+        Assert.Single(answers, HttpStatusCode.Redirect);
+        Assert.Equal(7, answers.Count(a => a == HttpStatusCode.NoContent));
     }
 
     /// <summary>Refused by its form, it comes back with why. If that answer is lost, sending it again has to say why again.</summary>

@@ -95,7 +95,7 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
         support.Note = problems.Text(said.Note, "note", 500);
         if (said.BedId.Length > 0)
         {
-            var bed = Guid.TryParse(said.BedId, out var id) ? await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {id} FOR SHARE").AsNoTracking().FirstOrDefaultAsync(ct) : null;
+            var bed = Guid.TryParse(said.BedId, out var id) ? await db.Beds.Where(b => b.Id == id).ForShare().AsNoTracking().FirstOrDefaultAsync(ct) : null;
             problems.Check(bed is not null, "bed_id", "It's been removed. Choose another.");
             if (bed is not null)
             {
@@ -117,7 +117,7 @@ public sealed class SupportGrpcService(PotagerDbContext db, GardenClock clock, S
 
         if (planting.Length > 0)
         {
-            var climber = Guid.TryParse(planting, out var key) ? await db.Plantings.FromSql($"SELECT * FROM potager.plantings WHERE id = {key} FOR UPDATE").FirstOrDefaultAsync(ct) : null;
+            var climber = Guid.TryParse(planting, out var key) ? await db.Plantings.Where(p => p.Id == key).ForUpdate().FirstOrDefaultAsync(ct) : null;
             // The first press held the planting till it was saved.
             if (climber?.SupportId == support.Id) return false;
             if (climber is not { FinishedOn: null }) problems.Add("planting_id", "What it's for has been finished or removed. Save again to add it by itself.");

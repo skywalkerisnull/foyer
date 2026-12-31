@@ -399,7 +399,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
     /// <summary>Locks a scenario, so that its changes keep their order, and reads it with them.</summary>
     private async Task<ScenarioEntity> LockAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM scenarios WHERE id = {id} FOR UPDATE", ct);
+        await db.Scenarios.Where(x => x.Id == id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.Scenarios.Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().SingleOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Scenario");
     }
 

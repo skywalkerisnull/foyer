@@ -48,7 +48,7 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
         if (sharing != CalendarEntity.NotShared) calendar.ReadAt = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // One at a time for each person, so two at once can't pass the most there may be.
-        if (await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM home.people WHERE id = {person} FOR UPDATE").ToListAsync(ct) is not [_]) throw RpcErrors.NotFound("Person");
+        if (await db.People.Where(p => p.Id == person).ForUpdate().Select(p => p.Id).ToListAsync(ct) is not [_]) throw RpcErrors.NotFound("Person");
         await CheckAsync(address, person, ct);
         db.Calendars.Add(calendar);
         await db.SaveChangesAsync(ct);
@@ -74,7 +74,7 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
             var found = await FetchAsync(AddressOf(calendar) ?? throw new Unreadable("Remove it and add it again."), calendar, ct);
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             // Its owner may have removed it, or chosen to share less, while it was being read: then this isn't for keeping.
-            if (await db.Calendars.FromSql($"SELECT * FROM home.calendars WHERE id = {id} FOR UPDATE").AsNoTracking().ToListAsync(ct) is not [{ } now] || now.Sharing != calendar.Sharing) return false;
+            if (await db.Calendars.AsNoTracking().Where(c => c.Id == id).ForUpdate().ToListAsync(ct) is not [{ } now] || now.Sharing != calendar.Sharing) return false;
             await db.CalendarEvents.Where(e => e.CalendarId == id).ExecuteDeleteAsync(ct);
             db.CalendarEvents.AddRange(found.Events);
             await db.SaveChangesAsync(ct);

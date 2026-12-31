@@ -5,6 +5,7 @@ using Feeding.Data;
 using Feeding.Models;
 using Feeding.Models.Solids;
 using Feeding.Module.Auth;
+using Foyer;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -150,8 +151,8 @@ internal sealed partial class ServingGrpcService
         var at = await MomentAsync(db, id, ct);
         while (true)
         {
-            await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "MealLogs" WHERE "LoggedAt" = {at.Time} AND "BabyId" = {WhoseRecords.Baby} ORDER BY "Id" FOR UPDATE""", ct);
-            await db.Database.ExecuteSqlAsync($"""SELECT 1 FROM "SolidFoodLogs" WHERE "LoggedAt" = {at.Time} AND "BabyId" = {WhoseRecords.Baby} ORDER BY "Id" FOR UPDATE""", ct);
+            _ = await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.LoggedAt == at.Time && l.BabyId == WhoseRecords.Baby).OrderBy(l => l.Id).ForUpdate().Select(l => l.Id).ToListAsync(ct);
+            _ = await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.LoggedAt == at.Time && l.BabyId == WhoseRecords.Baby).OrderBy(l => l.Id).ForUpdate().Select(l => l.Id).ToListAsync(ct);
             var now = await MomentAsync(db, id, ct);
             if (now == at) return at;
             // It was moved meanwhile, and what's held is what was there before.

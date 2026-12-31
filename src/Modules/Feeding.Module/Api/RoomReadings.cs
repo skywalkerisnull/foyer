@@ -74,7 +74,7 @@ internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceSco
         if (readings.Count == 0) return;
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var turn = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.room'))", ct);
+        await db.TakeTurnAsync("feeding.room", ct);
         var now = clock.GetUtcNow().UtcDateTime;
         var since = now - Every + TimeSpan.FromSeconds(30);
         if (await db.EnvironmentReadings.AnyAsync(r => r.RecordedAt > since, ct)) return;

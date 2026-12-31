@@ -64,7 +64,7 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
         };
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Two at once would each take the other's place.
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM people WHERE id = {me.Id} FOR UPDATE", ct);
+        await db.People.Where(p => p.Id == me.Id).ForUpdate().Select(p => p.Id).ToListAsync(ct);
         await db.CookHelpPhotos.Where(p => p.SessionId == session.Id && p.PersonId == me.Id && p.MessageId == null).ExecuteDeleteAsync(ct);
         db.CookHelpPhotos.Add(photo);
         await db.SaveChangesAsync(ct);

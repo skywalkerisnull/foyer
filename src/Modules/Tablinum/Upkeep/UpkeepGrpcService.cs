@@ -185,9 +185,9 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         // The thing and the job first, as finishing does, so the two never wait for each other.
         var of = await db.Work.Where(w => w.Id == id).Select(w => new { w.ThingId, w.JobId }).FirstOrDefaultAsync(ct);
         if (of is null || !await db.HoldThingAsync(of.ThingId, ct)) throw Checks.NotFound("Record");
-        var job = of.JobId is null ? null : await db.Jobs.FromSql($"SELECT * FROM tablinum.jobs WHERE id = {of.JobId} FOR UPDATE").FirstOrDefaultAsync(ct);
+        var job = of.JobId is null ? null : await db.Jobs.Where(j => j.Id == of.JobId).ForUpdate().FirstOrDefaultAsync(ct);
         if (job is not null) await HoldTradesAsync(job.Id, ct);
-        var work = await db.Work.FromSql($"SELECT * FROM tablinum.work WHERE id = {id} FOR UPDATE").AsNoTracking().Include(w => w.Uses).FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Record");
+        var work = (await db.Work.Where(w => w.Id == id).ForUpdate().AsNoTracking().Include(w => w.Uses).ToListAsync(ct)).SingleOrDefault() ?? throw Checks.NotFound("Record");
         if (!MayUndo(work, await home.MeAsync(User(context), ct), context)) throw Checks.NotYours();
         foreach (var use in work.Uses.OrderBy(u => u.ConsumableId))
         {
@@ -239,18 +239,18 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         var id = Checks.Known(said, "Job");
         var thing = await db.Jobs.Where(j => j.Id == id).Select(j => (Guid?)j.ThingId).FirstOrDefaultAsync(ct);
         if (thing is null || !await db.HoldThingAsync(thing.Value, ct)) throw Checks.NotFound("Job");
-        return await db.Jobs.FromSql($"SELECT * FROM tablinum.jobs WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Job");
+        return await db.Jobs.Where(j => j.Id == id).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Job");
     }
 
     /// <summary>Whoever did a job. Deleting one writes to all it did, and so do an undo and deleting the job: one waits for the other from the start.</summary>
-    private Task<List<TradeEntity>> HoldTradesAsync(Guid job, CancellationToken ct) =>
-        db.Trades.FromSql($"SELECT * FROM tablinum.trades WHERE id IN (SELECT trade_id FROM tablinum.work WHERE job_id = {job}) ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
+    private Task<List<Guid>> HoldTradesAsync(Guid job, CancellationToken ct) =>
+        db.Trades.Where(t => db.Work.Where(w => w.JobId == job).Select(w => w.TradeId).Contains(t.Id)).OrderBy(t => t.Id).ForKeyShare().Select(t => t.Id).ToListAsync(ct);
 
     /// <summary>All of them, so none goes before what uses them is saved.</summary>
-    private Task<List<ConsumableEntity>> HoldConsumablesAsync(CancellationToken ct) => db.Consumables.FromSql($"SELECT * FROM tablinum.consumables ORDER BY id FOR KEY SHARE").AsNoTracking().ToListAsync(ct);
+    private Task<List<Guid>> HoldConsumablesAsync(CancellationToken ct) => db.Consumables.OrderBy(c => c.Id).ForKeyShare().Select(c => c.Id).ToListAsync(ct);
 
     /// <summary>Null when it has just been deleted.</summary>
-    private Task<ConsumableEntity?> LockConsumableAsync(Guid id, CancellationToken ct) => db.Consumables.FromSql($"SELECT * FROM tablinum.consumables WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct);
+    private Task<ConsumableEntity?> LockConsumableAsync(Guid id, CancellationToken ct) => db.Consumables.Where(c => c.Id == id).ForUpdate().FirstOrDefaultAsync(ct);
 
     /// <summary>What's said of a job, but for its thing and when it's due.</summary>
     private async Task<(Checks Check, DateOnly? Due)> ApplyAsync(JobEntity job, Job said, CancellationToken ct)
@@ -291,8 +291,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
             check.Wrong("uses", "Choose each consumable once.");
         }
 
-        var known = (await HoldConsumablesAsync(ct)).Where(c => uses.ContainsKey(c.Id)).ToList();
-        if (known.Count != uses.Count) check.Wrong("uses", "One of those consumables has gone.");
+        var known = (await HoldConsumablesAsync(ct)).Count(uses.ContainsKey);
+        if (known != uses.Count) check.Wrong("uses", "One of those consumables has gone.");
         job.Uses.RemoveAll(u => !uses.ContainsKey(u.ConsumableId));
         foreach (var (id, amount) in uses)
         {
@@ -316,7 +316,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         if (said.CostCents != 0 && !User(context).May(TablinumPermissions.Costs)) check.Wrong("costCents", "Costs are for those who can see them.");
         if (check.Id("tradeId", said.TradeId, "Choose one of the trades.") is { } tradeId)
         {
-            if (await db.Trades.FromSql($"SELECT * FROM tablinum.trades WHERE id = {tradeId} FOR KEY SHARE").AsNoTracking().FirstOrDefaultAsync(ct) is { } trade) (work.TradeId, work.TradeName) = (trade.Id, trade.Name);
+            if (await db.Trades.Where(t => t.Id == tradeId).ForKeyShare().AsNoTracking().FirstOrDefaultAsync(ct) is { } trade) (work.TradeId, work.TradeName) = (trade.Id, trade.Name);
             else check.Wrong("tradeId", "Choose one of the trades.");
         }
 

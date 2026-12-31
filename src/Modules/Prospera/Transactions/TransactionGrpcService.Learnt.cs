@@ -68,7 +68,7 @@ public sealed partial class TransactionGrpcService
     private async Task<Guid> NamedAccountAsync(Guid personId, CancellationToken ct)
     {
         // Two who ask at once get the same one.
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM people WHERE id = {personId} FOR UPDATE", ct);
+        await db.People.Where(x => x.Id == personId).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         var person = await db.People.AsNoTracking().SingleOrDefaultAsync(p => p.Id == personId, ct) ?? throw RpcErrors.NotFound("Person");
         var there = await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).Where(a => a.Shares.Any(s => s.PersonId == personId)).OrderBy(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
         if (there is { } found) return found;

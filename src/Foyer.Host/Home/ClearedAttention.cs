@@ -112,36 +112,31 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
     /// <param name="ct">Stops it.</param>
     public async Task ClearAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, Did? did, CancellationToken ct)
     {
-        if (await MineAsync(user, keys, ct) is not ({ } me, var parts, var items)) return;
-        var (now, oldest) = (clock.GetUtcNow(), Oldest);
+        if (await MineAsync(user, keys, ct) is not ({ } me, var theirs)) return;
+        var (now, oldest, items) = (clock.GetUtcNow(), Oldest, theirs.Select(k => k.Item).ToList());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // In one order, so two at once wait for each other rather than lock each other out.
-        await db.Database.ExecuteSqlAsync($"""
-            INSERT INTO home.cleared_attention (person_id, part, item, at)
-            SELECT {me}, k.part, k.item, {now} FROM unnest({parts}, {items}) AS k(part, item) ORDER BY k.part, k.item
-            ON CONFLICT (person_id, part, item) DO UPDATE SET at = EXCLUDED.at
-            """, ct);
+        await db.UpsertAllAsync(theirs.OrderBy(k => k.Part, StringComparer.Ordinal).ThenBy(k => k.Item, StringComparer.Ordinal).Select(k => new ClearedAttentionEntity { PersonId = me, Part = k.Part, Item = k.Item, At = now }), ct);
         // They've seen it, so it isn't among what they're told of after quiet hours.
         await db.NotificationsSent.Where(s => s.Held && s.PersonId == me && s.Item != null && items.Contains(s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
         var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();
         // Everyone's: someone who no longer comes never has theirs looked through.
-        await db.Database.ExecuteSqlAsync($"""
-            DELETE FROM home.cleared_attention c USING (SELECT person_id, part, item FROM home.cleared_attention WHERE at < {oldest} FOR UPDATE SKIP LOCKED) old
-            WHERE (c.person_id, c.part, c.item) = (old.person_id, old.part, old.item)
-            """, ct);
+        await using var tidy = await db.Database.BeginTransactionAsync(ct);
+        db.ClearedAttention.RemoveRange(await db.ClearedAttention.Where(c => c.At < oldest).ForUpdateSkippingHeld().ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
+        await tidy.CommitAsync(ct);
     }
 
     public async Task PutBackAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, Did? did, CancellationToken ct)
     {
-        if (await MineAsync(user, keys, ct) is not ({ } me, var parts, var items)) return;
+        if (await MineAsync(user, keys, ct) is not ({ } me, var theirs)) return;
+        var (which, items) = (theirs.ToHashSet(), theirs.Select(k => k.Item).ToList());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"""
-            DELETE FROM home.cleared_attention c USING (SELECT x.part, x.item FROM home.cleared_attention x JOIN unnest({parts}, {items}) AS k(part, item) ON x.part = k.part AND x.item = k.item
-                WHERE x.person_id = {me} ORDER BY x.part, x.item FOR UPDATE OF x) gone
-            WHERE c.person_id = {me} AND c.part = gone.part AND c.item = gone.item
-            """, ct);
+        var gone = await db.ClearedAttention.Where(c => c.PersonId == me && items.Contains(c.Item)).OrderBy(c => c.Part).ThenBy(c => c.Item).ForUpdate().ToListAsync(ct);
+        db.ClearedAttention.RemoveRange(gone.Where(c => which.Contains(new(c.Part, c.Item))));
+        await db.SaveChangesAsync(ct);
         var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();
@@ -151,16 +146,16 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
     public async Task ForgetAsync(IReadOnlyList<ClearedAttentionEntity> gone, CancellationToken ct)
     {
         if (gone.Count == 0) return;
-        var (me, parts, items, at) = (gone[0].PersonId, gone.Select(g => g.Part).ToArray(), gone.Select(g => g.Item).ToArray(), gone.Select(g => g.At).ToArray());
-        await db.Database.ExecuteSqlAsync($"""
-            DELETE FROM home.cleared_attention c USING (SELECT x.part, x.item FROM home.cleared_attention x JOIN unnest({parts}, {items}, {at}) AS k(part, item, at) ON x.part = k.part AND x.item = k.item AND x.at = k.at
-                WHERE x.person_id = {me} FOR UPDATE OF x SKIP LOCKED) old
-            WHERE c.person_id = {me} AND c.part = old.part AND c.item = old.item
-            """, ct);
+        var (me, items, read) = (gone[0].PersonId, gone.Select(g => g.Item).ToList(), gone.Select(g => (g.Part, g.Item, g.At)).ToHashSet());
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var there = await db.ClearedAttention.Where(c => c.PersonId == me && items.Contains(c.Item)).ForUpdateSkippingHeld().ToListAsync(ct);
+        db.ClearedAttention.RemoveRange(there.Where(c => read.Contains((c.Part, c.Item, c.At))));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>Always the caller's own. An assistant reaches only what's in parts it was let look in.</summary>
-    private async Task<(Guid? Me, string[] Parts, string[] Items)> MineAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
+    private async Task<(Guid? Me, IReadOnlyList<AttentionKey> Keys)> MineAsync(ClaimsPrincipal user, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
     {
         var me = await assistants.PersonAsync(user, ct);
         if (user.IsAssistant())
@@ -173,6 +168,6 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
             me = (await people.EnsureAsync(signIn, ct)).Id;
         }
 
-        return (me, [.. keys.Select(k => k.Part)], [.. keys.Select(k => k.Item)]);
+        return (me, keys);
     }
 }

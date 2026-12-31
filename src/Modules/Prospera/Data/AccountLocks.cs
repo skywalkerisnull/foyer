@@ -14,7 +14,7 @@ internal static class AccountLocks
     {
         if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A lock needs a transaction to hold it.");
         var wanted = ids.Distinct().ToArray();
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounts WHERE id = ANY({wanted}) ORDER BY id FOR UPDATE", ct);
+        await db.Accounts.Where(a => wanted.Contains(a.Id)).OrderBy(a => a.Id).ForUpdate().Select(a => a.Id).ToListAsync(ct);
         // Read after the lock is held, so this is what the last writer left.
         return await db.Accounts.Include(a => a.Shares).ThenInclude(s => s.Person).Where(a => wanted.Contains(a.Id)).ToDictionaryAsync(a => a.Id, ct);
     }

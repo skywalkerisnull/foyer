@@ -15,7 +15,6 @@ namespace Foyer.Host.Assistants;
 /// <summary>What people have let their assistants do, what's being asked, and what was done. Nothing here is kept in memory: taking access back counts from the next call.</summary>
 public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider keys, IConfiguration configuration, ModuleSet modules, ISettings settings, TimeProvider clock, IServiceProvider services)
 {
-    private const long AskLock = 0x466f7965_41736b73; // "FoyeAsks"
     /// <summary>The one kind that's Foyer's own.</summary>
     public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. A few minutes apart at least.", Urgent: true) { AnyHour = true };
     private readonly KeptWords words = new(keys, "foyer.assistant-asks.v1");
@@ -66,7 +65,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
             // One at a time, so that many at once are still counted.
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AskLock})", ct);
+            await db.TakeTurnAsync("home.assistant-asks", ct);
             var (lately, since) = (now - settings.Get(ServerSettings.NoLasts), now - settings.Get(ServerSettings.BetweenAsks));
             var recent = await db.AssistantAsks.AsNoTracking().Where(a => a.PersonId == person && a.Assistant == assistant && (a.AskedAt > lately || a.State == AssistantAskEntity.Waiting)).ToListAsync(ct);
             var waiting = recent.Where(a => a.State == AssistantAskEntity.Waiting && a.RunsOutAt > now).ToList();
@@ -111,7 +110,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     {
         if (hours is < 0 or > 24 * 366) throw RpcErrors.Invalid("hours", "Choose up to a year, or until you take it back.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var ask = await db.AssistantAsks.FromSql($"SELECT * FROM home.assistant_asks WHERE id = {id} AND person_id = {person} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Question");
+        var ask = await db.AssistantAsks.Where(a => a.Id == id && a.PersonId == person).ForUpdate().FirstOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Question");
         if (ask.State != AssistantAskEntity.Waiting || RanOut(ask)) throw RpcErrors.FailedPrecondition("That has been answered already, or has run out.");
         var now = clock.GetUtcNow();
         ask.State = yes ? AssistantAskEntity.Yes : AssistantAskEntity.No;
@@ -121,11 +120,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         {
             if (hours is not { } lasts) throw RpcErrors.Invalid("hours", "Say how long it lasts.");
             DateTimeOffset? until = lasts == 0 ? null : now.AddHours(lasts);
-            var change = ask.Change && !lookOnly;
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO home.assistant_grants (person_id, assistant, part, may_change, until, given_at) VALUES ({person}, {ask.Assistant}, {ask.Part}, {change}, {until}, {now})
-                ON CONFLICT (person_id, assistant, part) DO UPDATE SET may_change = excluded.may_change, until = excluded.until, given_at = excluded.given_at
-                """, ct);
+            await db.UpsertAsync(new AssistantGrantEntity { PersonId = person, Assistant = ask.Assistant, Part = ask.Part, MayChange = ask.Change && !lookOnly, Until = until, GivenAt = now }, ct);
         }
 
         await db.SaveChangesAsync(ct);
@@ -159,8 +154,8 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         await transaction.CommitAsync(ct);
     }
 
-    internal Task RecordAsync(Guid person, string assistant, ToolFacts tool, short outcome, CancellationToken ct) => db.Database.ExecuteSqlAsync(
-        $"INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) VALUES ({person}, {assistant}, {tool.Part}, {tool.Name}, {!tool.Changes && outcome != AssistantActEntity.Refused}, {outcome}, {clock.GetUtcNow()})", ct);
+    internal Task RecordAsync(Guid person, string assistant, ToolFacts tool, short outcome, CancellationToken ct) => db.BulkInsertAsync(
+        [new AssistantActEntity { PersonId = person, Assistant = assistant, Part = tool.Part, Tool = tool.Name, Looked = !tool.Changes && outcome != AssistantActEntity.Refused, Outcome = outcome, At = clock.GetUtcNow() }], ct);
 
     /// <summary>Newest first, from before <paramref name="before"/>. Looks are asked for apart, so they can't push a change off the page.</summary>
     public Task<List<AssistantActEntity>> ActsAsync(Guid person, bool looks, long? before, int most, CancellationToken ct) => db.AssistantActs.AsNoTracking()

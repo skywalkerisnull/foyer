@@ -1,8 +1,8 @@
 using System.Globalization;
+using Foyer.Host.Data;
 using Foyer.Host.Models;
 using Foyer.Host.Notifications;
-using Npgsql;
-using NpgsqlTypes;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Home;
 
@@ -80,37 +80,14 @@ internal static class OldPlaces
         return SettingRules.Work(setting, said).Value == "true";
     }
 
-    /// <summary>Marks the old places as they are, in one column: another, and somebody changed something there.</summary>
-    public const string Mark = """
-        md5(concat(
-            (SELECT string_agg(concat(id, '=' || value), ',' ORDER BY id) FROM home.settings), '/',
-            (SELECT string_agg(concat_ws('=', feature, subject, on_), ',' ORDER BY feature, subject) FROM home.feature_choices), '/',
-            (SELECT string_agg(concat(person_id, kind, enabled, '=' || lead_days, '=' || lead_time), ',' ORDER BY person_id, kind) FROM home.notification_choices), '/',
-            (SELECT string_agg(concat(id, time_zone), ',' ORDER BY id) FROM home.people WHERE time_zone IS NOT NULL)))
-        """;
-
-    public static async Task<Everything> ReadAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand("""
-            SELECT id, value, changed_by, changed_at FROM home.settings;
-            SELECT feature, subject, on_, changed_by, changed_at FROM home.feature_choices;
-            SELECT person_id, kind, enabled, lead_days, lead_time, updated_at FROM home.notification_choices;
-            SELECT id, time_zone FROM home.people WHERE time_zone IS NOT NULL
-            """, connection, transaction);
-        await using var read = await command.ExecuteReaderAsync(ct);
-        var (settings, features, notifications, zones) = (new List<OldSetting>(), new List<OldFeature>(), new List<OldNotification>(), new List<OldZone>());
-        while (await read.ReadAsync(ct)) settings.Add(new(read.GetString(0), read.IsDBNull(1) ? null : read.GetString(1), read.IsDBNull(2) ? null : read.GetGuid(2), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3)));
-        await read.NextResultAsync(ct);
-        while (await read.ReadAsync(ct)) features.Add(new(read.GetString(0), read.GetString(1), read.GetBoolean(2), read.IsDBNull(3) ? null : read.GetGuid(3), read.GetFieldValue<DateTimeOffset>(4)));
-        await read.NextResultAsync(ct);
-        while (await read.ReadAsync(ct)) notifications.Add(new(read.GetGuid(0), read.GetString(1), read.GetBoolean(2), read.IsDBNull(3) ? null : read.GetInt16(3), read.IsDBNull(4) ? null : read.GetFieldValue<TimeOnly>(4), read.GetFieldValue<DateTimeOffset>(5)));
-        await read.NextResultAsync(ct);
-        while (await read.ReadAsync(ct)) zones.Add(new(read.GetGuid(0), read.GetString(1)));
-        return new(settings, features, notifications, zones);
-    }
+    public static async Task<Everything> ReadAsync(HomeDbContext db, CancellationToken ct) => new(
+        await db.Set<SettingEntity>().Select(s => new OldSetting(s.Id, s.Value, s.ChangedBy, s.ChangedAt)).ToListAsync(ct),
+        await db.Set<FeatureChoiceEntity>().Select(f => new OldFeature(f.Feature, f.Subject, f.On, f.ChangedBy, f.ChangedAt)).ToListAsync(ct),
+        await db.NotificationChoices.Select(n => new OldNotification(n.PersonId, n.Kind, n.Enabled, n.LeadDays, n.LeadTime, n.UpdatedAt)).ToListAsync(ct),
+        await db.People.Where(p => p.TimeZone != null).Select(p => new OldZone(p.Id, p.TimeZone!)).ToListAsync(ct));
 
     /// <summary>Writes what's now kept to where the older version looks. The new rows are already in, in the same transaction.</summary>
-    public static async Task WriteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, IReadOnlyCollection<KeptSetting> changed, SettingsReader reader, long version, Guid? by, DateTimeOffset at, CancellationToken ct)
+    public static async Task WriteAsync(HomeDbContext db, IReadOnlyCollection<KeptSetting> changed, SettingsReader reader, long version, Guid? by, DateTimeOffset at, CancellationToken ct)
     {
         var kinds = new HashSet<(string, Guid)>();
         foreach (var row in changed)
@@ -118,16 +95,15 @@ internal static class OldPlaces
             var setting = reader.Find(row.Setting);
             if (row.At == From.Household && HasPlace(setting, row.At))
             {
-                await RunAsync("INSERT INTO home.settings (id, value, changed_by, changed_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET value = excluded.value, changed_by = excluded.changed_by, changed_at = excluded.changed_at", row.Setting, Text(row.Says.Value), Who(by), at);
+                await db.UpsertAsync(new SettingEntity { Id = row.Setting, Value = row.Says.Value, ChangedBy = by, ChangedAt = at }, ct, change: s => new { s.Value, s.ChangedBy, s.ChangedAt });
             }
             else if (row.At == From.Subject && row.Says.Value is null)
             {
-                await RunAsync("DELETE FROM home.feature_choices WHERE feature = $1 AND subject = $2", row.Setting, row.Subject);
+                await db.Set<FeatureChoiceEntity>().Where(f => f.Feature == row.Setting && f.Subject == row.Subject).ExecuteDeleteAsync(ct);
             }
             else if (row.At == From.Subject && IsFeature(setting))
             {
-                await RunAsync("INSERT INTO home.feature_choices (feature, subject, on_, changed_by, changed_at) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (feature, subject) DO UPDATE SET on_ = excluded.on_, changed_by = excluded.changed_by, changed_at = excluded.changed_at",
-                    row.Setting, row.Subject, row.Says.Value == "true", Who(by), at);
+                await db.UpsertAsync(new FeatureChoiceEntity { Feature = row.Setting, Subject = row.Subject, On = row.Says.Value == "true", ChangedBy = by, ChangedAt = at }, ct);
             }
             else if (row.At == From.Person && NotificationSettings.KindOf(row.Setting) is { } kind)
             {
@@ -135,50 +111,37 @@ internal static class OldPlaces
             }
             else if (row.At == From.Person && row.Setting == HomeSettings.TimeZone.Id)
             {
-                await RunAsync("UPDATE home.people SET time_zone = $2 WHERE id = $1", row.Person!.Value, Text(row.Says.Value));
+                await db.People.Where(p => p.Id == row.Person).ExecuteUpdateAsync(p => p.SetProperty(x => x.TimeZone, row.Says.Value), ct);
             }
         }
 
         // One row there for a kind, whichever of its three was changed.
         foreach (var (kind, person) in kinds)
         {
-            await using var command = new NpgsqlCommand("SELECT setting, person_id, value FROM home.setting_values WHERE setting = ANY($1) AND (person_id = $2 OR level = $3)", connection, transaction);
-            foreach (var value in new object[] { new[] { kind + NotificationSettings.On, kind + NotificationSettings.Days, kind + NotificationSettings.Time }, person, (short)From.Household }) command.Parameters.Add(new() { Value = value });
-            var rows = new List<KeptSetting>();
-            await using (var read = await command.ExecuteReaderAsync(ct))
-            {
-                while (await read.ReadAsync(ct)) rows.Add(new(read.GetString(0), read.IsDBNull(1) ? From.Household : From.Person, read.IsDBNull(1) ? null : read.GetGuid(1), "", new(read.IsDBNull(2) ? null : read.GetString(2))));
-            }
-
-            var now = new KeptSettings(rows, new Dictionary<string, Guid>());
+            string[] three = [kind + NotificationSettings.On, kind + NotificationSettings.Days, kind + NotificationSettings.Time];
+            var rows = (await db.Set<SettingValueEntity>().Where(v => three.Contains(v.Setting) && (v.PersonId == person || v.Level == (short)From.Household)).Select(v => new { v.Setting, v.PersonId, v.Value }).ToListAsync(ct))
+                .Select(v => new KeptSetting(v.Setting, v.PersonId is null ? From.Household : From.Person, v.PersonId, "", new(v.Value)));
+            var now = new KeptSettings([.. rows], new Dictionary<string, Guid>());
             string? Mine(string id) => now.Says(kind + id, From.Person, person)?.Value;
             if ((Mine(NotificationSettings.On) ?? Mine(NotificationSettings.Days) ?? Mine(NotificationSettings.Time)) is null)
             {
-                await RunAsync("DELETE FROM home.notification_choices WHERE person_id = $1 AND kind = $2", person, kind);
+                await db.NotificationChoices.Where(c => c.PersonId == person && c.Kind == kind).ExecuteDeleteAsync(ct);
                 continue;
             }
 
             var said = reader.Find(kind + NotificationSettings.On) is { } on && OnOf(on, now, person);
             if (Mine(NotificationSettings.On) is null)
             {
-                await RunAsync("INSERT INTO home.setting_values (setting, level, person_id, subject, locked, version, said_on) VALUES ($1, $2, $3, '', false, $4, $5) ON CONFLICT (setting, level, person_id, subject) DO UPDATE SET said_on = excluded.said_on, version = excluded.version",
-                    kind + NotificationSettings.On, (short)From.Person, person, version, said);
+                await db.UpsertAsync(new SettingValueEntity { Setting = kind + NotificationSettings.On, Level = (short)From.Person, PersonId = person, Version = version, SaidOn = said }, ct,
+                    on: v => new { v.Setting, v.Level, v.PersonId, v.Subject }, change: v => new { v.SaidOn, v.Version });
             }
 
-            await RunAsync("INSERT INTO home.notification_choices (person_id, kind, enabled, lead_days, lead_time, updated_at) VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (person_id, kind) DO UPDATE SET enabled = excluded.enabled, lead_days = excluded.lead_days, lead_time = excluded.lead_time, updated_at = excluded.updated_at",
-                person, kind, said,
-                (Mine(NotificationSettings.Days) is { } days ? short.Parse(days, CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Smallint),
-                (Mine(NotificationSettings.Time) is { } time ? TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture) : (object)DBNull.Value, NpgsqlDbType.Time), at);
-        }
-
-        static (object, NpgsqlDbType) Text(string? value) => (value ?? (object)DBNull.Value, NpgsqlDbType.Text);
-        static (object, NpgsqlDbType) Who(Guid? by) => (by ?? (object)DBNull.Value, NpgsqlDbType.Uuid);
-
-        async Task RunAsync(string sql, params object[] with)
-        {
-            await using var command = new NpgsqlCommand(sql, connection, transaction);
-            foreach (var value in with) command.Parameters.Add(value is ValueTuple<object, NpgsqlDbType> typed ? new() { Value = typed.Item1, NpgsqlDbType = typed.Item2 } : new() { Value = value });
-            await command.ExecuteNonQueryAsync(ct);
+            await db.UpsertAsync(new NotificationChoiceEntity
+            {
+                PersonId = person, Kind = kind, Enabled = said, UpdatedAt = at,
+                LeadDays = Mine(NotificationSettings.Days) is { } days ? short.Parse(days, CultureInfo.InvariantCulture) : null,
+                LeadTime = Mine(NotificationSettings.Time) is { } time ? TimeOnly.ParseExact(time, "HH:mm", CultureInfo.InvariantCulture) : null,
+            }, ct);
         }
     }
 }

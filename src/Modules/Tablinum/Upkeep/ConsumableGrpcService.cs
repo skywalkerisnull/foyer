@@ -89,7 +89,7 @@ public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock)
     private IQueryable<ConsumableEntity> All => db.Consumables.AsNoTracking().Include(c => c.Uses).ThenInclude(u => u.Job);
 
     private async Task<ConsumableEntity> LockAsync(Guid id, CancellationToken ct) =>
-        await db.Consumables.FromSql($"SELECT * FROM tablinum.consumables WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Consumable");
+        await db.Consumables.Where(c => c.Id == id).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Consumable");
 
     private async Task<Consumable> OneAsync(Guid id, CancellationToken ct) => ToContract(await All.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw Checks.NotFound("Consumable"));
 

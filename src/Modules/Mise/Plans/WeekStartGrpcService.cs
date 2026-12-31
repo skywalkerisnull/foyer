@@ -57,7 +57,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlAsync($"SET LOCAL lock_timeout = '5s'", ct);
+            await db.WaitAtMostAsync(TimeSpan.FromSeconds(5), ct);
             var now = await rule.TakeAsync(db, ct);
             if (now.Number != request.Number) throw RpcErrors.FailedPrecondition("Somebody has just changed this. Look at what would happen now, then choose again.");
             var work = await WorkAsync(now, to, ct);
@@ -67,23 +67,22 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
             if (Showing(work, shift).Any(w => !request.Begun.Contains(Weeks.ToText(w))))
                 throw RpcErrors.FailedPrecondition("A list has been begun since you looked. Look at what would happen now, then choose again.");
             // Away and back: a row whose date isn't a week's first day could land on one that hasn't moved yet.
-            foreach (var by1 in new[] { FarAway, shift - FarAway })
+            foreach (var days in new[] { FarAway, shift - FarAway })
             {
-                await db.Database.ExecuteSqlAsync($"UPDATE shopping_checks SET week_start = week_start + {by1}", ct);
-                await db.Database.ExecuteSqlAsync($"UPDATE shopped_weeks SET week_start = week_start + {by1}", ct);
-                await db.Database.ExecuteSqlAsync($"UPDATE coles_sends SET week_start = week_start + {by1}", ct);
+                await db.ShoppingChecks.ExecuteUpdateAsync(u => u.SetProperty(c => c.WeekStart, c => c.WeekStart.AddDays(days)), ct);
+                await db.ShoppedWeeks.ExecuteUpdateAsync(u => u.SetProperty(w => w.WeekStart, w => w.WeekStart.AddDays(days)), ct);
+                await db.ColesSends.ExecuteUpdateAsync(u => u.SetProperty(s => s.WeekStart, s => s.WeekStart.AddDays(days)), ct);
             }
 
+            // One removed since it was read is gone; the others are held, so they stay until they've moved.
             Guid[] ids = [.. work.Moved.Select(m => m.Id)];
-            DateOnly[] dates = [.. work.Moved.Select(m => m.Date)], before = [.. work.Moved.Select(m => m.Before)], given = [.. work.Moved.Select(m => m.Given)];
-            await db.Database.ExecuteSqlAsync($"UPDATE meal_entries m SET shopping_week = v.given FROM unnest({ids}, {given}) AS v(id, given) WHERE m.id = v.id", ct);
-            await db.Database.ExecuteSqlAsync($"DELETE FROM week_change_meals", ct);
-            // One removed since it was read is gone; the update above holds the others.
-            await db.Database.ExecuteSqlAsync($"INSERT INTO week_change_meals (entry_id, date, before, given) SELECT * FROM unnest({ids}, {dates}, {before}, {given}) AS v(id, date, before, given) WHERE EXISTS (SELECT FROM meal_entries m WHERE m.id = v.id)", ct);
+            var there = (await db.MealEntries.Where(m => ids.Contains(m.Id)).OrderBy(m => m.Id).ForNoKeyUpdate().Select(m => m.Id).ToListAsync(ct)).ToHashSet();
+            await db.WeekChangeMeals.ExecuteDeleteAsync(ct);
+            await db.BulkInsertAsync(work.Moved.Where(m => there.Contains(m.Id)).Select(m => new WeekChangeMealEntity { EntryId = m.Id, Date = m.Date, Before = m.Before, Given = m.Given }), ct);
+            await db.MealEntries.Join(db.WeekChangeMeals, m => m.Id, w => w.EntryId, (meal, moved) => new { meal, moved })
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.meal.ShoppingWeek, x => x.moved.Given), ct);
 
-            var putBack = work.Last?.Was == to;
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO week_changes (number, starts, was, put_back, changed_by, changed_at) VALUES ({now.Number + 1}, {(short)to}, {(short)now.Starts}, {putBack}, {by}, {clock.GetUtcNow()})", ct);
+            await db.BulkInsertAsync([new WeekChangeEntity { Number = now.Number + 1, Starts = (short)to, Was = (short)now.Starts, PutBack = work.Last?.Was == to, ChangedBy = by, ChangedAt = clock.GetUtcNow() }], ct);
             await tx.CommitAsync(ct);
         }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected)

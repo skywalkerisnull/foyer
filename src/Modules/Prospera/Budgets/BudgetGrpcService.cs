@@ -340,7 +340,7 @@ public sealed partial class BudgetGrpcService(
 
     private async Task<BudgetEntity> LockBudgetAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM budgets WHERE id = {id} FOR UPDATE", ct);
+        await db.Budgets.Where(x => x.Id == id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         // Read after the lock is held, so this is what the last writer left.
         return await db.Budgets.Include(b => b.Person).SingleOrDefaultAsync(b => b.Id == id, ct) ?? throw RpcErrors.NotFound("Budget");
     }

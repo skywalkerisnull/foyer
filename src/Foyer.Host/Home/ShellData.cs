@@ -1,5 +1,7 @@
+using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Foyer.Host.Home;
@@ -14,7 +16,7 @@ public sealed record Me(string Name, int Colour, string? DeviceZone = null);
 /// What the frame around every page needs. It reads <c>home</c> itself rather than through the API: a part running alone draws
 /// the same frame, and the API for people is in the front's container.
 /// </summary>
-public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings settings, NpgsqlDataSource data, IHttpContextAccessor accessor)
+public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings settings, IServiceScopeFactory scopes, IHttpContextAccessor accessor)
 {
     public static readonly ModuleInfo HomeArea = new("home", "Home", "Everything today", "home", "var(--ink)", [new("/", "Today", "home"), new("/calendar", "Calendar", "week")], []);
 
@@ -32,11 +34,11 @@ public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings set
         {
             try
             {
-                await using var command = data.CreateCommand("SELECT name, colour, device_zone FROM home.people WHERE subject = $1");
-                command.CommandTimeout = 2;
-                command.Parameters.Add(new NpgsqlParameter { Value = signIn.Subject });
-                await using var row = await command.ExecuteReaderAsync();
-                if (await row.ReadAsync()) return new Me(row.GetString(0), row.GetInt16(1), row.IsDBNull(2) ? "" : row.GetString(2));
+                // On a connection of its own: a page's pieces may each ask something at once.
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+                db.Database.SetCommandTimeout(2);
+                if (await db.People.Where(p => p.Subject == signIn.Subject).Select(p => new { p.Name, p.Colour, p.DeviceZone }).FirstOrDefaultAsync() is { } me) return new Me(me.Name, me.Colour, me.DeviceZone ?? "");
             }
             catch (NpgsqlException)
             {

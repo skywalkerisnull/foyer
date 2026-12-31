@@ -140,11 +140,23 @@ public class WeekStartApiTests(MiseFixture fixture)
         await using (var other = await OpenAsync())
         await using (var tx = await other.BeginTransactionAsync(Ct))
         {
-            await RunAsync(other, "SELECT pg_advisory_xact_lock_shared($1)", 0x4D697365_5765656B);
+            await RunAsync(other, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", "mise.week");
             var busy = await ChangeAsync(parent, preview);
             Assert.Equal(HttpStatusCode.BadRequest, busy.StatusCode);
             Assert.Contains("Try again in a moment", await busy.Content.ReadAsStringAsync(Ct));
         }
+
+        // Nor while a meal it moves is being changed: a lock met further on says the same.
+        await using (var other = await OpenAsync())
+        await using (var tx = await other.BeginTransactionAsync(Ct))
+        {
+            await RunAsync(other, "SELECT FROM meal_entries WHERE title = 'Toast 370' FOR UPDATE");
+            var busy = await ChangeAsync(parent, preview);
+            Assert.Equal(HttpStatusCode.BadRequest, busy.StatusCode);
+            Assert.Contains("Try again in a moment", await busy.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Equal(before, await AllAsync(db));
 
         // Another list begun since the preview would keep its meals: looked at again first.
         await RunAsync(db, "INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'since', true, now())", list.AddDays(70));
@@ -181,7 +193,7 @@ public class WeekStartApiTests(MiseFixture fixture)
         {
             await RunAsync(other, "DELETE FROM meal_entries WHERE title = 'Toast 370'");
             change = ChangeAsync(parent, preview);
-            await using var waiting = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%UPDATE meal_entries%'", db);
+            await using var waiting = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM meal_entries%FOR NO KEY UPDATE%'", db);
             for (var i = 0; i < 80 && (long)(await waiting.ExecuteScalarAsync(Ct))! == 0; i++) await Task.Delay(50, Ct);
             Assert.False(change.IsCompleted);
             await tx.CommitAsync(Ct);

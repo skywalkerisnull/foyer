@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Running Foyer (ADR-0019): what's said of each setting above the household, and how much is left to those below.</summary>
 [Authorize(Policy = Policies.RunsFoyer)]
-internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : RunningService.RunningServiceBase
+internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, IConfiguration configuration) : RunningService.RunningServiceBase
 {
     public override async Task<ListRunningSettingsResponse> ListRunningSettings(ListRunningSettingsRequest request, ServerCallContext context)
     {
@@ -69,7 +69,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     }
 
     public override async Task<ListRunningChangesResponse> ListRunningChanges(ListRunningChangesRequest request, ServerCallContext context) =>
-        new() { Changes = { await SettingChanges.RunningAsync(data, await TheirsAsync(context), request.Id, context.CancellationToken) } };
+        new() { Changes = { await SettingChanges.RunningAsync(db, await TheirsAsync(context), request.Id, context.CancellationToken) } };
 
     /// <summary>Every setting there is, a closed part's apart: what they are says what it does (ADR-0013). Notifications' and features' are here too, as those may be limited or fixed like any other.</summary>
     private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> TheirsAsync(ServerCallContext context)

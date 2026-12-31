@@ -12,7 +12,7 @@ internal static class MovedOpenings
 {
     /// <summary>Keeps the account's imports as they are until the transaction ends. Before the account is locked, as removing one does.</summary>
     public static Task LockAsync(ProsperaDbContext db, Guid accountId, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE account_id = {accountId} AND state = 'Confirmed' ORDER BY id FOR NO KEY UPDATE", ct);
+        db.Imports.Where(i => i.AccountId == accountId && i.State == ImportState.Confirmed).OrderBy(i => i.Id).ForNoKeyUpdate().Select(i => i.Id).ToListAsync(ct);
 
     /// <summary>
     /// The opening's balance was <paramref name="was"/>, and is now what the account has. Goes back from there, one import that moved it at a time: each now goes back to its earlier date with the

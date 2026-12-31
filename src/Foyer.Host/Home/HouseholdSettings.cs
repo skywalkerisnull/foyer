@@ -1,6 +1,7 @@
+using System.Linq.Expressions;
+using Foyer.Host.Data;
 using Foyer.Host.Parts;
-using Npgsql;
-using NpgsqlTypes;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Home;
 
@@ -95,9 +96,8 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
 /// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
 /// </summary>
-internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
+internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
-    private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on, v.fixed_at";
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";
     private bool lapsed;
@@ -113,24 +113,25 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// </summary>
     public async Task BeginAsync(CancellationToken ct)
     {
-        await using (var connection = await data.OpenConnectionAsync(ct))
-        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        await using (var scope = scopes.CreateAsyncScope())
         {
-            var version = await NextAsync(connection, transaction, ct);
-            var now = new KeptSettings(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>());
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var version = await NextAsync(db, ct);
+            var now = new KeptSettings(await RowsAsync(db, _ => true, ct), new Dictionary<string, Guid>());
             var moved = false;
             foreach (var setting in modules.Settings.Where(s => IsOurs(s.Part)).Select(s => s.Setting))
             {
                 var said = reader.Files(setting.Id, KeptSettings.Nothing) ?? new();
                 // The files can't say what one without a key is, only that it's fixed; there's a row for that and for when it no longer is.
                 if ((now.Says(setting.Id, From.Files) ?? (setting.Key is null ? new() : null)) == said) continue;
-                await KeepAsync(connection, transaction, new(setting.Id, From.Files, null, "", said), version, null, null, ct);
+                await KeepAsync(db, new(setting.Id, From.Files, null, "", said), version, null, null, ct);
                 moved = true;
             }
 
             // One that kept Foyer from answering goes back though nobody could wait for it.
-            moved |= await LapseAsync(connection, transaction, version, ct);
-            moved |= (await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0;
+            moved |= await LapseAsync(db, version, ct);
+            moved |= (await TakeUpOldAsync(db, now, version, ct)).Count > 0;
             if (moved) await transaction.CommitAsync(ct);
         }
 
@@ -147,15 +148,15 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     }
 
     /// <summary>Takes up what the old places say that isn't kept here: what an older version was told.</summary>
-    private async Task<List<KeptSetting>> TakeUpOldAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSettings now, long version, CancellationToken ct)
+    private async Task<List<KeptSetting>> TakeUpOldAsync(HomeDbContext db, KeptSettings now, long version, CancellationToken ct)
     {
         var taken = new List<KeptSetting>();
-        foreach (var old in OldPlaces.Differences(await OldPlaces.ReadAsync(connection, transaction, ct), now, reader))
+        foreach (var old in OldPlaces.Differences(await OldPlaces.ReadAsync(db, ct), now, reader))
         {
             var before = now.Says(old.Setting, old.At, old.Person, old.Subject) ?? new();
             var row = new KeptSetting(old.Setting, old.At, old.Person, old.Subject, before with { Value = old.Value });
-            await KeepAsync(connection, transaction, row, version, old.By, old.When, ct);
-            await NoteAsync(connection, transaction, row, before.Value, old.By, old.When ?? clock.GetUtcNow(), ct);
+            await KeepAsync(db, row, version, old.By, old.When, ct);
+            await NoteAsync(db, row, before.Value, old.By, old.When ?? clock.GetUtcNow(), ct);
             taken.Add(row);
         }
 
@@ -170,13 +171,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         {
             if (await LookAsync(ct) is not { } news) return;
             // Written with the version held, as every change is, and looked at again there: another container may have been first.
-            await using (var connection = await data.OpenConnectionAsync(ct))
-            await using (var transaction = await connection.BeginTransactionAsync(ct))
+            await using (var scope = scopes.CreateAsyncScope())
             {
-                var version = await NextAsync(connection, transaction, ct);
-                var now = new KeptSettings(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>());
-                var back = lapsed && await LapseAsync(connection, transaction, version, ct);
-                if ((await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0 || back) await transaction.CommitAsync(ct);
+                var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                var version = await NextAsync(db, ct);
+                var now = new KeptSettings(await RowsAsync(db, _ => true, ct), new Dictionary<string, Guid>());
+                var back = lapsed && await LapseAsync(db, version, ct);
+                if ((await TakeUpOldAsync(db, now, version, ct)).Count > 0 || back) await transaction.CommitAsync(ct);
             }
 
             olds = news;
@@ -189,50 +191,54 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     }
 
     /// <summary>Puts back what was only being tried and wasn't kept in time.</summary>
-    private async Task<bool> LapseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, long version, CancellationToken ct)
+    private async Task<bool> LapseAsync(HomeDbContext db, long version, CancellationToken ct)
     {
-        var over = new List<(string Setting, string? Before)>();
-        await using (var command = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE until <= now() RETURNING setting, value_before", connection, transaction))
-        await using (var read = await command.ExecuteReaderAsync(ct))
+        // Every trial begins, is kept and ends with the version held, so these are all that go.
+        var over = await db.Set<SettingTrialEntity>().AsNoTracking().Where(t => t.Until <= DateTimeOffset.UtcNow).ToListAsync(ct);
+        if (over.Count == 0) return false;
+        var ids = over.Select(t => t.Id).ToList();
+        await db.Set<SettingTrialEntity>().Where(t => ids.Contains(t.Id)).ExecuteDeleteAsync(ct);
+        foreach (var (setting, before) in over.Select(t => (t.Setting, t.ValueBefore)))
         {
-            while (await read.ReadAsync(ct)) over.Add((read.GetString(0), read.IsDBNull(1) ? null : read.GetString(1)));
-        }
-
-        foreach (var (setting, before) in over)
-        {
-            var tried = (await RowsAsync(connection, transaction, "v.setting = $1 AND v.level = $2", [setting, (short)From.Platform], ct)).FirstOrDefault()?.Says.Value;
+            var tried = (await RowsAsync(db, v => v.Setting == setting && v.Level == (short)From.Platform, ct)).FirstOrDefault()?.Says.Value;
             var row = new KeptSetting(setting, From.Platform, null, "", new(before));
-            await KeepAsync(connection, transaction, row, version, null, clock.GetUtcNow(), ct);
-            await NoteAsync(connection, transaction, row, tried, null, clock.GetUtcNow(), ct);
+            await KeepAsync(db, row, version, null, clock.GetUtcNow(), ct);
+            await NoteAsync(db, row, tried, null, clock.GetUtcNow(), ct);
             log.LogInformation("{Setting} was tried and not kept, so it's as it was", setting);
         }
 
-        return over.Count > 0;
+        return true;
     }
 
     /// <returns>Null, or when the old places say something else than what's kept or a trial is over, what marks the old places as they were then.</returns>
     private async Task<string?> LookAsync(CancellationToken ct)
     {
         // Of one moment, or a change between two questions would be missed for good.
-        await using var connection = await data.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        var (version, began, signIns, chosen, old) = (0L, Guid.Empty, "", "", "");
-        await using (var command = new NpgsqlCommand($"""
-            SELECT version, began, (SELECT coalesce(md5(string_agg(id::text || subject, ',' ORDER BY id)), '') FROM home.people WHERE subject IS NOT NULL),
-                (SELECT coalesce(md5(string_agg(id || '=' || value, ',' ORDER BY id)), '') FROM home.settings WHERE starts_with(id, 'home.model:') OR starts_with(id, 'home.agreed:')),
-                {OldPlaces.Mark}, EXISTS (SELECT 1 FROM home.setting_trials WHERE until <= now())
-            FROM home.settings_version
-            """, connection, transaction))
-        await using (var read = await command.ExecuteReaderAsync(ct))
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        // One question, asked every few seconds. Each of the others in a mark of its own: a different one, and somebody changed something there.
+        var now = await db.Set<SettingsVersionEntity>().Select(v => new
         {
-            if (await read.ReadAsync(ct)) (version, began, signIns, chosen, old, lapsed) = (read.GetInt64(0), read.GetGuid(1), read.GetString(2), read.GetString(3), read.GetString(4), read.GetBoolean(5));
-        }
-
+            v.Version, v.Began,
+            SignIns = db.People.Where(p => p.Subject != null).GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(p => p.Id).Select(p => p.Id.ToString() + p.Subject)))).SingleOrDefault(),
+            Models = db.Set<SettingEntity>().Where(s => s.Id.StartsWith(Models.ModelChoices.Choice) || s.Id.StartsWith(Models.ModelChoices.Agreement)).GroupBy(_ => 1)
+                .Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(s => s.Id).Select(s => s.Id + "=" + s.Value)))).SingleOrDefault(),
+            OldSettings = db.Set<SettingEntity>().GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(s => s.Id).Select(s => s.Id + (s.Value == null ? "" : "=" + s.Value))))).SingleOrDefault(),
+            OldFeatures = db.Set<FeatureChoiceEntity>().GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(f => f.Feature).ThenBy(f => f.Subject).Select(f => f.Feature + "=" + f.Subject + (f.On ? "=t" : "=f"))))).SingleOrDefault(),
+            OldNotifications = db.NotificationChoices.GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(n => n.PersonId).ThenBy(n => n.Kind)
+                .Select(n => n.PersonId.ToString() + n.Kind + (n.Enabled ? "t" : "f") + (n.LeadDays == null ? "" : "=" + n.LeadDays) + (n.LeadTime == null ? "" : "=" + n.LeadTime))))).SingleOrDefault(),
+            OldZones = db.People.Where(p => p.TimeZone != null).GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(p => p.Id).Select(p => p.Id.ToString() + p.TimeZone)))).SingleOrDefault(),
+            Lapsed = db.Set<SettingTrialEntity>().Any(t => t.Until <= DateTimeOffset.UtcNow),
+        }).SingleOrDefaultAsync(ct);
+        lapsed = now?.Lapsed ?? lapsed;
+        var (version, began, signIns, chosen) = (now?.Version ?? 0, now?.Began ?? Guid.Empty, now?.SignIns ?? "", now?.Models ?? "");
+        var old = $"{now?.OldSettings}/{now?.OldFeatures}/{now?.OldNotifications}/{now?.OldZones}";
         var before = reader.Kept;
         if (chosen != choices)
         {
             // Looked at by itself, not by the version: an agreement taken back in a container of an older version counts here at once too.
-            models.TakeUp(await ModelRowsAsync(connection, transaction, ct));
+            models.TakeUp(await ModelRowsAsync(db, ct));
             choices = chosen;
         }
 
@@ -242,14 +248,10 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             var known = before.People;
             if (signIns != people)
             {
-                var all = new Dictionary<string, Guid>(StringComparer.Ordinal);
-                await using var command = new NpgsqlCommand("SELECT subject, id FROM home.people WHERE subject IS NOT NULL", connection, transaction);
-                await using var read = await command.ExecuteReaderAsync(ct);
-                while (await read.ReadAsync(ct)) all[read.GetString(0)] = read.GetGuid(1);
-                known = all;
+                known = await db.People.Where(p => p.Subject != null).ToDictionaryAsync(p => p.Subject!, p => p.Id, StringComparer.Ordinal, ct);
             }
 
-            var changed = await RowsAsync(connection, transaction, since is null ? "true" : "v.version > $1", since is { } seen ? [seen] : [], ct);
+            var changed = await RowsAsync(db, v => since == null || v.Version > since, ct);
             reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
             people = signIns;
             live.Apply(InConfiguration());
@@ -258,7 +260,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         if (lapsed) return old;
         if (old == olds) return null;
         // One moment for both, and a change here is written to both at once, so any difference is an older version's.
-        if (OldPlaces.Differences(await OldPlaces.ReadAsync(connection, transaction, ct), reader.Kept, reader).Count > 0) return old;
+        if (OldPlaces.Differences(await OldPlaces.ReadAsync(db, ct), reader.Kept, reader).Count > 0) return old;
         olds = old;
         return null;
     }
@@ -286,10 +288,9 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         // What another container has just kept, too, or a part that has just started would be said not to have.
         await TakeUpAsync(ct);
         var said = new Dictionary<string, SettingRow>(StringComparer.Ordinal);
-        await using var command = data.CreateCommand("SELECT v.setting, v.value, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1");
-        command.Parameters.Add(new() { Value = (short)From.Household });
-        await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(read.IsDBNull(1) ? null : read.GetString(1), null, read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3));
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        foreach (var v in await SaidAsync(db, v => v.Level == (short)From.Household, ct)) said[v.Setting] = new(v.Value, null, v.By, v.At);
         foreach (var setting in modules.Settings.Select(s => s.Setting))
         {
             if (HasStarted(reader, setting)) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
@@ -309,13 +310,18 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     {
         await TakeUpAsync(ct);
         var (said, trials) = (new Dictionary<string, PlatformRow>(StringComparer.Ordinal), new Dictionary<string, SettingTrial>(StringComparer.Ordinal));
-        await using var batch = data.CreateBatch();
-        batch.BatchCommands.Add(new("SELECT v.setting, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1") { Parameters = { new() { Value = (short)From.Platform } } });
-        batch.BatchCommands.Add(new("SELECT setting, id, value_before, until FROM home.setting_trials"));
-        await using var read = await batch.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(reader.Kept.Says(read.GetString(0), From.Platform) ?? new(), read.IsDBNull(1) ? null : read.GetString(1), read.IsDBNull(2) ? null : read.GetFieldValue<DateTimeOffset>(2));
-        await read.NextResultAsync(ct);
-        while (await read.ReadAsync(ct)) trials[read.GetString(0)] = new(read.GetGuid(1), read.IsDBNull(2) ? null : read.GetString(2), read.GetFieldValue<DateTimeOffset>(3));
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        // One that's being tried has a row for what was said.
+        var rows = await (from v in db.Set<SettingValueEntity>()
+                          where v.Level == (short)From.Platform
+                          select new { v.Setting, By = db.People.Where(p => p.Id == v.ChangedBy).Select(p => p.Name).FirstOrDefault(), v.ChangedAt, Trial = db.Set<SettingTrialEntity>().FirstOrDefault(t => t.Setting == v.Setting) }).AsNoTracking().ToListAsync(ct);
+        foreach (var v in rows)
+        {
+            said[v.Setting] = new(reader.Kept.Says(v.Setting, From.Platform) ?? new(), v.By, v.ChangedAt);
+            if (v.Trial is { } trial) trials[v.Setting] = new(trial.Id, trial.ValueBefore, trial.Until);
+        }
+
         return (said, trials);
     }
 
@@ -331,56 +337,38 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         if (!SettingRules.MaySet(setting, From.Platform, who, limits: true)) throw new SettingNotTheirsException(setting.Title);
         // It isn't in use, so nobody can have seen that it works.
         if (reader.Ignoring) throw new SettingRefusedException("Foyer was started without what's chosen on its pages, so nothing can be kept here until it's started as usual.");
-        await using var connection = await data.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Held as every change holds it, so it can't lapse meanwhile. Nothing in force changes.
-        await NextAsync(connection, transaction, ct);
-        await using (var command = new NpgsqlCommand("SELECT id, since > now() - CASE WHEN EXISTS (SELECT 1 FROM home.setting_changes WHERE setting = $3 AND at > now() - $4::interval) THEN $4::interval ELSE $2::interval END FROM home.setting_trials WHERE setting = $1 AND until > now()", connection, transaction))
-        {
-            command.Parameters.Add(new() { Value = setting.Id });
-            command.Parameters.Add(new() { Value = InUseAfter });
-            // Containers that were to look less often until just now may not have looked yet.
-            command.Parameters.Add(new() { Value = ServerSettings.SettingsLook.Id });
-            command.Parameters.Add(new() { Value = ServerSettings.HeardEverywhere });
-            await using var read = await command.ExecuteReaderAsync(ct);
-            if (!await read.ReadAsync(ct) || read.GetGuid(0) != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
-            if (read.GetBoolean(1)) throw new SettingRefusedException($"{SettingRefusal.Named(setting)} has only just changed. Look round first, then keep it.");
-        }
-
-        await using (var command = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE setting = $1", connection, transaction))
-        {
-            command.Parameters.Add(new() { Value = setting.Id });
-            await command.ExecuteNonQueryAsync(ct);
-        }
-
+        await NextAsync(db, ct);
+        // Containers that were to look less often until just now may not have looked yet.
+        var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.HeardEverywhere);
+        var tried = await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id && t.Until > DateTimeOffset.UtcNow)
+            .Select(t => new { t.Id, New = t.Since > DateTimeOffset.UtcNow - (db.Set<SettingChangeEntity>().Any(c => c.Setting == look && c.At > DateTimeOffset.UtcNow - longer) ? longer : usual) }).FirstOrDefaultAsync(ct);
+        if (tried?.Id != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
+        if (tried.New) throw new SettingRefusedException($"{SettingRefusal.Named(setting)} has only just changed. Look round first, then keep it.");
+        await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
     /// <summary>Begins a trial, or goes on with one: however often it's changed meanwhile, it's what was there before the first that it goes back to.</summary>
-    private static async Task TryAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string setting, string? before, string? after, CancellationToken ct)
+    private static async Task TryAsync(HomeDbContext db, string setting, string? before, string? after, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO home.setting_trials AS t (setting, id, value_before, since, until) VALUES ($1, gen_random_uuid(), $2, now(), now() + $3::interval)
-            ON CONFLICT (setting) DO UPDATE SET id = excluded.id, since = excluded.since, until = excluded.until
-            """, connection, transaction);
-        command.Parameters.Add(new() { Value = setting });
-        command.Parameters.Add(Or(before, NpgsqlDbType.Text));
-        command.Parameters.Add(new() { Value = TriedFor });
-        await command.ExecuteNonQueryAsync(ct);
+        // Its times are the database's, as containers' own may differ.
+        await db.InsertMissingAsync(new SettingTrialEntity { Setting = setting, ValueBefore = before }, ct);
+        await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting)
+            .ExecuteUpdateAsync(t => t.SetProperty(x => x.Id, Guid.NewGuid()).SetProperty(x => x.Since, _ => DateTimeOffset.UtcNow).SetProperty(x => x.Until, _ => DateTimeOffset.UtcNow + TriedFor), ct);
         // Back to what it was, there's nothing to try.
-        await using var same = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE setting = $1 AND value_before IS NOT DISTINCT FROM $2", connection, transaction);
-        same.Parameters.Add(new() { Value = setting });
-        same.Parameters.Add(Or(after, NpgsqlDbType.Text));
-        await same.ExecuteNonQueryAsync(ct);
+        await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting && t.ValueBefore == after).ExecuteDeleteAsync(ct);
     }
 
     public async Task<IReadOnlyDictionary<(string Setting, string Subject), SubjectRow>> SubjectRowsAsync(CancellationToken ct)
     {
         var rows = new Dictionary<(string, string), SubjectRow>();
-        await using var command = data.CreateCommand("SELECT v.setting, v.subject, v.value, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1 AND v.value IS NOT NULL");
-        command.Parameters.Add(new() { Value = (short)From.Subject });
-        await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct)) rows[(read.GetString(0), read.GetString(1))] = new(read.GetString(2), read.IsDBNull(3) ? null : read.GetString(3), read.IsDBNull(4) ? null : read.GetFieldValue<DateTimeOffset>(4));
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        foreach (var v in await SaidAsync(db, v => v.Level == (short)From.Subject && v.Value != null, ct)) rows[(v.Setting, v.Subject)] = new(v.Value!, v.By, v.At);
         return rows;
     }
 
@@ -408,15 +396,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)
     {
-        var gone = new List<SettingChange>();
-        await using (var command = data.CreateCommand("SELECT setting FROM home.setting_values WHERE level = $1 AND subject = $2 AND starts_with(setting, $3)"))
+        List<string> gone;
+        await using (var scope = scopes.CreateAsyncScope())
         {
-            foreach (var value in new object[] { (short)From.Subject, subject, part + "." }) command.Parameters.Add(new() { Value = value });
-            await using var read = await command.ExecuteReaderAsync(ct);
-            while (await read.ReadAsync(ct)) gone.Add(new(read.GetString(0), From.Subject, _ => new(), null, subject));
+            var its = part + ".";
+            gone = await scope.ServiceProvider.GetRequiredService<HomeDbContext>().Set<SettingValueEntity>().Where(v => v.Level == (short)From.Subject && v.Subject == subject && v.Setting.StartsWith(its)).Select(v => v.Setting).ToListAsync(ct);
         }
 
-        await WriteAsync(gone, null, ct);
+        await WriteAsync([.. gone.Select(id => new SettingChange(id, From.Subject, _ => new(), null, subject))], null, ct);
     }
 
     /// <summary>
@@ -430,19 +417,20 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     {
         if (changes.Count == 0) return;
         var changed = new List<KeptSetting>();
-        await using (var connection = await data.OpenConnectionAsync(ct))
-        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        await using (var scope = scopes.CreateAsyncScope())
         {
-            var (version, at) = (await NextAsync(connection, transaction, ct), clock.GetUtcNow());
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var (version, at) = (await NextAsync(db, ct), clock.GetUtcNow());
             // What an older version was told since the last look comes first, or writing to its tables below would undo it unseen.
-            changed.AddRange(await TakeUpOldAsync(connection, transaction, new(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>()), version, ct));
+            changed.AddRange(await TakeUpOldAsync(db, new(await RowsAsync(db, _ => true, ct), new Dictionary<string, Guid>()), version, ct));
             var said = new List<KeptSetting>();
             foreach (var change in changes)
             {
-                var levels = await RowsAsync(connection, transaction, "v.setting = $1 AND (v.person_id IS NULL OR v.person_id = $2) AND v.subject IN ('', $3)", [change.Setting, change.Person ?? Guid.Empty, change.Subject], ct);
+                var levels = await RowsAsync(db, v => v.Setting == change.Setting && (v.PersonId == null || v.PersonId == change.Person) && (v.Subject == "" || v.Subject == change.Subject), ct);
                 var row = levels.FirstOrDefault(r => r.At == change.At && r.Person == change.Person && r.Subject == change.Subject) ?? new(change.Setting, change.At, change.Person, change.Subject, new());
                 var after = change.To(row.Says);
-                if (who is not null) await CheckAsync(connection, transaction, change, who, limits: change.At == From.Platform || after.Value == row.Says.Value && after != row.Says, ct);
+                if (who is not null) await CheckAsync(db, change, who, limits: change.At == From.Platform || after.Value == row.Says.Value && after != row.Says, ct);
                 if (after == row.Says)
                 {
                     said.Add(row);
@@ -470,14 +458,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
 
                 var before = row.Says.Value;
                 row = row with { Says = after };
-                await KeepAsync(connection, transaction, row, version, who?.Id, at, ct);
-                await NoteAsync(connection, transaction, row, before, who?.Id, at, ct);
-                if (setting is { Risky: true } && change.At == From.Platform) await TryAsync(connection, transaction, setting.Id, before, after.Value, ct);
+                await KeepAsync(db, row, version, who?.Id, at, ct);
+                await NoteAsync(db, row, before, who?.Id, at, ct);
+                if (setting is { Risky: true } && change.At == From.Platform) await TryAsync(db, setting.Id, before, after.Value, ct);
                 said.Add(row);
             }
 
             // One that's as it was here may not be where an older version looks. It was just said again, so that's what it is there too, or the other would be taken up later as the newer.
-            await OldPlaces.WriteAsync(connection, transaction, said, reader, version, who?.Id, at, ct);
+            await OldPlaces.WriteAsync(db, said, reader, version, who?.Id, at, ct);
             await transaction.CommitAsync(ct);
             changed.AddRange(said);
         }
@@ -485,17 +473,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         await AfterwardsAsync(changed);
     }
 
-    private async Task CheckAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, SettingChange change, Asker who, bool limits, CancellationToken ct)
+    private async Task CheckAsync(HomeDbContext db, SettingChange change, Asker who, bool limits, CancellationToken ct)
     {
         if (reader.Find(change.Setting) is not { } setting) throw new SettingRefusedException("There's no such setting.");
         var own = change.Person is not null && change.Person == who.Id;
         var childs = false;
         if (change.Person is { } person && !own)
         {
-            await using var command = new NpgsqlCommand("SELECT NOT coalesce(signed_in_as_adult, role = $2) FROM home.people WHERE id = $1", connection, transaction);
-            command.Parameters.Add(new() { Value = person });
-            command.Parameters.Add(new() { Value = (short)Contracts.Home.V1.HouseholdRole.Adult });
-            childs = await command.ExecuteScalarAsync(ct) is true;
+            childs = await db.People.Where(p => p.Id == person).Select(p => !(p.SignedInAsAdult ?? p.Role == (short)Contracts.Home.V1.HouseholdRole.Adult)).FirstOrDefaultAsync(ct);
         }
 
         if (!SettingRules.MaySet(setting, change.At, who, own, childs, limits)) throw new SettingNotTheirsException(setting.Title);
@@ -528,31 +513,18 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>Keeps or forgets rows that aren't settings: which model, and what's agreed to. All of them or none, and each in the history.</summary>
     public async Task KeepAsync(IReadOnlyList<(string Id, string? Value)> rows, Guid? by, CancellationToken ct)
     {
-        await using (var connection = await data.OpenConnectionAsync(ct))
-        await using (var transaction = await connection.BeginTransactionAsync(ct))
+        await using (var scope = scopes.CreateAsyncScope())
         {
-            await NextAsync(connection, transaction, ct);
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await NextAsync(db, ct);
             var at = clock.GetUtcNow();
             foreach (var (id, value) in rows)
             {
-                await using (var was = new NpgsqlCommand("SELECT value FROM home.settings WHERE id = $1", connection, transaction))
-                {
-                    was.Parameters.Add(new() { Value = id });
-                    var before = await was.ExecuteScalarAsync(ct) as string;
-                    if (before != value) await NoteAsync(connection, transaction, new(id, From.Household, null, "", new(value)), before, by, at, ct);
-                }
-
-                await using var command = new NpgsqlCommand(value is null ? "DELETE FROM home.settings WHERE id = $1"
-                    : "INSERT INTO home.settings (id, value, changed_by, changed_at) VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO UPDATE SET value = excluded.value, changed_by = excluded.changed_by, changed_at = excluded.changed_at", connection, transaction);
-                command.Parameters.Add(new() { Value = id });
-                if (value is not null)
-                {
-                    command.Parameters.Add(new() { Value = value });
-                    command.Parameters.Add(Or(by, NpgsqlDbType.Uuid));
-                    command.Parameters.Add(new() { Value = at });
-                }
-
-                await command.ExecuteNonQueryAsync(ct);
+                var before = await db.Set<SettingEntity>().Where(s => s.Id == id).Select(s => s.Value).FirstOrDefaultAsync(ct);
+                if (before != value) await NoteAsync(db, new(id, From.Household, null, "", new(value)), before, by, at, ct);
+                if (value is null) await db.Set<SettingEntity>().Where(s => s.Id == id).ExecuteDeleteAsync(ct);
+                else await db.UpsertAsync(new SettingEntity { Id = id, Value = value, ChangedBy = by, ChangedAt = at }, ct, change: s => new { s.Value, s.ChangedBy, s.ChangedAt });
             }
 
             await transaction.CommitAsync(ct);
@@ -562,81 +534,53 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     }
 
     /// <summary>The next version. Its row is held until the transaction ends, so whoever sees a version sees everything up to it.</summary>
-    private static async Task<long> NextAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
+    private static async Task<long> NextAsync(HomeDbContext db, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("INSERT INTO home.settings_version (id, version, began) VALUES (1, 1, gen_random_uuid()) ON CONFLICT (id) DO UPDATE SET version = settings_version.version + 1 RETURNING version", connection, transaction);
-        return (long)(await command.ExecuteScalarAsync(ct))!;
-    }
-
-    private static async Task<List<KeptSetting>> RowsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string which, object[] with, CancellationToken ct)
-    {
-        await using var command = new NpgsqlCommand($"SELECT {Columns} FROM home.setting_values v WHERE {which}", connection, transaction);
-        foreach (var value in with) command.Parameters.Add(new() { Value = value });
-        var rows = new List<KeptSetting>();
-        await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct))
+        var row = db.Set<SettingsVersionEntity>().Where(v => v.Id == 1);
+        Task<int> MovedAsync() => row.ExecuteUpdateAsync(v => v.SetProperty(x => x.Version, x => x.Version + 1), ct);
+        if (await MovedAsync() == 0)
         {
-            var fixedAt = read.IsDBNull(10) ? null : read.GetString(10);
-            rows.Add(new(read.GetString(0), (From)read.GetInt16(1), read.IsDBNull(2) ? null : read.GetGuid(2), read.GetString(3),
-                new(fixedAt ?? (read.IsDBNull(4) ? null : read.GetString(4)), read.IsDBNull(5) ? null : read.GetInt32(5), read.IsDBNull(6) ? null : read.GetInt32(6), read.IsDBNull(7) ? null : read.GetFieldValue<string[]>(7), fixedAt is not null || read.GetBoolean(8)), read.IsDBNull(9) ? null : read.GetBoolean(9)));
+            await db.InsertMissingAsync(new SettingsVersionEntity { Began = Guid.NewGuid() }, ct);
+            await MovedAsync();
         }
 
-        return rows;
+        return await row.Select(v => v.Version).SingleAsync(ct);
     }
 
-    private static async Task<IReadOnlyDictionary<string, string>> ModelRowsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)
-    {
-        var rows = new Dictionary<string, string>(StringComparer.Ordinal);
-        await using var command = new NpgsqlCommand("SELECT id, value FROM home.settings WHERE value IS NOT NULL", connection, transaction);
-        await using var read = await command.ExecuteReaderAsync(ct);
-        while (await read.ReadAsync(ct)) if (Models.ModelChoices.IsOne(read.GetString(0))) rows[read.GetString(0)] = read.GetString(1);
-        return rows;
-    }
+    private static async Task<List<KeptSetting>> RowsAsync(HomeDbContext db, Expression<Func<SettingValueEntity, bool>> which, CancellationToken ct) =>
+        [.. (await db.Set<SettingValueEntity>().AsNoTracking().Where(which).ToListAsync(ct))
+            .Select(v => new KeptSetting(v.Setting, (From)v.Level, v.PersonId, v.Subject, new(v.FixedAt ?? v.Value, v.Least, v.Most, v.Choices, v.FixedAt is not null || v.Locked), v.SaidOn))];
+
+    private sealed record SaidBy(string Setting, string Subject, string? Value, string? By, DateTimeOffset? At);
+
+    /// <summary>What was said, and who said it.</summary>
+    private static Task<List<SaidBy>> SaidAsync(HomeDbContext db, Expression<Func<SettingValueEntity, bool>> which, CancellationToken ct) =>
+        db.Set<SettingValueEntity>().Where(which).Select(v => new SaidBy(v.Setting, v.Subject, v.Value, db.People.Where(p => p.Id == v.ChangedBy).Select(p => p.Name).FirstOrDefault(), v.ChangedAt)).ToListAsync(ct);
+
+    private static async Task<IReadOnlyDictionary<string, string>> ModelRowsAsync(HomeDbContext db, CancellationToken ct) =>
+        (await db.Set<SettingEntity>().Where(s => s.Value != null).Select(s => new { s.Id, Value = s.Value! }).ToListAsync(ct)).Where(s => Models.ModelChoices.IsOne(s.Id)).ToDictionary(s => s.Id, s => s.Value, StringComparer.Ordinal);
 
     /// <summary>
     /// Keeps what a level says. What the home would choose and is fixed at is kept where the version before this doesn't look: that one would hold to the lock and pass over what it's fixed at, and so turn on what was
     /// fixed off. There it's the home's choice that holds.
     /// </summary>
-    private async Task KeepAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSetting row, long version, Guid? by, DateTimeOffset? at, CancellationToken ct)
+    private async Task KeepAsync(HomeDbContext db, KeptSetting row, long version, Guid? by, DateTimeOffset? at, CancellationToken ct)
     {
-        await using var command = new NpgsqlCommand("""
-            INSERT INTO home.setting_values (setting, level, person_id, subject, value, least, most, choices, locked, version, changed_by, changed_at, fixed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-            ON CONFLICT (setting, level, person_id, subject) DO UPDATE SET value = excluded.value, least = excluded.least, most = excluded.most, choices = excluded.choices, locked = excluded.locked,
-                version = excluded.version, changed_by = excluded.changed_by, changed_at = excluded.changed_at, fixed_at = excluded.fixed_at
-            """, connection, transaction);
+        var says = row.Says;
         var fixedAt = row is { At: From.Platform, Says: { Locked: true, Value: { } value } } && reader.Find(row.Setting) is { } setting && !SettingRules.Holds(setting, From.Platform) ? value : null;
-        Says(command, fixedAt is null ? row : row with { Says = row.Says with { Value = null, Locked = false } });
-        command.Parameters.Add(new() { Value = version });
-        command.Parameters.Add(Or(by, NpgsqlDbType.Uuid));
-        command.Parameters.Add(Or(at, NpgsqlDbType.TimestampTz));
-        command.Parameters.Add(Or(fixedAt, NpgsqlDbType.Text));
-        await command.ExecuteNonQueryAsync(ct);
+        if (fixedAt is not null) says = says with { Value = null, Locked = false };
+        await db.UpsertAsync(new SettingValueEntity
+        {
+            Setting = row.Setting, Level = (short)row.At, PersonId = row.Person, Subject = row.Subject, Value = says.Value, Least = says.Least, Most = says.Most, Choices = says.Choices?.ToArray(), Locked = says.Locked,
+            Version = version, ChangedBy = by, ChangedAt = at, FixedAt = fixedAt,
+        }, ct, on: v => new { v.Setting, v.Level, v.PersonId, v.Subject }, change: v => new { v.Value, v.Least, v.Most, v.Choices, v.Locked, v.Version, v.ChangedBy, v.ChangedAt, v.FixedAt });
     }
 
-    private static async Task NoteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSetting row, string? before, Guid? by, DateTimeOffset at, CancellationToken ct)
+    private static Task NoteAsync(HomeDbContext db, KeptSetting row, string? before, Guid? by, DateTimeOffset at, CancellationToken ct) => db.BulkInsertAsync([new SettingChangeEntity
     {
-        await using var command = new NpgsqlCommand("INSERT INTO home.setting_changes (setting, level, person_id, subject, value, least, most, choices, locked, value_before, changed_by, at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)", connection, transaction);
-        Says(command, row);
-        command.Parameters.Add(Or(before, NpgsqlDbType.Text));
-        command.Parameters.Add(Or(by, NpgsqlDbType.Uuid));
-        command.Parameters.Add(new() { Value = at });
-        await command.ExecuteNonQueryAsync(ct);
-    }
-
-    private static void Says(NpgsqlCommand command, KeptSetting row)
-    {
-        command.Parameters.Add(new() { Value = row.Setting });
-        command.Parameters.Add(new() { Value = (short)row.At });
-        command.Parameters.Add(Or(row.Person, NpgsqlDbType.Uuid));
-        command.Parameters.Add(new() { Value = row.Subject });
-        command.Parameters.Add(Or(row.Says.Value, NpgsqlDbType.Text));
-        command.Parameters.Add(Or(row.Says.Least, NpgsqlDbType.Integer));
-        command.Parameters.Add(Or(row.Says.Most, NpgsqlDbType.Integer));
-        command.Parameters.Add(Or(row.Says.Choices?.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text));
-        command.Parameters.Add(new() { Value = row.Says.Locked });
-    }
-
-    private static NpgsqlParameter Or(object? value, NpgsqlDbType type) => new() { Value = value ?? DBNull.Value, NpgsqlDbType = type };
+        Setting = row.Setting, Level = (short)row.At, PersonId = row.Person, Subject = row.Subject, Value = row.Says.Value, Least = row.Says.Least, Most = row.Says.Most, Choices = row.Says.Choices?.ToArray(), Locked = row.Says.Locked,
+        ValueBefore = before, ChangedBy = by, At = at,
+    }], ct);
 
     private bool IsOurs(string part) => IsOurs(modules, part);
     private static bool IsOurs(ModuleSet modules, string part) => part == ModuleSet.Home ? modules.IsFront : modules.Here.Any(m => m.Info.Id == part);

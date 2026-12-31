@@ -43,7 +43,7 @@ public sealed class FrostNotices(PotagerDbContext db, INotifier notifier, Garden
             if (known.GetValueOrDefault(night)?.Frost is not { } frost) continue;
             var notice = new Notice(FrostWatch.Title(frost, today), FrostWatch.Detail(frost), "/potager/garden", About, About, Occasion(night));
             // Before it's said, so that it can always be taken back.
-            await db.Database.ExecuteSqlAsync($"INSERT INTO potager.frost_nights (night, subject, called_off, again) VALUES ({night}, {subject}, false, {again}) ON CONFLICT (night, subject) DO UPDATE SET called_off = false, again = EXCLUDED.again", ct);
+            await db.UpsertAsync(new FrostNightEntity { Night = night, Subject = subject, CalledOff = false, Again = again }, ct, change: n => new { n.CalledOff, n.Again });
             // What's been sent stays sent though it's taken back, so the second time is due at another.
             if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, subject, About, new DateTimeOffset(night, again ? new TimeOnly(0, 1) : TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) sent++;
         }

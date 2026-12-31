@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Feeding.Data;
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
@@ -18,7 +19,7 @@ internal sealed class Turns(IDbContextFactory<FeedingContext> contexts)
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
             await using var turn = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext({"feeding." + what}))", ct);
+            await db.TakeTurnAsync("feeding." + what, ct);
             var done = await act();
             await turn.CommitAsync(ct);
             return done;
