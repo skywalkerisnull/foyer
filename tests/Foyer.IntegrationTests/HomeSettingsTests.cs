@@ -174,7 +174,10 @@ public sealed class HomeSettingsTests(Services services)
 
         async Task OverAsync(double minutes) => await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(minutes), Ct);
         async Task<string> KeyOfAsync(string title) => (await parent.GetFromJsonAsync<JsonElement>("/v1/attention", Ct)).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == title).GetProperty("key").GetString()!;
-        await TellAsync(waits, "soup");
+        // Worked out twice, as when two containers run, it's one thing and still to be told.
+        var due = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 2; i++)
+            foreach (var to in await notifier.ListenersAsync("alpha", waits, Ct)) Assert.Equal(i == 0, await notifier.SendOnceAsync("alpha", waits, to.Subject, "soup", due, new("soup", "", "/alpha/plan", "soup"), Ct));
         await TellAsync(waits, "pie");
         await TellAsync(waits, "stew");
         // Never on the list, and not lost for that.

@@ -81,9 +81,9 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
             }
 
             // What was replaced is no longer among what they're told of after quiet hours. The one just claimed can be about the same thing, and keeps its own mark.
-            if (was is not null)
+            if (got && was is not null)
             {
-                await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(got && s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
+                await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
             }
 
