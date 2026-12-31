@@ -123,7 +123,8 @@ public static class MiseSettings
     public static readonly Setting<bool> ScreenOn = Everyones(Setting.Flag("mise.screen_on", "Mise:ScreenOn", "Keep the screen on while cooking", "In cook mode, and while a cooking timer is running. Each screen remembers its own once somebody presses the sun there.", on: true))
         with { Lowest = SettingLevel.Device, Cookie = "mise-screen-on", Group = Timers };
 
-    public static readonly Setting<bool> CookTabTurns = Everyones(Setting.Flag("mise.cook_tab_turns", "Mise:CookTabTurns", "Change the Cook tab's picture", "A pot, a barbecue, an ice cream maker: another for each page you open. Off, it's always the flame.", on: true)) with { Group = Timers };
+    public static readonly Setting<string> CookTabTurns = Everyones(Setting.Choice("mise.cook_tab_turns", "Mise:CookTabTurns", "Change the Cook tab's picture", "A pot, a barbecue, an ice cream maker: another as you open a page, no more often than this.",
+        "15", [("15", "Every 15 minutes"), ("30", "Every half hour"), ("60", "Every hour"), ("0", "Never: always the flame")])) with { Group = Timers };
 
     public static readonly Setting<int> StartByAhead = Own(Setting.Number("mise.start_by_ahead", "Mise:StartByAhead", "Say it's nearly time to start cooking", "This long before a planned meal with a time needs starting. You're told again when it does.", 15, 5, 60))
         with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers, Everyday = true };

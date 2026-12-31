@@ -4,6 +4,7 @@
 @inject Assets Files
 @inject IFeatures Features
 @inject Around Around
+@inject TimeProvider Time
 @inject Foyer.Host.Lumen.LumenParts Lumen
 @if (areas is not null)
 {
@@ -154,11 +155,8 @@
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
 
-    // Across everyone, so nobody sees them strictly in order: only that the next page has another.
-    private static int turn;
-
-    private RenderFragment Picture(Tab tab) => tab.Turning?.Shape(Reader, Whom.Asking(Context), Interlocked.Increment(ref turn)) is { } shape
-        ? @<svg class="i" viewBox="0 0 24 24" aria-hidden="true">@((MarkupString)shape)</svg>
+    private RenderFragment Picture(Tab tab) => tab.Turning?.Shape(Reader, Whom.Asking(Context), Time.GetUtcNow()) is { } shape
+        ? b => b.AddMarkupContent(0, $"<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">{shape}</svg>")
         : @<Icon Name="@tab.Icon" />;
 
     private bool Shown(string? needs, string? feature) => (needs is null || Context.User.May(needs)) && (feature is null || Features.On(feature));

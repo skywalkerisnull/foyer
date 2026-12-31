@@ -79,7 +79,7 @@ public class MiseSettingsTests
     [InlineData("mise.chime_loud", "usual")]
     [InlineData("mise.alarm_every", "10")]
     [InlineData("mise.screen_on", "true")]
-    [InlineData("mise.cook_tab_turns", "true")]
+    [InlineData("mise.cook_tab_turns", "15")]
     [InlineData("mise.alarm_for", "120")]
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
@@ -563,11 +563,15 @@ public class MiseSettingsTests
     public void The_cook_tab_shows_each_piece_of_equipment_in_turn_or_always_the_flame()
     {
         var turning = new MiseModule().Info.Tabs.Single(t => t.Path == "/mise/cook").Turning!;
-        var seen = Enumerable.Range(0, turning.Shapes.Count).Select(i => turning.Shape(new Chosen(), Whom.Home, i)).ToList();
-        Assert.Equal(1 + EquipmentText.All.Count, seen.Distinct().Count());
-        Assert.Equal(seen[0], turning.Shape(new Chosen(), Whom.Home, turning.Shapes.Count));
-        Assert.NotNull(turning.Shape(new Chosen(), Whom.Home, int.MinValue));
-        Assert.Null(turning.Shape(new Chosen().With(MiseSettings.CookTabTurns, false), Whom.Home, 3));
+        var start = new DateTimeOffset(2026, 12, 31, 8, 0, 0, TimeSpan.Zero);
+        string? At(double minutes, string every = "15") => turning.Shape(new Chosen().With(MiseSettings.CookTabTurns, every), Whom.Home, start.AddMinutes(minutes));
+        Assert.Equal(1 + EquipmentText.All.Count, Enumerable.Range(0, turning.Shapes.Count).Select(i => At(i * 15)).Distinct().Count());
+        Assert.Equal(At(0), At(14.9));
+        Assert.NotEqual(At(0), At(15));
+        Assert.Equal(At(0), At(turning.Shapes.Count * 15));
+        Assert.Equal(At(0, "60"), At(59, "60"));
+        Assert.NotEqual(At(0, "60"), At(60, "60"));
+        Assert.Null(At(0, "0"));
     }
 
     [Fact]

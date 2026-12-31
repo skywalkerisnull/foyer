@@ -90,16 +90,17 @@ public sealed record Permission(string Id, string Title, string Description, boo
 /// <param name="Plus">For adding something: raised among the others, wherever it stands. The part's own script may open it over the page; without one it's a page.</param>
 /// <param name="Under">Its pages, for the side of a wide screen.</param>
 /// <param name="GivesWay">Left out on a phone when there are more than five. The last tab then has to have a link to it.</param>
-/// <param name="Turning">Pictures it takes in turn, one for each page opened. <paramref name="Icon"/> stands wherever it doesn't turn.</param>
+/// <param name="Turning">Pictures it takes in turn, by the clock. <paramref name="Icon"/> stands wherever it doesn't turn.</param>
 public sealed record Tab(string Path, string Name, string Icon, IReadOnlyList<string>? Covers = null, string? Badge = null, string? Needs = null, bool Plus = false, bool GivesWay = false, string? Feature = null,
     IReadOnlyList<Under>? Under = null, Turning? Turning = null);
 
 /// <param name="Shapes">What goes inside an icon's svg, 24 by 24. The part's own constants: it's written as it is.</param>
-/// <param name="On">Whether they turn, for whoever is looking.</param>
-public sealed record Turning(IReadOnlyList<string> Shapes, Setting<bool> On)
+/// <param name="Every">How many minutes each stays, for whoever is looking. Nought, and they don't turn.</param>
+public sealed record Turning(IReadOnlyList<string> Shapes, Setting<string> Every)
 {
-    /// <summary>The picture for the <paramref name="turn"/>th page, or null where they don't turn.</summary>
-    public string? Shape(ISettings settings, Whom whom, int turn) => settings.Get(On, whom) ? Shapes[(int)((uint)turn % Shapes.Count)] : null;
+    /// <summary>The picture at <paramref name="now"/>, the same on every screen, or null where they don't turn.</summary>
+    public string? Shape(ISettings settings, Whom whom, DateTimeOffset now) =>
+        int.Parse(settings.Get(Every, whom), System.Globalization.CultureInfo.InvariantCulture) is var minutes and > 0 ? Shapes[(int)(now.ToUnixTimeSeconds() / 60 / minutes % Shapes.Count)] : null;
 }
 
 /// <summary>A page under a tab, listed at the side of a wide screen while that tab is open. The tab's own page has to have a link to it: a phone shows no list.</summary>

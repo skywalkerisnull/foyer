@@ -15,14 +15,9 @@ public class TabSwapJourneyTests(E2eFixture fixture)
         await page.EvaluateAsync("window.kept = 1");
         var tabs = page.Locator("nav.tabs");
 
-        // What's on the Cook tab is another for each page.
-        var cook = tabs.Locator("a[href='/mise/cook'] svg");
-        var before = await cook.InnerHTMLAsync();
-        Assert.NotEmpty(before);
+        await Expect(tabs.Locator("a[href='/mise/cook'] svg[viewBox] > *").First).ToBeAttachedAsync();
         await tabs.GetByRole(AriaRole.Link, new() { Name = "Recipes" }).ClickAsync();
         await page.WaitForURLAsync("**/recipes");
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Recipes");
-        Assert.NotEqual(before, await cook.InnerHTMLAsync());
         await Expect(page.Locator("h1")).ToHaveTextAsync("Recipes");
         await Expect(page).ToHaveTitleAsync(new System.Text.RegularExpressions.Regex("^Recipes"));
         await Expect(tabs.Locator("a[href='/mise/recipes']")).ToHaveAttributeAsync("aria-current", "page");
