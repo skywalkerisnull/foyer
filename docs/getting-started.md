@@ -81,7 +81,7 @@ cd /srv/foyer/source
 git checkout "$(git tag --sort=-v:refname | grep -v -- - | head -1)"
 ```
 
-That's the newest [release](https://github.com/skywalkerisnull/foyer/releases), such as `v0.1.0`. Its image is downloaded when Foyer starts, for x86-64 or arm64 (a Raspberry Pi, say), whichever your server is. Put its number, without the `v`, in `.env` as `FOYER_TAG`.
+That's the newest [release](https://github.com/skywalkerisnull/foyer/releases), such as `v0.1.1`. Its image is downloaded when Foyer starts, for x86-64 or arm64 (a Raspberry Pi, say), whichever your server is. Put its number, without the `v`, in `.env` as `FOYER_TAG`.
 
 To build it yourself instead, run `docker build -t foyer:mine .` and set `FOYER_IMAGE=foyer` and `FOYER_TAG=mine`.
 
