@@ -218,6 +218,14 @@ public class CookLiveJourneyTests(E2eFixture fixture)
         await page.WaitForFunctionAsync("() => window.before === undefined && !!document.querySelector('#step-h')");
         await Expect(page.Locator("#step-h")).ToContainTextAsync("Step 2 of");
         await Expect(page.Locator(".cook-phone .progress .is-done")).ToHaveCountAsync(1);
+        // Back at a step that's done, the bar says that's where you are, and only there.
+        await page.Locator("nav.cook-nav #prev").ClickAsync();
+        await Expect(page.Locator("#step-h")).ToContainTextAsync("Step 1 of");
+        await Expect(page.Locator(".cook-phone .progress .is-current")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".cook-phone .progress span").First).ToHaveClassAsync("is-done is-current");
+        if (Environment.GetEnvironmentVariable("COOK_HELP_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "bar-back.png") });
+        await page.Locator("nav.cook-nav #next").ClickAsync();
+        await Expect(page.Locator("#step-h")).ToContainTextAsync("Step 2 of");
 
         // And then it's as ever: not again and again.
         await page.EvaluateAsync("() => { window.before = true; }");
@@ -255,10 +263,15 @@ public class CookLiveJourneyTests(E2eFixture fixture)
             await ShotAsync(page, "phone" + view.Replace('/', '-'));
         }
 
+        // As the page is drawn, before any script: nothing for it to change under anyone.
+        async Task DrawnAsync(string pressed) => Assert.Contains($"data-screen-on aria-pressed=\"{pressed}\"", await (await page.Context.APIRequest.GetAsync(fixture.BaseUrl + session)).TextAsync(), StringComparison.Ordinal);
+        await DrawnAsync("true");
+
         // Off, and still off after another page and an action's answer.
         await button.ClickAsync();
         await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
         await HeldAsync(0);
+        await DrawnAsync("false");
         await page.GotoAsync(fixture.BaseUrl + session + "?step=3");
         await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
         await page.EvaluateAsync("() => document.querySelector('[data-screen-on]').setAttribute('data-old', '')");
@@ -295,6 +308,9 @@ public class CookLiveJourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + session);
         var button = page.Locator("[data-screen-on]:visible");
 
+        // It isn't said to be off for want of a tap: only once a tap was refused.
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+        await page.Locator("h1:visible").ClickAsync();
         await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
         await button.ClickAsync();
         await Expect(page.Locator("#said")).ToContainTextAsync("won't keep its screen on");

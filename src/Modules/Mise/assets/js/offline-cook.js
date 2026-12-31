@@ -600,9 +600,9 @@
     ticking();
   }
 
-  function progress() {
+  function progress(here) {
     return '<div class="progress" role="img" aria-label="' + esc(doneCount(cook)) + '">' + cook.plan.steps.map(function (s) {
-      return '<span class="' + (cook.done[s.number] ? 'is-done' : s.number === step ? 'is-current' : cook.taken[s.number] ? 'is-claimed' : '') + '"></span>';
+      return '<span class="' + (cook.done[s.number] ? (here && s.number === step ? 'is-done is-current' : 'is-done') : s.number === step ? 'is-current' : cook.taken[s.number] ? 'is-claimed' : '') + '"></span>';
     }).join('') + '</div>';
   }
 
@@ -621,7 +621,7 @@
 
   function stepView() {
     var s = cook.plan.steps[step - 1], now = Date.now(), total = cook.plan.steps.length;
-    var html = '<div class="cook-phone">' + progress();
+    var html = '<div class="cook-phone">' + progress(true);
     var others = cook.timers.map(function (t, i) { return [t, i]; }).filter(function (x) { return x[0].step !== step && state(x[0], now) !== 'stopped'; });
     html += others.map(function (x) { return timerCard(x[0], x[1]); }).join('');
     if (!s) return html + '<p class="muted">This recipe has no method steps.</p></div>' + nav(total);

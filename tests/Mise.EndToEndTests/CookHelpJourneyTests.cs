@@ -21,7 +21,7 @@ public sealed class CookHelpFixture : E2eFixture
     protected override void ConfigureTestServices(IServiceCollection services) => services.AddHttpClient("lumen-gateway").ConfigurePrimaryHttpMessageHandler(() => Gateway).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
 }
 
-/// <summary>"Does this look right?" in cook mode (ADR-0012): the card, the sheet over the step, a photo looked at before it goes, the answer and what it suggests.</summary>
+/// <summary>"Does this look right?" in cook mode (ADR-0012): the button in the bar, the sheet over the step, a photo looked at before it goes, the answer and what it suggests.</summary>
 [Collection(E2eCollection.Name)]
 public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixture<CookHelpFixture>, IAsyncLifetime
 {
@@ -84,7 +84,7 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
 
     private static async Task<IPage> OpenSheetAsync(IPage page, string prefix = "")
     {
-        await page.ClickAsync($"#{prefix}help-ask");
+        await page.ClickAsync(prefix.Length > 0 ? $"#{prefix}help-ask" : "#nav-help");
         await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();
         return page;
     }
@@ -99,8 +99,7 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         var (step, _, _) = await StartAsync();
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844, colorScheme: ColorScheme.Dark);
         await page.GotoAsync(step);
-        await Expect(page.Locator("#help-photo")).ToHaveCountAsync(0);
-        await page.Locator("#help-turn-on").ScrollIntoViewIfNeededAsync();
+        await Expect(page.Locator("#nav-help")).ToHaveCountAsync(0);
         await FitsAsync(page);
         await ShootAsync(page, "0-turn-on-phone-dark");
         await page.ClickAsync("#help-turn-on");
@@ -112,7 +111,7 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         await Expect(page.Locator("[id^='agree-mise-'][id$='-on']").First).ToBeCheckedAsync();
         await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
         await page.GotoAsync(step);
-        await Expect(page.Locator("#help-photo")).ToBeVisibleAsync();
+        await Expect(page.Locator("#nav-help")).ToBeVisibleAsync();
     }
 
     [Theory]
@@ -146,15 +145,11 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         await page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" }).ClickAsync();
         await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();
         await page.Locator("#cook-help-panel").GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
-        await page.Locator("#help-photo").ScrollIntoViewIfNeededAsync();
-        await ShootAsync(page, $"1-card-phone-{shade}");
         await OpenSheetAsync(page);
         await FitsAsync(page);
         await ShootAsync(page, $"2-ask-phone-{shade}");
-        await page.Locator("#cook-help-panel").GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
 
-        // The camera, straight from the step.
-        var chooser = await page.RunAndWaitForFileChooserAsync(() => page.ClickAsync("#help-photo"));
+        var chooser = await page.RunAndWaitForFileChooserAsync(() => page.ClickAsync("#cook-help-take"));
         await chooser.SetFilesAsync(Photo);
         await Expect(page.Locator("#cook-help-send")).ToContainTextAsync("Goes to DeepSeek, in China");
         await Expect(page.Locator(".cook-help__photo")).ToHaveJSPropertyAsync("naturalWidth", 1280);
@@ -293,7 +288,7 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         var (step, _, _) = await StartAsync();
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         await page.GotoAsync(step);
-        await page.ClickAsync("#help-photo");
+        await page.ClickAsync("#nav-help");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Lumen");
         await page.SetInputFilesAsync("#cook-help-choose", Photo);
         await page.FillAsync("#cook-help-text", "Is this too wet?");
@@ -357,25 +352,25 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
     }
 
     [Fact]
-    public async Task With_no_connection_off_or_not_allowed_the_card_isnt_there()
+    public async Task With_no_connection_off_or_not_allowed_its_not_in_the_bar()
     {
         var (step, _, _) = await StartAsync();
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
         await page.GotoAsync(step);
-        await Expect(page.Locator("#help-ask")).ToBeVisibleAsync();
+        await Expect(page.Locator("#nav-help")).ToBeVisibleAsync();
         await page.Context.SetOfflineAsync(true);
-        await Expect(page.Locator("#help-ask")).ToBeHiddenAsync();
+        await Expect(page.Locator("#nav-help")).ToBeHiddenAsync();
         await page.Context.SetOfflineAsync(false);
-        await Expect(page.Locator("#help-ask")).ToBeVisibleAsync();
+        await Expect(page.Locator("#nav-help")).ToBeVisibleAsync();
 
         var child = await fixture.SignInAsync("child-ella", width: 390, height: 844);
         await child.GotoAsync(step);
         await Expect(child.Locator("#cook-live")).ToBeVisibleAsync();
-        await Expect(child.Locator("#help-ask")).ToHaveCountAsync(0);
+        await Expect(child.Locator("#nav-help")).ToHaveCountAsync(0);
 
         using (var api = await fixture.ApiClientAsync("parent")) await AgreeAsync(api, false);
         await page.ReloadAsync();
         await Expect(page.Locator("#cook-live")).ToBeVisibleAsync();
-        await Expect(page.Locator("#help-ask")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#nav-help")).ToHaveCountAsync(0);
     }
 }

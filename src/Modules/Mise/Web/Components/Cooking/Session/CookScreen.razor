@@ -1,6 +1,9 @@
-@* Keeps this screen on, or lets it sleep. js/cook-sound.js shows it where the browser can, says whether it is on now, and remembers what was pressed. *@
-<button type="button" class="btn-icon screen-on" id="@Id" data-screen-on hidden aria-pressed="false" aria-label="Keep the screen on" title="Keep the screen on"><Icon Name="IconName.Sun" Size="20" /></button>
+@inject ISettings Settings
+@* Keeps this screen on, or lets it sleep. It's drawn as what was chosen, so it doesn't change under anyone as a page opens; js/cook-sound.js does the
+   keeping, remembers what was pressed, hides it where a browser can't, and puts it out when the phone won't. *@
+<button type="button" class="btn-icon screen-on" id="@Id" data-screen-on aria-pressed="@(CookWays.For(Settings, Http).ScreenOn ? "true" : "false")" aria-label="Keep the screen on" title="Keep the screen on"><Icon Name="IconName.Sun" Size="20" /></button>
 
 @code {
+    [CascadingParameter] private HttpContext? Http { get; set; }
     [Parameter] public string Id { get; set; } = "screen-on";
 }

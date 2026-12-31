@@ -436,7 +436,7 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
         var cook = await CookAsync(recipe);
         using var browser = await fixture.PageClientAsync("cook-help-parent", host);
         var step = await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct);
-        Assert.Contains("Does this look right?", step);
+        Assert.Contains("id=\"nav-help\"", step);
         // Its layouts share the page, so no id is there twice.
         var ids = Regex.Matches(step, " id=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
         Assert.Equal(ids.Distinct().Count(), ids.Count);
@@ -495,13 +495,13 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
         using var browser = await fixture.PageClientAsync("cook-help-parent", host);
         var step = await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct);
         Assert.Contains("Rest the dough.", step);
-        Assert.Contains("agrees that Mise may send to " + SentTo, step);
+        Assert.Contains("Turn on Lumen for Mise", step);
         Assert.Contains("href=\"/settings/at/models-mise\"", step);
         Assert.DoesNotContain("data-cook-help", step);
         await SetAsync("mise.cook_help", "false");
         step = await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct);
         Assert.DoesNotContain("cook-help-camera\"", step);
-        Assert.DoesNotContain("Does this look right?", step);
+        Assert.DoesNotContain("Lumen", step);
     }
 
     [Theory]

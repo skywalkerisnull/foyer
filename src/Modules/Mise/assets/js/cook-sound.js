@@ -35,9 +35,10 @@
   }
 
   // ---- Keeping the screen on ----
-  // [data-screen-on] (CookScreen.razor, and the offline cook) is lit while the screen is really being kept on. Pressing it is this
-  // screen's own choice, in the cookie its setting reads; until then it goes by the person's or the home's.
-  // A phone may refuse unless it's asked by a tap, so while it should be on and isn't, the next tap anywhere asks again.
+  // [data-screen-on] (CookScreen.razor, and the offline cook) is lit when the screen is meant to stay on, drawn so from the start: it mustn't
+  // flicker as pages come and go. Pressing it is this screen's own choice, in the cookie its setting reads; until then it goes by the
+  // person's or the home's. A phone may refuse unless it's asked by a tap, so while it should be on and isn't, the next tap anywhere asks
+  // again; refused then too (Low Power Mode), it goes out, and stays so until the phone agrees.
   // The browser lets go when the page is hidden, so a caller asks again on visibilitychange.
   var COOKIE = "mise-screen-on", wakeLock = null, asking = null, wanted = false;
   var can = "wakeLock" in navigator;
@@ -47,10 +48,19 @@
     var e = document.querySelector("[data-screen-stays]");
     return said ? said.screenOn !== false : !e || e.getAttribute("data-screen-stays") !== "false";
   }
+  var REFUSED = "mise.screen-refused";
+  function refused(is) {
+    try {
+      if (is === undefined) return sessionStorage.getItem(REFUSED) === "yes";
+      if (is) sessionStorage.setItem(REFUSED, "yes"); else sessionStorage.removeItem(REFUSED);
+    } catch (e) { /* nothing kept here: it's shown as chosen */ }
+    return !!is;
+  }
+  function lit() { return chosen() && !refused(); }
   function showScreen() {
     document.querySelectorAll("[data-screen-on]").forEach(function (b) {
       b.hidden = !can;
-      b.setAttribute("aria-pressed", String(!!wakeLock));
+      b.setAttribute("aria-pressed", String(lit()));
     });
   }
   function letGo() {
@@ -59,14 +69,16 @@
     if (held) held.release().catch(function () {});
     showScreen();
   }
-  // Whether it's on, once the browser has said.
-  function ask() {
+  // Whether it's on, once the browser has said. Only a refusal of a tap counts as one.
+  function ask(tapped) {
     if (wakeLock || !can) return Promise.resolve(!!wakeLock);
-    return asking = asking || navigator.wakeLock.request("screen").then(function (l) {
+    if (asking) return tapped ? asking.then(function (held) { return held || ask(true); }) : asking;
+    return asking = navigator.wakeLock.request("screen").then(function (l) {
       wakeLock = l;
-      l.addEventListener("release", function () { if (wakeLock === l) { wakeLock = null; showScreen(); } });
+      refused(false);
+      l.addEventListener("release", function () { if (wakeLock === l) wakeLock = null; });
       if (!chosen()) letGo(); // turned off while it was being asked for
-    }).catch(function () {}).then(function () { asking = null; showScreen(); return !!wakeLock; });
+    }).catch(function () { if (tapped) refused(true); }).then(function () { asking = null; showScreen(); return !!wakeLock; });
   }
   function keepAwake() {
     wanted = true;
@@ -76,12 +88,12 @@
 
   document.addEventListener("click", function (event) {
     var b = event.target.closest && event.target.closest("[data-screen-on]");
-    if (!b) { if (wanted && !wakeLock && chosen()) ask(); return; }
-    var on = !wakeLock;
+    if (!b) { if (wanted && !wakeLock && chosen()) ask(true); return; }
+    var on = !lit();
     document.cookie = COOKIE + "=" + on + "; path=/; max-age=31536000; samesite=lax" + (location.protocol === "https:" ? "; secure" : "");
     wanted = true;
     if (!on) { letGo(); tell("The screen can turn off by itself."); return; }
-    ask().then(function (held) { tell(held ? "The screen stays on while you cook." : "This device won't keep its screen on. Low battery or Low Power Mode can stop it."); });
+    ask(true).then(function (held) { tell(held ? "The screen stays on while you cook." : "This device won't keep its screen on. Low battery or Low Power Mode can stop it."); });
   });
   document.addEventListener("htmx:afterSwap", showScreen);
   document.addEventListener("DOMContentLoaded", showScreen);

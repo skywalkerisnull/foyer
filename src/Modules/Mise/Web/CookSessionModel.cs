@@ -42,6 +42,8 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     public bool OffersHelp { get; init; }
     /// <summary>Who would receive what's asked, when all that keeps Lumen away is that no adult has agreed to them, and this is one. Empty otherwise.</summary>
     public string HelpAwaitsYesTo { get; init; } = "";
+    /// <summary>Lumen is in the bar: to ask, or for an adult to turn on.</summary>
+    public bool ShowsHelp => OffersHelp || HelpAwaitsYesTo.Length > 0;
 
     public string HelpUrl => $"{Base}/help?step={Step}";
 
