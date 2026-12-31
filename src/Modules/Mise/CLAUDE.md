@@ -113,6 +113,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **The board** — ADR-0014, `CookBoard`: cook mode from 48rem wide and 30rem tall (`.cook-wide`; the phone's is `.cook-narrow`), two columns from 56.25rem. `CookUpNext` has what's next and what to get ready (`CookReady`, pure: only
   what the plan says), `CookRings` the session's and the kitchen's timers (`TimerRing`; the scripts empty it through `miseCook.empty`), `CookTimeStrip` the cook to scale (`CookStrip`, pure). What scrolls has
   `data-keep-scroll` with its step in it, so a swap leaves it where it was.
+- **Photos** — ADR-0015, `RecipePhotoService` (`recipe_photos.proto`), `Recipes/RecipePhotos.cs` (the rules), `Web/RecipePhotoEndpoints.cs`, `assets/js/photos.js`. Of the dish (the first is the main one, `recipe.Main()`) or of a step, made again in
+  two sizes by `PhotoMaker`. The pictures are files (`IFiles`, Foyer's ADR-0024), named by `RecipePhotoFiles`, never in the database: put before the row, and let go (`LetFilesGoAsync`) in the transaction that removes it. Whether adding is offered is `PhotosOffered`. A photo follows its step by `RecipeStep.photo_ids`, else by the step's words. Any `<img>` of one has `data-photo` in a
+  `[data-photo-box]`, so it's hidden when it can't load. Never give one to a model or a company.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
   "Start cooking" is `ButtonVariant.Start` (yellow) with the icon of what the recipe is mainly made with (`EquipmentText.Icon(shown_equipment)`): what someone said (`equipment`), else what
@@ -121,7 +124,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
 - **Asking Lumen** — ADR-0012, `Cooking/Help`, `CookHelpService` (`cook_help.proto`), `Web/CookHelp*`. Lumen in cook mode's bar (no card on the step): words or a photo, asked through `IModels` (`mise.cook_help`).
-  What's sent is only what `CookHelpContext` names; photos are made again by `CookPhotos`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
+  What's sent is only what `CookHelpContext` names; photos are made again by `PhotoMaker`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
   safe: `FoodSafety` answers or replaces it. The sheet is in `#panel-host` beside `#cook-live`, never in it. Tests use `MockGateway` and `TestPhotos`, never a real model or photo.
 - **Over several days** — ADR-0011. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
   zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and

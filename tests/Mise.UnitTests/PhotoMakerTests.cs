@@ -1,17 +1,17 @@
 using System.Text;
 using Foyer.Tests;
-using Mise.Server.Cooking.Help;
+using Mise.Server.Infrastructure;
 using SkiaSharp;
 
-namespace Mise.UnitTests.Cooking.Help;
+namespace Mise.UnitTests;
 
-public class CookPhotosTests
+public class PhotoMakerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static async Task<CookedPhoto> MakeAsync(byte[] file, int side = 1280)
+    private static async Task<MadePhoto> MakeAsync(byte[] file, int side = 1280)
     {
-        var (photo, problem) = await CookPhotos.ReadAsync(file, side, Ct);
+        var (photo, problem) = await PhotoMaker.ReadAsync(file, side, Ct);
         Assert.Null(problem);
         return photo!;
     }
@@ -71,10 +71,10 @@ public class CookPhotosTests
         var bomb = TestPhotos.Bomb();
         Assert.True(bomb.Length < 2000);
         // Turned away for its size, and not as something that couldn't be unpacked: nobody tried.
-        Assert.Equal((null, CookPhotos.TooManyPixels), await CookPhotos.ReadAsync(bomb, 1280, Ct));
+        Assert.Equal((null, PhotoMaker.TooManyPixels), await PhotoMaker.ReadAsync(bomb, 1280, Ct));
 
         foreach (var not in new[] { "MZ not a photo at all"u8.ToArray(), "<svg xmlns='http://www.w3.org/2000/svg'/>"u8.ToArray(), "%PDF-1.7"u8.ToArray(), [], [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 1, 2, 3], TestPhotos.Dough()[..4000] })
-            Assert.Equal((null, CookPhotos.NotAPhoto), await CookPhotos.ReadAsync(not, 1280, Ct));
-        Assert.Equal((null, CookPhotos.Heic), await CookPhotos.ReadAsync(TestPhotos.Heic(), 1280, Ct));
+            Assert.Equal((null, PhotoMaker.NotAPhoto), await PhotoMaker.ReadAsync(not, 1280, Ct));
+        Assert.Equal((null, PhotoMaker.Heic), await PhotoMaker.ReadAsync(TestPhotos.Heic(), 1280, Ct));
     }
 }

@@ -1,0 +1,12 @@
+@* The sheet "Add a photo" opens. RecipePhotoAdd is its page. *@
+<Overlay Kind="OverlayKind.Panel" Id="photo-panel" Title="@(Step > 0 ? "A photo of this step" : "A photo of the dish")" Subtitle="@PhotoAddForm.Of(Recipe, Step)">
+    <PhotoAddForm Recipe="Recipe" Step="Step" Back="@Back" Caption="@Caption" Error="@Error" />
+</Overlay>
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter] public int Step { get; set; }
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [Parameter] public string? Caption { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

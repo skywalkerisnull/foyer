@@ -42,6 +42,9 @@ public class E2eFixture : IAsyncLifetime
     public string Database => postgres.GetConnectionString();
     private string issuer = "";
 
+    /// <summary>Where photos are kept.</summary>
+    public string Files { get; } = Directory.CreateTempSubdirectory("mise-files-").FullName;
+
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync(), browserServer.StartAsync());
@@ -59,6 +62,7 @@ public class E2eFixture : IAsyncLifetime
             b.UseSetting("Coles:Enabled", "true");
             b.UseSetting("Coles:PartnerHost", "partner");
             b.UseSetting("Coles:SearchPartner", "partner");
+            b.UseSetting("Files:Folder", Files);
             ConfigureHost(b);
             b.UseUrls(BaseUrl);
             b.ConfigureServices(s => s.AddSingleton<IStartupFilter, AwayFromHome>());
@@ -108,6 +112,7 @@ public class E2eFixture : IAsyncLifetime
         if (Browser is not null) await Browser.DisposeAsync();
         playwright?.Dispose();
         if (factory is not null) await factory.DisposeAsync();
+        Directory.Delete(Files, recursive: true);
         await postgres.DisposeAsync();
         await oidc.DisposeAsync();
         await browserServer.DisposeAsync();

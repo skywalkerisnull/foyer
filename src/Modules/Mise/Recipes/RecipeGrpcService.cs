@@ -36,6 +36,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         var page = await query
             .OrderByDescending(r => r.UpdatedAt).ThenBy(r => r.Id)
             .Skip(offset).Take(pageSize + 1)
+            .Include(r => r.Photos).AsSplitQuery()
             .ToListAsync(context.CancellationToken);
 
         var response = new ListRecipesResponse();
@@ -76,6 +77,9 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         if (recipe.Method.Count == 0 && recipe.Steps.Count > 0) recipe.WithSteps((await LoadAsync(recipe.Id, tracking: false, context.CancellationToken)).ToContract());
         await ThrowIfInvalidAsync(recipe, context.CancellationToken);
 
+        // One at a time, so a photo added meanwhile isn't left with the step that was there before.
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        await db.HoldRecipeAsync(ParseId(recipe.Id), context.CancellationToken);
         var entity = await LoadAsync(recipe.Id, tracking: true, context.CancellationToken);
         // Lines are replaced wholesale: drop the old ones before adding the new set. The old steps are kept
         // in hand so a steps-only update can carry their timers over.
@@ -85,21 +89,29 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         await db.SaveChangesAsync(context.CancellationToken);
 
         entity.Apply(recipe, previousSteps);
+        RecipePhotos.Follow(entity, previousSteps, recipe);
         entity.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(context.CancellationToken);
+        await transaction.CommitAsync(context.CancellationToken);
         return new UpdateRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]
     public override async Task<DeleteRecipeResponse> DeleteRecipe(DeleteRecipeRequest request, ServerCallContext context)
     {
+        var ct = context.CancellationToken;
         var id = ParseId(request.Id);
-        var deleted = await db.Recipes.Where(r => r.Id == id).ExecuteDeleteAsync(context.CancellationToken);
-        if (deleted == 0)
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Held, so that no photo is added between: its photos go with it, and their files are to go too.
+        if (!await db.HoldRecipeAsync(id, ct))
         {
             throw new RpcException(new Status(StatusCode.NotFound, "Recipe not found."));
         }
 
+        var photos = await db.RecipePhotos.Where(p => p.RecipeId == id).Select(p => p.Id).ToListAsync(ct);
+        await db.LetFilesGoAsync(photos.SelectMany(RecipePhotoFiles.Both), clock.GetUtcNow(), ct);
+        await db.Recipes.Where(r => r.Id == id).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         return new DeleteRecipeResponse();
     }
 
@@ -179,7 +191,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
     private async Task<RecipeEntity> LoadAsync(string id, bool tracking, CancellationToken ct)
     {
         var guid = ParseId(id);
-        var query = db.Recipes.Include(r => r.Ingredients).Include(r => r.Steps).AsSplitQuery();
+        var query = db.Recipes.Include(r => r.Ingredients).Include(r => r.Steps).Include(r => r.Photos).AsSplitQuery();
         if (!tracking) query = query.AsNoTracking();
         return await query.FirstOrDefaultAsync(r => r.Id == guid, ct)
             ?? throw new RpcException(new Status(StatusCode.NotFound, "Recipe not found."));

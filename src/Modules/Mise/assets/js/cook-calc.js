@@ -416,7 +416,7 @@
   function layOut(input, grams, parts, p, roastPart, end) {
     var recipe = input.recipe, part = parts[p], profile = recipe.roastProfileId ? input.profile : null;
     var meat = profile && p === roastPart ? roast(profile, grams, input.doneness, end) : null;
-    var steps = recipe.method.slice(part.from, part.to).map(function (s, i) { return time(part.from + i + 1, s, s.written || s.text, profile, meat, grams); });
+    var steps = recipe.method.slice(part.from, part.to).map(function (s, i) { return time(part.from + i + 1, s, s.written || s.text, input, profile, meat, grams); });
     var starts = [], cursor = end, begins = end, firstTimed = -1, i;
     for (i = steps.length - 1; i >= 0; i--) {
       if (steps[i].pinned !== null) { starts[i] = steps[i].pinned; cursor = Math.min(cursor, starts[i]); }
@@ -630,7 +630,7 @@
     var meat = profile ? roast(profile, grams, input.doneness, serve) : null;
     // What's saved for offline has a step as it's written beside its words (/offline/recipes).
     var written = recipe.method.map(function (s) { return s.written || s.text; });
-    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, stepText(written[i], recipe.ingredients, scale, input.picks, sizeOf(input), basesOf(input, scale)), profile, meat, grams); });
+    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, stepText(written[i], recipe.ingredients, scale, input.picks, sizeOf(input), basesOf(input, scale)), input, profile, meat, grams); });
 
     var cursor = serve, starts = [], i;
     for (i = steps.length - 1; i >= 0; i--) {
@@ -669,9 +669,12 @@
     });
   }
 
-  function time(number, source, words, profile, meat, grams) {
+  function time(number, source, words, input, profile, meat, grams) {
+    // The recipe's own number for it: none for the step a pizza meal puts in, and one less after that.
+    var recipe = input.recipe, added = input.pizza ? input.pizza.ready + 1 : 0, own = !added || number < added ? number : number === added ? 0 : number - 1;
     var timing = source.timing || { kind: 'STEP_TIMING_KIND_NONE', minutes: 0, minutesPerKg: 0, plusMinutes: 0, roastStage: 'ROAST_STAGE_UNSPECIFIED' };
-    var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null };
+    var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null,
+      recipeId: own ? recipe.id || '' : '', recipeStepNumber: own, photos: (recipe.photos || []).filter(function (p) { return own && p.stepNumber === own; }) };
     var pinned = null;
     function at() {
       for (var k = 0; k < arguments.length; k++) {

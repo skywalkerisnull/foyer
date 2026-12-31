@@ -2,7 +2,7 @@
 @if (PizzaText.Bases(Recipe, Factor, Inches) is { } bases) { <p class="recipe__makes"><b>@bases</b></p> }
 @if (MakesText.Of(Recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
 <IngredientList Ingredients="Recipe.Ingredients" Factor="Factor" Warnings="Warnings" Grouped="true" />
-<MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Size="@(Recipe.BaseMm > 0 ? PizzaSize.Text(Recipe.BaseMm, Inches) : null)" Bases="Recipe.Bases" Oob="true" />
+<MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Size="@(Recipe.BaseMm > 0 ? PizzaSize.Text(Recipe.BaseMm, Inches) : null)" Bases="Recipe.Bases" Photos="Recipe.Photos" RecipeId="@Recipe.Id" Oob="true" />
 
 @code {
     /// <summary>Whether this home says pizza sizes in inches.</summary>

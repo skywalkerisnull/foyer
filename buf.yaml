@@ -6,10 +6,11 @@ lint:
     - STANDARD
   ignore:
     - proto/google
-  # A file is answered as google.api.HttpBody, the one message that JSON transcoding sends as it is. Two parts do, so it can't be unique.
+  # A file is answered as google.api.HttpBody, the one message that JSON transcoding sends as it is. Three parts do, so it can't be unique.
   ignore_only:
     RPC_REQUEST_RESPONSE_UNIQUE:
       - proto/feeding/v1/files.proto
+      - proto/mise/recipes/v1/recipe_photos.proto
       - proto/tablinum/things/v1/papers.proto
 breaking:
   use:

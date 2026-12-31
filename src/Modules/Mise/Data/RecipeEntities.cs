@@ -34,6 +34,8 @@ public sealed class RecipeEntity
     public DateTimeOffset UpdatedAt { get; set; }
     public List<RecipeIngredientEntity> Ingredients { get; set; } = [];
     public List<RecipeStepEntity> Steps { get; set; } = [];
+    /// <summary>What there is to know of its photos. The pictures are <see cref="RecipePhotoFileEntity"/>'s, which nothing here leads to.</summary>
+    public List<RecipePhotoEntity> Photos { get; set; } = [];
 }
 
 public sealed class RecipeIngredientEntity
@@ -94,4 +96,23 @@ public sealed class RecipeStepEntity
 
     /// <summary>The appliance's temperature for the step, °C; 0 means whatever it is already at (or no appliance).</summary>
     public int Celsius { get; set; }
+}
+
+/// <summary>A photo of the dish, or of a step (ADR-0015).</summary>
+public sealed class RecipePhotoEntity
+{
+    public Guid Id { get; set; }
+    public Guid RecipeId { get; set; }
+    /// <summary>Its place among the recipe's photos. There can be gaps.</summary>
+    public int Position { get; set; }
+    /// <summary>The <see cref="RecipeStepEntity.Position"/> of the step it's of; null for one of the dish.</summary>
+    public int? StepPosition { get; set; }
+    public string Caption { get; set; } = "";
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public int SmallWidth { get; set; }
+    public int SmallHeight { get; set; }
+    /// <summary>The large picture's.</summary>
+    public int SizeBytes { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
 }

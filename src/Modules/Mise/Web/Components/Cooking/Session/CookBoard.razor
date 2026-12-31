@@ -43,6 +43,7 @@
                         <CookClaim Model="Model" Step="step" Prefix="d-" />
                     </div>
                     <p class="@Css.Join("step__text", "cook-current__text", step.Text.Length > 160 ? "cook-current__text--long" : null)">@step.Text</p>
+                    <CookStepPhotos Model="Model" Step="step" Prefix="d-" />
                     @if (Model.StopsHere)
                     {
                         <p class="muted"><span class="rule"><Icon Name="IconName.Timer" Size="14" />@WaitText.Length(step.Timing)</span>@if (step.WaitEndTime is { } until){<text> Then stop here. The next part is @WaitText.When(until.ToDateTimeOffset(), Model.Zone, Model.Plan).</text>}</p>

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231100239_LumenSubjects";
+    public override string LastMigrationId => "20261231223230_KeptFiles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -470,6 +470,87 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ChangedBy");
 
                 b.ToTable("feature_choices", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FileEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<byte[]>("Bytes")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("bytes");
+
+                b.Property<DateTimeOffset>("KeptAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("kept_at");
+
+                b.Property<long>("Size")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("type");
+
+                b.HasKey("Name");
+
+                b.ToTable("files", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FilesLookedAtEntity", b =>
+            {
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<int>("Missing")
+                    .HasColumnType("integer")
+                    .HasColumnName("missing");
+
+                b.Property<bool>("Others")
+                    .HasColumnType("boolean")
+                    .HasColumnName("others");
+
+                b.Property<string>("Store")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("store");
+
+                b.Property<string>("Wrong")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("wrong");
+
+                b.HasKey("Part");
+
+                b.ToTable("files_looked_at", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FilesMarkEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("Mark")
+                    .HasColumnType("uuid")
+                    .HasColumnName("mark");
+
+                b.HasKey("Id");
+
+                b.ToTable("files_mark", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_files_mark_one", "id = 1");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>

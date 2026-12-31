@@ -14,7 +14,7 @@ public static class CookPlanSource
     /// <summary>The recipe and its roast guide (null when it links none, or the guide is gone); null when there is no such recipe.</summary>
     public static async Task<(Recipe Recipe, RoastProfile? Profile)?> LoadAsync(MiseDbContext db, Guid recipeId, CancellationToken ct)
     {
-        var entity = await db.Recipes.AsNoTracking().Include(r => r.Ingredients).Include(r => r.Steps).AsSplitQuery()
+        var entity = await db.Recipes.AsNoTracking().Include(r => r.Ingredients).Include(r => r.Steps).Include(r => r.Photos).AsSplitQuery()
             .FirstOrDefaultAsync(r => r.Id == recipeId, ct);
         if (entity is null) return null;
 

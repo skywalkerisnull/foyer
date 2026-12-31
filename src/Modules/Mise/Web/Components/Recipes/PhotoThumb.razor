@@ -1,0 +1,9 @@
+@* A recipe's main photo, small, in a list. It says nothing the title beside it doesn't. Nothing at all without one. *@
+@if (Photo is not null)
+{
+    <span class="photo-thumb" data-photo-box><img src="@PhotoLinks.Small(Photo)" width="@Photo.SmallWidth" height="@Photo.SmallHeight" alt="" loading="lazy" decoding="async" data-photo /></span>
+}
+
+@code {
+    [Parameter] public RecipePhoto? Photo { get; set; }
+}

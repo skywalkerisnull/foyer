@@ -28,6 +28,8 @@ else
         @foreach (var r in Recipes)
         {
             <ListRow Href="@($"/mise/recipes/{r.Id}")" Chevron="true" class="recipe-row">
+                <Lead><PhotoThumb Photo="r.Main()" /></Lead>
+                <ChildContent>
                 <span class="row__title">@r.Title</span>
                 <span class="meta">
                     @if (r.PrepMinutes + r.CookMinutes > 0)
@@ -40,6 +42,7 @@ else
                 {
                     <span class="tags">@foreach (var t in r.Tags) { <Chip>@t</Chip> }</span>
                 }
+                </ChildContent>
             </ListRow>
         }
     </div>
