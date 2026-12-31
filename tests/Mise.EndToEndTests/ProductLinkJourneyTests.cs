@@ -152,13 +152,12 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
             await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "send-to-coles.png") });
         }
 
-        // It opens in a tab of its own. Coles is never contacted from a test: the redirect there is caught.
+        // It opens in a tab of its own. Coles is never contacted from a test: what the browser asks of it is answered here. The page before it is ours, untouched, as its headers decide whether a browser goes there at all.
         var sentTo = "";
-        await page.Context.RouteAsync("**/shopping/*/coles", async route =>
+        await page.Context.RouteAsync(new System.Text.RegularExpressions.Regex(@"^https://([^/]+\.)?coles\.com\.au/"), route =>
         {
-            var answer = await route.FetchAsync(new() { MaxRedirects = 0 });
-            sentTo = answer.Headers["location"];
-            await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<h1>Coles</h1>" });
+            sentTo = route.Request.Url;
+            return route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = "<h1>Coles</h1>" });
         });
         var tab = await page.RunAndWaitForPopupAsync(() => send.ClickAsync());
         await Expect(tab.Locator("h1")).ToHaveTextAsync("Coles");
@@ -176,6 +175,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
             await page.ScreenshotAsync(new() { Path = Path.Combine(after, "sent-to-coles.png") });
         }
 
+        sentTo = "";
         var again = await page.RunAndWaitForPopupAsync(() => coles.GetByRole(AriaRole.Button, new() { Name = "Send it all again" }).ClickAsync());
         await Expect(again.Locator("h1")).ToHaveTextAsync("Coles");
         Assert.Contains($"{code}_", sentTo);

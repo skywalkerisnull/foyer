@@ -717,7 +717,7 @@ internal static class WebEndpoints
             return await ShoppingListAsync(http, api, weekStart, ct);
         }).RequireAuthorization(MisePolicies.Shopping);
 
-        // "Send to Coles" opens in a tab of its own: on to coles.com.au, which adds the products to the trolley there. Nothing
+        // "Send to Coles" opens in a tab of its own: a page that goes on to coles.com.au, which adds the products to the trolley there. Nothing
         // (more) to send comes back to the list, saying so.
         app.MapPost("/shopping/{week}/coles", async Task<IResult> (string week, [FromForm] bool? again, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
@@ -725,7 +725,7 @@ internal static class WebEndpoints
             var weekStart = Weeks.ToText(date);
             var url = "";
             var error = await TryAsync(async () => url = (await api.SendToColesAsync(weekStart, again ?? false, ct)).Url);
-            return Results.Redirect(error is null ? url : $"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
+            return error is null ? OnToColes(url) : Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
         }).RequireAuthorization(MisePolicies.Shopping);
 
         // A meal's servings from the shopping page ("Adjust serves…"): typed, so they no longer follow who's eating, unless
@@ -1602,4 +1602,15 @@ internal static class WebEndpoints
     /// <summary>How many steps the recipe editor's form was sent with.</summary>
     private static int StepsIn(IFormCollection form) =>
         form.Keys.Count(k => k.StartsWith("Form.Steps[", StringComparison.Ordinal) && k.EndsWith("].Text", StringComparison.Ordinal));
+
+    /// <summary>A page that goes on to Coles, and not a redirect: Chrome holds a redirect after a form to the <c>form-action</c> of the page the form is on, and Coles may send it on again to addresses of its own.</summary>
+    private static IResult OnToColes(string url)
+    {
+        var to = System.Net.WebUtility.HtmlEncode(url);
+        return Results.Content($"""
+            <!DOCTYPE html>
+            <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta http-equiv="refresh" content="0; url={to}"><title>Opening Coles</title></head>
+            <body><p>Opening Coles. <a href="{to}">Open it yourself</a> if nothing happens.</p></body></html>
+            """, "text/html; charset=utf-8");
+    }
 }
