@@ -27,7 +27,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         [
             new("/mise/plan", "Plan", "week"),
             new("/mise/recipes", "Recipes", "book", ["/mise/meals", "/mise/what-can-we-make"]),
-            new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers"),
+            new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers", Turning: new(EquipmentText.Shapes, MiseSettings.CookTabTurns)),
             new("/mise/shopping", "Shopping", "cart", Badge: "/mise/_parts/to-buy"),
             new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
         ],

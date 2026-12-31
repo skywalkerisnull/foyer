@@ -79,6 +79,7 @@ public class MiseSettingsTests
     [InlineData("mise.chime_loud", "usual")]
     [InlineData("mise.alarm_every", "10")]
     [InlineData("mise.screen_on", "true")]
+    [InlineData("mise.cook_tab_turns", "true")]
     [InlineData("mise.alarm_for", "120")]
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
@@ -555,6 +556,18 @@ public class MiseSettingsTests
         // The first ring is when it's done, so any length has one.
         Assert.True(MiseSettings.AlarmFor.Least > 0);
         Assert.Equal(["quiet", "usual", "loud"], MiseSettings.ChimeLoud.Choices!.Select(c => c.Value));
+    }
+
+    [Fact]
+    [Setting("mise.cook_tab_turns")]
+    public void The_cook_tab_shows_each_piece_of_equipment_in_turn_or_always_the_flame()
+    {
+        var turning = new MiseModule().Info.Tabs.Single(t => t.Path == "/mise/cook").Turning!;
+        var seen = Enumerable.Range(0, turning.Shapes.Count).Select(i => turning.Shape(new Chosen(), Whom.Home, i)).ToList();
+        Assert.Equal(1 + EquipmentText.All.Count, seen.Distinct().Count());
+        Assert.Equal(seen[0], turning.Shape(new Chosen(), Whom.Home, turning.Shapes.Count));
+        Assert.NotNull(turning.Shape(new Chosen(), Whom.Home, int.MinValue));
+        Assert.Null(turning.Shape(new Chosen().With(MiseSettings.CookTabTurns, false), Whom.Home, 3));
     }
 
     [Fact]
