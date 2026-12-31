@@ -62,6 +62,21 @@ public sealed class MealEntryEntity
     public List<MealEntryPartEntity> Parts { get; set; } = [];
 }
 
+/// <summary>What somebody said to cooking two meals of one recipe at once (ADR-0013). A pair nobody has answered has no row.</summary>
+public sealed class CookOnceEntity
+{
+    public const short Accepted = 1;
+    public const short Declined = 2;
+
+    public Guid LaterEntryId { get; set; }
+    public Guid FirstEntryId { get; set; }
+    public short State { get; set; }
+    /// <summary>What the later meal had picked before it became leftovers, to put back; null for the recipe's defaults.</summary>
+    public string[]? Picks { get; set; }
+    public string SaidBy { get; set; } = "";
+    public DateTimeOffset SaidAt { get; set; }
+}
+
 /// <summary>A pick-and-mix meal kept to plan again.</summary>
 public sealed class SavedMealEntity
 {

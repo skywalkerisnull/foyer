@@ -35,6 +35,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `:planAcross` (`PlanMealAcrossDays`) plans one recipe or freezer batch on several days in one transaction: cooked once
   (first day RECIPE, the rest LEFTOVERS of it, bought once) or each time, defaulting to the recipe's `batchable`; the
   pure rules are in `MealBatches`. Leftovers may be 1–6 days after their meal; past 3 they're flagged to freeze some.
+  **Cook once** (ADR-0013, `cook_once.proto`, `/mise/v1/cook-once`): the same recipe planned again within `mise.leftovers_latest` is offered as one cook, by the pure `CookOnce`; accepting makes
+  the later entry LEFTOVERS of the first, `:undo` puts it back, and only what was said is stored (`cook_once`). Never on the offline pages (`html[data-saved]` hides it).
+  Leftovers past `mise.fridge_days` are frozen at plating up: marking their meal cooked makes them FREEZER meals of its new batch (`MealCooking`). No reminder to freeze: `CookSession.freeze_now` says it on the last step and the finish page.
   Slots are breakfast, lunch, snacks, dinner, supper (`MealSlots`; snacks and supper show only when used). A pick-and-mix meal is a
   main entry plus **dishes**: entries with `with_entry_id` and a `course`. A dish takes its meal's day, slot, eaters and servings, is on the
   shopping list, and is moved, skipped, cooked and removed with it; it never takes anyone from the meal. Kind NOTE is something simple with
@@ -92,7 +95,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   only adds countdowns and chimes (shared with cook mode through `cook-sound.js`); bench time is capped at 2 hours (FSANZ).
 - **Cook sessions** — `CookSessionGrpcService` (`cook_sessions.proto`, `/mise/v1/cook-sessions`): several members cook one
   recipe together, claiming steps, ticking ingredients and running shared timers. A session stores its **inputs**, not a
-  plan (recipe, optional meal entry, servings + extra to freeze, weight, doneness, serve/start time) plus per-person state
+  plan (recipe, optional meal entry, servings + extra to freeze + `later_servings` (its planned leftovers), weight, doneness, serve/start time) plus per-person state
   in native tables; every read re-plans through `CookPlanner`.
   Cooking a meal with dishes cooks its other recipes too (`cook_session_dishes`, fixed at the start): `CookPlanner.Together` merges their steps in
   clock order, all ready at the serve time, numbered as one; a dish needing its own weight is left out unless its planned dish keeps one, and `only_this_recipe` cooks one alone. Opened from a recipe (no meal), the start sheet's "Cook with…" adds a saved meal's other recipes or any side as `extra_dishes` (`AdHocDish`: picks, a roast's own weight), stored as session dishes like a meal's; nothing is planned or bought, and the offline sheet doesn't offer it. "Add a side" is only there when the recipe `offers_sides` (`Recipes/Sides`: its `sides_offer`, else its course, else a dessert, sauce or side tag). Yolks without their whites (or the other way) come back as `CookPlan.leftovers` with the recipes that use them (`EggParts`; only from `GetCookPlan`, not offline). Each mutation is one transaction that first bumps

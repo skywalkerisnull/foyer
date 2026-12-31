@@ -58,6 +58,7 @@ public class MiseSettingsTests
     [InlineData("mise.shelf_garden", "4")]
     [InlineData("mise.leftovers_latest", "6")]
     [InlineData("mise.fridge_days", "3")]
+    [InlineData("mise.offer_cook_once", "true")]
     [InlineData("mise.freezer_stale", "3")]
     [InlineData("mise.freezer_only_portions", "8")]
     [InlineData("mise.serves_when_unknown", "4")]

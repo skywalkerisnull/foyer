@@ -17,6 +17,8 @@ public sealed class CookSessionEntity
     public string[]? Picks { get; set; }
     public int Servings { get; set; }
     public int ExtraToFreeze { get; set; }
+    /// <summary>For the meal's leftovers on later days, as planned when it started.</summary>
+    public int LaterServings { get; set; }
     public int WeightGrams { get; set; }
     /// <summary>The <c>Doneness</c>, settled when it started; 0 where there's no guide.</summary>
     public short Doneness { get; set; }

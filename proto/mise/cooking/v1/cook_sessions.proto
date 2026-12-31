@@ -225,7 +225,7 @@ message CookSession {
   string title = 4;
   // Whether it is still cooking.
   CookSessionState state = 5;
-  // The plan, worked out afresh on every read for servings + extra_to_freeze. Its steps carry
+  // The plan, worked out afresh on every read for servings + extra_to_freeze + later_servings. Its steps carry
   // the session's claims and completions (CookStep fields 8 to 10).
   CookPlan plan = 6;
   // Who is cooking, in the order they joined.
@@ -244,7 +244,7 @@ message CookSession {
   google.protobuf.Timestamp finish_time = 13;
   // How many are eating.
   int32 servings = 14;
-  // Extra portions cooked to freeze; plan.servings is servings + extra_to_freeze.
+  // Extra portions cooked to freeze; plan.servings is servings + extra_to_freeze + later_servings.
   int32 extra_to_freeze = 15;
   // Whether finishing marked the meal cooked (or found it already cooked).
   bool marked_cooked = 16;
@@ -264,6 +264,22 @@ message CookSession {
   // While it's resting: whether whoever asks will be told on their phone when the next part is to be started. False once
   // that time has come, for someone who isn't one of its cooks, and with that kind of notification off. Output only.
   bool reminds_me = 22;
+  // Cooked for the meal's planned leftovers on later days, fixed when it starts. Output only.
+  int32 later_servings = 23;
+  // While it's being cooked: what to freeze as it's plated up, by title then date. Its extra, the meals later than the fridge keeps
+  // leftovers, and the same for the dishes cooked with it. Output only.
+  repeated FreezeNow freeze_now = 24;
+}
+
+// Portions to put in the freezer the moment a meal is plated up.
+message FreezeNow {
+  // What it is: the recipe's title.
+  string title = 1;
+  int32 portions = 2;
+  // The day of the meal it's for, as YYYY-MM-DD. Empty for extra that's for no meal yet.
+  string date = 3;
+  // That meal's entry. Empty as date is.
+  string meal_entry_id = 4;
 }
 
 message StartCookSessionRequest {
@@ -479,6 +495,9 @@ message FinishCookSessionRequest {
   // Which part of the meal is frozen, at most 100 characters (FreezerBatch.part); empty for the
   // whole meal. Ignored when nothing is frozen.
   string freeze_part = 6;
+  // Marking the meal cooked freezes the portions for its leftovers later than the fridge keeps them, and those meals then come from the
+  // freezer. True when that wasn't done: they stay leftovers.
+  bool later_not_frozen = 7;
 }
 
 message FinishCookSessionResponse {

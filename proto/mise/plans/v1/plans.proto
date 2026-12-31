@@ -555,6 +555,8 @@ message LeftoversUse {
   string date = 2;
   // How many the leftovers serve; bought for with the meal they come from.
   int32 servings = 3;
+  // Whether they're later than the fridge keeps leftovers (mise.fridge_days), so they're frozen as the meal is plated up.
+  bool past_fridge = 4;
 }
 
 // One line of the shopping list: an ingredient, combined across the week's meals.

@@ -55,6 +55,8 @@ public static class MiseSettings
     public static readonly Setting<int> LeftoversLatest = Homes(Setting.Number("mise.leftovers_latest", "Mise:LeftoversLatest", "Latest leftovers after a meal", "Any later than the fridge keeps them come from the freezer.", Plans.LeftoversRules.MaxDays, 1, Plans.LeftoversRules.MaxDays))
         with { Measure = "days", Group = Leftovers };
 
+    public static readonly Setting<bool> OfferCookOnce = Homes(Setting.Flag("mise.offer_cook_once", "Mise:OfferCookOnce", "Offer to cook once for two nights", "When a recipe is on the plan twice within reach, the later meal can be the first one's leftovers.", on: true)) with { Group = Leftovers };
+
     public static readonly Setting<int> FreezerStale = Homes(Setting.Number("mise.freezer_stale", "Mise:FreezerStale", "Use frozen meals within", "Older than this, one is marked to eat soon.", 3, 1, 12)) with { Measure = "months", Group = Leftovers };
 
     public static readonly Setting<int> FreezerOnlyPortions = Homes(Setting.Number("mise.freezer_only_portions", "Mise:FreezerOnlyPortions", "Cooking just for the freezer makes", "What “Portions to freeze” starts at.", 8, 1, 24)) with { Measure = "portions", Group = Leftovers };
@@ -191,7 +193,7 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,

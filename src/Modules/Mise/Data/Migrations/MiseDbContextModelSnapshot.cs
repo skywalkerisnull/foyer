@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231060432_RecipeAmounts";
+    public override string LastMigrationId => "20261231121900_CookOnce";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -299,6 +299,44 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("cook_help_uses");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.CookOnceEntity", b =>
+            {
+                b.Property<Guid>("LaterEntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("later_entry_id");
+
+                b.Property<Guid>("FirstEntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("first_entry_id");
+
+                b.PrimitiveCollection<string[]>("Picks")
+                    .HasColumnType("text[]")
+                    .HasColumnName("picks");
+
+                b.Property<DateTimeOffset>("SaidAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("said_at");
+
+                b.Property<string>("SaidBy")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("said_by");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.HasKey("LaterEntryId", "FirstEntryId");
+
+                b.HasIndex("FirstEntryId");
+
+                b.ToTable("cook_once", t =>
+                    {
+                        t.HasCheckConstraint("ck_cook_once_state", "state IN (1, 2)");
+                    });
+            });
+
         modelBuilder.Entity("Mise.Server.Data.CookSessionCookEntity", b =>
             {
                 b.Property<Guid>("SessionId")
@@ -392,6 +430,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("frozen_batch_id");
 
+                b.Property<int>("LaterServings")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("later_servings");
+
                 b.Property<bool>("MarkedCooked")
                     .HasColumnType("boolean")
                     .HasColumnName("marked_cooked");
@@ -477,7 +521,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("cook_sessions", t =>
                     {
-                        t.HasCheckConstraint("ck_cook_sessions_inputs", "servings BETWEEN 1 AND 100 AND extra_to_freeze BETWEEN 0 AND 100 AND state IN (1, 2) AND NOT (serve_time IS NOT NULL AND start_time IS NOT NULL)");
+                        t.HasCheckConstraint("ck_cook_sessions_inputs", "servings BETWEEN 1 AND 100 AND extra_to_freeze BETWEEN 0 AND 100 AND later_servings BETWEEN 0 AND 100 AND state IN (1, 2) AND NOT (serve_time IS NOT NULL AND start_time IS NOT NULL)");
                     });
             });
 
@@ -2050,6 +2094,21 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Mise.Server.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookOnceEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FirstEntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("LaterEntryId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

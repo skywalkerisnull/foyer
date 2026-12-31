@@ -40,7 +40,7 @@ public sealed record CookHelpContext(string Text, RiskyFood? Risky, IReadOnlyLis
 
         var its = new JsonObject { ["title"] = OneLine(recipe.Title) };
         if (OneLine(recipe.Description) is { Length: > 0 } notes) its["notes"] = notes;
-        its["servings"] = dish?.Servings ?? session.Servings + session.ExtraToFreeze;
+        its["servings"] = dish?.Servings ?? session.Servings + session.ExtraToFreeze + session.LaterServings;
         its["ingredients"] = Array(food.Select(f => (JsonNode)new JsonObject { ["what"] = f.Line, ["ticked"] = ticked.Contains(f.Index) }));
         its["steps"] = Array(steps.Select(s => StepOf(s, s.Number == stepNumber, now)));
 

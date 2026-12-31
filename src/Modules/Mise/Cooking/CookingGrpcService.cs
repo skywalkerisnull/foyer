@@ -15,7 +15,7 @@ namespace Mise.Server.Cooking;
 
 /// <summary>Hand-written handlers behind the generated <c>CookingService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings, IZones zones) : CookingService.CookingServiceBase
+public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings, IZones zones, MealServings servings) : CookingService.CookingServiceBase
 {
     public override async Task<ListRoastProfilesResponse> ListRoastProfiles(ListRoastProfilesRequest request, ServerCallContext context)
     {
@@ -96,7 +96,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         if (extraProblem is not null) errors["extra_dishes"] = extraProblem;
         if (request.DishServings is < 0 or > 100) errors["dish_servings"] = "Servings must be between 1 and 100.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
-        var (dishes, leftOut) = request.MealEntryId.Length == 0 ? ([], []) : await CookPlanSource.DishesAsync(db, entryId, liked, ct, request.DishPicks);
+        var (dishes, leftOut) = request.MealEntryId.Length == 0 ? ([], []) : await CookPlanSource.DishesAsync(db, servings, entryId, liked, ct, request.DishPicks);
         var each = request.DishServings > 0 ? request.DishServings : request.Servings > 0 ? request.Servings : recipe.Servings;
         // What the meal has had done, and when somebody said the rest would be.
         var known = await CookOverDays.KnownAsync(db, [entryId, .. dishes.Select(d => d.EntryId)], ct);

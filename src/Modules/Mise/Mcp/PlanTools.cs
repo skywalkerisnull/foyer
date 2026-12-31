@@ -43,6 +43,44 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
     [Description("Every time a recipe was or will be on the plan, by date.")]
     public async Task<string> Planned([Description("From search_recipes.")] string recipeId, CancellationToken ct) => McpJson.Of(("meals", await api.ListMealEntriesOfRecipeAsync(recipeId, ct)));
 
+    private const string FirstMeal = "first.entryId from list_cook_once.", LaterMeal = "later.entryId from list_cook_once.";
+
+    [Rpc("ListCookOnce")]
+    [McpServerTool(Name = "list_cook_once", Title = "What could be cooked once", ReadOnly = true, OpenWorld = false)]
+    [Description("The same recipe planned twice within reach: offers to cook it once for both, and what was accepted and can still be undone. With freeze, the later meal's portions are frozen as the first is plated up.")]
+    public async Task<string> ListCookOnce(
+        [Description("The first day, YYYY-MM-DD. Leave out for today.")] string? startDate = null,
+        [Description("The last day, YYYY-MM-DD. Leave out for two weeks on.")] string? endDate = null,
+        CancellationToken ct = default)
+    {
+        var start = startDate ?? Weeks.ToText(Today);
+        return McpJson.Of(await api.ListCookOnceAsync(start, endDate ?? (Weeks.TryParse(start, out var from) ? Weeks.ToText(from.AddDays(13)) : start), ct));
+    }
+
+    [Rpc("AcceptCookOnce")]
+    [McpServerTool(Name = "accept_cook_once", Title = "Cook once for both", Destructive = false, OpenWorld = false)]
+    [Description("Makes the later meal leftovers of the first, so the list buys for both together. Ask first. Refused if either has changed since it was offered.")]
+    public async Task<string> AcceptCookOnce([Description(FirstMeal)] string firstMealId, [Description(LaterMeal)] string laterMealId, [Description("The offer's etag.")] string etag, CancellationToken ct) =>
+        McpJson.Of(await api.AcceptCookOnceAsync(firstMealId, laterMealId, etag, ct));
+
+    [Rpc("UndoCookOnce")]
+    [McpServerTool(Name = "undo_cook_once", Title = "Cook both after all", Destructive = false, OpenWorld = false)]
+    [Description("Puts the later meal back as it was before cooking once was accepted. Not once either is being cooked.")]
+    public async Task<string> UndoCookOnce([Description(LaterMeal)] string laterMealId, CancellationToken ct)
+    {
+        await api.UndoCookOnceAsync(laterMealId, ct);
+        return McpJson.Of(("undone", laterMealId));
+    }
+
+    [Rpc("DeclineCookOnce")]
+    [McpServerTool(Name = "decline_cook_once", Title = "Don't offer that pair again", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Says no to cooking two meals once: they aren't offered together again. The plan stays as it is.")]
+    public async Task<string> DeclineCookOnce([Description(FirstMeal)] string firstMealId, [Description(LaterMeal)] string laterMealId, CancellationToken ct)
+    {
+        await api.DeclineCookOnceAsync(firstMealId, laterMealId, ct);
+        return McpJson.Of(("declined", laterMealId));
+    }
+
     [Rpc("CreateMealEntry")]
     [McpServerTool(Name = "plan_meal", Title = "Plan a meal", Destructive = false, OpenWorld = false)]
     [Description("Puts one meal on a day. Give exactly one of recipeId, freezerBatchId, takeawayPlaceId, leftoversOfMealId or somethingSimple. A meal of several dishes (roast, sauce, sides) is planned main first, then each other dish with servedWithMealId. With suggest, it's a suggestion for the family to vote on. Answers with the meal, including allergy warnings to pass on.")]

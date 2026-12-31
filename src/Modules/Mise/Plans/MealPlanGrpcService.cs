@@ -1311,13 +1311,9 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     /// <summary>The planned leftovers made from each of the given meals, by date.</summary>
     private async Task<ILookup<Guid, LeftoversUse>> LeftoversFromAsync(List<Guid> sourceIds, CancellationToken ct)
     {
-        if (sourceIds.Count == 0) return Array.Empty<LeftoversUse>().ToLookup(_ => Guid.Empty);
-        var rows = await db.MealEntries.AsNoTracking()
-            .Where(m => m.Status == Planned && m.Kind == LeftoversKind && m.LeftoversOfEntryId != null && sourceIds.Contains(m.LeftoversOfEntryId.Value))
-            .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.CreatedAt)
-            .ToListAsync(ct);
-        var eating = await servings.ResolveAsync(rows, ct);
-        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LeftoversUse { EntryId = r.Id.ToString(), Date = Weeks.ToText(r.Date), Servings = eating[r.Id].Servings });
+        var later = await servings.LaterAsync(sourceIds, ct);
+        return later.SelectMany(of => of.Select(m => (of.Key, Meal: m)))
+            .ToLookup(m => m.Key, m => new LeftoversUse { EntryId = m.Meal.EntryId.ToString(), Date = Weeks.ToText(m.Meal.Date), Servings = m.Meal.Servings, PastFridge = m.Meal.PastFridge });
     }
 
     private async Task<MealEntry> ContractAsync(MealEntryEntity e, string me, CancellationToken ct)

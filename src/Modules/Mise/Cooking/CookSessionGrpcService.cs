@@ -68,6 +68,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         }
         if (eating <= 0 && request.Servings == 0) eating = recipe.Servings;
         var extra = request.HasExtraToFreeze ? request.ExtraToFreeze : entry?.ExtraToFreeze ?? 0;
+        // And enough for its leftovers on later days, as it's bought for.
+        var later = entry is null ? 0 : Math.Clamp(100 - eating - extra, 0, (await servings.LaterAsync([entry.Id], ct))[entry.Id].Sum(m => m.Servings));
 
         var now = clock.GetUtcNow();
         DateTimeOffset? serve = request.ServeTime?.ToDateTimeOffset();
@@ -75,7 +77,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         var picks = request.Picks ?? IngredientPicking.Load(entry?.Picks);
         var liked = await RoastsLiked.ForAsync(db, settings, entry?.Id, context.GetHttpContext(), ct);
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
-        var input = new CookPlanInput(recipe, profile, eating + extra, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings) };
+        var input = new CookPlanInput(recipe, profile, eating + extra + later, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings) };
         var errors = CookPlanner.Validate(input);
         if (eating is < 1 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (extra is < 0 or > 100) errors["extra_to_freeze"] = "Freeze between 0 and 100 extra portions.";
@@ -85,7 +87,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         var cooks = await CooksAsync(request.CookPersonIds, me.Id, ct);
         if (cooks is null) errors["cook_person_ids"] = "Choose cooks from the household.";
         // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
-        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
+        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, servings, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
         List<PlanDish> dishes = [.. mealDishes, .. extraDishes];
 
         // Over days: which part it starts at, and what's over by then.
@@ -124,6 +126,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             MealEntryId = entry?.Id,
             Servings = eating,
             ExtraToFreeze = extra,
+            LaterServings = later,
             WeightGrams = CookPlanner.NeedsWeight(recipe) ? grams : 0,
             Doneness = (short)doneness,
             ServeTime = serve,
@@ -147,7 +150,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         {
             session.Dishes.AddRange(dishes.Select((d, i) => new CookSessionDishEntity
             {
-                SessionId = session.Id, Position = (short)i, RecipeId = Guid.Parse(d.Recipe.Id), Servings = d.Servings ?? eating,
+                SessionId = session.Id, Position = (short)i, RecipeId = Guid.Parse(d.Recipe.Id), Servings = d.Cooked(eating),
                 Picks = IngredientPicking.Store(IngredientPicking.Resolve(d.Recipe.Ingredients, d.Picks)),
                 // A roast dish's weight is fixed now, as its picks are.
                 WeightGrams = d.WeightGrams, Doneness = (short)d.Doneness,
@@ -413,7 +416,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 if (marking)
                 {
                     // The same code as CookMealEntry. A meal the plan already marked cooked is left alone: nothing more frozen.
-                    batch = await cooking.MarkCookedAsync(entry!, request.FreezePortions, today, ct);
+                    batch = await cooking.MarkCookedAsync(entry!, request.FreezePortions, today, ct, freezeLater: !request.LaterNotFrozen);
                     session.MarkedCooked = true;
                 }
 
@@ -425,6 +428,10 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
                 if (batch is not null)
                 {
+                    // Only its later meals may have been frozen, which weren't known of above.
+                    var packed = new Dictionary<string, string>();
+                    FreezerGrpcService.CheckContainers(request.FreezePortionsPerContainer, request.FreezePart, "freeze_portions_per_container", "freeze_part", packed);
+                    if (packed.Count > 0) throw RpcErrors.Invalid(packed);
                     batch.PortionsPerContainer = request.FreezePortionsPerContainer;
                     batch.Part = request.FreezePart.Trim();
                 }

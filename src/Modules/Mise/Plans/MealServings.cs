@@ -90,6 +90,19 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
         return result;
     }
 
+    /// <summary>The planned leftovers made from each of these meals, by date, with how many they serve.</summary>
+    public async Task<ILookup<Guid, LaterMeal>> LaterAsync(IReadOnlyCollection<Guid> sources, CancellationToken ct)
+    {
+        if (sources.Count == 0) return Array.Empty<LaterMeal>().ToLookup(_ => Guid.Empty);
+        var rows = await db.MealEntries.AsNoTracking().Include(m => m.LeftoversOf)
+            .Where(m => m.Status == Planned && m.Kind == (short)MealKind.Leftovers && m.LeftoversOfEntryId != null && sources.Contains(m.LeftoversOfEntryId.Value))
+            .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.CreatedAt)
+            .ToListAsync(ct);
+        var eating = await ResolveAsync(rows, ct);
+        var keeps = settings.Get(MiseSettings.FridgeDays);
+        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LaterMeal(r.Id, r.Date, eating[r.Id].Servings, LeftoversRules.PastFridge(r.LeftoversOf!.Date, r.Date, keeps), r.Cooked));
+    }
+
     /// <summary>
     /// Moves portions between the planned, uncooked freezer meals without typed servings in the given days and slots
     /// (today or later) and their batches, so each holds what who's eating needs: fewer eaters put portions back, more
@@ -230,3 +243,8 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     public static int FinishServings(MealEntryEntity entry, Eating eating) =>
         entry.ServingsOverride ?? (eating.Needed > 0 ? eating.Needed : entry.PortionsTaken);
 }
+
+/// <summary>A planned meal of leftovers, seen from the meal it's made with.</summary>
+/// <param name="PastFridge">Later than the fridge keeps them, so frozen as they're plated up.</param>
+/// <param name="Had">Marked as had already.</param>
+public sealed record LaterMeal(Guid EntryId, DateOnly Date, int Servings, bool PastFridge, bool Had);
