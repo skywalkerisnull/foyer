@@ -18,6 +18,8 @@ public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Ser
     public HeatingUp Heats { get; init; } = HeatingUp.Usual;
     /// <summary>How a recipe with a long wait goes on its days; one without takes no notice of it.</summary>
     public OverDays Days { get; init; } = new();
+    /// <summary>The line of <see cref="Recipe"/> that is what was weighed, once <see cref="WeighedMeat"/> has put the weight there.</summary>
+    public Ingredient? Weighed { get; init; }
 }
 
 /// <summary>What a meal cooked over days has had done, by the whole plan's own numbers.</summary>
@@ -74,6 +76,7 @@ public static partial class CookPlanner
         var servings = input.Servings > 0 ? input.Servings : recipe.Servings;
         var scale = recipe.Servings > 0 && servings > 0 ? (double)servings / recipe.Servings : 1;
         var grams = NeedsWeight(recipe) ? input.WeightGrams : 0;
+        input = WeighedMeat.In(input, scale, grams);
 
         if (LongWait.Splits(recipe))
         {
@@ -117,11 +120,13 @@ public static partial class CookPlanner
         var meal = plans[0].Clone();
         meal.Steps.Clear();
         meal.Ingredients.Clear();
+        meal.WeighedIngredients.Clear();
         var firstIngredient = new int[plans.Count];
         for (var d = 0; d < plans.Count; d++)
         {
             firstIngredient[d] = meal.Ingredients.Count;
             meal.Ingredients.AddRange(plans[d].Ingredients);
+            meal.WeighedIngredients.AddRange(plans[d].WeighedIngredients.Select(i => i + firstIngredient[d]));
             meal.Dishes.Add(new CookPlanDish
             {
                 RecipeId = plans[d].RecipeId, Title = inputs[d].Recipe.Title, Servings = plans[d].Servings, Scale = plans[d].Scale, IngredientCount = plans[d].Ingredients.Count,
@@ -349,6 +354,7 @@ public static partial class CookPlanner
         // Only the lines in use: those outside a pick group, and the picked ones.
         var lines = IngredientPicking.Used(recipe.Ingredients, input.Picks);
         plan.Ingredients.AddRange(lines.Select(i => AmountText.Scaled(i, scale)));
+        if (input.Weighed is not null && lines.FindIndex(l => ReferenceEquals(l, input.Weighed)) is >= 0 and var weighed) plan.WeighedIngredients.Add(weighed);
         // By the words written: an amount's "2 cloves" isn't the spice.
         var ingredientsByStep = StepIngredients.Assign(lines, recipe.Method.Select(s => StepText.Plain(s.Text)).ToList());
         for (var i = 0; i < steps.Count; i++)

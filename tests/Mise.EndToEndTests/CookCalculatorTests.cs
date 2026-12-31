@@ -55,7 +55,7 @@ public class CookCalculatorTests(E2eFixture fixture)
 
     private static Recipe Recipe(string profile, int prep, int cook, params RecipeStep[] method)
     {
-        var recipe = new Recipe { Id = "r", Title = "r", Servings = 4, PrepMinutes = prep, CookMinutes = cook, RoastProfileId = profile };
+        var recipe = new Recipe { Id = "r", Title = "Roast Beef", Servings = 4, PrepMinutes = prep, CookMinutes = cook, RoastProfileId = profile };
         recipe.Method.AddRange(method);
         recipe.Ingredients.AddRange(
         [
