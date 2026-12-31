@@ -6,7 +6,7 @@
 --good:light-dark(#17663f,#7fd3a6);--warn:light-dark(#6f5200,#f0cb5c);--warn-wash:light-dark(#fbefc4,#37300f);--bar:light-dark(#1f7a50,#63c492);
 --t-home:light-dark(#13211b,#eef2f0);--t-mise:#ffd34e;--t-prospera:light-dark(#9fdcb9,#63c492);--t-feeding:light-dark(#ffb9a0,#ff9d7d);--t-tablinum:light-dark(#a9d5f5,#6fbcf0);--on-tile:#13211b;
 /* Lumen's own, in every part: its mark, the edge of what it says and the button that asks it. Nothing else is this colour, and never a warning. */
---lumen:light-dark(#6d3fd1,#b9a0ff);--on-lumen:light-dark(#fff,#0f1211);
+--lumen:light-dark(#6d3fd1,#9b75ff);--on-lumen:light-dark(#fff,#0f1211);
 --rec:#ffd34e;--left:#ffb38a;--frz:#9fd3f5;--take:#c9b6ff;
 --p1:light-dark(#2f5fd0,#6f9cf0);--p2:light-dark(#bd5518,#dc863d);--p3:light-dark(#0c7b60,#2bb1a3);--p4:light-dark(#8f3492,#d788dc);--p5:light-dark(#b8336a,#ee7fa8);--on-p:light-dark(#fff,#0f1211);--bad:light-dark(#a8261b,#ff9c8f);
 --shadow:0 18px 48px light-dark(rgb(17 32 26/.22),rgb(0 0 0/.6))}
