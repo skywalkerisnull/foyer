@@ -333,4 +333,39 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:has-text('Yes, remove it')");
         await Expect(page.Locator(".recipe-photos__main img")).ToHaveAttributeAsync("alt", "First");
     }
+
+    /// <summary>As when the disk or the server the pictures are on has gone away.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task While_the_pictures_cant_be_reached_the_recipe_is_all_there_and_adding_one_says_so(bool script)
+    {
+        var (id, title) = await RecipeAsync(photos: true);
+        var page = await fixture.SignInAsync("parent-photos-away", javaScript: script, width: 390, height: 844);
+        Folders.Shut(fixture.Files);
+        try
+        {
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = title, Level = 1 })).ToBeVisibleAsync();
+            await Expect(page.GetByText("Rest the dough until it has doubled.")).ToBeVisibleAsync();
+            // No broken picture where there would have been one. A step's is only asked for when it's nearly on the screen.
+            await page.GetByText("Rest the dough until it has doubled.").ScrollIntoViewIfNeededAsync();
+            if (script) await Expect(page.Locator("main img[src*='/recipe-photos/']:visible")).ToHaveCountAsync(0);
+            await ShootAsync(page, $"away-{(script ? "script" : "plain")}");
+
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/photos/add");
+            await page.Locator("input[type=file]").First.SetInputFilesAsync(Photo);
+            if (!script) await page.Locator("form[action$='/photos'] button[type=submit]").ClickAsync();
+            await Expect(page.GetByText("Photos can't be kept just now.")).ToBeVisibleAsync();
+            await ShootAsync(page, $"away-adding-{(script ? "script" : "plain")}");
+        }
+        finally
+        {
+            Folders.Open(fixture.Files);
+        }
+
+        // Once they're there again, so are the pictures.
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
+        await Expect(page.Locator("main img[src*='/recipe-photos/']:visible").First).ToBeVisibleAsync();
+    }
 }
