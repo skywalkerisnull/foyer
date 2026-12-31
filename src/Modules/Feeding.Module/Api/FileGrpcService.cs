@@ -90,7 +90,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // Not while a file is brought in, which looks at what was deleted too.
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
+        await db.TakeTurnAsync("feeding.import", ct);
         // Every child's: a food nobody else's records point to may have been another's.
         using var all = WhoseRecords.Everyone();
         var whose = await WhoseAsync(db, request.OnlyBabyId, ct);
@@ -128,7 +128,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var sent = sheets is null ? Everything.Read(file, records.Now, await WhoAsync(db, ct)) : null;
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // One file at a time, so that the same one sent twice finds itself there.
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
+        await db.TakeTurnAsync("feeding.import", ct);
         var answer = new ImportRecordsResponse();
         var (used, off) = (features.Here(), new SortedSet<string>(StringComparer.Ordinal));
         if (sent is not null)
@@ -209,7 +209,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         async Task SayAsync(IReadOnlyList<Everything.Had> had)
         {
             if (had.Count == 0) return;
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.medicines'))", ct);
+            await db.TakeTurnAsync("feeding.medicines", ct);
             var here = (await db.Medicines.OrderBy(m => m.Id).Select(m => new { m.Id, m.Name }).ToListAsync(ct)).GroupBy(m => MedicineNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.First().Id);
             var said = await db.MedicinesForBabies.Select(f => f.MedicineId).ToHashSetAsync(ct);
             var onlyOne = await MedicineGrpcService.OnlyOneAsync(db, ct);

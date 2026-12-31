@@ -1,4 +1,5 @@
 using System.Net;
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Feeding.Contracts.V1;
@@ -204,7 +205,7 @@ public class SleepTests(Containers containers)
         var ended = (await OneAsync(api, night.Id)).EndTime;
         await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
         await using var turn = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.sleep'))", TestContext.Current.CancellationToken);
+        await db.TakeTurnAsync("feeding.sleep", TestContext.Current.CancellationToken);
         var awake = EndAsync(api, night.Id, Rest.Ago(0.5));
         await Task.WhenAny(awake, Task.Delay(1500, TestContext.Current.CancellationToken));
         Assert.False(awake.IsCompleted);

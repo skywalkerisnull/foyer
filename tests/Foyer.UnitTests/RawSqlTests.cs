@@ -10,6 +10,8 @@ public sealed partial class RawSqlTests
         ["Foyer.Shared/Data/TurnTaking.cs"] = "a turn is a PostgreSQL function",
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
+        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "LISTEN and NOTIFY, on a connection kept open to hear them",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room the tables take is known only to PostgreSQL",
     };
 
     // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
@@ -42,18 +44,6 @@ public sealed partial class RawSqlTests
         "Foyer.Host/Notifications/VapidKeys.cs",
         "Foyer.Host/Parts/PartsStore.cs",
         "Foyer.Host/Weather/WeatherStore.cs",
-
-        "Modules/Feeding.Core/Data/FeedingContext.cs",
-        "Modules/Feeding.Core/Services/ChangeSignal.cs",
-
-        "Modules/Feeding.Module/Api/Clearing.cs",
-        "Modules/Feeding.Module/Api/FileGrpcService.cs",
-        "Modules/Feeding.Module/Api/Kept.cs",
-        "Modules/Feeding.Module/Api/PlanGrpcService.cs",
-        "Modules/Feeding.Module/Api/Records.cs",
-        "Modules/Feeding.Module/Api/RoomReadings.cs",
-        "Modules/Feeding.Module/Api/Sittings.cs",
-        "Modules/Feeding.Module/Api/Turns.cs",
 
         "Modules/Mise/Coles/ProductCache.cs",
         "Modules/Mise/Cooking/CookSessionStore.cs",

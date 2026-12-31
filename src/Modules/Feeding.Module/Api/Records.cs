@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Feeding.Data;
 using Feeding.Models;
 using Feeding.Services;
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Timestamp = Google.Protobuf.WellKnownTypes.Timestamp;
@@ -97,12 +98,8 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
         await using (var db = await contexts.CreateDbContextAsync(ct))
         await using (var held = await db.Database.BeginTransactionAsync(ct))
         {
-            var table = db.Model.FindEntityType(typeof(T))!.GetTableName();
-#pragma warning disable EF1002 // The table's name is from the model, never from a request; the id is a parameter.
-            if (typeof(T).IsAssignableTo(typeof(IOfABaby))) await db.Database.ExecuteSqlRawAsync($$"""SELECT 1 FROM "{{table}}" WHERE "Id" = {0} AND "BabyId" = {1} FOR UPDATE""", [id, WhoseRecords.Baby], ct);
-            else await db.Database.ExecuteSqlRawAsync($$"""SELECT 1 FROM "{{table}}" WHERE "Id" = {0} FOR UPDATE""", [id], ct);
-#pragma warning restore EF1002
-            // Not read by that SQL: EF would leave what only a kind of measurement has, such as a weight, at zero and say nothing.
+            await HoldAsync<T>(db, id, ct);
+            // Read once it's held: whoever had it may have changed it.
             var rows = evenDeleted ? db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]) : db.Set<T>();
             var row = await rows.FirstOrDefaultAsync(e => e.Id == id, ct);
             if (row is null || !isOne(row)) throw Problems.NotFound(what);
@@ -114,6 +111,20 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
 
         await changes.NotifyDataChanged();
         return await GetAsync(id, what, isOne, ct, evenDeleted: true);
+    }
+
+    /// <summary>Deleted or not, so that a change waits for whoever is deleting it or bringing it back.</summary>
+    private static async Task HoldAsync<T>(FeedingContext db, int id, CancellationToken ct) where T : class, IRecord
+    {
+        var row = db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.Id == id);
+        if (typeof(T).IsAssignableTo(typeof(IOfABaby)))
+        {
+            // Fails when the work doesn't say whose it is, or is everyone's.
+            var baby = WhoseRecords.Baby;
+            row = row.Where(r => EF.Property<int>(r, nameof(IOfABaby.BabyId)) == baby);
+        }
+
+        _ = await row.ForUpdate().Select(r => r.Id).ToListAsync(ct);
     }
 
     /// <summary>Always later than it was, whatever the clock does.</summary>

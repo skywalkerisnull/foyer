@@ -14,8 +14,6 @@ namespace Feeding.Module.Api;
 internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : PlanService.PlanServiceBase
 {
     private const int Most = 20;
-    // Which of PostgreSQL's locks is the plan's: any number nothing else uses.
-    private const int Lock = 0x504C414E;
 
     public override async Task<ListPlannedMealsResponse> ListPlannedMeals(ListPlannedMealsRequest request, ServerCallContext context)
     {
@@ -39,7 +37,7 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
         await using (var held = await db.Database.BeginTransactionAsync(ct))
         {
             var meal = sent.MealOfDay.ToStored() ?? MealType.Snack;
-            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({Lock}, {date.DayNumber * 4 + (int)meal})", ct);
+            await db.TakeTurnAsync($"feeding.plan {date.DayNumber} {(int)meal}", ct);
             var children = await AlsoFor.ReadAsync(db, request.AlsoFor, ct);
             problems.Unless(children.Count == 1 || wanted.Count > 0, AlsoFor.Field, "Choose something to plan for them.");
             var planned = new List<Change>();

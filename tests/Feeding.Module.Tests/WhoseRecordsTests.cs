@@ -205,11 +205,11 @@ public partial class WhoseRecordsTests(Containers containers)
     public void Sql_and_bulk_changes_say_which_child()
     {
         var found = Sources().SelectMany(s => Bulk().Matches(s.Text).Select(m => (s.File, Text: s.Text[s.Text[..m.Index].LastIndexOf(';')..s.Text.IndexOf(';', m.Index)]))).ToList();
-        // Locks and signals touch no table. The rows of what's shared are locked without a child, on the other branch of the same if.
-        var ofRecords = found.Where(f => !f.Text.Contains("pg_advisory_xact_lock", StringComparison.Ordinal) && !f.Text.Contains("pg_notify", StringComparison.Ordinal)).ToList();
-        Assert.Equal(["Clearing.cs", "Clearing.cs", "FeedingContext.cs", "Kept.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "Records.cs", "Records.cs", "Sittings.cs", "Sittings.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
-        // How much room the tables take is no child's, and the context's own is told which child it looks for. What's cleared out is every child's, and FileGrpcService says so around it.
-        Assert.All(ofRecords.Where(f => f.File is not ("Clearing.cs" or "Kept.cs" or "FeedingContext.cs") && !f.Text.TrimStart(';').TrimStart().StartsWith("else await", StringComparison.Ordinal)), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
+        // Signals touch no table.
+        var ofRecords = found.Where(f => !f.Text.Contains("pg_notify", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["Clearing.cs", "Kept.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
+        // How much room the tables take is no child's. What's cleared out is every child's, and FileGrpcService says so around it.
+        Assert.All(ofRecords.Where(f => f.File is not ("Clearing.cs" or "Kept.cs")), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
     }
 
     [GeneratedRegex(@"IgnoreQueryFilters\(((?:[^()]|\([^()]*\))*)\)")]

@@ -11,6 +11,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Markdig" />
   </ItemGroup>
+  <ItemGroup><ProjectReference Include="../../Foyer.Shared/Foyer.Shared.csproj" /></ItemGroup>
   <!-- What the web SDK gives today's app without asking. -->
   <ItemGroup>
     <Using Include="Microsoft.Extensions.Configuration" />
