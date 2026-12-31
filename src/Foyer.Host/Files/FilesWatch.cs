@@ -1,0 +1,113 @@
+using Foyer.Host.Data;
+using Foyer.Host.Home;
+using Microsoft.EntityFrameworkCore;
+
+namespace Foyer.Host.Files;
+
+/// <summary>
+/// Looks after the files of the parts that run here (ADR-0024). Each minute: whether the store answers, for the Running Foyer page. A few times a day: what the parts' rows name is held against what's there. What's named and isn't
+/// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept.
+/// </summary>
+internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
+{
+    private static readonly TimeSpan Look = TimeSpan.FromMinutes(1), Between = TimeSpan.FromHours(6);
+    private readonly Dictionary<string, (string Store, string Wrong, int Missing)> said = [];
+    private readonly Dictionary<string, int> missing = [];
+    private DateTimeOffset? tidied;
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await using (var scope = services.CreateAsyncScope())
+            if (!scope.ServiceProvider.GetServices<IFilesInUse>().Any()) return;
+        await BackgroundWork.UntilStoppedAsync(GoOnAsync(stoppingToken), stoppingToken);
+    }
+
+    private async Task GoOnAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(Look, clock);
+        do
+        {
+            try
+            {
+                if (await LookAsync(ct) && (tidied is not { } last || clock.GetUtcNow() - last >= Between))
+                {
+                    await TidyAsync(ct);
+                    tidied = clock.GetUtcNow();
+                    await LookAsync(ct);
+                }
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning("Couldn't look after the parts' files; trying again in a minute. {Why}", e is FilesAwayException ? e.Message : e.GetType().Name);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(ct));
+    }
+
+    /// <summary>Whether the store answers, written down for the front when it's not as it was. True when it does.</summary>
+    internal async Task<bool> LookAsync(CancellationToken ct)
+    {
+        var wrong = chosen.Doubt ?? "";
+        if (chosen.Store is { } store)
+        {
+            using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limited.CancelAfter(settings.Get(ServerSettings.FilesWait));
+            try
+            {
+                await store.CheckAsync(limited.Token);
+            }
+            catch (FilesAwayException e)
+            {
+                wrong = e.Message;
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                wrong = $"The store \u201c{store.Kind}\u201d took too long.";
+            }
+        }
+
+        await using var scope = services.CreateAsyncScope();
+        foreach (var part in scope.ServiceProvider.GetServices<IFilesInUse>().Select(f => f.Part))
+        {
+            var now = (chosen.Store?.Kind ?? "", wrong, missing.GetValueOrDefault(part));
+            if (said.TryGetValue(part, out var before) && before == now) continue;
+            await scope.ServiceProvider.GetRequiredService<HomeDbContext>().UpsertAsync(new FilesLookedAtEntity { Part = part, Store = now.Item1, Wrong = now.wrong, Missing = now.Item3 }, ct);
+            said[part] = now;
+            if (wrong.Length > 0 && chosen.Store is not null) log.LogWarning("{Part}'s files can't be reached: {Wrong}", part, wrong);
+        }
+
+        return wrong.Length == 0;
+    }
+
+    internal async Task TidyAsync(CancellationToken ct)
+    {
+        if (chosen.Store is not { } store) return;
+        await using var scope = services.CreateAsyncScope();
+        foreach (var inUse in scope.ServiceProvider.GetServices<IFilesInUse>())
+            await Telemetry.RoundAsync(inUse.Part, "look after files", () => TidyAsync(store, inUse, services.GetRequiredKeyedService<IFiles>(inUse.Part), ct));
+    }
+
+    private async Task TidyAsync(FileStore store, IFilesInUse inUse, IFiles files, CancellationToken ct)
+    {
+        // What's named is read first: a file is there before its row, so one that's being added now isn't taken for missing.
+        var named = await inUse.NamesAsync(ct);
+        var there = new HashSet<string>(StringComparer.Ordinal);
+        await foreach (var file in store.ListAsync(inUse.Part, ct)) there.Add(file.Name[(inUse.Part.Length + 1)..]);
+        missing[inUse.Part] = named.Count(n => !there.Contains(n));
+
+        // One left by a server that stopped between a file and its row, or by a backup that was brought back. From now, however old it is.
+        var now = clock.GetUtcNow();
+        await inUse.Db.LetFilesGoAsync(there.Where(t => !named.Contains(t)), now, ct);
+
+        var gone = inUse.Db.Set<FileToRemoveEntity>();
+        var before = now.AddDays(-settings.Get(ServerSettings.FilesKept));
+        foreach (var name in await gone.Where(f => f.Since < before).OrderBy(f => f.Since).Select(f => f.Name).ToListAsync(ct))
+        {
+            // Its row is held while the file goes, so that whoever puts one by that name again waits, and then does.
+            await using var transaction = await inUse.Db.Database.BeginTransactionAsync(ct);
+            if (await gone.Where(f => f.Name == name && f.Since < before).ExecuteDeleteAsync(ct) == 0) continue;
+            if (!named.Contains(name)) await files.RemoveAsync(name, ct);
+            await transaction.CommitAsync(ct);
+        }
+    }
+}

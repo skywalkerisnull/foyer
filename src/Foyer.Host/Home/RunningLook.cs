@@ -14,6 +14,24 @@ internal static class RunningLook
     public static IReadOnlyList<Group> Groups(IEnumerable<RunningSetting> settings, SettingsView view, Func<string, string> nameOf) =>
         [.. from s in settings where SettingsLook.Shown(view, IsChanged(s), [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name)]) group s by s.Part into part select new Group(part.Key, [.. part.OrderBy(s => s.Group, StringComparer.Ordinal)])];
 
+    /// <summary>What whoever runs Foyer has to see to about the files parts keep; nothing when all is well. What's wrong with the store is the same for every part, so it's said once.</summary>
+    public static IEnumerable<(string Words, string? Command)> OfFiles(IReadOnlyCollection<PartsFiles> files)
+    {
+        foreach (var wrong in files.Where(f => f.Wrong.Length > 0).Select(f => (f.Store, f.Wrong)).Distinct())
+        {
+            yield return wrong.Store.Length == 0
+                ? ($"Photos aren\u2019t offered, as there\u2019s nowhere to keep them. {wrong.Wrong} It\u2019s set in the server\u2019s files, and used once Foyer starts again: docs/getting-started.md says how.", null)
+                : ($"Photos can\u2019t be added, and those there may not be seen. {wrong.Wrong} Everything else works.", null);
+        }
+
+        foreach (var lost in files.Where(f => f.Missing > 0 && f.Wrong.Length == 0).GroupBy(f => f.Store))
+        {
+            var n = lost.Sum(f => f.Missing);
+            yield return ($"{(n == 1 ? "1 photo or other file isn\u2019t" : string.Create(CultureInfo.InvariantCulture, $"{n} photos or other files aren\u2019t"))} in the store in use, \u201c{lost.Key}\u201d. If you changed it lately, copy them from the one before:",
+                $"docker compose run --rm foyer files copy --from {(lost.Key == Files.VolumeStore.Name ? Files.DatabaseStore.Name : Files.VolumeStore.Name)} --to {lost.Key}");
+        }
+    }
+
     public static bool IsChanged(RunningSetting s) => s.Says is not null || s.Trial is not null;
 
     public static string Words(RunningSetting s, string value) => SettingsLook.Words(s.Kind, value, s.Choices, s.Measure);

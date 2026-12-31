@@ -31,6 +31,8 @@ public sealed class ServersOwnTests
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
     [InlineData("Features:beta.own")]
     [InlineData("Coles:Enabled")]
+    [InlineData("Files:Store")]
+    [InlineData("Files:SecretKey")]
     [InlineData("Coles:SearchPartner")]
     [InlineData("Alpha:Specials")]
     [InlineData("Something:Nobody:Listed")]

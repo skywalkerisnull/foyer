@@ -36,6 +36,9 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
+    public DbSet<FileEntity> Files => Set<FileEntity>();
+    public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
+
     public DbSet<WeatherPlaceEntity> WeatherPlace => Set<WeatherPlaceEntity>();
     public DbSet<WeatherHourEntity> WeatherHours => Set<WeatherHourEntity>();
     public DbSet<WeatherDayEntity> WeatherDays => Set<WeatherDayEntity>();
@@ -559,6 +562,25 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(n => new { n.Part, n.About });
             e.HasIndex(n => n.Until);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<FileEntity>(e =>
+        {
+            e.ToTable("files");
+            e.HasKey(f => f.Name);
+            e.Property(f => f.Name).HasColumnName("name").HasMaxLength(FileNames.Longest);
+            e.Property(f => f.Type).HasColumnName("type").HasMaxLength(200);
+            e.Property(f => f.Size).HasColumnName("size");
+            e.Property(f => f.Bytes).HasColumnName("bytes");
+            e.Property(f => f.KeptAt).HasColumnName("kept_at");
+        });
+        model.Entity<FilesLookedAtEntity>(e =>
+        {
+            e.ToTable("files_looked_at");
+            e.HasKey(f => f.Part);
+            e.Property(f => f.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(f => f.Store).HasColumnName("store").HasMaxLength(20);
+            e.Property(f => f.Wrong).HasColumnName("wrong").HasMaxLength(400);
+            e.Property(f => f.Missing).HasColumnName("missing");
         });
         model.Entity<HeardBackEntity>(e =>
         {

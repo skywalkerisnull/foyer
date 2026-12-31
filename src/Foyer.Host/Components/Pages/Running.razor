@@ -16,6 +16,7 @@
             <a href="/running/changes">Past changes</a>
         </SettingsTop>
         <p class="n over">What holds for everyone who uses Foyer. What the home decides is under Shared and Apps.</p>
+        @foreach (var said in RunningLook.OfFiles(all.Files)) { <p class="note wrong files-wrong">@said.Words @if (said.Command is { } command) { <code>@command</code> }</p> }
         @if (all.Settings.Where(s => s.Trial is not null).ToList() is { Count: > 0 } tried)
         {
             <section>

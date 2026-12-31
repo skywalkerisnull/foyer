@@ -31,6 +31,8 @@
     <PackageReference Include="Ical.Net" />
     <PackageReference Include="Lib.Net.Http.WebPush" />
     <PackageReference Include="Markdig" />
+    <PackageReference Include="AWSSDK.S3" />
+    <PackageReference Include="Azure.Storage.Blobs" />
     <PackageReference Include="Yarp.ReverseProxy" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <!-- Mise's. Here for the notices that go with it, which the About page shows. -->

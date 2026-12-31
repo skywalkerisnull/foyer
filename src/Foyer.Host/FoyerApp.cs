@@ -78,6 +78,10 @@ public static class FoyerApp
         if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
+        // Files such as photos, each part's under its own name (ADR-0024). Looked after by whichever container the part runs in.
+        services.AddSingleton<Files.ChosenStore>();
+        foreach (var module in modules.Here) services.AddKeyedSingleton<IFiles>(module.Info.Id, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>()));
+        services.AddSingleton<Files.FilesWatch>().AddHostedService(sp => sp.GetRequiredService<Files.FilesWatch>());
         // Outside services: any part may ask the house something, wherever it runs.
         services.AddScoped<ConnectionStore>();
         services.AddScoped<HomeAssistantLink>();

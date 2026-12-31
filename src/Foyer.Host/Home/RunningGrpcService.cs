@@ -24,6 +24,11 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             Settings = { shown.Select(s => ToContract(s.Part, s.Setting, said.GetValueOrDefault(s.Setting.Id), trials.GetValueOrDefault(s.Setting.Id))) },
             InFiles = { ServersOwn.InFiles(configuration).Select(f => new InFiles { Key = f.Key, Title = f.Title, Says = f.Says }) },
             Ignoring = reader.Ignoring,
+            Files =
+            {
+                (await db.FilesLookedAt.AsNoTracking().OrderBy(f => f.Part).ToListAsync(context.CancellationToken)).Where(f => modules.IsInstalled(f.Part))
+                    .Select(f => new PartsFiles { Part = f.Part, Store = f.Store, Wrong = f.Wrong, Missing = f.Missing }),
+            },
         };
     }
 
