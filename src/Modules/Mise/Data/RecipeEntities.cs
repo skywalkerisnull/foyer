@@ -15,6 +15,11 @@ public sealed class RecipeEntity
     public bool Batchable { get; set; }
     /// <summary>The <c>Course</c> it usually is; 0 when nobody has said.</summary>
     public short Course { get; set; }
+    /// <summary>The <c>SidesOffer</c>; 0 goes by the course.</summary>
+    public short SidesOffer { get; set; }
+    /// <summary>How many of <see cref="MakesUnit"/> it makes at its own servings; 0 when nobody has said.</summary>
+    public decimal MakesQuantity { get; set; }
+    public string MakesUnit { get; set; } = "";
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public List<RecipeIngredientEntity> Ingredients { get; set; } = [];
@@ -68,7 +73,7 @@ public sealed class RecipeStepEntity
 
     public int WaitLongest { get; set; }
 
-    /// <summary>Where it waits, as <c>mise.recipes.v1.WaitPlace</c>: 0 not said, 1 fridge, 2 bench.</summary>
+    /// <summary>Where it waits, as <c>mise.recipes.v1.WaitPlace</c>: 0 not said, 1 fridge, 2 bench, 3 freezer.</summary>
     public short WaitPlace { get; set; }
 
     /// <summary>What the steps before a long wait come to ("Make the dough"); empty when nobody has said.</summary>

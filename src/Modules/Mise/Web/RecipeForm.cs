@@ -33,6 +33,13 @@ public sealed class RecipeForm
     public bool Batchable { get; set; }
     /// <summary>The part of a meal it usually is (<c>Course</c>'s number); 0 when nobody has said.</summary>
     public int Course { get; set; }
+    /// <summary>Whether Start cooking offers a side (<c>SidesOffer</c>'s number); 0 goes by the course.</summary>
+    public int SidesOffer { get; set; }
+    /// <summary>What it makes ("2", "large tubs"): both blank when it isn't said.</summary>
+    [Range(0, 10_000, ErrorMessage = "Say how many it makes, up to 10,000.")]
+    public decimal? MakesQuantity { get; set; }
+    [StringLength(100)]
+    public string MakesUnit { get; set; } = "";
 
     /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
@@ -66,6 +73,9 @@ public sealed class RecipeForm
             RoastProfileId = r.RoastProfileId,
             Batchable = r.Batchable,
             Course = (int)r.Course,
+            SidesOffer = (int)r.SidesOffer,
+            MakesQuantity = r.MakesQuantity > 0 ? (decimal)r.MakesQuantity : null,
+            MakesUnit = r.MakesUnit,
         };
         // An imported draft (or an old client's recipe) has only the steps strings: they become untimed rows.
         form.Steps.AddRange(r.Method.Count > 0
@@ -166,6 +176,9 @@ public sealed class RecipeForm
             RoastProfileId = RoastProfileId.Trim(),
             Batchable = Batchable,
             Course = (Course)Course,
+            SidesOffer = (SidesOffer)SidesOffer,
+            MakesQuantity = (double)(MakesQuantity ?? 0),
+            MakesUnit = MakesUnit?.Trim() ?? "",
         };
         r.Ingredients.AddRange(parsedIngredients);
         // Only method is sent: the API fills the steps mirror from it.

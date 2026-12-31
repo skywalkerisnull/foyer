@@ -20,6 +20,10 @@ internal static class RecipeMapping
             RoastProfileId = e.RoastProfileId?.ToString() ?? "",
             Batchable = e.Batchable,
             Course = (Course)e.Course,
+            SidesOffer = (SidesOffer)e.SidesOffer,
+            MakesQuantity = (double)e.MakesQuantity,
+            MakesUnit = e.MakesUnit,
+            OffersSides = Sides.Offered((SidesOffer)e.SidesOffer, (Course)e.Course, e.Tags),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),
             UpdateTime = Timestamp.FromDateTimeOffset(e.UpdatedAt),
         };
@@ -93,6 +97,9 @@ internal static class RecipeMapping
         e.RoastProfileId = Guid.TryParse(r.RoastProfileId, out var roast) ? roast : null;
         e.Batchable = r.Batchable;
         e.Course = (short)r.Course;
+        e.SidesOffer = (short)r.SidesOffer;
+        e.MakesQuantity = Math.Round((decimal)r.MakesQuantity, 2);
+        e.MakesUnit = r.MakesUnit.Trim();
         e.Tags = r.Tags.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToArray();
         e.Ingredients = r.Ingredients.Select((i, n) => new RecipeIngredientEntity
         {

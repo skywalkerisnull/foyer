@@ -29,6 +29,9 @@ public static class RecipeValidator
         else if (r.Ingredients.Any(i => i.PickGroup.Trim().Length > IngredientPicking.MaxGroupLength))
             errors["ingredients"] = $"Keep each “Pick from” group's name to {IngredientPicking.MaxGroupLength} characters.";
         if (!Enum.IsDefined(r.Course)) errors["course"] = "Choose entrée, main, sauce, side or dessert.";
+        if (r.MakesUnit.Trim().Length > 100 || r.MakesQuantity is not (0 or (>= 0.01 and <= 10_000)) || r.MakesQuantity > 0 != r.MakesUnit.Trim().Length > 0)
+            errors["makes_quantity"] = "Say how many it makes, up to 10,000, and what of.";
+        if (!Enum.IsDefined(r.SidesOffer)) errors["sides_offer"] = "Choose yes, no or by what it's served as.";
         if (MethodError(r) is { } method) errors["method"] = method;
         if (r.Tags.Count > 30 || r.Tags.Any(t => t.Length > 50)) errors["tags"] = "Use at most 30 tags of up to 50 characters.";
         return errors;

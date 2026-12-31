@@ -235,8 +235,11 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Recipes "Add a side" offers (not this one, nor one chosen): the first is "Choose a recipe" (blank). Empty with a planned meal.</summary>
     public IReadOnlyList<SelectOption> SideOptions { get; init; } = [];
 
-    /// <summary>The sheet shows "Cook with…": opened from the recipe, not for a planned meal.</summary>
-    public bool OffersWith => Choices.EntryId is null;
+    /// <summary>
+    /// The sheet shows "Cook with…": opened from the recipe, not for a planned meal, and there's something to cook with it: the
+    /// recipe offers sides, a saved meal has it in, or one was chosen already.
+    /// </summary>
+    public bool OffersWith => Choices.EntryId is null && (Recipe.OffersSides || SavedWith.Count > 0 || With.Count > 0);
 
     /// <summary>Every "Cook with…" roast has a weight that is one, so the plan can be worked out.</summary>
     public bool WithReady => With.All(d => !d.NeedsWeight || d.Grams > 0);

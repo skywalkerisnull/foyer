@@ -19,7 +19,7 @@ public static class WaitText
     public static string Pill(StepTiming timing) =>
         LongWait.Of(timing) is { } wait && wait.Shortest < wait.Longest ? $"{Length(timing)}, best {Range(wait.Minutes, wait.Minutes)}" : Length(timing);
 
-    public static string Place(WaitPlace place) => place switch { WaitPlace.Fridge => " in the fridge", WaitPlace.Bench => " on the bench", _ => "" };
+    public static string Place(WaitPlace place) => place switch { WaitPlace.Fridge => " in the fridge", WaitPlace.Bench => " on the bench", WaitPlace.Freezer => " in the freezer", _ => "" };
 
     /// <summary>"2 to 3 days", "3 days", "18 to 36 hours", "36 hours to 4 days".</summary>
     public static string Range(int shortest, int longest)

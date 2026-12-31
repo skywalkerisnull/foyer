@@ -706,7 +706,7 @@
   }
   function waitText(timing) {
     var w = waitOf(timing);
-    return waitRange(w.shortest, w.longest) + (timing.waitPlace === 'WAIT_PLACE_FRIDGE' ? ' in the fridge' : timing.waitPlace === 'WAIT_PLACE_BENCH' ? ' on the bench' : '');
+    return waitRange(w.shortest, w.longest) + (timing.waitPlace === 'WAIT_PLACE_FRIDGE' ? ' in the fridge' : timing.waitPlace === 'WAIT_PLACE_BENCH' ? ' on the bench' : timing.waitPlace === 'WAIT_PLACE_FREEZER' ? ' in the freezer' : '');
   }
   function partName(part) { return part.name || (!part.waitEndTime ? 'The last part' : part.number === 1 ? 'Start' : 'Next part'); }
 

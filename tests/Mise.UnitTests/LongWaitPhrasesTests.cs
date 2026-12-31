@@ -16,6 +16,8 @@ public class LongWaitPhrasesTests
     [InlineData("Leave the brine for 12-24 hours.", "12 to 24 hours")]
     [InlineData("Leave it to rise at room temperature for 18 hours.", "18 hours on the bench")]
     [InlineData("Rest in the fridge 24 hours to 3 days.", "1 to 3 days in the fridge")]
+    [InlineData("Freeze for 24 hours.", "1 day in the freezer")]
+    [InlineData("Pour into the tub and freeze overnight.", "8 to 12 hours in the freezer")]
     public void Said_plainly_its_offered(string step, string wait) => Assert.Equal(wait, WaitText.Length(LongWaitPhrases.In(step)!));
 
     [Theory]
@@ -27,6 +29,8 @@ public class LongWaitPhrasesTests
     [InlineData("Store in the fridge for up to 5 days.")]
     [InlineData("Can be made up to 2 days ahead; leave in the fridge.")]
     [InlineData("Mix the flour and water.")]
+    [InlineData("Leave to cool, then freeze what's left within 2 days.")]
+    [InlineData("Freezes well for 60 days.")]
     [InlineData("Chill for 40 days.")]
     public void Anything_else_isnt(string step) => Assert.Null(LongWaitPhrases.In(step));
 

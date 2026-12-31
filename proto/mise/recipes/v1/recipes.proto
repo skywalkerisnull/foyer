@@ -86,6 +86,15 @@ enum Course {
   COURSE_DESSERT = 5;
 }
 
+// Whether starting to cook a recipe offers adding a side to cook with it.
+enum SidesOffer {
+  // Goes by course: offered for a main or entrée, not for a sauce, side or dessert. With no
+  // course, offered unless a tag says it's one of those ("dessert").
+  SIDES_OFFER_UNSPECIFIED = 0;
+  SIDES_OFFER_YES = 1;
+  SIDES_OFFER_NO = 2;
+}
+
 // A recipe in the family book.
 message Recipe {
   // Server-assigned identifier (UUID). Empty on create.
@@ -129,6 +138,15 @@ message Recipe {
   // Which part of a meal it usually is, so the planner knows where it goes when several dishes
   // make one meal. Unspecified when nobody has said.
   Course course = 16;
+  // Whether starting to cook it offers adding a side. Unspecified goes by its course.
+  SidesOffer sides_offer = 17;
+  // Output only: what sides_offer comes to for this recipe.
+  bool offers_sides = 18;
+  // What it makes, when that's worth saying as well as who it serves: 2 of "large tubs", 24 of
+  // "biscuits". Scales with the servings. 0 when nobody has said; at most 10000.
+  double makes_quantity = 19;
+  // What makes_quantity counts, in the plural, at most 100 characters. Both or neither.
+  string makes_unit = 20;
 }
 
 // One step of a recipe's method.
@@ -194,6 +212,8 @@ enum WaitPlace {
   WAIT_PLACE_FRIDGE = 1;
   // Out on the bench.
   WAIT_PLACE_BENCH = 2;
+  // In the freezer.
+  WAIT_PLACE_FREEZER = 3;
 }
 
 // Which stage of a roast guide times a ROAST_GUIDE step.

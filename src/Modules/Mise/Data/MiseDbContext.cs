@@ -61,6 +61,9 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.RoastProfileId).HasColumnName("roast_profile_id");
             e.Property(r => r.Batchable).HasColumnName("batchable").HasDefaultValue(false);
             e.Property(r => r.Course).HasColumnName("course").HasDefaultValue((short)0);
+            e.Property(r => r.SidesOffer).HasColumnName("sides_offer").HasDefaultValue((short)0);
+            e.Property(r => r.MakesQuantity).HasColumnName("makes_quantity").HasPrecision(9, 2).HasDefaultValue(0m);
+            e.Property(r => r.MakesUnit).HasColumnName("makes_unit").HasMaxLength(100).IsRequired().HasDefaultValue("");
             // Deleting a roasting profile just removes the recipe's timer.
             e.HasOne<RoastProfileEntity>().WithMany().HasForeignKey(r => r.RoastProfileId).OnDelete(DeleteBehavior.SetNull);
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
@@ -70,6 +73,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             {
                 t.HasCheckConstraint("ck_recipes_servings_positive", "servings >= 1");
                 t.HasCheckConstraint("ck_recipes_course", "course BETWEEN 0 AND 5");
+                t.HasCheckConstraint("ck_recipes_sides_offer", "sides_offer BETWEEN 0 AND 2");
             });
 
             e.HasMany(r => r.Ingredients).WithOne().HasForeignKey(i => i.RecipeId).OnDelete(DeleteBehavior.Cascade);
@@ -113,7 +117,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 + " AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440)"
                 + " AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440))"
                 + " AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3)"
-                + " AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 2))"));
+                + " AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 3))"));
             e.Property(s => s.WaitMinutes).HasColumnName("wait_minutes").HasDefaultValue(0);
             e.Property(s => s.WaitShortest).HasColumnName("wait_shortest").HasDefaultValue(0);
             e.Property(s => s.WaitLongest).HasColumnName("wait_longest").HasDefaultValue(0);
