@@ -163,9 +163,9 @@
             }
             <section>
                 <div class="sh"><h2>Recent activity</h2><a href="@Api.To("/feeding/timeline")">Full timeline</a></div>
-                @if (latest.Count == 0)
+                @if (latest.Count == 0 || before)
                 {
-                    <p class="n">Nothing in the last @Words.Count(Back, "day", "days"). What's logged is listed here.</p>
+                    <p class="n">Nothing in the last @Words.Count(Back, "day", "days"). @(before ? "The latest before that:" : "What's logged is listed here.")</p>
                 }
                 @foreach (var day in latest.GroupBy(together => DateOnly.FromDateTime(Home.Local(together[0].Time))))
                 {
@@ -196,6 +196,8 @@
     private string version = "";
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
     private TimelineAt here = null!;
+    /// <summary>None is recent, so they're of longer ago.</summary>
+    private bool before;
     private IReadOnlyList<Allergen> allergens = [];
     private IReadOnlyList<PlannedMeal> planned = [];
     private IReadOnlyList<Food> introduced = [];
@@ -225,7 +227,17 @@
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
         // All of today's, as one that was missed may still be given, and not those that have been. Three at least, if there are.
         planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).TakeWhile((m, n) => n < Ways.Get(FeedingSettings.PlannedShown) || m.Date == day)];
-        latest = [.. Marks.Together((await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back))).Take(Ways.Get(FeedingSettings.LatestShown))];
+        var recent = (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back)).ToList();
+        // After a time away, what there was before it: a blank list looks as if it had been lost.
+        before = false;
+        if (recent.Count == 0 && new[] { answer.LastFeed?.Time, answer.LastNappy?.Time, answer.AwakeSince }.Max() is { } last)
+        {
+            var then = DateOnly.FromDateTime(Home.Local(last));
+            recent = [.. await Api.TimelineAsync(then.AddDays(-Back), then, Home.Zone.Id, false, default)];
+            before = recent.Count > 0;
+        }
+
+        latest = [.. Marks.Together(recent).Take(Ways.Get(FeedingSettings.LatestShown))];
         here = TimelineAt.FromPage("today", Api.OneOfSeveral);
         (today, on) = (answer, used);
 

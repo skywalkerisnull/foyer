@@ -59,6 +59,16 @@ public sealed class FeedingLookTests
         Assert.Contains("Nothing in the last 3 days. What's logged is listed here.", Words(Recent(await DrawAsync<Today>("/feeding/today", []))));
     }
 
+    /// <summary>After a time away a blank list looks as if everything had been lost.</summary>
+    [Fact]
+    public async Task With_nothing_lately_what_was_before_it_is_listed()
+    {
+        TimelineEntry[] entries = [Entry(EntryKind.Feed, 7, "2026-06-20T09:00Z", "Breastfeed", "9m"), Entry(EntryKind.Nappy, 8, "2026-06-19T01:00Z", "Wet M")];
+        var recent = Recent(await DrawAsync<Today>("/feeding/today", entries, today: new() { LastFeed = new() { Id = 7, Time = At("2026-06-20T09:00Z") } }));
+        Assert.Equal(["feed-7", "nappy-8"], Entries(recent));
+        Assert.Contains("Nothing in the last 3 days. The latest before that:", Words(recent));
+    }
+
     /// <summary>In the list a row says the same as on Today, food by food as each can be put back by itself.</summary>
     [Fact]
     public async Task The_list_has_the_same_rows()
@@ -106,12 +116,12 @@ public sealed class FeedingLookTests
     private static string[] Entries(string html) => [.. Regex.Matches(html, "data-entry=\"([^\"]+)\"").Select(m => m.Groups[1].Value)];
     private static string Words(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), "\\s+", " ").Trim();
 
-    internal static async Task<string> DrawAsync<TPage>(string address, IReadOnlyList<TimelineEntry> entries, bool may = true) where TPage : IComponent
+    internal static async Task<string> DrawAsync<TPage>(string address, IReadOnlyList<TimelineEntry> entries, bool may = true, GetTodayResponse? today = null) where TPage : IComponent
     {
         var (path, query) = address.Split('?') is [var p, var q] ? (p, "?" + q) : (address, "");
         var http = new DefaultHttpContext { Request = { Method = "GET", Path = path, QueryString = new(query) }, User = new(new ClaimsIdentity[] { new([], "test"), new Allowed(may ? new HashSet<string> { FeedingPolicies.Log } : []) }) };
         var accessor = new HttpContextAccessor { HttpContext = http };
-        using var api = new HttpClient(new Answers(entries)) { BaseAddress = new("http://foyer.example/") };
+        using var api = new HttpClient(new Answers(entries, today ?? new())) { BaseAddress = new("http://foyer.example/") };
         var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<ISettings>(new Chosen()).AddSingleton<IHttpContextAccessor>(accessor)
             .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
             .AddSingleton(s => new LumenSettings(s.GetRequiredService<IConfiguration>())).AddSingleton(s => new FeedingClient(api, s.GetRequiredService<CurrentBaby>()));
@@ -124,13 +134,14 @@ public sealed class FeedingLookTests
     }
 
     /// <summary>What was recorded, and of anything else that there's nothing.</summary>
-    private sealed class Answers(IReadOnlyList<TimelineEntry> entries) : HttpMessageHandler
+    private sealed class Answers(IReadOnlyList<TimelineEntry> entries, GetTodayResponse today) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             IMessage said = request.RequestUri!.AbsolutePath switch
             {
                 "/feeding/v1/babies" => new ListBabiesResponse { Babies = { new Baby { Id = 1, Name = "Wren" } } },
+                "/feeding/v1/today" => today,
                 "/feeding/v1/timeline" => new ListTimelineResponse { Entries = { entries } },
                 _ => new Empty(),
             };
