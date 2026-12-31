@@ -741,8 +741,8 @@ ul.list { list-style: none; margin: 0; padding: 0; }
 .freezer-item__part { font-weight: 680; color: var(--ink); }
 /* "Still needs: Cook spaghetti" (a freezer batch's finishing recipe) and "With the ragu from the freezer" while cooking it. */
 .still-needs { display: block; color: var(--muted); }
-.start-sheet__freezer, .cook-freezer { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); }
-.cook-freezer { padding: 0 var(--s4); }
+.start-sheet__freezer, .cook-from-freezer { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--muted); }
+.cook-from-freezer { padding: 0 var(--s4); }
 /* "Pick from these" on a planned meal: the picks in a line that opens to their ticks. */
 /* "Serve at" on a planned meal: the time box and its buttons on one line. */
 .serve-time { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

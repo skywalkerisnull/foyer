@@ -536,8 +536,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var later = (await made.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("id").GetString()!;
         try
         {
+            // Planned from somewhere else, so this page doesn't know to save again before its five minutes are up.
+            await page.EvaluateAsync("sessionStorage.removeItem('foyer.saved')");
             await page.ReloadAsync();
-            await SavedAsync(page, "/mise/offline/data", later);
+            // As tonight's leftovers, not only as a meal of its own: a save under way read this week before it was planned, and next week after.
+            await SavedAsync(page, "/mise/offline/data", $"\"entryId\":\"{later}\"");
             var id = RecipeIdOf(await page.EvaluateAsync<string>(
                 "async (title) => JSON.parse(await (await (await caches.open('foyer-pages-v1')).match('/mise/offline/data')).text()).recipes.find(r => r.title === title).id", title));
             await SavedAsync(page, "/mise/offline/recipes/" + id);

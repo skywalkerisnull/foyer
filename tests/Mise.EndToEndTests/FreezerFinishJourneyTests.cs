@@ -74,7 +74,7 @@ public class FreezerFinishJourneyTests(E2eFixture fixture)
         }
 
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/"));
-        await Expect(page.Locator(".cook-freezer")).ToContainTextAsync($"With the {ragu} (Just the ragu, no pasta) from the freezer");
+        await Expect(page.Locator(".cook-from-freezer")).ToContainTextAsync($"With the {ragu} (Just the ragu, no pasta) from the freezer");
 
         // Edit, then "Change what it still needs": nothing more takes it off.
         await page.GotoAsync($"{fixture.BaseUrl}/mise/freezer");
