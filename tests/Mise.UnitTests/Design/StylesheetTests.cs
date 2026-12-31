@@ -80,7 +80,7 @@ public partial class StylesheetTests
             ("btn-ink", "btn"), ("outline-ink", "outline"), ("outline", "bg"),
             ("block-ink", "rec"), ("block-ink", "left"), ("block-ink", "frz"), ("block-ink", "take"),
             ("on-p", "p1"), ("on-p", "p2"), ("on-p", "p3"), ("on-p", "p4"), ("on-p", "p5"),
-            ("lumen", "bg"), ("lumen", "surface"), ("lumen", "raised"), ("on-lumen", "lumen"),
+            ("lumen", "bg"), ("lumen", "surface"), ("on-lumen", "lumen"),
             ("danger", "danger-bg"), ("success", "success-bg"), ("ink", "warn-bg"), ("bg", "danger"),
         ];
 
@@ -90,6 +90,8 @@ public partial class StylesheetTests
             .Select(p => $"--{p.Fg} on --{p.Bg}: {p.Ratio:F2}")
             .ToList();
         Assert.Empty(failures);
+        // On a grey button it's only ever the mark, never words: 3 to 1 is what a picture needs.
+        Assert.True(Contrast(tokens["lumen"], tokens["raised"]) >= 3);
     }
 
     [Fact]
