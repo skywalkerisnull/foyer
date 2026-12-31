@@ -120,8 +120,25 @@ public static class CookText
         return null;
     }
 
+    /// <summary>The pizza an ingredient is a topping of; null for the dough's own, and for any other recipe.</summary>
+    public static CookPlanPizza? PizzaOf(CookPlan plan, int ingredient) =>
+        plan.Pizzas.FirstOrDefault(p => ingredient >= p.FirstIngredient && ingredient < p.FirstIngredient + p.IngredientCount);
+
+    /// <summary>"Ham × 2", or its name alone when there's one.</summary>
+    public static string PizzaTitle(CookPlanPizza pizza) => pizza.Count > 1 ? $"{pizza.Name} × {pizza.Count}" : pizza.Name;
+
+    /// <summary>
+    /// The plan's ingredients in the groups they're got out in: each dish's, and in a pizza meal the dough's and each pizza's. A title is null for a recipe by itself.
+    /// </summary>
+    public static IReadOnlyList<(string? Title, IReadOnlyList<int> Lines)> Groups(CookPlan plan) => Groups(plan, Enumerable.Range(0, plan.Ingredients.Count));
+
+    /// <summary>The same for some of them, as a step's own.</summary>
+    public static IReadOnlyList<(string? Title, IReadOnlyList<int> Lines)> Groups(CookPlan plan, IEnumerable<int> lines) =>
+        [.. lines.GroupBy(i => PizzaOf(plan, i) is { } pizza ? PizzaTitle(pizza) : DishOf(plan, i) is { } dish && !(plan.Pizzas.Count > 0 && dish == plan.Dishes[0]) ? dish.Title : plan.Pizzas.Count > 0 ? "The dough" : null)
+            .Select(g => (g.Key, (IReadOnlyList<int>)[.. g]))];
+
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>
-    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
+    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
 
     /// <summary>The progress bar read out: "Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella"; "All 9 steps
     /// done".</summary>
@@ -150,11 +167,12 @@ public static class CookText
 
     /// <summary>"Started by Dad · serves 5 + 4 to freeze".</summary>
     public static string StartedBy(CookSession session, IReadOnlyList<Person> people) =>
-        Started(StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings);
+        session.Plan is { Pizzas.Count: > 0 } pizza ? $"Started by {StarterName(session, people)} · {PizzaText.Made(pizza)}" : Started(StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings);
 
     /// <summary>"×2.25 · 9 portions (5 + 4 to freeze)"; "9 portions" at the recipe's own size.</summary>
     public static string Portions(CookSession session)
     {
+        if (session.Plan is { Pizzas.Count: > 0 } pizza) return PizzaText.Made(pizza);
         var total = session.Servings + session.ExtraToFreeze + session.LaterServings;
         var scale = session.Plan is { Scale: > 0 } p && Math.Abs(p.Scale - 1) > 0.0001 ? $"×{Number(p.Scale)} · " : "";
         var split = total > session.Servings ? $" ({Serves(session.Servings, session.ExtraToFreeze, session.LaterServings)})" : "";
@@ -303,6 +321,7 @@ public static class CookText
         var by = doers.Count > 0 ? $" by {Names(doers)}" : "";
         var freeze = session.ExtraToFreeze > 0 ? $", {Plural(session.ExtraToFreeze, "portion")} to freeze" : "";
         var later = session.LaterServings > 0 ? $", {session.LaterServings} for later" : "";
+        if (session.Plan is { Pizzas.Count: > 0 } pizza) return $"{count}{by}. {PizzaText.Made(pizza)}.";
         return $"{count}{by}. {session.Servings} to eat{freeze}{later}.";
     }
 

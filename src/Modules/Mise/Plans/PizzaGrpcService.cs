@@ -1,0 +1,124 @@
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Mise.Contracts.Plans.V1;
+using Mise.Server.Auth;
+using Mise.Server.Data;
+using Mise.Server.Infrastructure;
+using Npgsql;
+
+namespace Mise.Server.Plans;
+
+/// <summary>Hand-written handlers behind the generated <c>PizzaService</c> base: pizzas kept by name.</summary>
+[Authorize(Policy = MisePolicies.Member)]
+public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings) : PizzaService.PizzaServiceBase
+{
+    private const int MostKept = 200;
+
+    public override async Task<ListSavedPizzasResponse> ListSavedPizzas(ListSavedPizzasRequest request, ServerCallContext context)
+    {
+        var pizzas = await Kept().AsNoTracking().Include(p => p.Toppings).ToListAsync(context.CancellationToken);
+        return new ListSavedPizzasResponse { SavedPizzas = { pizzas.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(ToContract) } };
+    }
+
+    [Authorize(Policy = MisePolicies.Plan)]
+    public override async Task<CreateSavedPizzaResponse> CreateSavedPizza(CreateSavedPizzaRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var pizza = await CheckAsync(request.SavedPizza, null, ct);
+        if (await Kept().CountAsync(ct) >= MostKept) throw RpcErrors.FailedPrecondition($"That's {MostKept} pizzas kept already: remove one first.");
+        db.Pizzas.Add(pizza);
+        await SaveAsync(pizza.Name, ct);
+        return new CreateSavedPizzaResponse { SavedPizza = ToContract(pizza) };
+    }
+
+    [Authorize(Policy = MisePolicies.Plan)]
+    public override async Task<UpdateSavedPizzaResponse> UpdateSavedPizza(UpdateSavedPizzaRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = ParseId(request.SavedPizza?.Id);
+        var pizza = await Kept().Include(p => p.Toppings).FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Saved pizza");
+        var changed = await CheckAsync(request.SavedPizza, id, ct);
+        (pizza.Name, pizza.NameKey, pizza.WrittenMm) = (changed.Name, changed.NameKey, changed.WrittenMm);
+        db.PizzaToppings.RemoveRange(pizza.Toppings);
+        pizza.Toppings.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await SaveAsync(pizza.Name, ct);
+        foreach (var topping in changed.Toppings) topping.PizzaId = pizza.Id;
+        db.PizzaToppings.AddRange(changed.Toppings);
+        await SaveAsync(pizza.Name, ct);
+        await tx.CommitAsync(ct);
+        return new UpdateSavedPizzaResponse { SavedPizza = ToContract(pizza) };
+    }
+
+    [Authorize(Policy = MisePolicies.Plan)]
+    public override async Task<DeleteSavedPizzaResponse> DeleteSavedPizza(DeleteSavedPizzaRequest request, ServerCallContext context)
+    {
+        var id = ParseId(request.Id);
+        if (await Kept().Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw RpcErrors.NotFound("Saved pizza");
+        return new DeleteSavedPizzaResponse();
+    }
+
+    public override async Task<ListStarterPizzasResponse> ListStarterPizzas(ListStarterPizzasRequest request, ServerCallContext context)
+    {
+        var names = (await Kept().Select(p => p.NameKey).ToListAsync(context.CancellationToken)).ToHashSet(StringComparer.Ordinal);
+        return new ListStarterPizzasResponse
+        {
+            Starters = { StarterPizzas.All.Select(s => new StarterPizza { StarterId = s.Id, Pizza = s.Pizza.Clone(), Added = names.Contains(PizzaRules.Key(s.Pizza.Name)) }) },
+        };
+    }
+
+    [Authorize(Policy = MisePolicies.Plan)]
+    public override async Task<AddStarterPizzasResponse> AddStarterPizzas(AddStarterPizzasRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var wanted = StarterPizzas.All.Where(s => request.StarterIds.Contains(s.Id)).ToList();
+        if (wanted.Count == 0) throw RpcErrors.Invalid("starter_ids", "Choose at least one pizza.");
+        if (request.StarterIds.Any(id => StarterPizzas.All.All(s => s.Id != id))) throw RpcErrors.Invalid("starter_ids", "One of those isn't a pizza that comes with Mise.");
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // One at a time, so two people pressing at once don't both add the same one.
+        await db.TakeTurnAsync("mise.starter-pizzas", ct);
+        var names = (await Kept().Select(p => p.NameKey).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var now = clock.GetUtcNow();
+        var added = wanted.Where(s => !names.Contains(PizzaRules.Key(s.Pizza.Name)))
+            .Select(s => PizzaRules.ToEntity(s.Pizza.Name, 1, s.Pizza.Toppings, s.Pizza.WrittenMm, StarterPizzas.WrittenMm, 0, now)).ToList();
+        db.Pizzas.AddRange(added);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new AddStarterPizzasResponse { SavedPizzas = { added.Select(ToContract) } };
+    }
+
+    /// <summary>Those that belong to no meal and no cook.</summary>
+    private IQueryable<PizzaEntity> Kept() => db.Pizzas.Where(p => p.EntryId == null && p.SessionId == null);
+
+    private async Task<PizzaEntity> CheckAsync(SavedPizza? input, Guid? id, CancellationToken ct)
+    {
+        if (input is null) throw RpcErrors.Invalid("saved_pizza", "A pizza is required.");
+        if (PizzaRules.Problem(input.Name, input.Toppings, input.WrittenMm) is { } problem)
+            throw RpcErrors.Invalid(input.Name.Trim().Length is 0 or > PizzaRules.NameMax ? "name" : input.WrittenMm != 0 && !PizzaSize.IsSize(input.WrittenMm) ? "written_mm" : "toppings", problem);
+        var key = PizzaRules.Key(input.Name);
+        if (await Kept().AnyAsync(p => p.NameKey == key && p.Id != id, ct)) throw RpcErrors.Invalid("name", Duplicate(input.Name.Trim()));
+        return PizzaRules.ToEntity(input.Name, 1, input.Toppings, input.WrittenMm, settings.Get(MiseSettings.PizzaSize), 0, clock.GetUtcNow());
+    }
+
+    private async Task SaveAsync(string name, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            throw RpcErrors.Invalid("name", Duplicate(name));
+        }
+    }
+
+    private static string Duplicate(string name) => $"You already have a pizza called {name}.";
+
+    private static Guid ParseId(string? id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Saved pizza");
+
+    private static SavedPizza ToContract(PizzaEntity p) =>
+        new() { Id = p.Id.ToString(), Name = p.Name, WrittenMm = p.WrittenMm, CreateTime = Timestamp.FromDateTimeOffset(p.CreatedAt), Toppings = { PizzaRules.ToToppings(p) } };
+}

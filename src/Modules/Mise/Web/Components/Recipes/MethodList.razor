@@ -30,7 +30,7 @@
                         {
                             <span class="t-num method__time">@times[i]</span>
                         }
-                        <span>@(Texts is { } texts && i < texts.Count ? texts[i] : StepText.Show(step.Text, Ingredients, Factor))</span>
+                        <span>@(Texts is { } texts && i < texts.Count ? texts[i] : StepText.Show(step.Text, Ingredients, Factor, size: Size, count: Plans.PizzaAmounts.Bases(Bases, Factor)))</span>
                         @if (pill is not null)
                         {
                             <span class="@PillClass(step)"><Icon Name="IconName.Timer" Size="14" />@pill</span>
@@ -51,6 +51,10 @@
 </section>
 
 @code {
+    /// <summary>For a pizza dough, how big its bases are: what a step's {size} reads as.</summary>
+    [Parameter] public string? Size { get; set; }
+    /// <summary>And how many it makes as written: at the amounts shown, what {count} reads as.</summary>
+    [Parameter] public int Bases { get; set; }
     [Parameter] public IReadOnlyList<RecipeStep> Steps { get; set; } = [];
     /// <summary>The recipe's lines and what they're multiplied by, for the amounts in the steps.</summary>
     [Parameter] public IReadOnlyList<Ingredient> Ingredients { get; set; } = [];

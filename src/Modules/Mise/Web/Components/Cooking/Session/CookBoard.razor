@@ -59,6 +59,7 @@
                             <CookTimerCard Model="Model" Step="step" Prefix="d-" />
                         }
                     }
+                    <CookPizzas Plan="Model.Plan" Step="step" Prefix="d-" />
                     @if (Model.PlatesUp){<CookFreezeNow Model="Model" Id="d-freeze-now" />}
                     @if (Model.CanFinishNow){<a href="@($"{Model.Base}/finish")" class="text-link cook-note-first" id="d-note-first">Add a note before finishing</a>}
                 </article>
@@ -98,9 +99,10 @@
                 <section class="cook-board__uses" aria-labelledby="d-uses-h">
                     <h2 class="section-title" id="d-uses-h">For this step</h2>
                     <div class="cook-board__ticks" data-keep-scroll="uses-@Model.Step">
-                        @foreach (var i in uses)
+                        @foreach (var (title, lines) in CookText.Groups(Model.Plan, uses))
                         {
-                            <CookTickForm Model="Model" Index="i" Id="@($"d-use-{i}")" Row="true" />
+                            @if (step?.PizzaStep == PizzaStep.GetReady && title is not null) { <h3 class="cook-pizza__title">@title</h3> }
+                            @foreach (var i in lines) { <CookTickForm Model="Model" Index="i" Id="@($"d-use-{i}")" Row="true" /> }
                         }
                     </div>
                 </section>

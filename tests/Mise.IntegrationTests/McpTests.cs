@@ -136,6 +136,29 @@ public class McpTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task A_pizza_night_is_planned_changed_and_its_leftovers_kept_for_another_day()
+    {
+        await using var client = await ConnectAsync("parent");
+        var (dough, name) = ((string)(await ReadAsync(client, "create_recipe", new
+        {
+            title = "Dough " + Tag(), servings = 4, ingredients = new[] { "600 g flour" }, steps = new[] { new { text = "Stretch each to {size}." } }, pizzaBases = 4, pizzaBaseCm = 30,
+        }))["id"]!, "House " + Tag());
+        var kept = (string)(await ReadAsync(client, "save_pizza", new { name, toppings = new[] { "80 g passata", "100 g mozzarella" } }))["id"]!;
+        // A saved one is taken by its name; one of its own is written out.
+        var meal = await ReadAsync(client, "plan_pizza", new { date = "2061-06-04", meal = "Dinner", doughRecipeId = dough, sizeCm = 30, eatenThatNight = 4, pizzas = new object[] { new { name, count = 4 }, new { name = "Corn", count = 2, toppings = new[] { "50 g corn" } } } });
+        var id = (string)meal["id"]!;
+        Assert.Equal((6, 2, 2), ((int)meal["pizza"]!["made"]!, (int)meal["pizza"]!["spare"]!, meal["pizza"]!["pizzas"]![0]!["toppings"]!.AsArray().Count));
+        await ReadAsync(client, "plan_leftover_pizza", new { mealId = id, date = "2061-06-06", count = 2, name = "Corn", meal = "Lunch" });
+        // Fewer, said without the toppings again: they stay as they were, and it says what that leaves short.
+        var changed = await ReadAsync(client, "change_pizza_meal", new { mealId = id, pizzas = new object[] { new { name = "Corn", count = 4 } } });
+        Assert.Equal((4, 2, "corn", 4), ((int)changed["pizza"]!["made"]!, (int)changed["pizza"]!["short"]!, (string)changed["pizza"]!["pizzas"]![0]!["toppings"]![0]!["name"]!, (int)changed["pizza"]!["tonight"]!));
+        await ReadAsync(client, "update_saved_pizza", new { savedPizzaId = kept, toppings = new[] { "1 onion" } });
+        Assert.False((await CallAsync(client, "remove_saved_pizza", new { savedPizzaId = kept })).Failed);
+        await ReadAsync(client, "add_starter_pizzas", new { starterIds = new[] { "margherita" } });
+        Assert.True((await CallAsync(client, "plan_pizza", new { date = "2061-06-05", meal = "Dinner", doughRecipeId = dough, sizeCm = 300, pizzas = new object[] { new { name = "Corn", count = 1, toppings = new[] { "corn" } } } })).Failed);
+    }
+
+    [Fact]
     public async Task People_and_roasting_guides_are_kept_up()
     {
         await using var client = await ConnectAsync("parent");
@@ -224,7 +247,7 @@ public class McpTests(MiseFixture fixture)
     public async Task Every_look_only_tool_answers()
     {
         await using var client = await ConnectAsync("parent");
-        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places" })
+        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas" })
         {
             await ReadAsync(client, tool);
         }

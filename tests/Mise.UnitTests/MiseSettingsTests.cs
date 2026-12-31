@@ -103,6 +103,9 @@ public class MiseSettingsTests
     [InlineData("mise.coles_search_wait", "10")]
     [InlineData("mise.products_kept", "30")]
     [InlineData("mise.nothing_kept", "1")]
+    [InlineData("mise.pizza_size", "300")]
+    [InlineData("mise.pizza_count", "4")]
+    [InlineData("mise.pizza_sizes_in", "cm")]
     [InlineData("mise.cook_help", "true")]
     [InlineData("mise.cook_photos_kept", "cook")]
     [InlineData("mise.cook_photo_side", "1280")]
@@ -608,7 +611,7 @@ public class MiseSettingsTests
     public void What_the_scripts_are_told_is_what_was_chosen()
     {
         var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
-        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true}""", ways.ToJson().ToJsonString());
+        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"inches":false,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true}""", ways.ToJson().ToJsonString());
     }
 
     [Fact]

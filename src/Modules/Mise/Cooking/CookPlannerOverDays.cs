@@ -51,7 +51,7 @@ public static partial class CookPlanner
         var part = parts[p];
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null || p != roastPart ? null : RoastCalculator.Plan(profile, grams, input.Doneness, end, input.Heats);
-        var steps = Enumerable.Range(part.From, part.To - part.From).Select(i => Time(i + 1, recipe.Method[i], recipe.Method[i].Text, recipe, profile, roast, grams)).ToList();
+        var steps = Enumerable.Range(part.From, part.To - part.From).Select(i => Time(i + 1, recipe.Method[i], recipe.Method[i].Text, input, profile, roast, grams)).ToList();
         var starts = new DateTimeOffset[steps.Count];
         var cursor = end;
         for (var i = steps.Count - 1; i >= 0; i--)
@@ -121,7 +121,7 @@ public static partial class CookPlanner
             foreach (var (step, start) in laid.Steps)
             {
                 step.Step.Part = p + 1;
-                step.Step.Text = Recipes.StepText.Show(step.Step.Text, input.Recipe.Ingredients, scale, input.Picks);
+                step.Step.Text = Recipes.StepText.Show(step.Step.Text, input.Recipe.Ingredients, scale, input.Picks, input.Size, input.Bases(scale));
                 steps.Add(step);
                 starts.Add(start);
             }

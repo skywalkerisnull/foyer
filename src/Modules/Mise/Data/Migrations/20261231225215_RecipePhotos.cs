@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Mise.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261231221332_RecipePhotos : Migration
+public partial class _20261231225215_RecipePhotos : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

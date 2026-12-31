@@ -218,6 +218,10 @@ message Recipe {
   RecipeAmounts shown_amounts = 24;
   // Output only: its photos in order, without the pictures (RecipePhotoService). The main one is the first whose step_number is 0.
   repeated RecipePhoto photos = 25;
+  // For a pizza dough: how many bases it makes as written, 1 to 50, and how big each is across in millimetres, 100 to 600.
+  // Saying so is what lets a pizza meal be planned with it (MealEntry.pizza). Both or neither; 0 for any other recipe.
+  int32 bases = 60;
+  int32 base_mm = 61;
 }
 
 // One step of a recipe's method.
@@ -227,7 +231,8 @@ message RecipeStep {
   // needs: "Whisk in the {flour}." The name is the ingredient's or some of its words together,
   // with its note after a comma when two are called the same ("{butter, melted}"). One that
   // is no ingredient of the recipe, or could be several, is refused (method). To show a step
-  // to someone use shown_text.
+  // to someone use shown_text. A pizza dough's step (Recipe.bases) may also write {size} and
+  // {count}: how big the pizzas are and how many are made, "Divide into {count} equal pieces."
   string text = 1;
   // How long the step takes, if it has a timer. Absent means no timer.
   StepTiming timing = 2;
@@ -382,6 +387,8 @@ message ListRecipesRequest {
   int32 page_size = 2;
   // Token from a previous response's next_page_token.
   string page_token = 3;
+  // Only pizza doughs: recipes that say what bases they make (Recipe.bases).
+  bool doughs = 60;
 }
 
 message ListRecipesResponse {

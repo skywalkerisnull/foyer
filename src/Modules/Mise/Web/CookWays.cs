@@ -13,6 +13,8 @@ public sealed record CookWays
     /// <summary>When the early parts of a meal cooked over days start, where their waits allow it.</summary>
     public TimeOnly EarlyStepsAt { get; init; } = MiseSettings.EarlyStepsAt.Usually();
     public HeatingUp Heats { get; init; } = HeatingUp.Usual;
+    /// <summary>Whether pizza sizes are said in inches.</summary>
+    public bool Inches { get; init; }
     /// <summary>How roasts are liked, where their guide offers it; unspecified when nobody has chosen.</summary>
     public Doneness Liked { get; init; } = RoastCalculator.Liked(MiseSettings.Doneness.Usually());
     public TimeSpan AlarmEvery { get; init; } = MiseSettings.AlarmEvery.Usually();
@@ -29,7 +31,7 @@ public sealed record CookWays
 
     public static CookWays For(ISettings settings, HttpContext? http) => new()
     {
-        EatAt = settings.Get(MiseSettings.EatAt, http), EarlyStepsAt = settings.Get(MiseSettings.EarlyStepsAt, http), Heats = HeatingUp.Of(settings), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
+        EatAt = settings.Get(MiseSettings.EatAt, http), EarlyStepsAt = settings.Get(MiseSettings.EarlyStepsAt, http), Heats = HeatingUp.Of(settings), Inches = settings.Inches(), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
         AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http), ScreenOn = settings.Get(MiseSettings.ScreenOn, http),
     };
 
@@ -41,6 +43,7 @@ public sealed record CookWays
         ["earlyStepsAt"] = Plans.ServeTimes.ToText(EarlyStepsAt),
         ["ovenHeats"] = Heats.Oven,
         ["airFryerHeats"] = Heats.AirFryer,
+        ["inches"] = Inches,
         ["liked"] = CookingReflection.Descriptor.FindTypeByName<EnumDescriptor>("Doneness").FindValueByNumber((int)Liked).Name,
         ["alarmEvery"] = (int)AlarmEvery.TotalSeconds,
         ["alarmFor"] = (int)AlarmFor.TotalSeconds,

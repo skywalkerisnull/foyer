@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "mise/cooking/v1/cooking.proto";
 import "mise/plans/v1/food_warning.proto";
+import "mise/plans/v1/pizza.proto";
 import "mise/products/v1/products.proto";
 import "mise/recipes/v1/recipe_photos.proto";
 import "mise/recipes/v1/recipes.proto";
@@ -183,6 +184,18 @@ service MealPlanService {
   rpc SetMealEntryPicks(SetMealEntryPicksRequest) returns (SetMealEntryPicksResponse) {
     option (google.api.http) = {
       post: "/v1/meal-entries/{id}:picks"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Changes a pizza meal: its size, its pizzas, how many are for that night, and with recipe_id its dough. A new dough's
+  // early parts are worked out afresh. Making fewer than are already planned for later days is allowed, and
+  // MealPizza.short says so. Needs the plan permission. Refused (FAILED_PRECONDITION) once the meal is cooked or
+  // skipped, and a new dough also once this one has been started.
+  rpc SetMealEntryPizza(SetMealEntryPizzaRequest) returns (SetMealEntryPizzaResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:pizza"
       body: "*"
       response_body: "entry"
     };
@@ -548,6 +561,13 @@ message MealEntry {
   mise.recipes.v1.Equipment equipment = 48;
   // The main photo of the recipe that recipe_title names, without the picture (RecipePhotoService). Unset when it has none. Output only.
   mise.recipes.v1.RecipePhoto photo = 49;
+  // For a RECIPE meal of a dough (Recipe.bases): the pizzas it makes. recipe_title is then "Pizza", dough and toppings are
+  // bought and cooked for the number made, and it has no extra_to_freeze and isn't a dish. Set on create (a recipe that
+  // doesn't say what bases it makes is refused) or with :pizza.
+  MealPizza pizza = 60;
+  // For a LEFTOVERS meal of a pizza meal: which pizzas are reheated, no more than are left. Empty on create takes servings
+  // of them, or with no servings either, as many as who's eating needs of what's left. Set on create only.
+  repeated LeftoverPizza leftover_pizzas = 61;
 }
 
 // A planned leftovers meal made from a cooked meal.
@@ -560,6 +580,8 @@ message LeftoversUse {
   int32 servings = 3;
   // Whether they're later than the fridge keeps leftovers (mise.fridge_days), so they're frozen as the meal is plated up.
   bool past_fridge = 4;
+  // From a pizza meal, which of its pizzas. They're among those made, so nothing more is bought for them.
+  repeated LeftoverPizza pizzas = 60;
 }
 
 // One line of the shopping list: an ingredient, combined across the week's meals.
@@ -878,6 +900,20 @@ message SetMealEntryPicksRequest {
 
 message SetMealEntryPicksResponse {
   // The meal, with its picks.
+  MealEntry entry = 1;
+}
+
+message SetMealEntryPizzaRequest {
+  // The meal's id.
+  string id = 1;
+  // The size, the pizzas and how many are for that night, replacing what was there.
+  MealPizza pizza = 2;
+  // Another dough's recipe, or empty to keep the one it has.
+  string recipe_id = 3;
+}
+
+message SetMealEntryPizzaResponse {
+  // The meal, with its pizzas.
   MealEntry entry = 1;
 }
 

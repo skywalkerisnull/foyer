@@ -29,7 +29,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
             new("/mise/recipes", "Recipes", "book", ["/mise/meals", "/mise/what-can-we-make"]),
             new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers", Turning: new(EquipmentText.Shapes, MiseSettings.CookTabTurns)),
             new("/mise/shopping", "Shopping", "cart", Badge: "/mise/_parts/to-buy"),
-            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
+            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/pizzas", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
         ],
         [],
         Stylesheets: [Files + "css/mise.css"],
@@ -106,6 +106,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<FreezerGrpcService>();
         routes.MapGrpcService<TakeawayGrpcService>();
         routes.MapGrpcService<SavedMealGrpcService>();
+        routes.MapGrpcService<PizzaGrpcService>();
         routes.MapGrpcService<PantryGrpcService>();
         routes.MapGrpcService<ProductLinkGrpcService>();
         routes.MapGrpcService<CookingGrpcService>();

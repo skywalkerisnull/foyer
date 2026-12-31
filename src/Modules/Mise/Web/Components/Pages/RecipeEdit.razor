@@ -101,7 +101,7 @@ else
 
             @* What most recipes never need: closed until one of them has something wrong. What's set is said on the closed line. *@
             <details class="recipe-advanced" open="@Advanced.Any(f => ErrorFor(f) is not null)">
-                <summary><span class="t-h3">Advanced</span><span class="t-small muted">@(Form!.AdvancedText(roastProfiles) is { Length: > 0 } set ? set : "What it makes, whole batches, equipment, sides, roast timer")</span></summary>
+                <summary><span class="t-h3">Advanced</span><span class="t-small muted">@(Form!.AdvancedText(roastProfiles) is { Length: > 0 } set ? set : "What it makes, pizza bases, whole batches, equipment, sides, roast timer")</span></summary>
                 <div class="form-stack">
                     <div class="field-row">
                         <TextField Id="makes" Label="Makes" Hint="Optional. It scales with the servings." Error="@ErrorFor("makes_quantity")">
@@ -109,6 +109,17 @@ else
                         </TextField>
                         <TextField Id="makes-unit" Label="Of what" Hint="Such as biscuits, loaves or large tubs.">
                             <InputText id="makes-unit" class="input" @bind-Value="Form!.MakesUnit" maxlength="100" aria-describedby="makes-unit-hint" />
+                        </TextField>
+                    </div>
+
+                    @* For a pizza dough: what makes it one the plan can put pizzas on. *@
+                    <div class="field-row">
+                        <TextField Id="bases" Label="Pizza bases it makes" Hint="For a pizza dough. Then a pizza night can be planned with it." Error="@ErrorFor("bases")">
+                            <InputNumber id="bases" class="input" @bind-Value="Form!.Bases" min="0" max="50" inputmode="numeric" aria-describedby="@DescribedBy("bases", "bases", hint: true)" />
+                        </TextField>
+                        <TextField Id="base-size" Label="@($"Each across, in {(Settings.Inches() ? "inches" : "cm")}")" Hint="@("Then a step may say {size} and {count}: how big and how many that night's are.")">
+                            <input type="hidden" name="Form.BaseMm" value="@Form!.BaseMm" />
+                            <InputText id="base-size" class="input" @bind-Value="Form!.BaseSize" maxlength="20" inputmode="decimal" autocomplete="off" aria-describedby="base-size-hint" />
                         </TextField>
                     </div>
 
@@ -199,7 +210,7 @@ else
             }
             else if (existing is not null)
             {
-                Form = RecipeForm.From(existing);
+                Form = RecipeForm.From(existing, Settings.Inches());
             }
             else
             {
@@ -267,7 +278,7 @@ else
         try
         {
             var ingredients = await Api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText));
-            var recipe = form.ToRecipe(Id ?? "", ingredients);
+            var recipe = form.ToRecipe(Id ?? "", ingredients, Settings.Inches(), Settings.Get(MiseSettings.PizzaSize));
             var saved = IsNew ? await Api.CreateRecipeAsync(recipe) : await Api.UpdateRecipeAsync(recipe);
             var loose = saved.Photos.Count(p => p.StepNumber == 0 && photos.Any(was => was.Id == p.Id && was.StepNumber > 0));
             Nav.NavigateTo($"/mise/recipes/{saved.Id}{(loose > 0 ? $"?loose={loose}" : "")}");
@@ -280,7 +291,7 @@ else
     }
 
     /// <summary>The fields under Advanced, as the API names them.</summary>
-    private static readonly string[] Advanced = ["makes_quantity", "amounts", "equipment", "sides_offer", "roast_profile_id"];
+    private static readonly string[] Advanced = ["makes_quantity", "bases", "amounts", "equipment", "sides_offer", "roast_profile_id"];
 
     private string? ErrorFor(string field) => fieldErrors.TryGetValue(field, out var message) ? message : null;
 

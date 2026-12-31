@@ -109,7 +109,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 var date = parts.DayOf(time.Start);
                 var long_ = meal.Recipe.Method.Where(s => s.Timing?.Kind == Contracts.Recipes.V1.StepTimingKind.LongWait).ElementAt(next).Timing;
                 var minutes = (int)Math.Round((time.End - time.Start).TotalMinutes);
-                var payload = new Notice(WaitText.PartTitle(meal.Names[next], next + 1, meal.Recipe.Title, meal.Entry.Date, today),
+                var payload = new Notice(WaitText.PartTitle(meal.Names[next], next + 1, PizzaRules.TitleOf(meal.Entry), meal.Entry.Date, today),
                     $"At {NotificationRules.Clock(time.Start, zone)}{(minutes > 0 ? $", about {Time.Format(minutes)}" : "")}. Then {WaitText.Length(long_)}.",
                     $"/mise/plan/{Weeks.ToText(date)}/day/{Weeks.ToText(date)}", $"part-{meal.Entry.Id}", MealNotices.Part(meal.Entry.Id), $"{next + 1}@{time.Start.UtcDateTime:O}");
                 if (await listeners.SendOnceAsync(listening[person], kind, $"{meal.Entry.Id}:{next + 1}", NotificationRules.ByTheClock(time.Start, zone), payload, ct)) sent++;

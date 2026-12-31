@@ -317,13 +317,17 @@ public static class AddMealChoices
             var days = date.DayNumber - d.DayNumber;
             var when = $"{MealText.DayAndDate(d)} · ";
             var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
+            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare)} left over" : "";
             switch (entry.Kind)
             {
+                case MealKind.Recipe when entry.Pizza is { Spare: 0 }:
+                    unusable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + "none left over that aren't planned"));
+                    break;
                 case MealKind.Recipe when days <= keeps:
-                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ", within the fridge window", Day: MealText.DayName(d)));
+                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ", within the fridge window" + spare, Day: MealText.DayName(d)));
                     break;
                 case MealKind.Recipe:
-                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze it when you plate up", Warn: "Freeze it", Day: MealText.DayName(d)));
+                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze it when you plate up" + spare, Warn: "Freeze it", Day: MealText.DayName(d)));
                     break;
                 case MealKind.Leftovers:
                     unusable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + "already leftovers"));
@@ -393,6 +397,9 @@ public sealed record AddMealModel(
     string? Note,
     string? Error)
 {
+    /// <summary>Whether a recipe says what pizza bases it makes, so pizza can be planned.</summary>
+    public bool HasDough { get; init; }
+
     /// <summary>Whether to offer adding a takeaway place.</summary>
     public bool CanAddPlaces { get; init; } = true;
 
@@ -676,6 +683,7 @@ public sealed record AddMealModel(
         {
             Ways = ways,
             With = with,
+            HasDough = with is null && (await api.ListDoughsAsync(ct)).Count > 0,
             Course = request.Course,
             Separate = request.Separate,
             Picks = picks,

@@ -36,7 +36,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
                 .Where(m => dates.Contains(m.Date) && (m.Status != Skipped || ids.Contains(m.Id)))
                 .Select(m => new
                 {
-                    m.Id, m.Date, m.Slot, m.Status, m.Kind, m.ServingsOverride, m.PortionsTaken, m.PlacedAt, m.CreatedAt, m.FreezerCook, m.WithEntryId,
+                    m.Id, m.Date, m.Slot, m.Status, m.Kind, m.ServingsOverride, m.PortionsTaken, m.PlacedAt, m.CreatedAt, m.FreezerCook, m.WithEntryId, m.PizzaMm,
                     RecipeServings = m.Recipe != null ? (int?)m.Recipe.Servings : null,
                     Amounts = m.Recipe != null ? m.Recipe.Amounts : (short)0, Makes = m.Recipe != null ? m.Recipe.MakesQuantity : 0m,
                     BatchPortions = m.FreezerBatch != null ? (int?)m.FreezerBatch.Portions : null,
@@ -81,7 +81,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
                 if (!ids.Contains(id)) continue;
                 // Ice cream for two is still a whole batch: bought and cooked so, unless someone typed the servings.
                 var row = rows.First(r => r.Id == id);
-                var whole = row.Kind == RecipeKind && !eating.Fixed && row.RecipeServings is not null
+                var whole = row.Kind == RecipeKind && row.PizzaMm is null && !eating.Fixed && row.RecipeServings is not null
                     && Batches.Shown((Contracts.Recipes.V1.RecipeAmounts)row.Amounts, row.Makes) == Contracts.Recipes.V1.RecipeAmounts.Batches;
                 result[id] = whole ? eating with { Servings = Batches.Whole(eating.Servings, row.RecipeServings!.Value) } : eating;
             }
@@ -94,13 +94,16 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     public async Task<ILookup<Guid, LaterMeal>> LaterAsync(IReadOnlyCollection<Guid> sources, CancellationToken ct)
     {
         if (sources.Count == 0) return Array.Empty<LaterMeal>().ToLookup(_ => Guid.Empty);
-        var rows = await db.MealEntries.AsNoTracking().Include(m => m.LeftoversOf)
+        var rows = await db.MealEntries.AsNoTracking().Include(m => m.LeftoversOf).Include(m => m.Pizzas)
             .Where(m => m.Status == Planned && m.Kind == (short)MealKind.Leftovers && m.LeftoversOfEntryId != null && sources.Contains(m.LeftoversOfEntryId.Value))
             .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.CreatedAt)
             .ToListAsync(ct);
         var eating = await ResolveAsync(rows, ct);
         var keeps = settings.Get(MiseSettings.FridgeDays);
-        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LaterMeal(r.Id, r.Date, eating[r.Id].Servings, LeftoversRules.PastFridge(r.LeftoversOf!.Date, r.Date, keeps), r.Cooked));
+        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LaterMeal(r.Id, r.Date, eating[r.Id].Servings, LeftoversRules.PastFridge(r.LeftoversOf!.Date, r.Date, keeps), r.Cooked)
+        {
+            Pizzas = r.LeftoversOf.PizzaMm is null ? null : [.. PizzaRules.Leftovers(r)],
+        });
     }
 
     /// <summary>
@@ -190,22 +193,39 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
         // A freezer meal's finishing recipe ("Cook spaghetti") is eaten too.
         var rows = await db.MealEntries.AsNoTracking()
             .Where(m => ids.Contains(m.Id))
-            .Select(m => new { m.Id, RecipeId = m.RecipeId ?? m.FreezerBatch!.RecipeId ?? m.LeftoversOf!.RecipeId, FinishId = m.FreezerBatch!.FinishRecipeId })
+            .Select(m => new { m.Id, RecipeId = m.RecipeId ?? m.FreezerBatch!.RecipeId ?? m.LeftoversOf!.RecipeId, FinishId = m.FreezerBatch!.FinishRecipeId, OfPizza = m.LeftoversOfEntryId != null && m.LeftoversOf!.PizzaMm != null ? m.LeftoversOfEntryId : null })
             .ToListAsync(ct);
         var recipes = rows
             .Select(m => (m.Id, Recipes: new[] { m.RecipeId, m.FinishId }.Where(r => r != null).Select(r => r!.Value).Distinct().ToList()))
-            .Where(m => m.Recipes.Count > 0)
             .ToList();
-        if (recipes.Count == 0) return result;
 
         var warnings = await FoodWarningsAsync(recipes.SelectMany(r => r.Recipes).Distinct().ToList(), null, ct);
-        foreach (var (entryId, recipeIds) in recipes)
+        // A pizza's toppings are the meal's own; its leftovers are of the ones they say, or any of them.
+        var meals = rows.Select(r => r.OfPizza ?? r.Id).Concat(rows.Where(r => r.OfPizza is not null).Select(r => r.Id)).Distinct().ToList();
+        var pizzas = (await db.Pizzas.AsNoTracking().Include(p => p.Toppings).Where(p => p.EntryId != null && meals.Contains(p.EntryId.Value)).ToListAsync(ct)).ToLookup(p => p.EntryId!.Value);
+        var people = pizzas.Count == 0 ? [] : await PeopleWithFoodsAsync(null, ct);
+        foreach (var (row, recipeIds) in rows.Zip(recipes.Select(r => r.Recipes)))
         {
-            var eaters = eating.TryGetValue(entryId, out var e) ? e.PersonIds.Select(p => p.ToString()).ToHashSet() : [];
-            result[entryId] = recipeIds.SelectMany(r => warnings[r]).Where(w => eaters.Contains(w.PersonId)).Distinct().ToList();
+            var had = pizzas[row.OfPizza ?? row.Id].ToList();
+            if (row.OfPizza is not null && pizzas[row.Id].Select(p => p.NameKey).ToHashSet() is { Count: > 0 } named && !named.Contains("")) had.RemoveAll(p => !named.Contains(p.NameKey));
+            var toppings = had.OrderBy(p => p.Position).SelectMany(p => p.Toppings.OrderBy(t => t.Position)).Select(t => t.Name).ToList();
+            var eaters = eating.TryGetValue(row.Id, out var e) ? e.PersonIds.Select(p => p.ToString()).ToHashSet() : [];
+            result[row.Id] = recipeIds.SelectMany(r => warnings[r])
+                .Concat(toppings.Count == 0 ? [] : FoodWarnings.Find(recipeIds.FirstOrDefault(), toppings, people))
+                .Where(w => eaters.Contains(w.PersonId)).Distinct().ToList();
         }
 
         return result;
+    }
+
+    // EF can't translate predicates over the text[] columns, so people without foods are dropped here.
+    private async Task<List<PersonFoods>> PeopleWithFoodsAsync(IReadOnlyCollection<Guid>? personIds, CancellationToken ct)
+    {
+        var query = db.People.AsNoTracking();
+        if (personIds is not null) query = query.Where(p => personIds.Contains(p.Id));
+        return (await query.Select(p => new PersonFoods(p.Id, p.Name, p.Allergies, p.Dislikes)).ToListAsync(ct))
+            .Where(p => p.Allergies.Count > 0 || p.Dislikes.Count > 0)
+            .ToList();
     }
 
     /// <summary>
@@ -214,12 +234,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     /// </summary>
     public async Task<ILookup<Guid, FoodWarning>> FoodWarningsAsync(IReadOnlyCollection<Guid> recipeIds, IReadOnlyCollection<Guid>? personIds, CancellationToken ct)
     {
-        var query = db.People.AsNoTracking();
-        if (personIds is not null) query = query.Where(p => personIds.Contains(p.Id));
-        // EF can't translate predicates over the text[] columns, so people without foods are dropped here.
-        var people = (await query.Select(p => new PersonFoods(p.Id, p.Name, p.Allergies, p.Dislikes)).ToListAsync(ct))
-            .Where(p => p.Allergies.Count > 0 || p.Dislikes.Count > 0)
-            .ToList();
+        var people = await PeopleWithFoodsAsync(personIds, ct);
         if (people.Count == 0 || recipeIds.Count == 0) return Array.Empty<FoodWarning>().ToLookup(_ => Guid.Empty);
         var ingredients = (await db.Set<RecipeIngredientEntity>().AsNoTracking()
                 .Where(i => recipeIds.Contains(i.RecipeId))
@@ -247,4 +262,10 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
 /// <summary>A planned meal of leftovers, seen from the meal it's made with.</summary>
 /// <param name="PastFridge">Later than the fridge keeps them, so frozen as they're plated up.</param>
 /// <param name="Had">Marked as had already.</param>
-public sealed record LaterMeal(Guid EntryId, DateOnly Date, int Servings, bool PastFridge, bool Had);
+public sealed record LaterMeal(Guid EntryId, DateOnly Date, int Servings, bool PastFridge, bool Had)
+{
+    /// <summary>When it's of a pizza meal, which pizzas it is: they're among those made, so nothing more is cooked for it.</summary>
+    public IReadOnlyList<LeftoverPizza>? Pizzas { get; init; }
+    /// <summary>What goes in the freezer for it: pizzas, or servings.</summary>
+    public int Portions => Pizzas?.Sum(p => p.Count) ?? Servings;
+}

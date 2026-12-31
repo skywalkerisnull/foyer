@@ -6,7 +6,11 @@
     var indexes = step.IngredientIndexes.Where(Valid).ToList();
     if (indexes.Count == 0) continue;
     <h3 class="section-title">Step @step.Number@(step.Dish.Length > 0 ? $" · {step.Dish}" : "")@(step.Number == Model.Step ? " · now" : "")</h3>
-    <ul class="cook-ings">@foreach (var i in indexes){<li>@Tick(i)</li>}</ul>
+    @foreach (var (title, lines) in CookText.Groups(Model.Plan, indexes))
+    {
+        @if (step.PizzaStep == PizzaStep.GetReady && title is not null) { <h4 class="cook-pizza__title">@title</h4> }
+        <ul class="cook-ings">@foreach (var i in lines){<li>@Tick(i)</li>}</ul>
+    }
 }
 @if (Model.AnyStepIngredients.Count > 0)
 {

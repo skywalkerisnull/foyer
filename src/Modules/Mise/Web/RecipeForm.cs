@@ -41,6 +41,13 @@ public sealed class RecipeForm
     public decimal? MakesQuantity { get; set; }
     [StringLength(100)]
     public string MakesUnit { get; set; } = "";
+    /// <summary>For a pizza dough, how many bases it makes, and how big each is, as typed in the home's own measure: both blank for anything else.</summary>
+    [Range(0, 50, ErrorMessage = "Say how many pizza bases it makes, up to 50.")]
+    public int? Bases { get; set; }
+    [StringLength(20)]
+    public string? BaseSize { get; set; }
+    /// <summary>The size it has, kept while what's typed still reads as it: 23 cm is 9 inches, and stays 23.</summary>
+    public int BaseMm { get; set; }
     /// <summary>For who's eating or whole batches only (<c>RecipeAmounts</c>'s number); 0 goes by whether it says what it makes.</summary>
     public int Amounts { get; set; }
     /// <summary>What it's mainly made with (<c>Equipment</c>'s number); 0 works it out.</summary>
@@ -72,6 +79,7 @@ public sealed class RecipeForm
         IEnumerable<string?> set =
         [
             MakesQuantity is > 0 and var many ? MakesText.Of(new Recipe { MakesQuantity = (double)many, MakesUnit = MakesUnit ?? "" }, 1) : null,
+            Bases is > 0 and var bases ? $"Makes {(bases == 1 ? "1 pizza base" : $"{bases} pizza bases")}" : null,
             (RecipeAmounts)Amounts switch { RecipeAmounts.Batches => "whole batches only", RecipeAmounts.Eaters => "for however many are eating", _ => null },
             EquipmentText.Name((Equipment)Equipment),
             (SidesOffer)SidesOffer switch { Contracts.Recipes.V1.SidesOffer.Yes => "offers a side", Contracts.Recipes.V1.SidesOffer.No => "no side", _ => null },
@@ -80,7 +88,8 @@ public sealed class RecipeForm
         return string.Join(" · ", set.Where(t => !string.IsNullOrEmpty(t)));
     }
 
-    public static RecipeForm From(Recipe r)
+    /// <param name="inches">Whether this home says pizza sizes in inches.</param>
+    public static RecipeForm From(Recipe r, bool inches = false)
     {
         var form = new RecipeForm
         {
@@ -98,6 +107,9 @@ public sealed class RecipeForm
             SidesOffer = (int)r.SidesOffer,
             MakesQuantity = r.MakesQuantity > 0 ? (decimal)r.MakesQuantity : null,
             MakesUnit = r.MakesUnit,
+            Bases = r.Bases > 0 ? r.Bases : null,
+            BaseSize = r.BaseMm > 0 ? Plans.PizzaSize.Number(r.BaseMm, inches) : null,
+            BaseMm = r.BaseMm,
             Amounts = (int)r.Amounts,
             Equipment = (int)r.Equipment,
         };
@@ -187,7 +199,9 @@ public sealed class RecipeForm
         return true;
     }
 
-    public Recipe ToRecipe(string id, IEnumerable<Ingredient> parsedIngredients)
+    /// <param name="inches">Whether <see cref="BaseSize"/> was typed in inches.</param>
+    /// <param name="usualMm">The home's usual size, which typing its number means.</param>
+    public Recipe ToRecipe(string id, IEnumerable<Ingredient> parsedIngredients, bool inches = false, int usualMm = 0)
     {
         var r = new Recipe
         {
@@ -204,6 +218,9 @@ public sealed class RecipeForm
             SidesOffer = (SidesOffer)SidesOffer,
             MakesQuantity = (double)(MakesQuantity ?? 0),
             MakesUnit = MakesUnit?.Trim() ?? "",
+            Bases = Bases ?? 0,
+            // Something that isn't a size goes as one too small, for the API to refuse with its reason.
+            BaseMm = string.IsNullOrWhiteSpace(BaseSize) ? 0 : Plans.PizzaSize.Parse(BaseSize, inches, BaseMm, usualMm) ?? 1,
             Amounts = (RecipeAmounts)Amounts,
             Equipment = (Equipment)Equipment,
         };

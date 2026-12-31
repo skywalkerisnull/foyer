@@ -141,14 +141,14 @@
         var toFreeze = entry.FreezerCook && one ? 0 : dish.ToFreeze;
         var adds = one ? ShoppingMealText.Adds(dish.Meals[0]) : "";
         <li class="@(dish.Buys ? "row shopping-meal" : "row shopping-meal shopping-meal--none")" data-entry-id="@entry.Id">
-            <Magnet Icon="@(entry.FreezerCook ? IconName.Freezer : MealText.Icon(entry.Kind))" Kind="@(entry.FreezerCook ? KindTone.Freezer : MealText.Tone(entry.Kind))" Size="UiSize.Sm" />
+            <Magnet Icon="MealText.Icon(entry)" Kind="MealText.Tone(entry)" Size="UiSize.Sm" />
             <div class="row__body">
                 <span class="row__title">@entry.RecipeTitle</span>
                 <span class="shopping-meal__badges" role="group" aria-label="On">@foreach (var badge in dish.Badges) { <Chip>@badge</Chip> }</span>
                 @if (adds.Length > 0) { <span class="row__sub">@adds</span> }
                 @if (dish.Buys)
                 {
-                    <span class="t-small t-num shopping-meal__buying"><strong>@ShoppingMealText.BuyingFor(dish.ServingsToBuy)</strong>@(toFreeze > 0 ? $", {toFreeze} for the freezer" : "") · @ShoppingMealText.ToBuy(dish.EntryIds, Items)</span>
+                    <span class="t-small t-num shopping-meal__buying"><strong>@(entry.Pizza is { } pizza ? $"Buying for {PizzaText.Made(pizza)}" : ShoppingMealText.BuyingFor(dish.ServingsToBuy))</strong>@(toFreeze > 0 ? $", {toFreeze} for the freezer" : "") · @ShoppingMealText.ToBuy(dish.EntryIds, Items)</span>
                 }
             </div>
             @if (canChange || !one || FeedsText(entry).Length > 0)
@@ -178,7 +178,7 @@
         </li>
     };
 
-    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && !meal.Entry.Cooked && !meal.EarlyPartOnly;
+    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && meal.Entry.Pizza is null && !meal.Entry.Cooked && !meal.EarlyPartOnly;
 
     private string FeedsText(MealEntry entry) =>
         entry.Kind == MealKind.Recipe ? ShoppingMealText.Feeds(entry, People) : ShoppingMealText.Eating(entry, People);

@@ -1,0 +1,182 @@
+syntax = "proto3";
+
+package mise.plans.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipes.proto";
+
+option csharp_namespace = "Mise.Contracts.Plans.V1";
+
+// Pizzas kept by name, with their toppings, to put on a pizza meal in one press. Anyone in the household can read them;
+// keeping, changing and removing them needs the plan permission. A pizza meal itself is a planned meal of a dough's
+// recipe (MealEntry.pizza), set with MealPlanService.CreateMealEntry and SetMealEntryPizza.
+service PizzaService {
+  // Lists the saved pizzas by name.
+  rpc ListSavedPizzas(ListSavedPizzasRequest) returns (ListSavedPizzasResponse) {
+    option (google.api.http) = {get: "/v1/saved-pizzas"};
+  }
+
+  // Keeps a pizza. Names are unique, ignoring case.
+  rpc CreateSavedPizza(CreateSavedPizzaRequest) returns (CreateSavedPizzaResponse) {
+    option (google.api.http) = {
+      post: "/v1/saved-pizzas"
+      body: "saved_pizza"
+      response_body: "saved_pizza"
+    };
+  }
+
+  // Replaces a saved pizza's name and toppings. Meals already planned with it don't change.
+  rpc UpdateSavedPizza(UpdateSavedPizzaRequest) returns (UpdateSavedPizzaResponse) {
+    option (google.api.http) = {
+      put: "/v1/saved-pizzas/{saved_pizza.id}"
+      body: "saved_pizza"
+      response_body: "saved_pizza"
+    };
+  }
+
+  // Removes a saved pizza. Meals already planned with it don't change.
+  rpc DeleteSavedPizza(DeleteSavedPizzaRequest) returns (DeleteSavedPizzaResponse) {
+    option (google.api.http) = {delete: "/v1/saved-pizzas/{id}"};
+  }
+
+  // The pizzas that come with Mise. They aren't the household's until they're added.
+  rpc ListStarterPizzas(ListStarterPizzasRequest) returns (ListStarterPizzasResponse) {
+    option (google.api.http) = {get: "/v1/starter-pizzas"};
+  }
+
+  // Copies starter pizzas into the household's own, to change like any other. One whose name the household already has
+  // is left alone.
+  rpc AddStarterPizzas(AddStarterPizzasRequest) returns (AddStarterPizzasResponse) {
+    option (google.api.http) = {
+      post: "/v1/starter-pizzas:add"
+      body: "*"
+    };
+  }
+}
+
+// What makes a planned recipe meal a pizza meal: how big, and which pizzas. Dough and toppings go by area, for the number
+// made; who's eating doesn't change them.
+message MealPizza {
+  // How big each pizza is across, in millimetres, 100 to 600. 0 on input is the home's usual (mise.pizza_size).
+  int32 size_mm = 1;
+  // The pizzas, 1 to 12 kinds, at most 40 altogether.
+  repeated Pizza pizzas = 2;
+  // How many are for that night, when someone has said: 0 to the number made. Absent works it out from who's eating, one
+  // a portion.
+  optional int32 tonight = 3;
+  // How many are made altogether. Output only.
+  int32 made = 4;
+  // How many of them are eaten that night: tonight, or what was worked out, and never more than are made. Output only.
+  int32 eaten_tonight = 5;
+  // How many are planned for later days (the meal's leftovers). Output only.
+  int32 planned_later = 6;
+  // How many are left with no plan yet. Output only.
+  int32 spare = 7;
+  // How many more are planned, that night and later, than are made; 0 when it works. Output only.
+  int32 short = 8;
+  // The dough's title, as the recipe has it now. Output only.
+  string dough_title = 9;
+  // Whether the dough's recipe still says what bases it makes. When it doesn't, the dough is made once, as it's written.
+  // Output only.
+  bool dough_measured = 10;
+  // The size as the home says it, with the other measure beside it: 30 cm (12"). Output only.
+  string size_shown = 11;
+}
+
+// One kind of pizza on a pizza meal.
+message Pizza {
+  // What it's called, e.g. "Margherita". Required, at most 80 characters, and each on a meal its own.
+  string name = 1;
+  // How many of it, 1 to 40.
+  int32 count = 2;
+  // What goes on one, at the size in written_mm; at most 30. None is a plain base.
+  repeated mise.recipes.v1.Ingredient toppings = 3;
+  // The size its toppings are written for, in millimetres. 0 on input is the home's usual (mise.pizza_size).
+  int32 written_mm = 4;
+  // How many of this kind no later day has been given by name. Output only.
+  int32 left = 5;
+}
+
+// Some of the pizzas a leftovers meal reheats.
+message LeftoverPizza {
+  // Which kind, by its name on the meal it was made with. Empty for any of them.
+  string name = 1;
+  // How many, 1 to 40.
+  int32 count = 2;
+}
+
+// A pizza kept to use again.
+message SavedPizza {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // What it's called. Required, at most 80 characters, unique ignoring case.
+  string name = 2;
+  // What goes on one, at the size in written_mm; at most 30.
+  repeated mise.recipes.v1.Ingredient toppings = 3;
+  // The size its toppings are written for, in millimetres, 100 to 600. 0 on input is the home's usual (mise.pizza_size).
+  int32 written_mm = 4;
+  // When it was saved. Output only.
+  google.protobuf.Timestamp create_time = 5;
+}
+
+message ListSavedPizzasRequest {}
+
+message ListSavedPizzasResponse {
+  // Saved pizzas, by name.
+  repeated SavedPizza saved_pizzas = 1;
+}
+
+message CreateSavedPizzaRequest {
+  // The pizza: a name and its toppings.
+  SavedPizza saved_pizza = 1;
+}
+
+message CreateSavedPizzaResponse {
+  // The saved pizza.
+  SavedPizza saved_pizza = 1;
+}
+
+message UpdateSavedPizzaRequest {
+  // The pizza, with its id.
+  SavedPizza saved_pizza = 1;
+}
+
+message UpdateSavedPizzaResponse {
+  // The updated pizza.
+  SavedPizza saved_pizza = 1;
+}
+
+message DeleteSavedPizzaRequest {
+  // The saved pizza's id.
+  string id = 1;
+}
+
+message DeleteSavedPizzaResponse {}
+
+// A pizza that comes with Mise.
+message StarterPizza {
+  // What AddStarterPizzas calls it: "margherita".
+  string starter_id = 1;
+  // The pizza as it would be added. It has no id of its own yet.
+  SavedPizza pizza = 2;
+  // Whether the household has a saved pizza of this name.
+  bool added = 3;
+}
+
+message ListStarterPizzasRequest {}
+
+message ListStarterPizzasResponse {
+  // The starter pizzas, in the order they're best shown.
+  repeated StarterPizza starters = 1;
+}
+
+message AddStarterPizzasRequest {
+  // The starter pizzas to add, by starter_id. At least one.
+  repeated string starter_ids = 1;
+}
+
+message AddStarterPizzasResponse {
+  // The household's new pizzas. Those it already had aren't here.
+  repeated SavedPizza saved_pizzas = 1;
+}

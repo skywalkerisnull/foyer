@@ -1,0 +1,33 @@
+@* In the step that tops the pizzas, what goes on each: one at a time, at the size being made. *@
+@if (Step.PizzaStep == PizzaStep.Top && Plan.Pizzas.Count > 0)
+{
+    <section class="cook-pizzas" aria-labelledby="@($"{Prefix}pizzas-h")">
+        <h2 class="section-title" id="@($"{Prefix}pizzas-h")">On each pizza</h2>
+        <ul class="cook-pizzas__list">
+            @foreach (var pizza in Plan.Pizzas)
+            {
+                <li class="cook-pizza"><b class="cook-pizza__title">@CookText.PizzaTitle(pizza)</b>
+                    @if (pizza.Each.Count == 0)
+                    {
+                        <span class="muted">Nothing on it</span>
+                    }
+                    else
+                    {
+                        <ul class="ingredient-list">
+                            @foreach (var line in pizza.Each)
+                            {
+                                <li class="ing"><span class="ing__qty"><Amounts Line="line" /></span><span class="ing__name">@CookText.IngredientName(line)</span></li>
+                            }
+                        </ul>
+                    }
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookPlan Plan { get; set; } = null!;
+    [Parameter, EditorRequired] public CookStep Step { get; set; } = null!;
+    [Parameter] public string Prefix { get; set; } = "";
+}
