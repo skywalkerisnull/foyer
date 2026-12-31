@@ -298,7 +298,7 @@ public static class AddMealChoices
     /// first; those 4 to 6 days earlier are flagged to freeze some portions. Meals that are leftovers already come back
     /// separately so the panel can say why.
     /// </summary>
-    public static (IReadOnlyList<AddChoice> Usable, IReadOnlyList<AddChoice> Unusable) Leftovers(DateOnly date, IEnumerable<MealEntry> entries, int most)
+    public static (IReadOnlyList<AddChoice> Usable, IReadOnlyList<AddChoice> Unusable) Leftovers(DateOnly date, IEnumerable<MealEntry> entries, int most, int keeps)
     {
         var usable = new List<AddChoice>();
         var unusable = new List<AddChoice>();
@@ -316,11 +316,11 @@ public static class AddMealChoices
             var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
             switch (entry.Kind)
             {
-                case MealKind.Recipe when days <= LeftoversRules.FridgeDays:
+                case MealKind.Recipe when days <= keeps:
                     usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ", within the fridge window", Day: MealText.DayName(d)));
                     break;
                 case MealKind.Recipe:
-                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze some portions", Warn: "Freeze some", Day: MealText.DayName(d)));
+                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze it when you plate up", Warn: "Freeze it", Day: MealText.DayName(d)));
                     break;
                 case MealKind.Leftovers:
                     unusable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + "already leftovers"));
@@ -507,9 +507,9 @@ public sealed record AddMealModel(
         _ => PickedRecipe?.Batchable ?? false,
     };
 
-    /// <summary>Cooked once over the ticked days, some leftovers come 4 or more days after the cooking day.</summary>
+    /// <summary>Cooked once over the ticked days, some leftovers come later than the fridge keeps them.</summary>
     public bool PastFridge => PickedRecipe is not null && CookOnce
-        && MealBatches.Plan(MealKind.Recipe, cookOnce: true, BulkDaysTicked).Any(p => p.PastFridge);
+        && MealBatches.Plan(MealKind.Recipe, cookOnce: true, BulkDaysTicked, Ways.FridgeDays).Any(p => p.PastFridge);
 
     /// <summary>Why cooking once can't cover the ticked days (null when it can, or when cooking each time).</summary>
     public string? CookOnceProblem => PickedRecipe is not null && CookOnce ? MealBatches.CookOnceProblem(BulkDaysTicked, Ways.LeftoversLatest) : null;
@@ -646,7 +646,7 @@ public sealed record AddMealModel(
                 var entries = new List<MealEntry>((await api.GetWeekAsync(Weeks.ToText(start), ct)).Entries);
                 var earliest = Weeks.StartOf(day.AddDays(-ways.LeftoversLatest), ways.WeekStarts);
                 if (earliest < start) entries.AddRange((await api.GetWeekAsync(Weeks.ToText(earliest), ct)).Entries);
-                (choices, unusable) = AddMealChoices.Leftovers(day, entries, ways.LeftoversLatest);
+                (choices, unusable) = AddMealChoices.Leftovers(day, entries, ways.LeftoversLatest, ways.FridgeDays);
                 // With people, leftovers serve whoever's eating them unless typed.
                 if (people.Count == 0) servings ??= ways.Serves;
                 break;

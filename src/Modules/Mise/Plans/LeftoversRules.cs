@@ -4,19 +4,22 @@ using Mise.Contracts.Plans.V1;
 namespace Mise.Server.Plans;
 
 /// <summary>
-/// Leftovers come from a planned recipe meal eaten 1 to 6 days earlier (or fewer, as the home chose), in any week. Up to 3 days they keep in the
-/// fridge; 4 to 6 days on (a batch cooked once for the week) some portions should be frozen, which is flagged, not refused.
+/// Leftovers come from a planned recipe meal eaten 1 to 6 days earlier (or fewer, as the home chose), in any week. They keep in the fridge
+/// for as many days as the home says; later ones (a batch cooked once for the week) go in the freezer as it's plated up, which is flagged, not refused.
 /// </summary>
 public static class LeftoversRules
 {
-    /// <summary>How long leftovers keep in the fridge (food safety): later ones are flagged to freeze some portions.</summary>
+    /// <summary>How long leftovers keep in the fridge until a home says otherwise, as food authorities advise.</summary>
     public const int FridgeDays = 3;
 
-    /// <summary>The latest leftovers may ever come after their meal, with some portions frozen. A home may set it shorter, never longer.</summary>
+    /// <summary>The longest a home may say they keep there.</summary>
+    public const int MostFridgeDays = 5;
+
+    /// <summary>The latest leftovers may ever come after their meal, from the freezer. A home may set it shorter, never longer.</summary>
     public const int MaxDays = 6;
 
-    /// <summary>The flag on leftovers more than <see cref="FridgeDays"/> after their meal.</summary>
-    public const string FreezeWarning = "Cooked 4+ days earlier — freeze some portions";
+    /// <summary>The flag on leftovers later than the fridge keeps them.</summary>
+    public const string FreezeWarning = "Freeze this one when you plate up";
     public const string TitlePrefix = "Leftovers: ";
 
     private static readonly CultureInfo AuEnglish = CultureInfo.GetCultureInfo("en-AU");
@@ -28,12 +31,12 @@ public static class LeftoversRules
         if (sourceStatus != MealEntryStatus.Planned) return "Pick that meal before planning its leftovers.";
         if (leftoversDate <= sourceDate) return "Leftovers have to come after the meal.";
         if (leftoversDate.DayNumber - sourceDate.DayNumber > latest)
-            return $"That's more than {(latest == 1 ? "a day" : $"{latest} days")} after the meal: too long{(latest > FridgeDays ? ", even with some frozen" : "")}.";
+            return $"That's more than {(latest == 1 ? "a day" : $"{latest} days")} after the meal: too long.";
         return null;
     }
 
-    /// <summary>Whether leftovers on <paramref name="leftoversDate"/> are past the fridge's 3 days, so some portions should be frozen.</summary>
-    public static bool PastFridge(DateOnly sourceDate, DateOnly leftoversDate) => leftoversDate.DayNumber - sourceDate.DayNumber > FridgeDays;
+    /// <summary>Whether leftovers on <paramref name="leftoversDate"/> are later than the <paramref name="keeps"/> days the fridge keeps them, so they're frozen as they're plated up.</summary>
+    public static bool PastFridge(DateOnly sourceDate, DateOnly leftoversDate, int keeps) => leftoversDate.DayNumber - sourceDate.DayNumber > keeps;
 
     /// <summary>Why a move that takes leftovers more than <paramref name="latest"/> days from their meal is refused.</summary>
     public static string Window(int latest) => latest == 1 ? "Leftovers have to be the day after the meal they come from." : $"Leftovers have to stay 1 to {latest} days after the meal they come from.";

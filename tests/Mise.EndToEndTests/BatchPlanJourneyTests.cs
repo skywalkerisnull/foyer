@@ -94,7 +94,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         // Not marked for batch cooking: cook each time unless changed.
         await Expect(panel.Locator("input[name=cooking][value=each]")).ToBeCheckedAsync();
         await panel.Locator(".bulk__cooking label", new() { HasTextString = "Cook once" }).ClickAsync();
-        await Expect(panel.Locator("[data-freeze-warning]")).ToContainTextAsync("Cooked 4+ days earlier — freeze some portions");
+        await Expect(panel.Locator("[data-freeze-warning]")).ToContainTextAsync("The fridge keeps leftovers for 3 days: freeze the later ones when you plate up.");
         await panel.Locator("#add-servings").FillAsync("1");
         await panel.Locator("[data-plan-button]").ClickAsync();
 
@@ -102,7 +102,7 @@ public class BatchPlanJourneyTests(E2eFixture fixture)
         await Expect(Tile(page, monday)).ToContainTextAsync($"Lunch: {title}");
         await Expect(Tile(page, week.AddDays(6))).ToContainTextAsync($"Lunch: Leftovers: {title}");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{Text(week)}/day/{Text(week.AddDays(6))}");
-        await Expect(PlanUi.DayPanel(page).Locator(".leftovers-freeze")).ToHaveTextAsync("Cooked 4+ days earlier — freeze some portions");
+        await Expect(PlanUi.DayPanel(page).Locator(".leftovers-freeze")).ToHaveTextAsync("Freeze this one when you plate up");
 
         // On the desktop board the pill wraps inside Friday's card instead of running past its edge.
         await page.SetViewportSizeAsync(1440, 900);

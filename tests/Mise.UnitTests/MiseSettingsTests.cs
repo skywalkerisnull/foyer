@@ -57,6 +57,7 @@ public class MiseSettingsTests
     [InlineData("mise.shelf_results", "12")]
     [InlineData("mise.shelf_garden", "4")]
     [InlineData("mise.leftovers_latest", "6")]
+    [InlineData("mise.fridge_days", "3")]
     [InlineData("mise.freezer_stale", "3")]
     [InlineData("mise.freezer_only_portions", "8")]
     [InlineData("mise.serves_when_unknown", "4")]
@@ -112,7 +113,20 @@ public class MiseSettingsTests
     public void Every_one_says_what_it_was_before() =>
         Assert.Equal(MiseSettings.All.Count, typeof(MiseSettingsTests).GetMethod(nameof(Until_its_set_Mise_does_as_it_always_has))!.GetCustomAttributes(typeof(InlineDataAttribute), false).Length);
 
-    /// <summary>Food safety is nobody's to set: leftovers can only be made shorter, and the flag to freeze some stays at three days.</summary>
+    [Fact]
+    [Setting("mise.fridge_days")]
+    public void Leftovers_keep_in_the_fridge_as_long_as_the_home_says()
+    {
+        Assert.Equal((1, 5), (MiseSettings.FridgeDays.Least, MiseSettings.FridgeDays.Most));
+        var ways = Ways(new Chosen().With(MiseSettings.FridgeDays, 5));
+        Assert.Equal((5, 3), (ways.Keeps, PlanWays.Usual.Keeps));
+        Assert.Equal(2, Ways(new Chosen().With(MiseSettings.FridgeDays, 5).With(MiseSettings.LeftoversLatest, 2)).Keeps);
+        var roast = new MealEntry { Id = "roast", Kind = MealKind.Recipe, Status = MealEntryStatus.Planned, RecipeTitle = "Roast", Date = Weeks.ToText(Thursday.AddDays(-5)), Slot = MealSlot.Dinner };
+        Assert.Equal("", Assert.Single(AddMealChoices.Leftovers(Thursday, [roast], 6, ways.FridgeDays).Usable).Warn ?? "");
+        Assert.Equal("Freeze it", Assert.Single(AddMealChoices.Leftovers(Thursday, [roast], 6, 3).Usable).Warn);
+    }
+
+    /// <summary>Leftovers can only be made shorter than the usual six days.</summary>
     [Fact]
     [Setting("mise.leftovers_latest")]
     public void Leftovers_can_be_made_shorter_and_never_longer()
@@ -128,8 +142,8 @@ public class MiseSettingsTests
             MealBatches.CookOnceProblem([new(Thursday, MealSlot.Dinner), new(Thursday.AddDays(3), MealSlot.Dinner)], 2));
 
         var roast = Entry("roast", "2026-12-20", "Roast", MealKind.Recipe);
-        Assert.Single(AddMealChoices.Leftovers(Thursday, [roast], 4).Usable);
-        Assert.Empty(AddMealChoices.Leftovers(Thursday, [roast], 3).Usable);
+        Assert.Single(AddMealChoices.Leftovers(Thursday, [roast], 4, 3).Usable);
+        Assert.Empty(AddMealChoices.Leftovers(Thursday, [roast], 3, 3).Usable);
     }
 
     [Fact]

@@ -88,7 +88,7 @@ public sealed record DidntHappenModel(
 
     public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/{(What == Move ? "move" : What == Skip ? "skip" : "leftovers")}";
 
-    /// <summary>The days leftovers may still be planned in: the fridge's, or fewer if the home chose so.</summary>
+    /// <summary>The days leftovers may still be planned in: as long as the fridge keeps them.</summary>
     public int Keeps { get; init; } = LeftoversRules.FridgeDays;
 
     public NightOption? Selected => Nights.FirstOrDefault(n => n.Date == To);
@@ -117,7 +117,7 @@ public sealed record DidntHappenModel(
         };
 
         var nights = MoveText.Nights(days, from, today, entry.Slot, entry.Id);
-        var keeps = Math.Min(LeftoversRules.FridgeDays, ways.LeftoversLatest);
+        var keeps = ways.Keeps;
         if (chosen == TurnIntoLeftovers)
         {
             nights = nights.Where(n => n.Date.DayNumber - from.DayNumber <= keeps).ToList();
@@ -220,7 +220,7 @@ public sealed record DidntHappenModel(
         // Every day the nights or the meal's leftovers can fall on.
         var first = from.AddDays(1) > today ? from.AddDays(1) : today;
         await cache.GetAsync(from);
-        await cache.GetAsync(from.AddDays(LeftoversRules.FridgeDays));
+        await cache.GetAsync(from.AddDays(ways.Keeps));
         await cache.GetAsync(first);
         await cache.GetAsync(first.AddDays(6));
         // A swap from a night that has passed sends the other meal to the first free night there is.
