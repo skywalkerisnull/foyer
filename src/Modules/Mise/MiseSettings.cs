@@ -48,8 +48,11 @@ public static class MiseSettings
 
     // Leftovers and the freezer
 
-    /// <summary>It can only be made shorter. The flag after <see cref="Plans.LeftoversRules.FridgeDays"/> is food safety, and nobody's to set.</summary>
-    public static readonly Setting<int> LeftoversLatest = Homes(Setting.Number("mise.leftovers_latest", "Mise:LeftoversLatest", "Latest leftovers after a meal", "Past 3 days they're still marked to freeze some, whatever this says.", Plans.LeftoversRules.MaxDays, 1, Plans.LeftoversRules.MaxDays))
+    public static readonly Setting<int> FridgeDays = Homes(Setting.Number("mise.fridge_days", "Mise:FridgeDays", "Leftovers keep in the fridge", "Later ones are marked to freeze as you plate up. Food authorities say about 3 days, and 2 for cooked rice and pasta.", Plans.LeftoversRules.FridgeDays, 1, Plans.LeftoversRules.MostFridgeDays))
+        with { Measure = "days", Group = Leftovers };
+
+    /// <summary>It can only be made shorter.</summary>
+    public static readonly Setting<int> LeftoversLatest = Homes(Setting.Number("mise.leftovers_latest", "Mise:LeftoversLatest", "Latest leftovers after a meal", "Any later than the fridge keeps them come from the freezer.", Plans.LeftoversRules.MaxDays, 1, Plans.LeftoversRules.MaxDays))
         with { Measure = "days", Group = Leftovers };
 
     public static readonly Setting<int> FreezerStale = Homes(Setting.Number("mise.freezer_stale", "Mise:FreezerStale", "Use frozen meals within", "Older than this, one is marked to eat soon.", 3, 1, 12)) with { Measure = "months", Group = Leftovers };
@@ -188,7 +191,7 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,

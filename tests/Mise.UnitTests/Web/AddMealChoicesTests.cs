@@ -73,7 +73,7 @@ public class AddMealChoicesTests
             Entry("old", "2026-12-18", MealKind.Recipe, "A week ago Friday"),
         };
 
-        var (usable, unusable) = AddMealChoices.Leftovers(Friday, entries, 6);
+        var (usable, unusable) = AddMealChoices.Leftovers(Friday, entries, 6, 3);
 
         Assert.Equal(["l:thu", "l:tue", "l:sun", "l:sat"], usable.Select(c => c.Pick));
         Assert.Equal("Thursday 24 · 1 day earlier, within the fridge window", usable[0].Sub);
@@ -81,9 +81,9 @@ public class AddMealChoicesTests
         Assert.Equal("Spaghetti bolognese", usable[1].Title);
         Assert.Equal("Tuesday", usable[1].Day);
 
-        // Four to six days on they can still be planned, flagged to freeze some.
-        Assert.Equal("Sunday 20 · 5 days earlier: freeze some portions", usable[2].Sub);
-        Assert.Equal("Freeze some", usable[2].Warn);
+        // Four to six days on they can still be planned, flagged to freeze.
+        Assert.Equal("Sunday 20 · 5 days earlier: freeze it when you plate up", usable[2].Sub);
+        Assert.Equal("Freeze it", usable[2].Warn);
         Assert.Null(usable[0].Warn);
 
         Assert.Equal(["Monday 21 · already leftovers"], unusable.Select(c => c.Sub));

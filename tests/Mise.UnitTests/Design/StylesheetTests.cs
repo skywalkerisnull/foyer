@@ -133,7 +133,7 @@ public partial class StylesheetTests
     [Fact]
     public void Pills_on_the_week_board_wrap_inside_their_card()
     {
-        // "Cooked 4+ days earlier — freeze some portions" ran past Friday's card at 1440 px.
+        // "Freeze this one when you plate up" ran past Friday's card at 1440 px.
         var body = Block(Css, @"(?m)^\.board__card \.chip \{");
         Assert.Contains("white-space: normal", body, StringComparison.Ordinal);
         Assert.Contains("overflow-wrap: anywhere", body, StringComparison.Ordinal);

@@ -317,7 +317,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             if (cookOnce && MealBatches.CookOnceProblem(ordered, settings.Get(MiseSettings.LeftoversLatest)) is { } problem) throw RpcErrors.Invalid("days", problem);
 
             MealEntryEntity? cooked = null;
-            foreach (var day in MealBatches.Plan(MealKind.Recipe, cookOnce, ordered))
+            foreach (var day in MealBatches.Plan(MealKind.Recipe, cookOnce, ordered, settings.Get(MiseSettings.FridgeDays)))
             {
                 if (day.Role == BatchRole.Leftovers)
                 {
@@ -1344,7 +1344,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         return e => RoastsLiked.By(settings, MealParts.CooksOf(e) is [var one] ? subjects.GetValueOrDefault(one.PersonId) : null);
     }
 
-    private static MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked)
+    private MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked)
     {
         var entry = new MealEntry
         {
@@ -1359,7 +1359,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             Kind = (MealKind)e.Kind,
             LeftoversOfEntryId = e.LeftoversOfEntryId?.ToString() ?? "",
             LeftoversSourceDate = e.LeftoversOf is { } source ? Weeks.ToText(source.Date) : "",
-            LeftoversPastFridge = e.LeftoversOf is { } from && LeftoversRules.PastFridge(from.Date, e.Date),
+            LeftoversPastFridge = e.LeftoversOf is { } from && LeftoversRules.PastFridge(from.Date, e.Date, settings.Get(MiseSettings.FridgeDays)),
             TakeawayPlaceId = e.TakeawayPlaceId?.ToString() ?? "",
             Note = e.Note,
             MenuUrl = e.TakeawayPlace?.MenuUrl ?? "",

@@ -10,7 +10,7 @@ public sealed record BatchDay(DateOnly Date, MealSlot Slot);
 public enum BatchRole { Cook, Leftovers, Freezer }
 
 /// <summary>One day of a planned batch.</summary>
-/// <param name="PastFridge">Leftovers more than 3 days after the cooking day: some portions should be frozen.</param>
+/// <param name="PastFridge">Leftovers later than the fridge keeps them: frozen as they're plated up.</param>
 public sealed record BatchPlanDay(BatchDay Day, BatchRole Role, bool PastFridge);
 
 /// <summary>
@@ -34,15 +34,15 @@ public static class MealBatches
         _ => null,
     };
 
-    /// <summary>Each of the <paramref name="ordered"/> days and what it is.</summary>
-    public static IReadOnlyList<BatchPlanDay> Plan(MealKind kind, bool cookOnce, IReadOnlyList<BatchDay> ordered)
+    /// <summary>Each of the <paramref name="ordered"/> days and what it is, where the fridge keeps leftovers for <paramref name="keeps"/> days.</summary>
+    public static IReadOnlyList<BatchPlanDay> Plan(MealKind kind, bool cookOnce, IReadOnlyList<BatchDay> ordered, int keeps)
     {
         if (kind == MealKind.Freezer) return ordered.Select(d => new BatchPlanDay(d, BatchRole.Freezer, false)).ToList();
         if (!cookOnce || ordered.Count == 0) return ordered.Select(d => new BatchPlanDay(d, BatchRole.Cook, false)).ToList();
         var cooked = ordered[0].Date;
         return ordered.Select((d, i) => i == 0
             ? new BatchPlanDay(d, BatchRole.Cook, false)
-            : new BatchPlanDay(d, BatchRole.Leftovers, LeftoversRules.PastFridge(cooked, d.Date))).ToList();
+            : new BatchPlanDay(d, BatchRole.Leftovers, LeftoversRules.PastFridge(cooked, d.Date, keeps))).ToList();
     }
 
     /// <summary>

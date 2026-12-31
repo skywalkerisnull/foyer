@@ -80,7 +80,7 @@
         }
         else if (Model.PastFridge)
         {
-            <Alert Tone="AlertTone.Warn" data-freeze-warning>@LeftoversRules.FreezeWarning: add them to “Extra to freeze” below.</Alert>
+            <Alert Tone="AlertTone.Warn" data-freeze-warning>The fridge keeps leftovers for @(Model.Ways.FridgeDays == 1 ? "a day" : $"{Model.Ways.FridgeDays} days"): freeze the later ones when you plate up.</Alert>
         }
     }
     @if (Model.PickedFreezer is { Portions: { } left })

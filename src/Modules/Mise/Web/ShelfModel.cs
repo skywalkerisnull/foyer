@@ -33,7 +33,7 @@ public sealed record ShelfModel(
 public static class Shelf
 {
     /// <summary>
-    /// Use soon: stale freezer batches, then planned recipe meals from the last three days that have no leftovers
+    /// Use soon: stale freezer batches, then planned recipe meals from the days the fridge keeps that have no leftovers
     /// planned yet. Garden: recipes matching the in-season garden items. Places: most ordered first. With a query,
     /// only the recipes, places and batches whose name holds it (up to <see cref="PlanWays.ShelfResults"/>).
     /// </summary>
@@ -41,7 +41,7 @@ public static class Shelf
         IReadOnlyList<PantryItem> garden, IReadOnlyList<RecipeMatch> matches, IReadOnlyList<TakeawayPlace> places, IReadOnlyList<Recipe> searchRecipes, PlanWays? ways = null)
     {
         ways ??= PlanWays.Usual;
-        var keeps = Math.Min(LeftoversRules.FridgeDays, ways.LeftoversLatest);
+        var keeps = ways.Keeps;
         var q = string.IsNullOrWhiteSpace(query) ? null : query.Trim();
         var orderedPlaces = places.OrderByDescending(p => p.OrderCount).ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToList();
 
