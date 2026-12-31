@@ -112,7 +112,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   what the plan says), `CookRings` the session's and the kitchen's timers (`TimerRing`; the scripts empty it through `miseCook.empty`), `CookTimeStrip` the cook to scale (`CookStrip`, pure). What scrolls has
   `data-keep-scroll` with its step in it, so a swap leaves it where it was.
 - **Photos** — ADR-0015, `RecipePhotoService` (`recipe_photos.proto`), `Recipes/RecipePhotos.cs` (the rules), `Web/RecipePhotoEndpoints.cs`, `assets/js/photos.js`. Of the dish (the first is the main one, `recipe.Main()`) or of a step, made again in
-  two sizes by `PhotoMaker`. The bytes are in `recipe_photo_files`, which no navigation leads to: never add one. A photo follows its step by `RecipeStep.photo_ids`, else by the step's words. Any `<img>` of one has `data-photo` in a
+  two sizes by `PhotoMaker`. The pictures are files (`IFiles`, Foyer's ADR-0024), named by `RecipePhotoFiles`, never in the database: put before the row, and let go (`LetFilesGoAsync`) in the transaction that removes it. Whether adding is offered is `PhotosOffered`. A photo follows its step by `RecipeStep.photo_ids`, else by the step's words. Any `<img>` of one has `data-photo` in a
   `[data-photo-box]`, so it's hidden when it can't load. Never give one to a model or a company.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.

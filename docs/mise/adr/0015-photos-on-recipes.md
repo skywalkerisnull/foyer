@@ -4,7 +4,7 @@
 
 Accepted
 **Date:** 2027-01-01
-**Applies:** ARCH-001 to 008 (contract), ARCH-020 to 022 (storage); ADR-0002 (static pages and htmx), ADR-0012 D4 (photos made again), ADR-0014 (the board); Foyer's ADR-0007 (permissions) and ADR-0019 (settings)
+**Applies:** ARCH-001 to 008 (contract), ARCH-020 to 022 (storage); ADR-0002 (static pages and htmx), ADR-0012 D4 (photos made again), ADR-0014 (the board); Foyer's ADR-0007 (permissions) ADR-0019 (settings) and ADR-0024 (files)
 
 ## Context
 
@@ -16,8 +16,8 @@ Accepted
   without a photo looks as it did.
 - **D2: made again on the server, by the same code as cook help's** (`PhotoMaker`): two JPEGs, 1600 pixels on the longest side to look at and 480 for lists, with nothing of where, when or by what it was taken.
   The original isn't kept.
-- **D3: the pictures are in a table of their own** (`recipe_photo_files`) that nothing in the model leads to, so no reading of recipes can bring one along. What's known of a photo (`recipe_photos`) comes with its recipe:
-  its id, sizes, words and step, never bytes. Both go with the recipe.
+- **D3: the pictures are files, where whoever hosts Foyer keeps them** (Foyer's ADR-0024), under `mise/recipe-photos/<id>/`. The database has only what's known of a photo (`recipe_photos`), which comes with its recipe: its id, sizes, words and step.
+  Removed, or gone with its recipe, a photo is gone at once for everyone; its files go 30 days later, so that a backup brought back still finds them.
 - **D4: not encrypted,** unlike cook help's. Those are one person's; these are part of a recipe everyone at home sees, as its words are, and those aren't encrypted either.
 - **D5: a photo follows its step.** The editor names each step's photos as it saves (`RecipeStep.photo_ids`). For somebody who says nothing of them, a photo goes to the step with the same words. One whose step has gone stays with
   the recipe as a photo of the dish, after the others, and the editor says so.
@@ -28,7 +28,8 @@ Accepted
 
 ## Consequences
 
-- A recipe with 20 photos takes roughly 5 to 10 MB of the database and of each backup.
+- A recipe with 20 photos takes roughly 5 to 10 MB where files are kept. A backup needs that place as well as the database.
+- With nowhere to keep them, photos aren't offered. While that place doesn't answer, a recipe is shown without its pictures and adding one says that it can't be kept just now.
 - A photo goes through the API as any other request does, so one is held in memory on its way in, at most 20 MB.
 - Without a connection a photo that isn't already in the browser is left out, never shown broken, and adding one says it needs a connection. Cooking offline shows no photos.
 - A recipe read from a web page comes without its picture, which is somebody else's. The starter recipes have none.
@@ -37,8 +38,8 @@ Accepted
 
 - Keeping the photos of what's planned for cooking offline, and adding one offline to be sent later.
 - Choosing which part of a photo a list shows.
+- Cook help's own photos stay in the database for now: they're encrypted, and gone when the cook ends.
 
 ## Revisit when
 
-- The database's size is a trouble to whoever runs it: then files beside it, with a backup that takes both.
 - Recipes are shared between homes: then a photo needs a yes of its own.
