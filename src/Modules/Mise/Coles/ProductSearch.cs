@@ -35,10 +35,13 @@ public sealed record FoundProduct(string Stockcode, string Brand, string Title, 
         {
             Store = Store.Coles, Stockcode = Stockcode, Name = name, Url = $"https://www.coles.com.au/product/{Slug(name)}-{Stockcode}",
             PackQuantity = size > 0 ? (double)size : 0, PackUnit = size > 0 ? unit : "", PriceCents = PriceCents,
-            // The search's own picture addresses are on a Coles site that answers with a bot check; this one just serves them.
-            ImageUrl = $"https://productimages.coles.com.au/productimages/{Stockcode[0]}/{Stockcode}.jpg",
+            ImageUrl = Photo(Stockcode),
         };
     }
+
+    /// <summary>Where Coles keeps a product's photo. The search's own picture addresses are on a Coles site that answers with a bot check; this one just serves them.</summary>
+    public static string Photo(string stockcode) =>
+        stockcode.Length > 0 && stockcode.All(char.IsAsciiDigit) ? $"https://productimages.coles.com.au/productimages/{stockcode[0]}/{stockcode}.jpg" : "";
 
     private static string Slug(string name)
     {

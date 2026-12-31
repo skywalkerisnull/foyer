@@ -24,6 +24,8 @@
     if (event.target instanceof Element && event.target.matches('.product-row__photo')) event.target.style.visibility = 'hidden';
   }, true);
   function setUp() {
+    // One that failed before this was listening.
+    document.querySelectorAll('.product-row__photo').forEach(function (photo) { if (photo.complete && photo.currentSrc && !photo.naturalWidth) photo.style.visibility = 'hidden'; });
     if (!navigator.clipboard || !navigator.clipboard.readText) return;
     document.querySelectorAll('[data-paste][hidden]').forEach(function (button) { button.hidden = false; });
   }

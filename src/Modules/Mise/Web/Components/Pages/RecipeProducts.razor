@@ -14,6 +14,7 @@
         @foreach (var (name, link) in rows)
         {
             <li class="row product-row">
+                @if (link is { ImageUrl.Length: > 0 }) { <img class="product-row__photo product-row__photo--sm" src="@link.ImageUrl" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> }
                 <div class="row__body">
                     <span class="row__title">@name</span>
                     @if (link is not null)

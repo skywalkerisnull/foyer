@@ -104,6 +104,9 @@ message ProductLink {
   bool usual = 11;
   // The recipe's title, for a recipe's own link. Output only.
   string recipe_title = 12;
+  // The address of a photo of it, on the store's own site; there may be nothing there. Empty when not known, or with Coles
+  // turned off. Output only.
+  string image_url = 13;
 }
 
 message ListProductLinksRequest {

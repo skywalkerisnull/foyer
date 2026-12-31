@@ -15,6 +15,8 @@
 body{margin:0;background:var(--ground);color:var(--ink);font:16px/1.45 "Atkinson Hyperlegible Next",system-ui,sans-serif;overflow:hidden}
 [hidden]{display:none!important}h1,h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}button,select,input{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:start}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+/* The page itself is given the focus when it changes, for a screen reader: that isn't somewhere anyone is to act. */
+#main#main:focus-visible{outline:none}
 svg.i{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* The switcher and the tools share the top row; an area's tabs are at the bottom on a phone and between those two on a desktop. */
 /* Clipped, or what is hidden far down a page makes the document taller than the window, and going to a row slides the bars away. */

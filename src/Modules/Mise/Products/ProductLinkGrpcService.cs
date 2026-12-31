@@ -213,7 +213,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         }
     }
 
-    private static ProductLink ToContract(ProductLinkEntity l) => new()
+    private ProductLink ToContract(ProductLinkEntity l) => new()
     {
         Id = l.Id.ToString(),
         Ingredient = l.Ingredient,
@@ -227,5 +227,6 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         PackQuantity = (double)(l.PackQuantity ?? 0),
         PackUnit = l.PackUnit,
         Usual = l.Usual,
+        ImageUrl = coles.Value.Enabled && (Store)l.Store == Store.Coles ? FoundProduct.Photo(l.Stockcode) : "",
     };
 }
