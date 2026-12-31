@@ -10,7 +10,7 @@ Foyer's own code is under [its licence](LICENSE). These parts are other people's
 | Atkinson Hyperlegible | beside each copy of the font | Braille Institute of America, SIL Open Font License (beside each copy) |
 | Towns | `src/Foyer.Host/Weather/towns.tsv` | [GeoNames](https://www.geonames.org), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); cut down and rounded |
 | Weather, when it's asked for | not kept here | [Open-Meteo](https://open-meteo.com), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| Growing figures | `src/Modules/Potager/Data/Migrations` | facts only, each row naming its source |
+| Growing figures | `src/Modules/Potager/Data/Migrations` | facts only, each row naming its source. Some come from the State of Queensland ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and from Green Adelaide, Government of South Australia ([CC BY 3.0 AU](https://creativecommons.org/licenses/by/3.0/au/)) |
 | Child growth standards | `src/Modules/Feeding.Core/Services/GrowthStandard.cs` | the World Health Organization's figures, by month as the CDC publishes them and by week from the WHO. Neither endorses Foyer |
 
 ## MIT, for SignalR

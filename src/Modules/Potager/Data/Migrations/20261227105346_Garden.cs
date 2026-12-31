@@ -235,7 +235,7 @@ public partial class _20261227105346_Garden : Migration
             unique: true);
 
         // What a new garden starts with, once: from then on every value is the family's.
-        // The plants alone. Their first figures came from a calendar that gives no leave to reuse them, and were taken out of here and of the two migrations
+        // The plants alone. Their first figures were taken out of here and of the two migrations
         // that knew them by: `Figures` fills in what may be used. A garden made before that keeps what it had.
         migrationBuilder.Sql("""
             INSERT INTO potager.plants (id, name, name_key, chosen, start, sow_from, sow_to, days_from, days_to, spacing_from_cm, spacing_to_cm, note, source, updated_at) VALUES

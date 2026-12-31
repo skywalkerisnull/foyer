@@ -46,8 +46,7 @@ public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, Dat
 }
 
 /// <summary>
-/// How much is left under a wicking box: what evaporates and what falls, day by day since it was last filled. The sums and where each figure comes from are in
-/// its own notes, section 10. It's an estimate, and everything that shows it says so. Where something isn't known, it's taken the way that has the box filled sooner.
+/// How much is left under a wicking box: what evaporates and what falls, day by day since it was last filled. It's an estimate, and everything that shows it says so. Where something isn't known, it's taken the way that has the box filled sooner.
 /// </summary>
 public static class Reservoir
 {

@@ -24,7 +24,7 @@ public partial class _20261228070603_Families : Migration
             table: "plants",
             sql: "family BETWEEN 0 AND 13");
 
-        // The starting plants', but not of one that's been renamed, perhaps to something else. from here on they're the family's.
+        // The starting plants', but not of one that's been renamed, perhaps to something else. From here on they're the family's.
         migrationBuilder.Sql("""
             UPDATE potager.plants p SET family = k.family FROM (VALUES
                 ('018f0000-0000-7000-8000-000000000001'::uuid, 'basil', 9),

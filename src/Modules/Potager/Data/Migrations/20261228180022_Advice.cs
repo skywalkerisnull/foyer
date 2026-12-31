@@ -129,7 +129,7 @@ public partial class _20261228180022_Advice : Migration
             table: "plants",
             sql: "sow_every_days BETWEEN 1 AND 365 AND min_soil_c BETWEEN 1 AND 40");
 
-        // What frost and cold soil do to the starting plants, and which are sown again and again. Not to one that's been renamed, perhaps to something else. from here on they're the family's.
+        // What frost and cold soil do to the starting plants, and which are sown again and again. Not to one that's been renamed, perhaps to something else. From here on they're the family's.
         migrationBuilder.Sql("""
             UPDATE potager.plants p SET key = k.name_key, frost = k.frost, min_soil_c = k.soil, sow_every_days = k.every FROM (VALUES
                 ('018f0000-0000-7000-8000-000000000001'::uuid, 'basil', 1, NULL::int, NULL::int),
