@@ -1,0 +1,28 @@
+@page "/prospera/transactions/{id:guid}/refund"
+@page "/prospera/transactions/{id:guid}/rebate"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inherits TransactionPanelBase
+@if (Row is null) { return; } @* still loading *@
+@* What a refund or a rebate is of. The menu of a row in the list has the same as its second step. *@
+<PanelPage Title="@MoneyBackText.Question(Kind)" Subtitle="@What" Back="@Page">
+    @if (Row.AmountCents <= 0 || !IsOpen || IsSplit || IsTransfer)
+    {
+        <p>@(!IsOpen ? "Its account is closed, so it can't be changed." : IsSplit ? "It is split between categories. Remove the split first." : IsTransfer ? "It is a transfer. Unlink it first." : "Only money that came in can be a refund or a rebate.")</p>
+    }
+    else
+    {
+        @if (State.Refused is { Errors.Count: > 0 } refused) { <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@string.Join(" ", refused.Errors.Values.Distinct())</p></Notice> }
+        <p class="soft">It counts as that much less spent there, and not as income.</p>
+        <form class="tx-choose" method="post" action="@($"{Self}/{MoneyBackText.Slug(Kind)}{Context.Request.QueryString}")" data-said="Saved">
+            <AntiforgeryToken />
+            <input type="hidden" name="version" value="@Row.Version" />
+            <CategoryButtons Categories="Names.Categories.Where(c => !c.Archived && c.Kind == CategoryKind.Spending)" Selected="@(Row.MoneyBack == Kind ? Row.CategoryId : "")" />
+        </form>
+    }
+    <PanelLink Href="@Self" Class="more">Back to the transaction</PanelLink>
+</PanelPage>
+
+@code {
+    private MoneyBack Kind => MoneyBackText.Of(Context.Request.Path.Value!.TrimEnd('/').Split('/')[^1].ToLowerInvariant());
+}

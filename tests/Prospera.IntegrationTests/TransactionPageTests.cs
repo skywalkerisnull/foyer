@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Prospera.Contracts.V1;
+using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -363,6 +364,94 @@ public partial class TransactionPageTests(ProsperaFixture fixture) : IClassFixtu
         Assert.Contains($"action=\"/prospera/transactions/{row.Id}/categorise?account_id={account.Id}\"", alone);
         using var gone = await browser.GetAsync($"/prospera/transactions/{Guid.NewGuid()}", Ct);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("refund", "Refund of what?", MoneyBack.Refund)]
+    [InlineData("rebate", "Rebate on what?", MoneyBack.Rebate)]
+    public async Task Money_in_is_a_refund_or_a_rebate_in_two_steps_with_a_way_back(string which, string question, MoneyBack kind)
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var spending = await home.AddCategoryAsync();
+        var (back, spent) = (await home.SpendAsync(account, Day(2026, 2, 1), 4_000), await home.SpendAsync(account, Day(2026, 2, 2), -100));
+        using var browser = await BrowserAsync();
+        var (list, own) = (PageOf(account), $"/prospera/transactions/{back.Id}");
+
+        // First the income, and the two apart.
+        var first = await ChoicesAsync(browser, back.Id, list);
+        Assert.Contains(">Salary<", first);
+        Assert.DoesNotContain(spending.Id, first);
+        Assert.Contains($"hx-get=\"{own}/choices?account_id={account.Id}&back={which}\"", first);
+        Assert.Contains($"href=\"{own}/{which}?account_id={account.Id}\"", first);
+        Assert.DoesNotContain("back=", await ChoicesAsync(browser, spent.Id, list));
+
+        // Then what it is of, and the way back.
+        var second = await ChoicesAsync(browser, back.Id, $"{list}&back={which}");
+        Assert.Contains(question, second);
+        Assert.DoesNotContain(">Salary<", second);
+        Assert.Contains($"hx-get=\"{own}/choices?account_id={account.Id}&back=no\"", second);
+        Assert.Contains(">Salary<", await ChoicesAsync(browser, back.Id, $"{list}&back=no"));
+
+        using var pressed = await browser.SendAsync(Pages.FormRequest(second, $"{own}/categorise", ("category_id", spending.Id)), Ct);
+        Assert.Equal((spending.Id, kind), ((await home.ReadAsync(back)).CategoryId, (await home.ReadAsync(back)).MoneyBack));
+        Assert.Contains($"{MoneyBackText.Name(kind)}, {spending.Name}", await browser.ReadPageAsync(list));
+    }
+
+    [Fact]
+    public async Task What_a_rebate_is_on_is_a_page_of_its_own_without_scripts()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var spending = await home.AddCategoryAsync();
+        var (back, spent) = (await home.SpendAsync(account, Day(2026, 2, 1), 4_000), await home.SpendAsync(account, Day(2026, 2, 2), -100));
+        using var browser = await BrowserAsync();
+        var (query, own) = ($"?account_id={account.Id}", $"/prospera/transactions/{back.Id}");
+
+        var page = await browser.ReadPageAsync($"{own}/rebate{query}");
+        Assert.Contains("Rebate on what?", page);
+        using var saved = await browser.SendAsync(Pages.FormRequest(page, $"{own}/rebate", ("category_id", spending.Id)), Ct);
+        Assert.StartsWith(PageOf(account), saved.Headers.Location!.OriginalString);
+        Assert.Equal((spending.Id, MoneyBack.Rebate), ((await home.ReadAsync(back)).CategoryId, (await home.ReadAsync(back)).MoneyBack));
+
+        // An older page doesn't choose over it.
+        using var stale = await browser.SendAsync(Pages.FormRequest(page, $"{own}/rebate", ("category_id", spending.Id)), Ct);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+
+        // The payment's own panel says which it is, and changes it.
+        var panel = await browser.ReadPageAsync(own + query);
+        Assert.Matches("<option value=\"rebate\" selected", panel);
+        using var changed = await browser.SendAsync(Pages.FormRequest(panel, own, ("money_back", "refund")), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, changed.StatusCode);
+        Assert.Equal(MoneyBack.Refund, (await home.ReadAsync(back)).MoneyBack);
+
+        // Money out is neither.
+        Assert.Contains("Only money that came in", await browser.ReadPageAsync($"/prospera/transactions/{spent.Id}/refund"));
+        Assert.DoesNotContain("name=\"money_back\"", await browser.ReadPageAsync($"/prospera/transactions/{spent.Id}"));
+    }
+
+    [Fact]
+    public async Task A_rule_made_from_a_rebate_says_it_is_one()
+    {
+        using var home = await CreateAsync(fixture);
+        var account = await home.AddAsync();
+        var spending = await home.AddCategoryAsync();
+        var text = Guid.NewGuid().ToString("N");
+        var back = await home.SpendAsync(account, Day(2026, 2, 1), 4_000, text);
+        // The same words on money out aren't what the rule is for.
+        var (alike, paid) = (await home.SpendAsync(account, Day(2026, 2, 2), 2_000, text), await home.SpendAsync(account, Day(2026, 2, 3), -9_000, text));
+        await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{back.Id}", new UpdateTransactionRequest { Version = back.Version, CategoryId = spending.Id, MoneyBack = MoneyBack.Rebate });
+        using var browser = await BrowserAsync();
+
+        var page = await browser.ReadPageAsync($"/prospera/transactions/{back.Id}/rule?account_id={account.Id}");
+        Assert.Contains($"{spending.Name}, a rebate.", page);
+        Assert.Contains("is in 1 other transaction without a category", page);
+        using var added = await browser.SendAsync(Pages.FormRequest(page, $"/prospera/transactions/{back.Id}/rule", ("text", text), ("run", "true")), Ct);
+
+        Assert.Equal(HttpStatusCode.Redirect, added.StatusCode);
+        Assert.Equal((spending.Id, MoneyBack.Rebate, true), ((await home.ReadAsync(alike)).CategoryId, (await home.ReadAsync(alike)).MoneyBack, (await home.ReadAsync(alike)).CategorisedByRule));
+        Assert.Equal("", (await home.ReadAsync(paid)).CategoryId);
+        Assert.Contains($"Rebate, {spending.Name}", await browser.ReadPageAsync(CategoryForms.Rules));
     }
 
     [Theory]

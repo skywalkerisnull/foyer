@@ -1,4 +1,5 @@
 using Prospera.Server.Assistant;
+using Prospera.Server.Categories;
 using Prospera.Server.Data;
 using System.Globalization;
 using Prospera.Contracts.V1;
@@ -166,8 +167,8 @@ internal static class ChangeText
             "marked" when Value(fields, "transfer_account") is { } other && Value(fields, "by") is not null =>
                 new($"had Prospera mark a transaction as a transfer to or from {other}", Value(fields, "reason") is { } why ? [new("Why", null, why)] : []),
             "marked" when Value(fields, "transfer_account") is { } other => new($"marked a transaction as a transfer to or from {other}", []),
-            "category_cleared" when fields.GetValueOrDefault("category")?.OldValue is { } was => new($"took the category {was} off a transaction, which became a transfer", []),
-            "category_restored" when Value(fields, "category") is { } back => new($"gave a transaction that is no longer a transfer its category {back} back", []),
+            "category_cleared" when fields.GetValueOrDefault("category")?.OldValue is { } was => new($"took the category {Sorted(was, fields.GetValueOrDefault(MoneyBackKinds.Field)?.OldValue)} off a transaction, which became a transfer", []),
+            "category_restored" when Value(fields, "category") is { } back => new($"gave a transaction that is no longer a transfer its category {Sorted(back, Value(fields, MoneyBackKinds.Field))} back", []),
             "unlinked" when Value(fields, "transfer_account") is { } other => new($"said a transaction isn't a transfer to or from {other} after all", []),
             "settled" => new((Value(fields, "by") is null ? "said which " : "had Prospera find which ") + $"{Purchases(fields)} a card payment{Of(fields)} was for",
                 Value(fields, "reason") is { } because ? [new("Why", null, because)] : []),
@@ -183,6 +184,7 @@ internal static class ChangeText
             _ => Changed(change, "a transaction"),
         };
 
+        static string Sorted(string category, string? back) => string.IsNullOrEmpty(back) ? category : $"{category}, a {back.ToLowerInvariant()},";
         static string Purchases(Dictionary<string, ChangedField> f) => Value(f, "count") is { } count ? count == "1" ? "purchase" : $"{count} purchases" : "purchases";
         static string Of(Dictionary<string, ChangedField> f) => f.TryGetValue("amount_cents", out var cents) ? $" of {Show("amount_cents", cents.NewValue)}" : "";
     }
@@ -409,6 +411,7 @@ internal static class ChangeText
         "target_cents" => "Amount to reach",
         "target_date" => "Reach it by",
         "text" => "Text to look for",
+        MoneyBackKinds.Field => "Money back",
         "saved_count" => "Transactions",
         "entry_count" => "Buys, sales and other entries",
         "price_count" => "Prices",

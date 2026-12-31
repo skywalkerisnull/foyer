@@ -78,6 +78,11 @@ For a transaction in a budget account of budget B, the first rule that fits appl
 | 5 | In a spending category (each part of a split transaction separately) | Spending of the envelope that names the category, otherwise **Not in an envelope**. A refund reduces it |
 | 6 | Without a category | **Not yet sorted**, shown as its own line with a link to sort it |
 
+**Money back.** Money in with a spending category can say what it is: a refund, which who was paid gave back, or a rebate, which is somebody else paying part of it. Either counts by the
+rows above, as that much less spent, and never as income. Another category, a split, a transfer or an amount that is money out takes it off, and undoing the transfer gives it back. A rule that says
+one matches only money in. A rebate can come before its bill, so a category can have less than nothing spent for a while: its bar is then empty, the envelope has that much more left, and the
+forecast takes no week to pay anyone back.
+
 ### Credit cards
 
 - A card is a budget account. **A purchase counts once, on its purchase date, in the envelope of its category.**

@@ -382,7 +382,7 @@ else if (atBank is { OffSince: not null, HasPendingCents: false }) { <p class="n
         yield return AccountText.Day(transaction.Date, today);
         yield return transaction.TransferAccountId.Length > 0 ? TransferText.Where(transaction.AmountCents, transaction.AccountId, transaction.TransferAccountId, names!)
             : transaction.Parts.Count > 0 ? "Split between categories"
-            : names!.Category(transaction.CategoryId)?.Name ?? "No category";
+            : names!.Category(transaction.CategoryId) is { } category ? MoneyBackText.Before(transaction.MoneyBack, category.Name) : "No category";
         if (!transaction.Imported) yield return "Added by hand";
         if (transaction.Note.Length > 0) yield return transaction.Note;
     }

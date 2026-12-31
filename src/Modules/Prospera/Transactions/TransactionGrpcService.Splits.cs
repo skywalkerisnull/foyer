@@ -62,7 +62,7 @@ public sealed partial class TransactionGrpcService
         read.ThrowIfInvalid();
         await db.TransactionSplits.Where(s => s.TransactionId == id).ExecuteDeleteAsync(ct);
         db.TransactionSplits.AddRange(parts);
-        (row.CategoryId, row.CategorisedBy, row.IsSplit) = (null, CategorySource.None, true);
+        (row.CategoryId, row.CategorisedBy, row.MoneyBack, row.IsSplit) = (null, CategorySource.None, MoneyBackKind.None, true);
         // Each part says for itself whom it is for, so nothing is left behind them that a part couldn't be changed from.
         (row.ForBudgetId, row.ForChosenBy) = (null, ForSource.None);
         return new() { Transaction = await SaveSplitAsync(row, transaction, ct) };

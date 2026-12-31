@@ -167,6 +167,9 @@ internal static class BudgetText
     /// <summary>"25 Dec", where the year is plain.</summary>
     public static string Day(DateOnly day) => day.ToString("d MMM", CultureInfo.InvariantCulture);
 
+    /// <summary>"Spent $40.00". Refunds and rebates can come to more than what was spent, and then it says that.</summary>
+    public static string Spent(long cents) => cents < 0 ? $"{MoneyText.Format(-cents)} more came back than was spent" : $"Spent {MoneyText.Format(cents)}";
+
     public static string Percent(double part) => (100 * Math.Clamp(part, 0, 1)).ToString("0.#", CultureInfo.InvariantCulture) + "%";
 
     /// <summary>What moving money did to one envelope, such as "moved to Eating out", to follow the amount. Empty when nothing moved.</summary>

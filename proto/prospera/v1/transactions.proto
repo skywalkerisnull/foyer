@@ -5,6 +5,7 @@ package prospera.v1;
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 import "google/type/date.proto";
+import "prospera/v1/categories.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -337,6 +338,8 @@ message Transaction {
   // The id of the category it may belong in, going by the bank feed's own word for it. Only while it has no category, no rule chooses one and
   // the household wants suggestions; otherwise empty. Nothing counts it: giving the transaction that category is a person's choice.
   string suggested_category_id = 32;
+  // What it is, when it is money back on its category. Only on money in with a spending category; choosing another category takes it off.
+  MoneyBack money_back = 33;
 }
 
 // What decided which budget a purchase is for.
@@ -514,6 +517,8 @@ message ListTransactionsRequest {
   string search = 11;
   // Whether to give the oldest first. A page_token goes with the order it was given for.
   bool oldest_first = 12;
+  // With rule_text, whether the rule says what it matches is money back: it then matches only money in.
+  MoneyBack rule_money_back = 13;
 }
 
 // A page of transactions.
@@ -579,6 +584,9 @@ message UpdateTransactionRequest {
   optional string category_id = 6;
   // A note, up to 1000 characters; not set to leave it.
   optional string note = 7;
+  // Whether it is money back on its category, which must then be a spending one, and it money in; unspecified when it isn't. Not set to leave it,
+  // though another category or money out takes it off.
+  optional MoneyBack money_back = 8;
 }
 
 // The transaction after the change.

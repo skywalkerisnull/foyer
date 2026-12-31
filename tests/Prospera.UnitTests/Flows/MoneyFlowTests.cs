@@ -14,6 +14,21 @@ public sealed class MoneyFlowTests
     private readonly List<FlowingAccount> accounts = [];
     private readonly List<FlowLine> lines = [];
 
+    /// <summary>A rebate that came before its bill: the category is below nothing, and nothing drawn from it is.</summary>
+    [Fact]
+    public void More_back_than_was_spent_is_money_that_came_in_from_there()
+    {
+        var joint = Add("Joint everyday", 100_00);
+        Line(joint, 5, 80_00, Food);
+        Line(joint, 9, -30_00, Food);
+
+        var flow = MoneyFlow.Of(accounts, lines, From, To);
+
+        Assert.Equal((100_00, 80_00, 30_00, 150_00), flow.Accounts.Select(a => (a.StartedCents, a.InCents, a.OutCents, a.EndedCents)).Single());
+        Assert.Equal([(FlowEndKind.Spending, FlowEndKind.Account, 80_00L), (FlowEndKind.Account, FlowEndKind.Spending, 30_00L)], flow.Movements.Select(m => (m.From.Kind, m.To.Kind, m.Cents)));
+        Assert.All(flow.Movements, m => Assert.True(m.OneWayCents >= 0));
+    }
+
     /// <summary>November 2026 of the design's worked example. Its figures are the design's, not the code's.</summary>
     [Fact]
     public void The_worked_example_comes_out_to_the_cent()

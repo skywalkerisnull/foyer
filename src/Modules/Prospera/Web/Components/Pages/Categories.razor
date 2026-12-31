@@ -85,7 +85,7 @@ else
                         <span class="rule-place">@place</span>
                         <span class="row-main">
                             <PanelLink Class="row-name" Href="@($"/prospera/rules/{rule.Id}/edit")">@rule.Text</PanelLink>
-                            <span class="row-meta"><strong>@category?.Name</strong>@(rule.AccountId.Length == 0 ? "" : $", only in {names.AccountName(rule.AccountId)}")</span>
+                            <span class="row-meta"><strong>@MoneyBackText.Before(rule.MoneyBack, category?.Name ?? "")</strong>@(rule.AccountId.Length == 0 ? "" : $", only in {names.AccountName(rule.AccountId)}")</span>
                             @if (category is { Archived: true }) { <span class="rule-off"><span class="badge badge--warn"><Icon Name="alert" />Does nothing</span> <span class="row-meta">Its category is archived.</span></span> }
                         </span>
                         <span class="row-end--acts">

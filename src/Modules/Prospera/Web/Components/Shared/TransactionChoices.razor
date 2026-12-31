@@ -1,34 +1,63 @@
-@* What a row's category button opens: one press chooses. htmx fetches it into the popover the first time it opens. *@
-<form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML">
+@* What a row's category button opens: one press chooses. htmx fetches it into the popover the first time it opens. Money in may be a refund or a rebate: then what it is of comes
+   in a second step, in the same place. That step is also a page of its own, which its link leads to without scripts. *@
+@if (Back != MoneyBack.Unspecified)
+{
+    <div class="tx-step">
+        <a href="@(Panel + Query)" hx-get="@Choices(Again)" autofocus><Icon Name="left" />Back</a>
+        <strong id="@Heading">@MoneyBackText.Question(Back)</strong>
+    </div>
+}
+<form class="tx-choose" method="post" action="@Address" hx-post="@Address" hx-target="@Target" hx-select="@Target" hx-swap="outerHTML" aria-labelledby="@(Back == MoneyBack.Unspecified ? null : Heading)">
     <AntiforgeryToken />
     <input type="hidden" name="version" value="@Row.Version" />
-    @foreach (var group in Choices.GroupBy(c => c.Group))
+    @if (Back != MoneyBack.Unspecified) { <input type="hidden" name="money_back" value="@MoneyBackText.Slug(Back)" /> }
+    <CategoryButtons Categories="Offered" Selected="@(Row.MoneyBack == Back ? Row.CategoryId : "")" />
+</form>
+@if (Back == MoneyBack.Unspecified)
+{
+    @if (Row.AmountCents > 0)
     {
-        <div class="tx-choices" role="group" aria-label="@group.Key">
-            <span class="small soft" aria-hidden="true">@group.Key</span>
-            @foreach (var choice in group)
+        <div class="tx-choices" role="group" aria-label="Money back">
+            <span class="small soft" aria-hidden="true">Money back</span>
+            @foreach (var kind in MoneyBackText.Kinds)
             {
-                <button type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Row.CategoryId ? "true" : null)">@choice.Name</button>
+                <a href="@($"{Panel}/{MoneyBackText.Slug(kind)}{Query}")" hx-get="@Choices(MoneyBackText.Slug(kind))" hx-swap="innerHTML scroll:top" aria-current="@(kind == Row.MoneyBack ? "true" : null)" autofocus="@(HasReturned && kind == MoneyBack.Refund)">
+                    @MoneyBackText.Name(kind) <small class="soft">@MoneyBackText.Meaning(kind)</small></a>
             }
         </div>
     }
-</form>
-<div class="tx-others">
-    <PanelLink Href="@(Panel + "/split")"><Icon Name="branch" />Split</PanelLink>
-    <PanelLink Href="@(Panel + "/transfer")"><Icon Name="transfer" />Transfer</PanelLink>
-    <PanelLink Href="@Panel"><Icon Name="edit" />@(Row.AmountCents > 0 ? "Spending or note" : "More")</PanelLink>
-</div>
+    <div class="tx-others">
+        <PanelLink Href="@(Panel + "/split")"><Icon Name="branch" />Split</PanelLink>
+        <PanelLink Href="@(Panel + "/transfer")"><Icon Name="transfer" />Transfer</PanelLink>
+        <PanelLink Href="@Panel"><Icon Name="edit" />More</PanelLink>
+    </div>
+}
 
 @code {
+    /// <summary>In the query of /choices: which money back it is, or <see cref="Again"/>.</summary>
+    public const string Step = "back";
+    /// <summary>The first step, come back to from the second, so the keyboard stays in it.</summary>
+    public const string Again = "no";
+
     [Parameter, EditorRequired] public Transaction Row { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
     private string Panel => "/prospera/transactions/" + Row.Id;
     private string Target => "#tx-" + Row.Id;
-    private string Address => $"{Panel}/categorise{Context.Request.QueryString}";
+    private string Heading => "back-" + Row.Id[^12..];
+    private string Address => $"{Panel}/categorise{Query}";
 
-    /// <summary>Money in is mostly income and money out is mostly spent. The others are in the transaction's panel.</summary>
-    private IEnumerable<Category> Choices =>
-        Names.Categories.Where(c => !c.Archived && c.Kind == (Row.AmountCents > 0 ? CategoryKind.Income : CategoryKind.Spending));
+    /// <summary>What the second step is about; unspecified in the first. Money out has only the one.</summary>
+    private MoneyBack Back => Row.AmountCents > 0 ? MoneyBackText.Of(Context.Request.Query[Step]) : MoneyBack.Unspecified;
+    private bool HasReturned => Context.Request.Query[Step] == Again;
+
+    /// <summary>The list's filters, without the step.</summary>
+    private QueryString Query => QueryString.Create(Context.Request.Query.Where(q => q.Key != Step));
+
+    private string Choices(string step) => $"{Panel}/choices{Query.Add(Step, step)}";
+
+    /// <summary>Money out is spent, and money in is income unless it is money back on something spent. Any other category is in the transaction's own panel.</summary>
+    private IEnumerable<Category> Offered =>
+        Names.Categories.Where(c => !c.Archived && c.Kind == (Row.AmountCents > 0 && Back == MoneyBack.Unspecified ? CategoryKind.Income : CategoryKind.Spending));
 }
