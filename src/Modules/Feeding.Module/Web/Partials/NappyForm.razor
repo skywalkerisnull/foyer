@@ -1,21 +1,42 @@
+@inject FeedingClient Api
+@inject Ways Ways
 <LogShell Name="log-nappy">
-    <Choice Name="wet" Label="Wet" Options="Sizes" Short="Letters" />
-    <Choice Name="dirty" Label="Dirty" Options="Sizes" Short="Letters" />
-    <Choice Name="bowels" Label="Bowels" Class="if-dirty" Options="@([("1", "Wet"), ("2", "Dry")])" />
-    <fieldset class="if-dirty" aria-describedby="colour-error">
-        <legend>Colour</legend>
-        <div class="seg">
-            @foreach (var (value, name, swatch) in Colours)
-            {
-                <label class="@(value == NappyColour.Blood ? "alarm" : null)"><input type="radio" name="colour" value="@((int)value)" checked="@(Of.Posted.Choice("colour") == (int)value)" /><span><Icon Name="check" /><i class="swatch" style="background:@swatch"></i>@name@if (value == NappyColour.Blood) {<svg class="i mark" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(FoodState.Overdue)" /></svg>}</span></label>
-            }
-        </div>
-        @if (Of.Posted["colour_note"] is { Length: > 0 } note)
+    @if (basic)
+    {
+        <input type="hidden" name="basic" value="1" />
+        <fieldset aria-describedby="wet-error">
+            <legend>What</legend>
+            <div class="seg had">
+                <label><input type="checkbox" name="had_wet" value="true" checked="@Had("wet")" /><span><Icon Name="check" />Wet</span></label>
+                <label><input type="checkbox" name="had_dirty" value="true" checked="@Had("dirty")" /><span><Icon Name="check" />Poo</span></label>
+            </div>
+            <p class="wrong" id="wet-error">@(Of.Error("wet") is null ? null : "Choose wet, poo or both.")</p>
+        </fieldset>
+        @if (Of.Editing && Also.Length > 0)
         {
-            <p class="n">Recorded as “@note”</p>
+            <p class="n">Also recorded: @Also.@if (Also.Contains("colour blood", StringComparison.Ordinal)) {<svg class="i mark" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(FoodState.Overdue)" /></svg>} Saving keeps it, unless its tick is taken off.</p>
         }
-        <p class="wrong" id="colour-error">@Of.Error("colour")</p>
-    </fieldset>
+    }
+    else
+    {
+        <Choice Name="wet" Label="Wet" Options="Sizes" Short="Letters" />
+        <Choice Name="dirty" Label="Dirty" Options="Sizes" Short="Letters" />
+        <Choice Name="bowels" Label="Bowels" Class="if-dirty" Options="@([("1", "Wet"), ("2", "Dry")])" />
+        <fieldset class="if-dirty" aria-describedby="colour-error">
+            <legend>Colour</legend>
+            <div class="seg">
+                @foreach (var (value, name, swatch) in Colours)
+                {
+                    <label class="@(value == NappyColour.Blood ? "alarm" : null)"><input type="radio" name="colour" value="@((int)value)" checked="@(Of.Posted.Choice("colour") == (int)value)" /><span><Icon Name="check" /><i class="swatch" style="background:@swatch"></i>@name@if (value == NappyColour.Blood) {<svg class="i mark" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(FoodState.Overdue)" /></svg>}</span></label>
+                }
+            </div>
+            @if (Of.Posted["colour_note"] is { Length: > 0 } note)
+            {
+                <p class="n">Recorded as “@note”</p>
+            }
+            <p class="wrong" id="colour-error">@Of.Error("colour")</p>
+        </fieldset>
+    }
     <When />
     <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as mucus, or a strong smell" Max="4000" />
     @* One changed at a feed moves what was given with it. *@
@@ -31,4 +52,26 @@
         (NappyColour.Pale, "Pale", "#d9c9a8"), (NappyColour.Brown, "Brown", "#7a4f2b"), (NappyColour.Blood, "Blood", "#b3232a"),
     ];
     [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private bool basic;
+
+    protected override async Task OnInitializedAsync() => basic = Ways.Nappies(await Api.WhoseAsync()) == Ways.Basic;
+
+    /// <summary>A form of the full kind, drawn again as the basic one, says it by its sizes.</summary>
+    private bool Had(string what) => Of.Posted.Has(what) ? Of.Posted.Choice(what) != 0 : Of.Posted.Ticked("had_" + what);
+
+    /// <summary>What a fuller record has that the ticks don't show.</summary>
+    private string Also => AlsoOf(Of.Posted.Has("wet") ? Of.Posted : Of.Posted.Before());
+
+    private static string AlsoOf(Posted was) => Words.List(
+        [
+            Size(was, "wet", "wet"), Size(was, "dirty", "poo"),
+            was.Choice("bowels") is var bowels && bowels > 0 && was.Choice("dirty") > 0 ? $"bowels {((Bowels)bowels).ToString().ToLowerInvariant()}" : "",
+            Colours.FirstOrDefault(c => (int)c.Item1 == was.Choice("colour")).Item2 is { } colour ? $"colour {colour.ToLowerInvariant()}" : "",
+            was["colour_note"] is { Length: > 0 } note ? $"colour “{note}”" : "",
+        ]);
+
+    private static string Size(Posted was, string field, string called) => (NappySize)was.Choice(field) switch
+    {
+        NappySize.Small => $"{called} small", NappySize.Medium => $"{called} medium", NappySize.Large => $"{called} large", _ => "",
+    };
 }

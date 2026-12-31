@@ -16,7 +16,7 @@ namespace Feeding.Module.Mcp;
 public enum Entry { Feed = 1, Nappy, Sleep, Solids, Meal, Dose, Measurement, Reaction, Event }
 
 [JsonConverter(typeof(JsonStringEnumConverter<Size>))]
-public enum Size { No, Small, Medium, Large }
+public enum Size { No, Small, Medium, Large, NotSaid }
 
 [JsonConverter(typeof(JsonStringEnumConverter<Stool>))]
 public enum Stool { Wet = 1, Dry }

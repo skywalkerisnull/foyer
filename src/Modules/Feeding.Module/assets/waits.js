@@ -58,7 +58,11 @@
   const mistake = form => {
     const ticked = names => names.some(name => form.elements[name]?.checked);
     if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula'])) return [form.elements.breast, 'Choose what it was.'];
-    if (value(form, '_handler') === 'log-nappy' && !Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
+    if (value(form, '_handler') === 'log-nappy') {
+      // The basic form has two ticks, the full one a size for each.
+      if (form.elements.basic) { if (!ticked(['had_wet', 'had_dirty'])) return [form.elements.had_wet, 'Say whether it was wet or a poo.']; }
+      else if (!Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
+    }
     if (value(form, '_handler') === 'log-dose' && !value(form, 'medicine_id')) return [form.querySelector('[name=medicine_id]'), 'Choose a medicine.'];
     if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && news(form).length === 0) return [form.elements.new_food, 'Choose what was eaten.'];
     if (value(form, '_handler') === 'log-reaction' && !value(form, 'description').trim()) return [form.elements.description, 'Say what you saw.'];

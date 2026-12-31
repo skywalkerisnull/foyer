@@ -12,7 +12,7 @@
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
         <div class="head"><h1>@LogForm.TitleOf(Kind)</h1><WhosePage /></div>
-        <Lead Says="@(LogForm.LeadOf(Kind))" />
+        <Lead Says="@(LogForm.LeadOf(Kind, basic))" />
         @if (children.Count > 0)
         {
             <p class="wrong" role="alert">That didn't say which child it was for, so nothing was saved. Choose, and enter it again.</p>
@@ -51,6 +51,7 @@ else if (nobodys is not null)
     private Posted? posted;
     /// <summary>The form that was sent, when it doesn't say whose it is and there are several.</summary>
     private string? nobodys;
+    private bool basic;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
 
     protected override async Task OnInitializedAsync()
@@ -61,6 +62,7 @@ else if (nobodys is not null)
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         if (sent is not null && await Api.WhoseAsync() is null) nobodys = sent.Form is { Length: > 0 } form ? form : $"log-{Kind}";
         else posted = sent ?? await Book.FreshAsync(Food, Date, Time, Meal);
+        if (Kind == "nappy") basic = Ways.Nappies(await Api.WhoseAsync()) == Ways.Basic;
     }
 
     private async Task SaveAsync()
@@ -76,7 +78,7 @@ else if (nobodys is not null)
 
         var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
         // It, or something in it, was turned off since. It may have happened, and that may be on again: so the phone keeps it.
-        if (outcome.Said is null && later && (TurnedOff is not null || Kind == "feed" && (posted!.Ticked("vitamin_d") && !On[Switches.VitaminD] || posted.Ticked("formula") && !On[Switches.Formula]) || Kind == "solids" && posted!.Ids("also_for_ids").Any(other => !Uses.Of(other)[Switches.Solids])))
+        if (outcome.Said is null && later && (TurnedOff is not null || !Ways.Logs(Kind, await Api.WhoseAsync()) || Kind == "feed" && (posted!.Ticked("vitamin_d") && !On[Switches.VitaminD] || posted.Ticked("formula") && !On[Switches.Formula]) || Kind == "solids" && posted!.Ids("also_for_ids").Any(other => !Uses.Of(other)[Switches.Solids])))
         {
             Nav.NavigateTo(KeptWith(string.Join(" ", outcome.Errors.Values)));
             return;

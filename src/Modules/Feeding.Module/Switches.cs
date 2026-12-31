@@ -15,7 +15,7 @@ public static class Switches
     public static IReadOnlyList<Feature> All { get; } =
     [
         new(Feeds, "Feeds", "Breast and bottle, when the last one was, and their charts.", ForEach: true),
-        new(Nappies, "Nappies", "Wet and dirty ones, and when the last was.", ForEach: true),
+        new(Nappies, "Nappies", "Wet and dirty ones, and when the last was. Off, past ones are hidden too. To stop logging them and still see past ones, leave this on and choose under How nappies are logged.", ForEach: true),
         new(Sleep, "Sleep", "Asleep and awake, and the charts of it. A sleep under way isn't ended by turning this off: the next feed or nappy logged ends it, or you can when it's on again.", ForEach: true),
         new(Medicines, "Medicines", "Which there are, how often each may be given, and every dose. You won't see when a dose is due or was last given.", ForEach: true),
         new(VitaminD, "Vitamin D", "Ticked with a feed, and whether it's been given today. You won't be reminded of it.", ForEach: true),

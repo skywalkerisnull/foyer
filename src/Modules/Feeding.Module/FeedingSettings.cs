@@ -17,6 +17,11 @@ public static class FeedingSettings
 
     // Today and Home
 
+    /// <summary>Not the switch of the same part, <see cref="Module.Switches.Nappies"/>, which hides past ones too: this only says what a new one asks, and whether there are new ones.</summary>
+    public static readonly Setting<string> NappyLogging = EachChilds(Setting.Choice("feeding.nappy_logging", "Feeding:NappyLogging", "How nappies are logged",
+        "Full asks size, bowels and colour. Basic asks only wet, poo and notes. Not logged any more offers no new ones, and past ones are still seen and can be changed. Turning Nappies off instead hides past ones too.",
+        Ways.Full, [(Ways.Full, "Full"), (Ways.Basic, "Basic"), (Ways.NotLogged, "Not logged any more")])) with { Group = Today, Everyday = true, Feature = Module.Switches.Nappies };
+
     public static readonly Setting<IReadOnlyList<string>> QuickTiles = Own(Setting.Order("feeding.quick_tiles", "Feeding:QuickTiles", "Order of the baby's log buttons", "On Today, behind the plus, and the first six over each page.",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
@@ -156,7 +161,7 @@ public static class FeedingSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
+        NappyLogging, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
@@ -190,9 +195,17 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
     /// <summary>Whether this child has a value of their own for anything.</summary>
     public bool Differ(int baby)
     {
-        return Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
+        return Has(FeedingSettings.NappyLogging) || Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
         bool Has<T>(Setting<T> setting) where T : notnull => !Of(setting, baby).Equals(Get(setting));
     }
+
+    /// <summary>What <see cref="FeedingSettings.NappyLogging"/> is kept as.</summary>
+    public const string Full = "full", Basic = "basic", NotLogged = "none";
+
+    public string Nappies(int? baby) => Of(FeedingSettings.NappyLogging, baby);
+
+    /// <summary>Whether a new one of this kind is offered for this child, besides its switch.</summary>
+    public bool Logs(string kind, int? baby) => kind != "nappy" || Nappies(baby) != NotLogged;
 
     /// <summary>What can be logged, in the order whoever is asking has it.</summary>
     public IReadOnlyList<(string Kind, string Name, string Icon)> ToLog => [.. Mine(FeedingSettings.QuickTiles).Select(k => Web.Marks.ToLog.First(t => t.Kind == k))];

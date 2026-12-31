@@ -98,7 +98,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.Nappies)]
     [Rpc("CreateNappy", "ListBabies")]
     [McpServerTool(Name = "log_nappy", Title = "Log a nappy", Destructive = false, OpenWorld = false)]
-    [Description("Logs a nappy that was wet, dirty or both, and how much. Stool and colour are for a dirty one. One in the last five minutes also ends a sleep that's under way.")]
+    [Description("Logs a nappy that was wet, dirty or both. Give small, medium or large only if they said how much, and otherwise NotSaid: never guess a size. Stool and colour are for a dirty one. A home may log them as Basic (only wet or dirty, NotSaid, with no stool or colour) or not any more, which is refused. One in the last five minutes also ends a sleep that's under way.")]
     public async Task<string> Nappy(Size wet = Size.No, Size dirty = Size.No, Stool? stool = null, Colour? colour = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));

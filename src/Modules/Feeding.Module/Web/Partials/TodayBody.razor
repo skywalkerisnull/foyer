@@ -43,7 +43,7 @@
                     }
                 </NowTile>
                 }
-                @if (on[Switches.Nappies])
+                @if (on[Switches.Nappies] && nappies)
                 {
                 <NowTile Kind="nappy">
                     <small><Icon Name="nappy" /><span>Last nappy</span></small>
@@ -81,7 +81,7 @@
                 {
                     <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
                 }
-                @if (on[Switches.Nappies])
+                @if (on[Switches.Nappies] && (nappies || today.Nappies > 0))
                 {
                     <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
                 }
@@ -188,6 +188,8 @@
     /// <summary>How many there are at the top, but for the room, and of the figures, but for vitamin D: what the rows are laid out by.</summary>
     private int tiles, sums;
     private string version = "";
+    /// <summary>Whether new nappies are logged. Once they aren't, how long since the last would only grow.</summary>
+    private bool nappies;
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
     private TimelineAt here = null!;
     /// <summary>None is recent, so they're of longer ago.</summary>
@@ -208,11 +210,13 @@
         var day = $"{Home.Today:yyyy-MM-dd}";
         var used = await Uses.OfAsync();
         var solids = used[Switches.Solids];
-        (tiles, sums) = (used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies), used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies, Switches.Solids));
+        nappies = Ways.Logs("nappy", await Api.WhoseAsync());
+        tiles = used.Count(Switches.Sleep, Switches.Feeds) + (nappies && used[Switches.Nappies] ? 1 : 0);
         var entries = Api.TimelineAsync(Home.Today.AddDays(-Back), Home.Today, Home.Zone.Id, false, default);
         var (plan, eaten) = (If(() => Api.PlanAsync(Home.Today, Home.Today.AddDays(13), default)), If(() => Api.ServingsAsync(Home.Today, Home.Today, default)));
         var (all, foods) = (If(() => Api.AllergensAsync(Home.Zone.Id, default)), If(() => Api.FoodsAsync(Home.Zone.Id, default)));
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
+        sums = used.Count(Switches.Sleep, Switches.Feeds, Switches.Solids) + (used[Switches.Nappies] && (nappies || answer.Nappies > 0) ? 1 : 0);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
         // As today's app: the wheat is what's new, and not the bread it was in. A food nobody said what's in is new itself.

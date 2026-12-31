@@ -24,8 +24,18 @@ public sealed class Forms(Household home)
 
     public void Fill(Nappy nappy, Posted p, Dictionary<string, string> errors)
     {
-        (nappy.Time, nappy.Wet, nappy.Dirty, nappy.Notes) = (home.Instant(p, "date", "time", errors, nappy.Time), (NappySize)p.Choice("wet"), (NappySize)p.Choice("dirty"), p["notes"].Trim());
-        (nappy.Bowels, nappy.Colour) = nappy.Dirty == NappySize.Unspecified ? default : ((Bowels)p.Choice("bowels"), (NappyColour)p.Choice("colour"));
+        (nappy.Time, nappy.Notes) = (home.Instant(p, "date", "time", errors, nappy.Time), p["notes"].Trim());
+        // The basic form only ticks: what's ticked keeps the size it has. In the full one a box with nothing chosen is one with no size said, and stays.
+        (nappy.Wet, nappy.Dirty) = p.Has("basic") ? (Had("had_wet", nappy.Wet), Had("had_dirty", nappy.Dirty)) : (Sized("wet", nappy.Wet), Sized("dirty", nappy.Dirty));
+        if (nappy.Dirty == NappySize.Unspecified) (nappy.Bowels, nappy.Colour) = (Bowels.Unspecified, NappyColour.Unspecified);
+        else
+        {
+            if (p.Has("bowels")) nappy.Bowels = (Bowels)p.Choice("bowels");
+            if (p.Has("colour")) nappy.Colour = (NappyColour)p.Choice("colour");
+        }
+
+        NappySize Had(string box, NappySize was) => !p.Ticked(box) ? NappySize.Unspecified : was == NappySize.Unspecified ? NappySize.NotSaid : was;
+        NappySize Sized(string box, NappySize was) => p.Has(box) ? (NappySize)p.Choice(box) : was;
     }
 
     public void Fill(Sleep sleep, Posted p, Dictionary<string, string> errors)
@@ -207,7 +217,7 @@ public sealed class Forms(Household home)
 
     public Posted Of(Nappy n) => Read(n.UpdateTime, n.Time, new()
     {
-        ["wet"] = Text((int)n.Wet), ["dirty"] = Text((int)n.Dirty), ["bowels"] = Text((int)n.Bowels), ["colour"] = Text((int)n.Colour), ["colour_note"] = n.ColourNote, ["notes"] = n.Notes,
+        ["wet"] = Text((int)n.Wet), ["dirty"] = Text((int)n.Dirty), ["had_wet"] = Tick(n.Wet != NappySize.Unspecified), ["had_dirty"] = Tick(n.Dirty != NappySize.Unspecified), ["bowels"] = Text((int)n.Bowels), ["colour"] = Text((int)n.Colour), ["colour_note"] = n.ColourNote, ["notes"] = n.Notes,
     });
 
     public Posted Of(Sleep s) => Read(s.UpdateTime, null, new()

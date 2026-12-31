@@ -26,6 +26,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         var on = await Uses.OfAsync();
-        (kinds, name) = ([.. Ways.ToLog.Where(k => on.Kind(k.Kind))], await Api.NameAsync());
+        var whose = await Api.WhoseAsync();
+        (kinds, name) = ([.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Logs(k.Kind, whose))], await Api.NameAsync());
     }
 }

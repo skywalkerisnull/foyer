@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
@@ -9,9 +10,10 @@ using Microsoft.AspNetCore.Authorization;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NeedsFeature(Switches.Nappies)]
-internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines) : NappyService.NappyServiceBase
+internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines, Ways ways) : NappyService.NappyServiceBase
 {
     private const string What = "Nappy";
+    public const string NotLogged = "Nappies aren't logged any more, so this wasn't recorded. An adult can change How nappies are logged in Foyer's settings.";
 
     // As today's app writes them.
     private static readonly Dictionary<NappyColour, string> Colours = new()
@@ -37,7 +39,10 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
         var problems = new Problems();
         var entry = new FeedingEntry { ClientId = problems.ClientId(nappy.ClientId), DateTime = problems.Time(nappy.Time, "time", records.Now) };
         Apply(entry, nappy, problems);
-        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()), context.CancellationToken)) };
+        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, MakeAsync, context.CancellationToken)) };
+
+        // Asked only of one that isn't here yet: the same one sent again is answered with what was made of it.
+        Task<FeedingEntry> MakeAsync() => ways.Logs("nappy", WhoseRecords.Baby) ? feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()) : throw Problems.NotNow(NotLogged);
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

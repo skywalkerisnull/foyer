@@ -29,7 +29,7 @@
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        @if (Rights.Log && on!.Kind(Button))
+        @if (Rights.Log && on!.Kind(Button) && offered)
         {
             <div class="btns"><a class="btn" href="@($"/feeding/log/{Button}{whose}")"><Icon Name="plus" />@Marks.ToLogOne(Button)</a></div>
         }
@@ -46,12 +46,14 @@
     private GetTodayResponse? today;
     private Used? on;
     private string whose = "", name = "";
+    private bool offered;
     private readonly List<(int Id, string Name, Feed? Fed)> others = [];
 
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
         var (all, mine) = (await Api.BabiesAsync(), await Api.WhoseAsync());
+        offered = Ways.Logs(Button, mine);
         foreach (var other in all.Where(b => b.Id != mine && !b.PutAway && Uses.Of(b)[Switches.Feeds]))
         {
             using var theirs = Api.Only(other);

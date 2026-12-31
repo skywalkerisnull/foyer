@@ -44,7 +44,7 @@
         }
 
         var on = Uses.Of(baby);
-        six = [.. Ways.ToLog.Where(k => on.Kind(k.Kind))];
+        six = [.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Logs(k.Kind, baby))];
         left = left > began.Elapsed ? left - began.Elapsed : TimeSpan.Zero;
         asked = true;
     }
