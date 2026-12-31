@@ -28,6 +28,7 @@ public static class TurnTaking
         var type = db.Model.FindEntityType(typeof(T)) ?? throw new InvalidOperationException($"{typeof(T).Name} isn't in {db.GetType().Name}.");
         var table = db.GetService<ISqlGenerationHelper>().DelimitIdentifier(type.GetTableName() ?? throw new NotSupportedException($"{typeof(T).Name} isn't a table."), type.GetSchema());
 #pragma warning disable EF1002 // The table's name, from the model.
+        table = table.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal); // Not a parameter.
         return db.Database.ExecuteSqlRawAsync($"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE", ct);
 #pragma warning restore EF1002
     }
