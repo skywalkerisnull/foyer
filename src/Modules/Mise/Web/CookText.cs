@@ -113,7 +113,7 @@ public static class CookText
     }
 
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>
-    public static double ScaleOf(CookPlan plan, int ingredient) => DishOf(plan, ingredient)?.Scale ?? plan.Scale;
+    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
 
     /// <summary>The progress bar read out: "Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella"; "All 9 steps
     /// done".</summary>

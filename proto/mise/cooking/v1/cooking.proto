@@ -351,6 +351,8 @@ message CookPlan {
   // Set when the waits can't be done by serve_time: the soonest it could be served, at the same time of day. It's a
   // warning, never a refusal.
   google.protobuf.Timestamp ready_time = 17;
+  // Which ingredients (0-based) are what was weighed: their amount is the weight entered, not the recipe's scaled.
+  repeated int32 weighed_ingredients = 18;
 }
 
 // One hands-on part of a plan that goes over days: the steps up to and including a long wait, or those after the last.

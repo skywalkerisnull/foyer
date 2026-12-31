@@ -187,6 +187,7 @@
     var scale = input.recipe.servings > 0 && servings > 0 ? servings / input.recipe.servings : 1;
     var grams = needsWeight(input.recipe) ? input.grams || 0 : 0;
     var p;
+    input = weigh(input, scale, grams);
     if (splits(input.recipe)) return overDaysPlan(input, servings, scale, grams);
     if (input.serve) p = build(input, servings, scale, grams, input.serve);
     else {
@@ -195,6 +196,21 @@
       p = build(input, servings, scale, grams, start + Date.parse(trial.serveTime) - Date.parse(trial.startTime));
     }
     return heat(p, p.roast && input.recipe.roastProfileId !== '' && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title);
+  }
+
+  // ---- What was weighed (WeighedMeat) ----
+  var NO_HELP = { roast: 1, and: 1, the: 1, for: 1, with: 1, plus: 1 };
+  function telling(name) { return words(name).filter(function (w) { return w.length >= 3 && !Object.prototype.hasOwnProperty.call(NO_HELP, w); }); }
+  function weigh(input, scale, grams) {
+    if (grams <= 0 || scale <= 0) return input;
+    var lines = input.recipe.ingredients, title = telling(input.recipe.title);
+    var meats = used(lines, input.picks).filter(function (l) { return hasQuantity(l) && l.quantity * (l.unit === 'kg' ? 1000 : l.unit === 'g' ? 1 : 0) >= 400; });
+    var meat = meats.find(function (l) { return telling(l.name).some(function (w) { return title.indexOf(w) >= 0; }); }) || (meats.length === 1 ? meats[0] : null);
+    if (!meat) return input;
+    var line = Object.assign({}, meat, grams >= 1000 ? { quantity: grams / 1000 / scale, unit: 'kg' } : { quantity: grams / scale, unit: 'g' });
+    delete line.secondQuantity;
+    line.secondUnit = '';
+    return Object.assign({}, input, { weighed: line, recipe: Object.assign({}, input.recipe, { ingredients: lines.map(function (l) { return l === meat ? line : l; }) }) });
   }
 
   // ---- Pick from these (IngredientPicking) ----
@@ -287,8 +303,8 @@
     var serve = main.serve || Math.max.apply(null, inputs.map(function (i) { return Date.parse(plan(with_(i, null, start)).serveTime); }));
     var overDays = inputs.some(function (i) { return splits(i.recipe); });
     var plans = inputs.map(function (i) { return plan(with_(i, serve, !splits(i.recipe) ? null : main.serve ? i.start : start)); });
-    var firsts = [], ingredients = [], steps = [], next = plans.map(function () { return 0; });
-    plans.forEach(function (p) { firsts.push(ingredients.length); ingredients = ingredients.concat(p.ingredients); });
+    var firsts = [], weighed = [], ingredients = [], steps = [], next = plans.map(function () { return 0; });
+    plans.forEach(function (p) { firsts.push(ingredients.length); weighed = weighed.concat(p.weighedIngredients.map(function (i) { return i + ingredients.length; })); ingredients = ingredients.concat(p.ingredients); });
     // Over days, what's done moves the times but never the numbers: the order is that of the waits as the recipes like them.
     order(overDays ? inputs.map(function (i) { return nominal(i, serve); }) : plans).forEach(function (d) {
       var step = plans[d].steps[next[d]++], first = firsts[d];
@@ -300,7 +316,7 @@
     var roasts = [];
     plans.forEach(function (p, i) { if (p.roast && inputs[i].recipe.roastProfileId !== '' && inputs[i].profile) roasts.push({ roast: p.roast, profile: inputs[i].profile, dish: inputs[i].recipe.title, announced: i === 0 }); });
     return heat(Object.assign({}, plans[0], {
-      steps: steps, parts: joined.parts, readyTime: joined.readyTime, ingredients: ingredients, startTime: iso(begins), totalMinutes: round((serve - begins) / MINUTE),
+      steps: steps, parts: joined.parts, readyTime: joined.readyTime, ingredients: ingredients, weighedIngredients: weighed, startTime: iso(begins), totalMinutes: round((serve - begins) / MINUTE),
       dishes: plans.map(function (p, i) { return { recipeId: p.recipeId, title: inputs[i].recipe.title, servings: p.servings, scale: p.scale, ingredientCount: p.ingredients.length }; }),
     }), roasts, main.recipe.title);
   }
@@ -318,6 +334,7 @@
     }
   }
   function scaleOf(p, index) {
+    if ((p.weighedIngredients || []).indexOf(index) >= 0) return 1;
     var dish = (p.dishes || []).find(function (d) { index -= d.ingredientCount; return index < 0; });
     return dish ? dish.scale : p.scale;
   }
@@ -589,7 +606,7 @@
     var uses = stepIngredients(lines, recipe.method.map(function (s) { return named(s.written || s.text, said); }));
     return {
       recipeId: recipe.id, servings: servings, scale: scale,
-      ingredients: lines.map(function (line) { return scaled(line, scale); }),
+      ingredients: lines.map(function (line) { return scaled(line, scale); }), weighedIngredients: input.weighed && lines.indexOf(input.weighed) >= 0 ? [lines.indexOf(input.weighed)] : [],
       steps: steps.map(function (s, n) { return Object.assign(s.step, { startTime: iso(starts[n]), ingredientIndexes: uses[n] }); }),
       roast: meat, startTime: iso(begins), serveTime: iso(serve), totalMinutes: round((serve - begins) / MINUTE),
       weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED', parts: [], readyTime: null,

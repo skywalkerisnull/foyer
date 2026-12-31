@@ -134,6 +134,14 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
             Assert.True(await page.EvaluateAsync<bool>("() => { const n = document.querySelector('.cook-nav'), r = [...n.querySelectorAll('.btn')].map(b => b.getBoundingClientRect()); return n.scrollWidth <= n.clientWidth && r.every((b, i) => i === 0 || b.left >= r[i - 1].right); }"));
         }
 
+        // All steps and Lumen are in the middle of it, on the first step as well, which has nothing to go back to.
+        const string OffCentre = "() => { const m = [...document.querySelectorAll('#all-steps, #nav-help')].map(b => b.getBoundingClientRect()); return Math.abs((m[0].left + m[1].right) / 2 - innerWidth / 2); }";
+        Assert.InRange(await page.EvaluateAsync<double>(OffCentre), 0, 3);
+        await page.GotoAsync(step.Replace("step=2", "step=1", StringComparison.Ordinal));
+        Assert.InRange(await page.EvaluateAsync<double>(OffCentre), 0, 3);
+        await ShootAsync(page, $"1-bar-first-{shade}");
+        await page.GotoAsync(step);
+        await WatchingAsync(page);
         await Expect(page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Previous" })).ToBeVisibleAsync();
         await page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" }).ClickAsync();
         await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();

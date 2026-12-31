@@ -887,9 +887,9 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 :where(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
 .cook-nav > :first-child { justify-self: start; } .cook-nav > :last-child { justify-self: end; }
 .cook-nav--single { grid-template-columns: minmax(0, 1fr); }
-/* With Lumen in it: back, all steps, Lumen, and Next at the far side. */
-.cook-nav--help { display: flex; align-items: center; }
-.cook-nav--help > .btn { flex: none; min-width: 48px; } .cook-nav--help > :last-child { margin-left: auto; flex: 0 1 auto; }
+/* With Lumen in it: back, then all steps and Lumen in the middle, and Next at the far side. */
+.cook-nav--help { grid-template-columns: minmax(min-content, 1fr) auto auto minmax(min-content, 1fr); align-items: center; }
+.cook-nav--help > .btn { min-width: 48px; }
 @media (max-width: 22rem) { .cook-nav--help { gap: 4px; } .cook-nav--help .btn { padding: 0 6px; } .cook-nav--help > .btn { min-width: 44px; } }
 .cook-nav--single > :last-child { justify-self: stretch; }
 .cook-form { display: block; margin: 0; }
