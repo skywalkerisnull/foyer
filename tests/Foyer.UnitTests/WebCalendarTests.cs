@@ -101,4 +101,23 @@ public sealed class WebCalendarTests
     [InlineData("https://me:secret@example.com/a.ics", null)]
     [InlineData("", null)]
     public void Only_a_web_address_is_one(string typed, string? address) => Assert.Equal(address, WebCalendars.AddressOf(typed)?.AbsoluteUri);
+
+    /// <summary>Files made to keep a processor busy: the time taken must grow with the size, and not with its square.</summary>
+    [Theory]
+    [InlineData("BEGIN:VEVENT\n", 300_000)]
+    [InlineData("BEGIN:VTIMEZONE\n", 260_000)]
+    [InlineData("BEGIN:VEVENT\nEND:VEVEN\n", 180_000)]
+    [InlineData("DTSTART;TZID=A;TZID=B", 200_000)]
+    public void One_made_to_take_for_ever_doesnt(string again, int times)
+    {
+        var watch = Stopwatch.StartNew();
+        Read(string.Concat(Enumerable.Repeat(again, times)) + "\n");
+        Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void One_left_open_takes_nothing_after_it_away()
+    {
+        Assert.Equal(["12-22 09:00/12-22 09:00 X"], Said(Event("DTSTART:20261222T090000Z\nSUMMARY:X") + "BEGIN:VEVENT\nUID:2\n"));
+    }
 }

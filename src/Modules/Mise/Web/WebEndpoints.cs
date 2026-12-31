@@ -556,7 +556,7 @@ internal static class WebEndpoints
         app.MapPost("/freezer/{id}/delete", async (string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             return await FreezerActionAsync(http, api, () => api.DeleteFreezerBatchAsync(id, ct), ct);
-        }).RequireAuthorization(MisePolicies.Freezer);
+        }).RequireAuthorization(MisePolicies.Freezer).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         app.MapTakeawayEndpoints();
         app.MapSavedMealEndpoints();
@@ -579,10 +579,10 @@ internal static class WebEndpoints
                 if (item is null) return;
                 item.InSeason = !item.InSeason;
                 await api.UpdatePantryItemAsync(item, ct);
-            }, ct));
+            }, ct)).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         app.MapPost("/pantry/{id}/delete", async (string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
-            await PantryActionAsync(http, api, () => api.DeletePantryItemAsync(id, ct), ct));
+            await PantryActionAsync(http, api, () => api.DeletePantryItemAsync(id, ct), ct)).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         // "Find on Coles": off to their search, remembering what it's for; then what they picked comes back to the form, shared
         // from a phone or sent by the bookmark. Both are GETs another site could open, so neither saves anything.
@@ -659,7 +659,7 @@ internal static class WebEndpoints
         {
             await api.DeleteRoastProfileAsync(id, ct);
             return Results.Redirect("/mise/roasts");
-        }).RequireAuthorization(MisePolicies.Kitchen);
+        }).RequireAuthorization(MisePolicies.Kitchen).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         // The day weeks start on, once what it would do has been looked at (WeekStart.razor).
         app.MapPost("/week", async ([FromForm] string? starts, [FromForm] int? number, [FromForm] string[]? begun, MiseApiClient api, CancellationToken ct) =>
@@ -859,7 +859,7 @@ internal static class WebEndpoints
         {
             await api.DeleteTakeawayPlaceAsync(id, ct);
             return await TakeawayListAsync(http, api, null, ct);
-        }).RequireAuthorization(MisePolicies.Kitchen);
+        }).RequireAuthorization(MisePolicies.Kitchen).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
     }
 
     /// <summary>
@@ -938,11 +938,11 @@ internal static class WebEndpoints
         {
             var error = await TryAsync(() => api.DeletePersonAsync(id, ct));
             return error is null ? await PeopleListAsync(http, api, null, ct) : await PersonPanelAsync(http, api, id, error, ct);
-        }).RequireAuthorization(MisePolicies.Adult);
+        }).RequireAuthorization(MisePolicies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         app.MapPost("/people/{id}/unlink", async (string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
             await PersonPanelAsync(http, api, id, await TryAsync(() => api.UnlinkPersonAsync(id, ct)), ct))
-            .RequireAuthorization(MisePolicies.Adult);
+            .RequireAuthorization(MisePolicies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         app.MapPost("/people/{id}/link", async (string id, [FromForm] LinkForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {

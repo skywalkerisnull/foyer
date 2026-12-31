@@ -157,32 +157,9 @@ public partial class _20261228180022_Advice : Migration
             WHERE p.id = k.id AND p.name_key = k.name_key;
             """);
 
-        // Whose months they have: the subtropics' (2), if they're still those it came with, which are here to know it by and are advice to nobody. The rest are the family's.
+        // Whose months they're waiting for: the subtropics' (2), where nobody has said any. The rest are the family's.
         migrationBuilder.Sql("""
-            UPDATE potager.plants p SET months_for = 2 FROM (VALUES
-                ('basil', 8, 2),
-                ('beans', 8, 3),
-                ('beetroot', 1, 12),
-                ('broccoli', 2, 3),
-                ('capsicums', 8, 1),
-                ('carrots', 2, 11),
-                ('coriander', 4, 5),
-                ('cucumbers', 8, 2),
-                ('garlic', 3, 6),
-                ('lettuce', 1, 12),
-                ('mint', 7, 11),
-                ('parsley', 3, 5),
-                ('potatoes', 5, 9),
-                ('pumpkins', 8, 2),
-                ('radishes', 1, 12),
-                ('silverbeet', 1, 12),
-                ('snow peas', 4, 7),
-                ('strawberries', 4, 8),
-                ('sweet corn', 8, 2),
-                ('sweet potatoes', 11, 12),
-                ('tomatoes', 1, 12),
-                ('zucchini', 8, 2)) AS k (key, first, last)
-            WHERE p.key = k.key AND p.sow_from = k.first AND p.sow_to = k.last;
+            UPDATE potager.plants SET months_for = 2 WHERE key IS NOT NULL AND sow_from IS NULL AND sow_to IS NULL;
             """);
 
         // The months two sources agree on where it's warm temperate (3). A plant's own stay as they are until someone asks for these.

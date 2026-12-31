@@ -24,6 +24,13 @@ public sealed partial class FiguresTests(Services services)
     private static async Task<Dictionary<string, JsonNode>> PlantsAsync(HttpClient api) => (await api.ReadAsync("/potager/v1/plants")).All("plants").ToDictionary(p => (string)p!["name"]!, p => p!);
     private static int Of(JsonNode plant, string field) => (int?)plant[field] ?? 0;
 
+    // Figures made up to stand for the ones a garden from before still has.
+    private const string Before = """
+        UPDATE potager.plants SET days_from = b.d1, days_to = b.d2, spacing_from_cm = b.s1, spacing_to_cm = b.s2, sow_from = b.m1, sow_to = b.m2, months_for = 2, old_days = true, old_spacing = true, source = 'Gardenate, sub-tropical Australia' FROM (VALUES
+            ('beans', 60, 90, 10, 20, 8, 3), ('broccoli', 55, 125, 35, 50, 2, 3), ('capsicums', 65, 95, 25, 55, 8, 1), ('carrots', 95, 125, 10, 25, 2, 11), ('garlic', 60, NULL, 10, 15, 3, 6), ('mint', 60, 90, 30, NULL, 7, 11), ('tomatoes', 95, 125, 40, 60, 1, 12)) AS b (k, d1, d2, s1, s2, m1, m2) WHERE key = b.k;
+
+        """;
+
     /// <summary>A garden from before, as <paramref name="sql"/> left it.</summary>
     private async Task<Arrangement> FromBeforeAsync(string sql)
     {
@@ -31,7 +38,8 @@ public sealed partial class FiguresTests(Services services)
         await using (var home = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", HomeDbContext.Schema)).Options)) await home.GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
         await using (var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options))
         {
-            await db.GetService<IMigrator>().MigrateAsync(db.Database.GetMigrations().Single(m => m.EndsWith("_Advice", StringComparison.Ordinal)), Ct);
+            await db.GetService<IMigrator>().MigrateAsync(cancellationToken: Ct);
+            await db.Database.ExecuteSqlRawAsync(Before, Ct);
             await db.Database.ExecuteSqlRawAsync(sql, Ct);
         }
 
@@ -65,7 +73,7 @@ public sealed partial class FiguresTests(Services services)
     public async Task One_in_use_is_offered_them_and_nothing_changes_until_theyre_used()
     {
         // Someone has corrected the capsicums' days, and the beans have a season behind them.
-        await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'; UPDATE potager.plants SET days_from = 100, days_to = NULL WHERE key = 'capsicums'");
+        await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'; UPDATE potager.plants SET days_from = 100, days_to = NULL, old_days = false WHERE key = 'capsicums'");
         using var api = await foyer.ApiAsync("parent");
         var plants = await PlantsAsync(api);
         Assert.Equal((60, 90, 10, 20, 8, 3), (Of(plants["Beans"], "daysFrom"), Of(plants["Beans"], "daysTo"), Of(plants["Beans"], "spacingFromCm"), Of(plants["Beans"], "spacingToCm"), Of(plants["Beans"], "sowFrom"), Of(plants["Beans"], "sowTo")));

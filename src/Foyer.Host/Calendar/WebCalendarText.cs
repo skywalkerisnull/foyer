@@ -36,12 +36,12 @@ internal static partial class WebCalendarText
         // A long line goes on in the next, which starts with a space.
         text = Folded().Replace(text, "");
         var own = Zone(Header(text, "X-WR-TIMEZONE")) ?? home;
-        var zones = Zones(text, own);
-        text = TimeZoneIds().Replace(text, m => zones.GetValueOrDefault(m.Value.Trim('"')) ?? own.Id);
+        if (Zones(text, own, watch) is not { } zones) return null;
+        text = TimeZoneIds().Replace(text, m => m.Groups[1].Value + (zones.GetValueOrDefault(m.Groups[2].Value.Trim('"')) ?? own.Id));
         var (events, unread) = (new List<CalendarEventEntity>(), 0);
         // The same event's pieces, wherever they are in the file. One without an id is on its own.
         var alone = 0;
-        foreach (var one in Events().Matches(text).Select(m => m.Value).GroupBy(e => Header(e, "UID") ?? $"\n{alone++}"))
+        foreach (var one in Blocks(text, "VEVENT").GroupBy(e => Header(e, "UID") ?? $"\n{alone++}"))
         {
             if (watch.Elapsed > Longest) return null;
             try
@@ -112,14 +112,43 @@ internal static partial class WebCalendarText
         return new DateTimeOffset(said, own.GetUtcOffset(said)).ToUniversalTime();
     }
 
-    /// <summary>What to call each time zone in it that has a name of its own, by the rules the file gives for it.</summary>
-    private static Dictionary<string, string> Zones(string text, TimeZoneInfo own)
+    /// <summary>
+    /// Each piece of that kind that has an end, from its first line to its last. Line by line, once through: a pattern would look for the end again
+    /// from every beginning, and a file of nothing but beginnings would keep a processor busy for an hour.
+    /// </summary>
+    private static List<string> Blocks(string text, string kind)
+    {
+        var (begin, end) = ("BEGIN:" + kind, "END:" + kind);
+        var found = new List<string>();
+        int at = 0, from = -1;
+        while (at < text.Length)
+        {
+            var next = text.IndexOf('\n', at) + 1;
+            if (next == 0) next = text.Length;
+            var line = text.AsSpan(at, next - at);
+            // One begun inside another belongs to it.
+            if (from < 0 && line.TrimEnd("\r\n").Equals(begin, StringComparison.OrdinalIgnoreCase)) from = at;
+            else if (from >= 0 && line.StartsWith(end, StringComparison.OrdinalIgnoreCase))
+            {
+                found.Add(text[from..next]);
+                from = -1;
+            }
+
+            at = next;
+        }
+
+        return found;
+    }
+
+    /// <summary>What to call each time zone in it that has a name of its own, by the rules the file gives for it. Null when that takes too long.</summary>
+    private static Dictionary<string, string>? Zones(string text, TimeZoneInfo own, Stopwatch watch)
     {
         var rules = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var said in ZoneRules().Matches(text).Select(m => m.Value)) if (Header(said, "TZID") is { } id) rules.TryAdd(id.Trim('"'), said);
+        foreach (var said in Blocks(text, "VTIMEZONE")) if (Header(said, "TZID") is { } id) rules.TryAdd(id.Trim('"'), said);
         var names = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var id in TimeZoneIds().Matches(text).Select(m => m.Value.Trim('"')).Distinct(StringComparer.Ordinal))
+        foreach (var id in TimeZoneIds().Matches(text).Select(m => m.Groups[2].Value.Trim('"')).Distinct(StringComparer.Ordinal))
         {
+            if (watch.Elapsed > Longest) return null;
             names[id] = (Zone(id) ?? (rules.TryGetValue(id, out var said) ? Zone(Header(said, "X-LIC-LOCATION")) ?? Like(said, own) : null) ?? own).Id;
         }
 
@@ -144,11 +173,11 @@ internal static partial class WebCalendarText
     /// <summary>The home's own if it keeps the same time in January and July, or else one that does.</summary>
     private static TimeZoneInfo? Like(string rules, TimeZoneInfo own)
     {
-        TimeSpan? Offset(string part) => Regex.Match(rules, $@"BEGIN:{part}\r?\n(?:(?!END:)[^\n]*\n)*?TZOFFSETTO:([+-])(\d\d)(\d\d)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)) is { Success: true } m
+        TimeSpan? Offset(string part) => Regex.Match(rules, $@"BEGIN:{part}\r?\n(?:(?!END:)[^\n]*\n)*?TZOFFSETTO:([+-])(\d\d)(\d\d)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(0.2)) is { Success: true } m
             ? (m.Groups[1].Value == "-" ? -1 : 1) * new TimeSpan(int.Parse(m.Groups[2].ValueSpan, CultureInfo.InvariantCulture), int.Parse(m.Groups[3].ValueSpan, CultureInfo.InvariantCulture), 0) : null;
         if (Offset("STANDARD") is not { } standard) return null;
         var summer = Offset("DAYLIGHT") ?? standard;
-        var south = Regex.Match(rules, @"BEGIN:DAYLIGHT\r?\n(?:(?!END:)[^\n]*\n)*?DTSTART[^:\n]*:\d{4}(\d\d)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)) is { Success: true } d && int.Parse(d.Groups[1].ValueSpan, CultureInfo.InvariantCulture) >= 7;
+        var south = Regex.Match(rules, @"BEGIN:DAYLIGHT\r?\n(?:(?!END:)[^\n]*\n)*?DTSTART[^:\n]*:\d{4}(\d\d)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(0.2)) is { Success: true } d && int.Parse(d.Groups[1].ValueSpan, CultureInfo.InvariantCulture) >= 7;
         var (january, july) = south ? (summer, standard) : (standard, summer);
         var year = DateTime.UtcNow.Year;
         bool Same(TimeZoneInfo z) => z.GetUtcOffset(new DateTime(year, 1, 15)) == january && z.GetUtcOffset(new DateTime(year, 7, 15)) == july;
@@ -173,12 +202,7 @@ internal static partial class WebCalendarText
     [GeneratedRegex(@"\r?\n[ \t]", RegexOptions.CultureInvariant)]
     private static partial Regex Folded();
 
-    [GeneratedRegex(@"^BEGIN:VEVENT\r?\n(?:(?!END:VEVENT)[^\n]*\n)*END:VEVENT[^\n]*\n", RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase)]
-    private static partial Regex Events();
-
-    [GeneratedRegex(@"^BEGIN:VTIMEZONE\r?\n(?:(?!END:VTIMEZONE)[^\n]*\n)*", RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase)]
-    private static partial Regex ZoneRules();
-
-    [GeneratedRegex("""(?<=^(?:DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE)(?:;[^:;\n]*)*;TZID=)(?:"[^"\n]*"|[^;:"\n]+)""", RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase)]
+    // From the start of its line, so each line is gone through once.
+    [GeneratedRegex("""^((?:DTSTART|DTEND|RECURRENCE-ID|EXDATE|RDATE)(?:;[^:;\n]*)*?;TZID=)("[^"\n]*"|[^;:"\n]+)""", RegexOptions.CultureInvariant | RegexOptions.Multiline | RegexOptions.IgnoreCase)]
     private static partial Regex TimeZoneIds();
 }

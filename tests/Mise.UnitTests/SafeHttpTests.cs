@@ -21,6 +21,7 @@ public class SafeHttpTests
     [InlineData("::")]
     // A private one inside a public-looking one.
     [InlineData("64:ff9b::7f00:1")]
+    [InlineData("64:ff9b:1::101:101")]
     [InlineData("64:ff9b::c0a8:114")]
     [InlineData("::127.0.0.1")]
     [InlineData("2002:7f00:1::")]

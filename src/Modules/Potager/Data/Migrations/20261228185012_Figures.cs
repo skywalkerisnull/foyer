@@ -97,32 +97,9 @@ public partial class _20261228185012_Figures : Migration
                 ('zucchini', 2, 10, 12, 'Health and Wellbeing Queensland, planting chart', 'Its months are from a chart of October to December, so others may do too.');
             """);
 
-        // The figures they came with, here to know them by and advice to nobody: whoever still has them is offered the new ones.
+        // Where nobody has said any, the ones found are for them.
         migrationBuilder.Sql("""
-            UPDATE potager.plants p SET old_days = (p.days_from, p.days_to) IS NOT DISTINCT FROM (k.d1, k.d2), old_spacing = (p.spacing_from_cm, p.spacing_to_cm) IS NOT DISTINCT FROM (k.s1, k.s2) FROM (VALUES
-                ('basil', 60, 90::int, 20, 25::int),
-                ('beans', 60, 90::int, 10, 20::int),
-                ('beetroot', 60, NULL::int, 20, 30::int),
-                ('broccoli', 60, 120::int, 35, 50::int),
-                ('capsicums', 60, 90::int, 20, 50::int),
-                ('carrots', 90, 120::int, 5, 30::int),
-                ('coriander', 60, NULL::int, 45, NULL::int),
-                ('cucumbers', 60, NULL::int, 40, 60::int),
-                ('garlic', 120, 180::int, 10, 12::int),
-                ('lettuce', 56, NULL::int, 20, 30::int),
-                ('mint', 60, 90::int, 30, NULL::int),
-                ('parsley', 60, 150::int, 20, 30::int),
-                ('potatoes', 120, 150::int, 30, 40::int),
-                ('pumpkins', 120, 150::int, 90, 120::int),
-                ('radishes', 42, NULL::int, 10, NULL::int),
-                ('silverbeet', 60, 90::int, 15, 30::int),
-                ('snow peas', 90, NULL::int, 8, 10::int),
-                ('strawberries', 90, NULL::int, 30, 100::int),
-                ('sweet corn', 90, NULL::int, 20, 30::int),
-                ('sweet potatoes', 180, NULL::int, 40, 60::int),
-                ('tomatoes', 90, 120::int, 40, 60::int),
-                ('zucchini', 60, NULL::int, 50, 90::int)) AS k (key, d1, d2, s1, s2)
-            WHERE p.key = k.key;
+            UPDATE potager.plants SET old_days = days_from IS NULL AND days_to IS NULL, old_spacing = spacing_from_cm IS NULL AND spacing_to_cm IS NULL WHERE key IS NOT NULL;
             """);
 
         // A garden nobody has begun starts with the new ones, and with no months where there's no source for them.
@@ -130,10 +107,10 @@ public partial class _20261228185012_Figures : Migration
             CREATE TEMP TABLE begun ON COMMIT DROP AS SELECT 1 WHERE EXISTS (SELECT 1 FROM potager.beds) OR EXISTS (SELECT 1 FROM potager.plantings) OR EXISTS (SELECT 1 FROM potager.harvests) OR EXISTS (SELECT 1 FROM potager.seed_packets) OR EXISTS (SELECT 1 FROM potager.plants WHERE chosen);
             UPDATE potager.plants p SET days_from = f.days_from, days_to = f.days_to, old_days = false FROM potager.plant_figures f WHERE f.plant_key = p.key AND p.old_days AND NOT EXISTS (SELECT 1 FROM begun);
             UPDATE potager.plants p SET spacing_from_cm = f.spacing_from_cm, spacing_to_cm = f.spacing_to_cm, old_spacing = false FROM potager.plant_figures f WHERE f.plant_key = p.key AND p.old_spacing AND NOT EXISTS (SELECT 1 FROM begun);
-            UPDATE potager.plants p SET sow_from = NULL, sow_to = NULL, note = btrim(regexp_replace(p.note, '(Seedlings can go in until|It can be sown again in) [A-Z][a-z]+\.', '', 'g')) WHERE p.months_for = 2 AND NOT EXISTS (SELECT 1 FROM begun);
+            UPDATE potager.plants p SET sow_from = NULL, sow_to = NULL WHERE p.months_for = 2 AND NOT EXISTS (SELECT 1 FROM begun);
             UPDATE potager.plants p SET sow_from = m.sow_from, sow_to = m.sow_to, note = btrim(p.note || ' ' || m.note) FROM potager.plant_months m WHERE m.plant_key = p.key AND m.climate = 2 AND p.months_for = 2 AND NOT EXISTS (SELECT 1 FROM begun);
             UPDATE potager.plants p SET source = coalesce('Months: ' || (SELECT m.source FROM potager.plant_months m WHERE m.plant_key = p.key AND m.climate = p.months_for) || '. Other figures: ', '') || f.source
-                FROM potager.plant_figures f WHERE f.plant_key = p.key AND p.source LIKE '%Gardenate, sub-tropical Australia' AND NOT EXISTS (SELECT 1 FROM begun);
+                FROM potager.plant_figures f WHERE f.plant_key = p.key AND p.source = '' AND NOT EXISTS (SELECT 1 FROM begun);
             """);
     }
 
