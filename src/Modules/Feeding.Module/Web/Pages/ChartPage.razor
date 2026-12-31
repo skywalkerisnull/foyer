@@ -102,7 +102,7 @@
                 <p class="@(chart.Headline.Length > 0 ? "n about" : "lead")">@chart.About</p>
             </section>
         </div>
-        <div class="btns"><LumenLink Label="@($"{at.Title} chart{Asked}")" Range="Over" Text="@($"What does the {at.Title.ToLowerInvariant()} chart show{Asked}?")" />@if (chart.Rows.Count > 0)
+        <div class="btns"><LumenLink Label="@($"{at.Title} chart{Asked}")" Range="Over" Day="Exact ? at.First : null" Until="Exact ? at.Last : null" Text="@($"What does the {at.Title.ToLowerInvariant()} chart show{Asked}?")" />@if (chart.Rows.Count > 0)
         {
             <a class="btn" href="@at.Url(Home.Today).Replace("?", "/figures?", StringComparison.Ordinal)" hx-boost="false" download>Download figures</a>
         }</div>
@@ -137,6 +137,8 @@
     [SupplyParameterFromQuery] private string? To { get; set; }
     [SupplyParameterFromQuery] private string[]? Off { get; set; }
     private LumenRange Over => at!.ByAge ? LumenRange.All : at.Days switch { <= 7 => LumenRange.Week, <= 30 => LumenRange.Month, <= 90 => LumenRange.ThreeMonths, _ => LumenRange.All };
+    /// <summary>What isn't one of Lumen's own ranges up to now is asked about by its days.</summary>
+    private bool Exact => !at!.ByAge && (at.Last < Home.Today || at.Days is not (7 or 30 or 90) && at.Range != ChartAt.Ever);
     /// <summary>The nursery's readings are no one's record, so nothing is told of them: it's asked again every few minutes.</summary>
     private int Left => at!.Name == "nursery" && at.Last == Home.Today ? Math.Min(Home.Left, at.Days <= 14 ? 120 : 900) : Home.Left;
     private string Asked => at!.Last < Home.Today && !at.ByAge ? $", {Date(at.First)} to {Date(at.Last)}" : "";

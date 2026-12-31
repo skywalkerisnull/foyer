@@ -122,6 +122,10 @@
             {
                 <LumenLink Label="Timeline" Range="@(at.Days switch { 7 => LumenRange.Week, 30 => LumenRange.Month, _ => LumenRange.ThreeMonths })" Text="@($"Summarise the last {at.Days} days.")">Summarise<span class="unseen"> the last @at.Days days</span></LumenLink>
             }
+            else
+            {
+                <LumenLink Label="Timeline" Day="first" Until="last" Text="Summarise these days.">Summarise<span class="unseen"> these days</span></LumenLink>
+            }
         </nav>
     </div>
 }

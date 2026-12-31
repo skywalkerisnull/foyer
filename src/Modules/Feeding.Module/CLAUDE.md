@@ -1,6 +1,6 @@
 # Feeding
 
-The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids, charts, the nursery's camera and temperature, and Lumen, an assistant that answers from the records (kept off until it moves to Foyer's: `docs/adr/0013`, `LumenSettings`).
+The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids, charts, the nursery's camera and temperature, and what Foyer's Lumen may answer from them (`FeedingLumen.cs`, `docs/adr/0022`). The Lumen it had of its own only shows what was asked before (`LumenSettings`).
 
 - `Feeding.Core` is data, models, migrations and services. `Feeding.Module` is pages, API and tools. Pages use only the API client (`FeedingClient`), never a service or a context: a test reads for it.
 - **It was an application of its own**, so its tables keep their plain names in the schema `feeding`, by a connection that looks there first. `dotnet ef migrations add <Name> --project src/Modules/Feeding.Core`; the module applies them as it starts.
@@ -36,5 +36,5 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - **Settings** (`FeedingSettings.cs`, Foyer's ADR-0019) are read through `Ways` each time: `Get` for the home's, `Mine` for whoever is asking, `Of(setting, baby)` for a child's. `FeedingSettingsTests` pins what each is while nobody has chosen, which is what it always was. Never one of a medicine's amount, gap or limit, a warning, or what a saved record means. A figure a script goes by is on the page (`data-moves`, `data-ends`, `data-going`), or in `feedingWait` when it's how long to wait.
 - A box that wasn't on the page isn't a "no": ask `Posted.Asked(field, marker)` before reading one as off.
 - The camera has a permission of its own, `feeding.camera`. Without it every address of it answers 404, and no page may mention it: ask `Rights.Camera`.
-- Settings from the deployment (`deploy/feeding.env`), each part of it whole without its own: `Camera__Gateway`, `Camera__User`, `Camera__Password` (MediaMTX's WHEP address); `Lumen__LiteLlm__BaseUrl`, `__ApiKey`, `__DefaultModel`; `Ecowitt__Enabled`, `__BaseUrl`, `__NurseryChannel`, `__PollMinutes` (now also a setting, which goes before it). Lumen is also off until an adult turns it on in Settings.
+- Settings from the deployment (`deploy/feeding.env`), each part of it whole without its own: `Camera__Gateway`, `Camera__User`, `Camera__Password` (MediaMTX's WHEP address); `Lumen__LiteLlm__BaseUrl`, `__ApiKey`, `__DefaultModel`; `Ecowitt__Enabled`, `__BaseUrl`, `__NurseryChannel`, `__PollMinutes` (now also a setting, which goes before it). Those three are for tests of the old Lumen; Foyer's has its own (`deploy/lumen.md`).
 - `move/to-its-own-schema.sql` is for bringing the old application's records. `scripts/bring-to-foyer.sh` in the feeding repository uses it.

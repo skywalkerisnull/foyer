@@ -115,11 +115,6 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         await Expect(page.Locator("nav.seg[aria-label=View] [aria-current=page]")).ToHaveTextAsync("Lanes");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
 
-        // All the days shown, to Lumen: written there, to be sent or not.
-        await page.GotoAsync(app.Address + "feeding/timeline?days=30");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Summarise the last 30 days" }).ClickAsync();
-        await Expect(page.Locator("main textarea[name=text]")).ToHaveValueAsync("Summarise the last 30 days.");
-        await Expect(page.GetByRole(AriaRole.Radio, new() { Name = "30 days" })).ToBeCheckedAsync();
     }
 }
 

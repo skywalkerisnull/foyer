@@ -15,7 +15,7 @@ public class LumenJourneyTests(Containers containers, Browsers browsers) : Journ
         await using var app = await FeedingApp.StartAsync(Containers, null, model.Settings);
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
-        await page.GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" }).ClickAsync();
+        await page.GotoAsync($"{app.Address}feeding/lumen/new?label=Today&range=Today&text=Summarise%20today%20so%20far.");
         var box = page.GetByLabel("Your question");
         await Expect(box).ToHaveValueAsync("Summarise today so far.");
         await visit.LooksRightAsync(Named("lumen-new", script, width));
@@ -97,5 +97,52 @@ public class LumenJourneyTests(Containers containers, Browsers browsers) : Journ
         await Expect(page.Locator("#reply")).ToContainTextAsync("later");
         await page.WaitForTimeoutAsync(300);
         Assert.Equal(40, await page.EvaluateAsync<int>("Math.round(document.getElementById('main').scrollTop)"));
+    }
+}
+
+/// <summary>Foyer's ADR-0022: Lumen turned on from the page it's asked from, and what goes shown first.</summary>
+public class LumenPanelJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    [Theory, MemberData(nameof(Ways))]
+    public async Task The_timeline_is_summarised(bool script, int width, bool dark)
+    {
+        await using var model = await ModelGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(Containers, null, ["--Lumen:LiteLlm:BaseUrl=" + model.Address, "--Lumen:LiteLlm:ApiKey=k", "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:SentTo=Nobody Pty Ltd"]);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/timeline?days=30");
+        var summarise = page.GetByRole(AriaRole.Link, new() { Name = "Summarise the last 30 days" });
+        await summarise.ClickAsync();
+        // Off, it's asked about there, once, and by name.
+        var lumen = page.Locator(".lumen");
+        await Expect(lumen.GetByRole(AriaRole.Heading, new() { Name = "records to Nobody Pty Ltd?" })).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("lumen-off", script, width));
+        await lumen.GetByRole(AriaRole.Button, new() { Name = "Turn it on" }).ClickAsync();
+
+        await Expect(lumen).ToContainTextAsync("Ready when you are.");
+        await Expect(lumen).ToContainTextAsync("From Timeline");
+        await Expect(lumen).ToContainTextAsync("Based on last 30 days");
+        await Expect(lumen.Locator("textarea[name=text]")).ToHaveValueAsync("Summarise the last 30 days.");
+        await Expect(lumen).ToContainTextAsync("not medical advice");
+        await visit.LooksRightAsync(Named("lumen-ready", script, width));
+        Assert.Empty(model.Asked);
+
+        model.Says("A steady month.");
+        await lumen.GetByRole(AriaRole.Button, new() { Name = "Send", Exact = true }).ClickAsync();
+        await Expect(lumen.Locator(".asked")).ToContainTextAsync("Summarise the last 30 days.");
+        if (!script)
+        {
+            await page.WaitForTimeoutAsync(1500);
+            await page.ReloadAsync();
+            await Expect(lumen).ToContainTextAsync("A steady month.");
+            return;
+        }
+
+        await Expect(lumen).ToContainTextAsync("A steady month.");
+        await visit.LooksRightAsync(Named("lumen-panel", script, width));
+        await page.GetByRole(AriaRole.Button, new() { Name = "Close", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#lumen-over[open]")).ToHaveCountAsync(0);
+        await Expect(summarise).ToBeFocusedAsync();
+        Assert.EndsWith("/feeding/timeline?days=30", page.Url);
     }
 }

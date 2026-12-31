@@ -292,20 +292,19 @@ public class TimelineTests(Containers containers)
     [Fact]
     public async Task All_the_days_shown_can_be_asked_about()
     {
+        // Offered while it's off, to whoever could turn it on, and nothing is sent by looking.
         await using var model = await ModelGateway.StartAsync();
-        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.Settings, "--Home:TimeZone=Australia/Sydney"]);
+        await using var app = await FeedingApp.StartAsync(containers, null, ["--Lumen:LiteLlm:BaseUrl=" + model.Address, "--Lumen:LiteLlm:ApiKey=k", "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:SentTo=Nobody Pty Ltd", "--Home:TimeZone=Australia/Sydney"]);
         var browser = await app.SignInAsync("sam");
-        foreach (var (days, range) in (ValueTuple<int, string>[])[(7, "Week"), (30, "Month"), (90, "ThreeMonths")])
+        foreach (var (at, about) in (ValueTuple<string, string>[])[("?days=7", "timeline.7d"), ("?days=30", "timeline.30d"), ("?days=90", "timeline.90d"), ("?day=2026-07-03", "timeline.2026-06-27_2026-07-03"), ("?from=2026-07-01&day=2026-07-03", "timeline.2026-07-01_2026-07-03")])
         {
-            var page = await browser.PageAsync($"/feeding/timeline?days={days}");
-            var link = Regex.Match(page, "<a[^>]*href=\"(/feeding/lumen/new[^\"]*)\"[^>]*>Summarise").Groups[1].Value;
-            Assert.Contains($"range={range}&", WebUtility.HtmlDecode(link));
-            var ask = await browser.PageAsync(WebUtility.HtmlDecode(link));
-            Assert.Equal(($"Summarise the last {days} days.", range), Browsing.Form(ask, "ask").Fields is var f ? (f["text"], f["range"]) : default);
+            var page = await browser.PageAsync("/feeding/timeline" + at);
+            Assert.Contains($"href=\"/lumen?from=feeding&amp;about={about}", page);
+            Assert.Contains("records to Nobody Pty Ltd?", await browser.PageAsync("/lumen?from=feeding&about=" + about));
         }
 
-        // Of days that aren't the last ones, Lumen has no such stretch, and would be asked about others.
-        foreach (var other in (string[])["?day=2026-07-03", "?from=2026-07-01&day=2026-07-03"]) Assert.DoesNotContain(">Summarise", await browser.PageAsync("/feeding/timeline" + other));
+        foreach (var (at, about) in (ValueTuple<string, string>[])[("today", "today.today"), ("charts/sleep", "chart-sleep.")]) Assert.Contains("about=" + about, await browser.PageAsync("/feeding/" + at));
+        Assert.Empty(model.Asked);
     }
 
     [Fact]
