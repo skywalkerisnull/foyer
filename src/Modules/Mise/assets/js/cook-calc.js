@@ -798,6 +798,18 @@
     var one = Math.max(recipe.servings, 1);
     return Math.min(Math.max(1, Math.ceil(servings / one)), Math.max(1, Math.floor(100 / one)));
   }
+  // As Batches.Asked: the servings in the batches chosen or typed ("½", "1 1/2", "0.75"); 0 for what isn't an amount.
+  function batchServings(text, recipe) {
+    var one = Math.max(recipe.servings, 1), most = Math.max(1, Math.floor(100 / one));
+    var parts = String(text || '').trim().replace(/,/g, '.').replace(/(\d)([^\d\s./])/g, '$1 $2').split(/\s+/), total = 0;
+    for (var i = 0; i < parts.length; i++) {
+      var ratio = /^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/.exec(parts[i]), vulgar = FRACTIONS.filter(function (f) { return f[1] === parts[i]; })[0];
+      var n = vulgar ? vulgar[0] : ratio ? Number(ratio[1]) / Number(ratio[2]) : /^(\d+\.?\d*|\.\d+)$/.test(parts[i]) ? Number(parts[i]) : NaN;
+      if (!isFinite(n)) return 0;
+      total += n;
+    }
+    return total > 0 ? Math.min(Math.max(Math.round(digits(Math.min(total, most) * one)), 1), most * one) : 0;
+  }
   function wholeBatches(recipe, servings) { return byBatch(recipe) && servings > 0 ? batches(servings, recipe) * Math.max(recipe.servings, 1) : servings; }
 
   function clause(step) {
@@ -822,7 +834,7 @@
     plan: plan, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
-    grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, wholeBatches: wholeBatches, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },
+    grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, batchServings: batchServings, wholeBatches: wholeBatches, quantity: quantity, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },
     ways: ways, use: function (w) { Object.assign(ways, w); },
   };
 })();

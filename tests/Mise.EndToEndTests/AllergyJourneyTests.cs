@@ -89,7 +89,8 @@ public class AllergyJourneyTests(E2eFixture fixture)
 
         // Scaling keeps who's eating.
         await page.FillAsync("#servings", "7");
-        await page.Locator("form.scale button").ClickAsync();
+        // The button is only for a browser without JavaScript; Enter does it with.
+        if (javaScript) await page.PressAsync("#servings", "Enter"); else await page.Locator("form.scale button").ClickAsync();
         await Expect(page.Locator("#servings")).ToHaveValueAsync("7");
         await Expect(off).ToHaveAttributeAsync("aria-pressed", "false");
         await Expect(page.Locator("li.ing", new() { HasTextString = "zorbnut butter" }).Locator(".chip--danger")).ToHaveCountAsync(0);

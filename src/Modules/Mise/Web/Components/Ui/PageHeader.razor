@@ -2,7 +2,7 @@
 <div @attributes="RootAttributes">
     @if (BackHref is not null)
     {
-        <IconButton Icon="IconName.ChevronLeft" Label="@BackLabel" Href="@BackHref" class="only-phone" />
+        <IconButton Icon="IconName.ChevronLeft" Label="@BackLabel" Href="@BackHref" class="only-phone" data-back="" />
     }
     <div class="page-header__title">
         <h1 class="t-h1">@if (TitleContent is not null){@TitleContent}else{@Title}</h1>

@@ -129,7 +129,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `CookStep.text` (scaled) or `StepText.Show`, never `text`. An unknown or unclear name is refused on save; one that goes missing later reads as the name.
 - **Reading old lines again** — `dotnet run --project tools/Mise.ReadAgain` takes lines, or a COPY of what's stored, on stdin and lists what would read differently. It changes nothing; how to feed it is at the top of its `Program.cs`.
 - **How much can be made** — `Recipe.amounts` (`Batches`, mirrored in `cook-calc.js`): for who's eating, or whole batches only; left alone, one that says what it makes is whole batches.
-  The start sheet and recipe page then ask how many batches and no people (`BatchText`), and `MealServings` takes a planned meal up to whole batches unless its servings were typed.
+  The start sheet and recipe page then ask how many batches (`BatchPicker`: 1, 2, 3 or a size typed, "1½", read by `Batches.Asked`) and no people, and `MealServings` takes a planned meal up to whole batches unless its servings were typed.
   In the editor, what most recipes never need (makes, amounts, equipment, sides, roast timer) is under **Advanced**, closed, with `RecipeForm.AdvancedText` on its line.
 - **Starter recipes** — `Recipes/starter-recipes.json` (`StarterRecipes`): a dozen that show what a recipe can do, with their Coles products and a saved meal. `/recipes/starters` copies the ticked ones into
   the household's own (`:add`), never by itself, never over a recipe of the same title or a product already chosen. In our own words: nothing copied from a site, no photos (they load from Coles by stockcode).

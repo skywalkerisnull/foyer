@@ -180,15 +180,9 @@
 
         @if (Model.Choices.Batches > 0)
         {
-            @* Made only in whole batches: how many of them, and no people, as it can't be made for two. *@
+            @* Made only in batches: how many of them, and no people, as it can't be made for two. *@
             <div class="field">
-                <span class="field__label" id="start-makes">How much</span>
-                <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-makes">
-                    @foreach (var n in BatchText.Choices(Model.Recipe, Model.Choices.Batches))
-                    {
-                        <label><input type="radio" id="makes-@n" name="makes" value="@n" checked="@(n == Model.Choices.Batches)" />@BatchText.Count(n)</label>
-                    }
-                </div>
+                <BatchPicker Recipe="Model.Recipe" Batches="Model.Choices.Batches" Text="@Model.Choices.BatchesText" />
                 <span class="field__hint">@BatchText.Comes(Model.Recipe, Model.Choices.Batches)</span>
             </div>
         }

@@ -530,6 +530,10 @@ dialog.panel-dialog { overflow: hidden; }
 .ingredient-choice p { margin: 0; flex: 1 1 16rem; } .ingredient-choice .muted { display: block; }
 .ing-group__title { font-size: 15px; font-weight: 680; margin: 0 0 var(--s1); } .ing__optional { font-size: 14px; }
 .scale { display: flex; align-items: flex-end; gap: var(--s2); } .scale .field { width: 7rem; }
+/* How many batches: 1, 2, 3 or a size typed, whose field shows once "Other" is chosen. */
+.batches { flex: 1; min-width: 0; max-width: 24rem; display: grid; gap: var(--s2); }
+.batches__other { display: none; align-items: center; gap: var(--s2); } .batches:has([value="other"]:checked) .batches__other { display: flex; }
+.batches__other label { font-weight: 680; } .batches__other .input { width: 5.5rem; } .batches__other .field__hint { margin: 0; }
 .search-form { display: flex; gap: var(--s2); align-items: center; } .search-form .search { flex: 1; min-width: 0; }
 .form-stack { display: flex; flex-direction: column; gap: var(--s4); }
 .form-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -644,8 +648,12 @@ dialog.panel-dialog { overflow: hidden; }
 .step-amounts__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; }
 .step-amounts__pick > .btn { grid-column: 1 / -1; justify-self: start; }
 .recipe-advanced { border: 1px solid var(--border); border-radius: var(--r-md); padding: 0 var(--s4); }
-.recipe-advanced > summary { cursor: pointer; min-height: 48px; padding: var(--s3) 0; }
-.recipe-advanced > summary > .t-small { display: block; margin-top: 2px; }
+.recipe-advanced > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); row-gap: 2px; min-height: 48px; padding: var(--s3) 0; }
+.recipe-advanced > summary::-webkit-details-marker { display: none; }
+.recipe-advanced > summary > * { grid-column: 1; }
+/* An arrow: down to open, up to close. */
+.recipe-advanced > summary::after { content: ""; grid-column: 2; grid-row: 1 / span 2; width: 10px; height: 10px; margin-right: 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); }
+.recipe-advanced[open] > summary::after { transform: translateY(3px) rotate(225deg); }
 .recipe-advanced > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-md); }
 .recipe-advanced > .form-stack { padding: var(--s2) 0 var(--s4); }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }

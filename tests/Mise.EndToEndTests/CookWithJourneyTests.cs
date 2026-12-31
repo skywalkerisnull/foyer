@@ -211,21 +211,48 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}?servings=8");
         await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 4 large tubs (709 ml)");
         await Expect(page.Locator(".recipe-eaters")).ToHaveCountAsync(0);
-        await page.Locator("form.scale").GetByText("3 batches").ClickAsync();
+        await page.Locator("form.scale label", new() { HasText = "3" }).ClickAsync();
         await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 6 large tubs (709 ml)");
+        // Any other size is typed; the button is only for a browser without JavaScript.
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Scale" })).ToHaveCountAsync(0);
+        await page.Locator("form.scale").GetByText("Other", new() { Exact = true }).ClickAsync();
+        await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 1 large tub (709 ml)");
+        await page.Locator("form.scale #page-batches").FillAsync("1½");
+        await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 3 large tubs (709 ml)");
         // Start cooking is yellow, with a picture of what it's made in: read from the steps.
         await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
         await Expect(page.Locator(".actionbar a.btn--start")).ToHaveCSSAsync("background-color", "rgb(255, 211, 78)");
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } recipe) await page.ScreenshotAsync(new() { Path = Path.Combine(recipe, "recipe-start.png") });
+        // Scrolling up a little anywhere brings the way back down, without going all the way to the top.
+        var back = page.Locator(".way-back a");
+        await page.EvaluateAsync("() => { const m = document.getElementById('main'), p = document.createElement('p'); p.style.cssText = 'height:2000px;flex:none'; m.append(p); }");
+        async Task ScrollAsync(int by) => await page.EvaluateAsync("async by => { document.getElementById('main').scrollBy(0, by); for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); }", by);
+        await ScrollAsync(900);
+        await Expect(page.Locator(".page-header")).Not.ToBeInViewportAsync();
+        await Expect(back).Not.ToBeVisibleAsync();
+        await ScrollAsync(-80);
+        await Expect(back).ToBeVisibleAsync();
+        await Expect(back).ToHaveTextAsync($"Gelato {tag}");
+        await Expect(back).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("/mise/recipes$"));
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } up) await page.ScreenshotAsync(new() { Path = Path.Combine(up, "way-back.png") });
+        await ScrollAsync(200);
+        await Expect(back).Not.ToBeVisibleAsync();
+        await ScrollAsync(-3000);
+        await Expect(page.Locator(".page-header")).ToBeInViewportAsync();
+        await Expect(back).Not.ToBeVisibleAsync();
+        // What's chosen here is what the start sheet opens with.
+        await page.Locator(".actionbar a.btn--start").ClickAsync();
+        await Expect(page.Locator("form.start-sheet")).ToContainTextAsync("Makes 3 large tubs (709 ml), serves 6.");
+        await Expect(page.Locator("form.start-sheet #batches")).ToHaveValueAsync("1½");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep?makes=recipe");
         var sheet = page.Locator("form.start-sheet");
         await Expect(sheet.Locator("#with-add, .start-sheet__with")).ToHaveCountAsync(0);
         // It says what it makes, so it's whole batches: no people to tick, and two batches is twice everything.
         await Expect(sheet.Locator("[name=eater], #servings")).ToHaveCountAsync(0);
-        await sheet.GetByText("2 batches", new() { Exact = true }).ClickAsync();
+        await sheet.Locator("label:has(#makes-2)").ClickAsync();
         await Expect(sheet).ToContainTextAsync("Makes 4 large tubs (709 ml), serves 8.");
         await Expect(sheet.Locator(".start-sheet__left")).ToContainTextAsync("You'll have 14 egg whites left");
-        await sheet.GetByText("1 batch", new() { Exact = true }).ClickAsync();
+        await sheet.Locator("label:has(#makes-1)").ClickAsync();
         await Expect(sheet.Locator("#prep-preview")).ToContainTextAsync("Makes 2 large tubs (709 ml)");
         var left = sheet.Locator(".start-sheet__left");
         await Expect(left).ToContainTextAsync("You'll have 7 egg whites left");
@@ -238,8 +265,12 @@ public class CookWithJourneyTests(E2eFixture fixture)
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } edit) await page.ScreenshotAsync(new() { Path = Path.Combine(edit, "recipe-edit-sides.png"), FullPage = true });
         await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.Locator("#sides").SelectOptionAsync("1");
+        await page.Locator("#equipment").SelectOptionAsync(new SelectOptionValue { Label = "Mixer" });
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } advanced) { await page.Locator(".recipe-advanced").ScrollIntoViewIfNeededAsync(); await page.ScreenshotAsync(new() { Path = Path.Combine(advanced, "recipe-advanced.png") }); }
         await page.GetByRole(AriaRole.Button, new() { Name = "Save recipe" }).ClickAsync();
         await page.WaitForURLAsync($"**/mise/recipes/{gelato}");
+        // What's chosen by hand wins over what the steps say, and is kept.
+        await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Mixer");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep");
         await Expect(page.Locator("#with-add")).ToBeVisibleAsync();
 

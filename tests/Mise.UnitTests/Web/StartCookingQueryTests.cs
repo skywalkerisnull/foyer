@@ -399,6 +399,9 @@ public class StartCookingQueryTests
         Assert.Equal((1, recipe.Servings, false), (one.Batches, one.Servings, one.ServingsOverridden));
         var two = Of(new StartCookingQuery { Makes = "2" });
         Assert.Equal((2, recipe.Servings * 2), (two.Batches, two.Servings));
+        var half = Of(new StartCookingQuery { Makes = "other", Batches = "½" });
+        Assert.Equal((0.5m, recipe.Servings / 2, "½"), (half.Batches, half.Servings, half.BatchesText));
+        Assert.Equal((1.5m, null), (Of(new StartCookingQuery { Makes = "1.5" }).Batches, Of(new StartCookingQuery { Makes = "1.5" }).BatchesText));
         Assert.Equal(1, Of(new StartCookingQuery { Makes = "eaters" }).Batches);
         Assert.Equal(100 / recipe.Servings, Of(new StartCookingQuery { Makes = "9999" }).Batches);
         Assert.Equal(0, Resolve(new StartCookingQuery { Makes = "2" }).Batches);

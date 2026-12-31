@@ -31,13 +31,38 @@ public class BatchesTests
     }
 
     [Fact]
-    public void The_choices_are_one_two_and_three_and_any_more_chosen()
+    public void The_choices_are_one_two_and_three_and_the_rest_is_typed()
     {
-        Assert.Equal([1, 2, 3], BatchText.Choices(Gelato(), 1));
-        Assert.Equal([1, 2, 3, 5], BatchText.Choices(Gelato(), 5));
-        Assert.Equal([1], BatchText.Choices(Gelato(60), 1));
-        Assert.Equal("Makes 3½ large tubs, serves 16. It's only made in whole batches.", BatchText.Comes(Gelato(), 2));
-        Assert.Equal("Serves 8. It's only made in whole batches.", BatchText.Comes(new Recipe { Servings = 8 }, 1));
+        Assert.Equal([1, 2, 3], BatchText.Choices(Gelato()));
+        Assert.Equal([1], BatchText.Choices(Gelato(60)));
+        Assert.Equal("Makes 3½ large tubs, serves 16.", BatchText.Comes(Gelato(), 2));
+        Assert.Equal("Serves 8.", BatchText.Comes(new Recipe { Servings = 8 }, 1));
+    }
+
+    [Theory]
+    [InlineData("2", null, 16)]
+    [InlineData("other", "½", 4)]
+    [InlineData("other", "1/2", 4)]
+    [InlineData("other", "1 1/2", 12)]
+    [InlineData("other", "1½", 12)]
+    [InlineData("other", " 0.75 ", 6)]
+    [InlineData("other", "0,25", 2)]
+    [InlineData("other", "0.01", 1)] // never nothing
+    [InlineData("other", "0.3", 2)] // the nearest whole serving
+    [InlineData("other", "999999999", 96)]
+    [InlineData("other", "a few", null)]
+    [InlineData("other", "-1", null)]
+    [InlineData("other", "0", null)]
+    [InlineData("other", "", null)]
+    [InlineData("recipe", null, null)]
+    [InlineData(null, "3", null)]
+    public void Any_size_can_be_asked_for(string? makes, string? typed, int? servings) => Assert.Equal(servings, Batches.Asked(makes, typed, 8));
+
+    [Fact]
+    public void The_recipe_page_goes_by_the_size_typed()
+    {
+        Assert.Equal(12, RecipeEatersQuery.Shown(Gelato(), null, [], [], "other", "1½"));
+        Assert.Equal(8, RecipeEatersQuery.Shown(Gelato(), null, [], [], "other", "lots"));
     }
 
     [Fact]

@@ -18,11 +18,11 @@ public static class RecipeEatersQuery
         return people.Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToList();
     }
 
-    /// <summary>The servings the recipe's page shows: those asked for, else for who's eating; in whole batches (one, unless asked) when it's made only so.</summary>
-    public static int Shown(Recipe recipe, int? asked, IReadOnlyList<Person> people, IReadOnlyCollection<string> eating)
+    /// <summary>The servings the recipe's page shows: those asked for, else for who's eating; for one made only in batches, the size asked for, else one.</summary>
+    public static int Shown(Recipe recipe, int? asked, IReadOnlyList<Person> people, IReadOnlyCollection<string> eating, string? makes = null, string? batches = null)
     {
         var typed = asked is >= 1 and <= 100 ? asked : null;
-        if (Batches.Only(recipe)) return Batches.Whole(typed ?? 1, recipe.Servings);
+        if (Batches.Only(recipe)) return Batches.Asked(makes, batches, recipe.Servings) ?? Batches.Whole(typed ?? 1, recipe.Servings);
         return typed ?? (people.Count > 0 ? Serves(people, eating, recipe.Servings) : recipe.Servings);
     }
 
