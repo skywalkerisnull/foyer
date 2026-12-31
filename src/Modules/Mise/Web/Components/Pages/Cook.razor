@@ -67,7 +67,7 @@
                 <div class="tonight__actions">
                     @if (running is null)
                     {
-                        <Button Href="@StartCookingModel.PrepUrl(dinner)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true"
+                        <Button Href="@StartCookingModel.PrepUrl(dinner)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(dinner.Equipment)" Size="UiSize.Lg" Block="true"
                                 data-panel hx-get="@StartCookingModel.PrepUrl(dinner, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
                     }
                     else if (IsCook(running))

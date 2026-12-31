@@ -34,6 +34,7 @@ else
                 @if (recipe.PrepMinutes > 0) { <span><Icon Name="IconName.Timer" Size="16" />Prep @Time.Format(recipe.PrepMinutes)</span> }
                 @if (recipe.CookMinutes > 0) { <span><Icon Name="IconName.Flame" Size="16" />Cook @Time.Format(recipe.CookMinutes)</span> }
                 <span><Icon Name="IconName.People" Size="16" />Serves @recipe.Servings</span>
+                @if (EquipmentText.Name(recipe.ShownEquipment) is { } equipment) { <span class="recipe__equipment"><Icon Name="EquipmentText.Icon(recipe.ShownEquipment)" Size="16" />@equipment</span> }
                 @if (!string.IsNullOrWhiteSpace(recipe.SourceUrl))
                 {
                     <span><Icon Name="IconName.Link" Size="16" /><a href="@recipe.SourceUrl" rel="noopener noreferrer nofollow" target="_blank">Source</a></span>
@@ -94,7 +95,7 @@ else
             <AuthorizeView Policy="@MisePolicies.Plan">
                 <Button Href="@AddToPlanCard.Href(recipe.Id, recipe.Title, today)" Variant="ButtonVariant.Secondary">Add to plan</Button>
             </AuthorizeView>
-            <Button Href="@PrepHref" Size="UiSize.Lg" Icon="IconName.Flame"
+            <Button Href="@PrepHref" Size="UiSize.Lg" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(recipe.ShownEquipment)"
                     data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </div>
     </article>
@@ -104,7 +105,7 @@ else
         <Card Variant="CardVariant.Outline" aria-labelledby="cook-it-heading">
             <h2 class="t-h2" id="cook-it-heading">Cook it</h2>
             <p class="t-small muted">Pick who's eating, the servings and a serve time, then cook step by step together.</p>
-            <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Icon="IconName.Flame"
+            <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(recipe.ShownEquipment)"
                     data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </Card>
         <AuthorizeView Policy="@MisePolicies.Plan">

@@ -95,6 +95,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("Whether starting to cook it offers adding a side. Leave out to go by servedAs.")] bool? offerSides = null,
         [Description("How many it makes, with makesWhat: 24 of \"biscuits\".")] double makes = 0,
         [Description("What makes counts, in the plural.")] string? makesWhat = null,
+        [Description("What it's mainly made with. Leave out to have it worked out from the steps.")] Equipment? madeWith = null,
         [Description("For a roast: its guide, from list_roast_guides.")] string? roastGuideId = null,
         CancellationToken ct = default)
     {
@@ -105,6 +106,7 @@ internal sealed class RecipeTools(MiseApiClient api)
             SidesOffer = ToOffer(offerSides),
             MakesQuantity = makes,
             MakesUnit = makesWhat ?? "",
+            Equipment = madeWith ?? Equipment.Unspecified,
             RoastProfileId = roastGuideId ?? "",
         };
         recipe.Ingredients.AddRange(await api.ParseIngredientsAsync(ingredients, ct));
@@ -132,6 +134,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("Whether starting to cook it offers adding a side.")] bool? offerSides = null,
         [Description("How many it makes, with makesWhat; 0 with an empty makesWhat takes it off.")] double? makes = null,
         string? makesWhat = null,
+        [Description("What it's mainly made with; Unspecified works it out from the steps.")] Equipment? madeWith = null,
         [Description("From list_roast_guides; empty takes it off.")] string? roastGuideId = null,
         string? sourceUrl = null,
         CancellationToken ct = default)
@@ -148,6 +151,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         if (servedAs is { } course) recipe.Course = (Course)course;
         if (makes is { } many) recipe.MakesQuantity = many;
         if (makesWhat is not null) recipe.MakesUnit = makesWhat;
+        if (madeWith is { } equipment) recipe.Equipment = equipment;
         if (offerSides is not null) recipe.SidesOffer = ToOffer(offerSides);
         if (ingredients is not null)
         {

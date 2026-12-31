@@ -95,6 +95,35 @@ enum SidesOffer {
   SIDES_OFFER_NO = 2;
 }
 
+// What a recipe is mainly made in or with. Its icon is on "Start cooking".
+enum Equipment {
+  // On input: work it out from the recipe. On output: it can't be told.
+  EQUIPMENT_UNSPECIFIED = 0;
+  // A pot or saucepan.
+  EQUIPMENT_POT = 1;
+  // A frying pan or wok.
+  EQUIPMENT_FRYING_PAN = 2;
+  EQUIPMENT_OVEN = 3;
+  EQUIPMENT_PIZZA_OVEN = 4;
+  EQUIPMENT_AIR_FRYER = 5;
+  EQUIPMENT_BARBECUE = 6;
+  EQUIPMENT_SMOKER = 7;
+  EQUIPMENT_SLOW_COOKER = 8;
+  EQUIPMENT_PRESSURE_COOKER = 9;
+  EQUIPMENT_RICE_COOKER = 10;
+  EQUIPMENT_MICROWAVE = 11;
+  // A blender or food processor.
+  EQUIPMENT_BLENDER = 12;
+  // A stand or hand mixer.
+  EQUIPMENT_MIXER = 13;
+  // An ice cream maker, such as a Ninja Creami.
+  EQUIPMENT_ICE_CREAM_MAKER = 14;
+  // For a sauce or gravy.
+  EQUIPMENT_GRAVY_BOAT = 15;
+  // Nothing is cooked.
+  EQUIPMENT_MIXING_BOWL = 16;
+}
+
 // A recipe in the family book.
 message Recipe {
   // Server-assigned identifier (UUID). Empty on create.
@@ -147,6 +176,11 @@ message Recipe {
   double makes_quantity = 19;
   // What makes_quantity counts, in the plural, at most 100 characters. Both or neither.
   string makes_unit = 20;
+  // What it's mainly made in or with, when someone has said. Unspecified works it out from the
+  // recipe: what its steps cook in, their words, and gravy boat for a sauce.
+  Equipment equipment = 21;
+  // Output only: equipment, or else what was worked out.
+  Equipment shown_equipment = 22;
 }
 
 // One step of a recipe's method.

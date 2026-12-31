@@ -198,7 +198,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
             method = new object[]
             {
                 new { text = "Freeze for 24 hours.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 1440, shortestMinutes = 1440, longestMinutes = 20160, waitPlace = "WAIT_PLACE_FREEZER", partName = "Fill the tubs" } },
-                new { text = "Process it." },
+                new { text = "Process it in the Ninja Creami." },
             },
         });
         var meringue = await RecipeAsync(new
@@ -210,6 +210,10 @@ public class CookWithJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey-eggs", width: 390, height: 844);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}?servings=8");
         await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 4 large tubs (709 ml)");
+        // Start cooking is yellow, with a picture of what it's made in: read from the steps.
+        await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
+        await Expect(page.Locator(".actionbar a.btn--start")).ToHaveCSSAsync("background-color", "rgb(255, 211, 78)");
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } recipe) await page.ScreenshotAsync(new() { Path = Path.Combine(recipe, "recipe-start.png") });
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep?makes=recipe");
         var sheet = page.Locator("form.start-sheet");
         await Expect(sheet.Locator("#with-add, .start-sheet__with")).ToHaveCountAsync(0);

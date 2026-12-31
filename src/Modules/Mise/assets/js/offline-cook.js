@@ -122,14 +122,14 @@
     // What's done today for a meal on a later day (MealPart).
     partsOn(now).forEach(function (p) {
       html += '<section class="ahead"><span class="ahead__what"><span class="t-h3">' + esc(p.title) + '</span><span class="t-small muted">' + esc(calc.clock(Date.parse(p.startTime))) + '</span></span>'
-        + link('/mise/recipes/' + p.recipeId + '/prep?entry=' + p.entryId + '&early=' + p.number, 'Start cooking', 'btn--secondary', 'Flame') + '</section>';
+        + link('/mise/recipes/' + p.recipeId + '/prep?entry=' + p.entryId + '&early=' + p.number, 'Start cooking', 'btn--start', 'Flame') + '</section>';
     });
     html += '<section class="tonight" aria-labelledby="tonight-h"><span class="tonight__label">Tonight · ' + esc(calc.dayName(now)) + '</span>';
     if (tonight.length === 0) html += '<h2 class="t-h2" id="tonight-h">Nothing to cook tonight</h2>';
     tonight.forEach(function (e, i) {
       html += (i === 0 ? '<h2 class="t-h2" id="tonight-h">' : '<p class="t-h3">') + esc(e.recipeTitle) + (i === 0 ? '</h2>' : '</p>')
         + (e.finishRecipeTitle ? '<span class="still-needs t-small">Still needs: ' + esc(e.finishRecipeTitle) + '</span>' : '')
-        + '<div class="tonight__actions">' + (underWay(e.id) || link(prepUrl(e), 'Start cooking', 'btn--primary btn--lg btn--block', 'Flame')) + '</div>';
+        + '<div class="tonight__actions">' + (underWay(e.id) || link(prepUrl(e), 'Start cooking', 'btn--start btn--lg btn--block', 'Flame')) + '</div>';
     });
     html += '</section>';
     if (later.length > 0) {
@@ -327,7 +327,7 @@
       + radio('when', 'at', 'Eat at a set time', s.when === 'at') + radio('when', 'now', 'Start now', s.when === 'now') + '</div>'
       + '<div class="start-sheet__serve">' + (s.long ? '<span id="oc-on-box"><label for="oc-on" class="t-small muted">Eat on</label> <input id="oc-on" class="input t-num" type="date" name="on" min="' + today() + '" value="' + esc(s.on) + '" /></span>' : '') + '<label for="oc-serve" class="t-small muted">Serve at</label><input id="oc-serve" class="input t-num" type="time" name="serve" value="' + esc(s.serve) + '" /></div></div>'
       + '</div><section class="start-sheet__preview" id="oc-preview" aria-live="polite" aria-label="Your timeline"></section>'
-      + '<div class="start-sheet__actions"><button type="submit" class="btn btn--primary btn--lg" id="oc-start">' + icon('Flame') + 'Start cooking</button></div></form>';
+      + '<div class="start-sheet__actions"><button type="submit" class="btn btn--start btn--lg" id="oc-start">' + icon('Flame') + 'Start cooking</button></div></form>';
     draw(html);
     preview();
   }

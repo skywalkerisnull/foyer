@@ -147,7 +147,7 @@
             }
             else if (StartCookingModel.CanCook(e))
             {
-                <Button Href="@StartCookingModel.PrepUrl(e)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true"
+                <Button Href="@StartCookingModel.PrepUrl(e)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(e.Equipment)" Size="UiSize.Lg" Block="true"
                         data-panel hx-get="@StartCookingModel.PrepUrl(e, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
             }
             @if (Model.CanPlan || Model.Plan.CanMarkCooked)
@@ -205,7 +205,7 @@
                     }
                     else if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked)
                     {
-                        <IconButton Icon="IconName.Flame" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
+                        <IconButton Icon="EquipmentText.Icon(d.Equipment)" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
                                     data-panel hx-get="@StartCookingModel.PrepUrl(d, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />
                     }
                     @if (Model.CanPlan)

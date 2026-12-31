@@ -60,6 +60,8 @@ html:has(.mise dialog:modal) main { overflow: hidden; }
 .btn--ghost { background: var(--raised); color: var(--ink); }
 .btn--danger { background: var(--danger); color: var(--bg); }
 .btn--accent { background: var(--outline); color: var(--outline-ink); }
+/* Start cooking, wherever it is: Mise's yellow, and nothing else on the page is. */
+.btn--start, :scope a.btn--start { background: var(--t-mise); color: var(--on-tile); }
 .btn--danger-secondary { background: transparent; border-color: var(--danger); color: var(--danger); }
 .btn--sm { min-height: 36px; padding: 0 var(--s3); border-radius: var(--r-sm); font-size: 14px; }
 .btn--lg { min-height: 56px; font-size: 16px; border-radius: 16px; }

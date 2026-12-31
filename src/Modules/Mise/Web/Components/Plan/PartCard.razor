@@ -33,7 +33,7 @@
             }
             else
             {
-                <Button Href="@StartCookingModel.PrepUrl(Part)" Icon="IconName.Flame"
+                <Button Href="@StartCookingModel.PrepUrl(Part)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(Part.Equipment)"
                         data-panel hx-get="@StartCookingModel.PrepUrl(Part, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
                 <PlanForm Action="@($"{Base}/done")" Date="Date"><Button Variant="ButtonVariant.Secondary" Icon="IconName.Check" aria-label="@($"Done: {Part.Title}")">Done</Button></PlanForm>
             }

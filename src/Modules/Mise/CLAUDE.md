@@ -107,6 +107,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/what-can-we-make`.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
+  "Start cooking" is `ButtonVariant.Start` (yellow) with the icon of what the recipe is mainly made with (`EquipmentText.Icon(shown_equipment)`): what someone said (`equipment`), else what
+  `RecipeEquipment.Find` reads in its steps, kept in `equipment_found` as plans don't load steps (null = worked out at the next start: a new rule needs a migration that clears it).
   A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.

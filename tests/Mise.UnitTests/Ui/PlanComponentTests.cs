@@ -93,7 +93,7 @@ public class PlanComponentTests
         var root = await RenderAsync(Model(week, today: new DateOnly(2026, 12, 22)));
         Assert.Equal("Spaghetti bolognese", root.QuerySelector(".tonight h1")!.TextContent.Trim());
         // Every recipe dinner, roast or not, starts cooking from the plan; the recipe is the secondary action.
-        var start = root.QuerySelector(".tonight a.btn.btn--primary[href^='/mise/recipes/r-bolognese/prep?entry=']")!;
+        var start = root.QuerySelector(".tonight a.btn.btn--start[href^='/mise/recipes/r-bolognese/prep?entry=']")!;
         Assert.Equal("Start cooking", start.TextContent.Trim());
         Assert.StartsWith("/mise/recipes/r-bolognese/_prep?entry=", start.GetAttribute("hx-get"));
         Assert.Equal("#panel-host", start.GetAttribute("hx-target"));

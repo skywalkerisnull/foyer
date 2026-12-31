@@ -1,7 +1,7 @@
 namespace Mise.Server.Web.Components.Ui;
 
 /// <summary>
-/// SVG body markup for each icon, copied from docs/design/SCREENS-SPEC.md ("Icon set"), plus Minus, Info, Bell, Fridge, Camera, Photo, Send and Lumen.
+/// SVG body markup for each icon, copied from docs/design/SCREENS-SPEC.md ("Icon set"), plus Minus, Info, Bell, Fridge, Camera, Photo, Send, Lumen and the equipment (EquipmentText).
 /// Constants only: rendered as raw markup, so never build these from user input.
 /// </summary>
 internal static class Icons
@@ -49,6 +49,22 @@ internal static class Icons
         IconName.Photo => """<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 17l5-5 4 4 3-3 4 4M15 9h0"/>""",
         IconName.Send => """<path d="M12 20V5M6 11l6-6 6 6"/>""",
         IconName.Lumen => """<path d="M12 3l2 6.5L20.5 12 14 14.5 12 21l-2-6.5L3.5 12 10 9.5z"/>""",
+        IconName.Pot => """<path d="M5 10h14v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3zM2.5 13H5M19 13h2.5M9 3c-1 1.3 1 2.3 0 3.6M14.5 3c-1 1.3 1 2.3 0 3.6"/>""",
+        IconName.FryingPan => """<circle cx="9" cy="14.5" r="6.5"/><path d="M13.7 9.8L21 2.5"/><circle cx="9" cy="14.5" r="2.5"/>""",
+        IconName.Oven => """<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8.5h16M8 5.8h0M12 5.8h0M16 5.8h0"/><rect x="7.5" y="12" width="9" height="5.5" rx="1"/>""",
+        IconName.PizzaOven => """<path d="M3 20v-6a9 9 0 0 1 18 0v6zM8 20v-4a4 4 0 0 1 8 0v4M12 5V2"/>""",
+        IconName.AirFryer => """<rect x="5" y="3" width="14" height="18" rx="4"/><path d="M5 11h14M10 11v4.5h4V11M10 7h4"/>""",
+        IconName.Barbecue => """<path d="M3.5 10h17a8.5 6.5 0 0 1-17 0zM8.5 16L6 21.5M15.5 16l2.5 5.5M8 3c-1 1.3 1 2.3 0 3.6M12 3c-1 1.3 1 2.3 0 3.6M16 3c-1 1.3 1 2.3 0 3.6"/>""",
+        IconName.Smoker => """<rect x="2.5" y="10" width="15" height="7.5" rx="3.5"/><path d="M6 17.5V21M14 17.5V21M2.5 13.7h15M17.5 13h3V7.5M20.5 4.8c-1-1 1-1.8 0-2.8"/>""",
+        IconName.SlowCooker => """<path d="M4 10h16l-1.5 8a2 2 0 0 1-2 1.7h-9a2 2 0 0 1-2-1.7zM5.5 10a6.5 5 0 0 1 13 0M12 5V3M12 14.8h0M2 13h2.5M19.5 13H22"/>""",
+        IconName.PressureCooker => """<rect x="5" y="9" width="14" height="11.5" rx="2.5"/><path d="M3 9h18M8 9V6.5h8V9M12 6.5V3M9.5 3h5M9 14.5h6"/>""",
+        IconName.RiceCooker => """<path d="M4 11a8 6.5 0 0 1 16 0v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3zM4 11h16M10 15.5h4M12 4.5V2.5"/>""",
+        IconName.Microwave => """<rect x="2.5" y="5" width="19" height="14" rx="2"/><rect x="5.5" y="8" width="8.5" height="8" rx="1"/><path d="M17.8 9h0M17.8 12h0M17.8 15h0"/>""",
+        IconName.Blender => """<path d="M6 3h10l-1.5 11h-7zM7.5 14h7l1.5 7H6zM15.7 5H19v4.5l-3.8 1M11 17.5h0"/>""",
+        IconName.Mixer => """<path d="M4 4h12.5a3 3 0 0 1 0 6H4zM5.5 10v10.5M3 20.5h17M14.5 10v3M9.5 13h10a5 4.5 0 0 1-10 0z"/>""",
+        IconName.IceCreamMaker => """<path d="M7 10.5a5 5 0 0 1 10 0M5.5 10.5h13L12 21.5zM12 5.5V3"/>""",
+        IconName.GravyBoat => """<path d="M2.5 7c2 .5 2.5 2.5 4.5 2.5h10c0 5-2.7 7.5-6.5 7.5S4.5 13.5 2.5 7zM17 9.5c.5-3 4.5-3 4.5 0 0 2.3-2.5 3.3-5 3.3M10.5 17v3.5M7 20.5h7"/>""",
+        IconName.MixingBowl => """<path d="M3 11h18a9 9 0 0 1-18 0zM13 11l5.5-8M8.5 20.5h7"/>""",
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 }

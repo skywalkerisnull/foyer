@@ -1383,6 +1383,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             FrozenPart = e.FreezerBatch?.Part ?? "",
             FinishRecipeId = e.FreezerBatch?.FinishRecipeId?.ToString() ?? "",
             FinishRecipeTitle = e.FreezerBatch?.FinishRecipe?.Title ?? "",
+            Equipment = (e.Recipe ?? e.FreezerBatch?.FinishRecipe) is { } made ? RecipeEquipment.Shown(made) : Contracts.Recipes.V1.Equipment.Unspecified,
             WithEntryId = e.WithEntryId?.ToString() ?? "",
             WithTitle = e.With?.Title ?? "",
             Course = (Contracts.Recipes.V1.Course)e.Course,

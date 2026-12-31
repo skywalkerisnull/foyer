@@ -121,6 +121,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     {
         await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(services, Id, ct);
         await using var scope = services.CreateAsyncScope();
-        await services.GetRequiredService<WeekRule>().ReadAsync(scope.ServiceProvider.GetRequiredService<MiseDbContext>(), ct);
+        var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
+        await services.GetRequiredService<WeekRule>().ReadAsync(db, ct);
+        await RecipeEquipment.FillAsync(db, ct);
     }
 }

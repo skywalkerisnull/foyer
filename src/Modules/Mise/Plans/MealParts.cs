@@ -137,7 +137,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
                 DoneTime = time.DoneAt is { } done ? Timestamp.FromDateTimeOffset(done) : null,
                 WaitMinutes = (int)Math.Round((meal.Times.Parts[i + 1].Start - time.End).TotalMinutes), WaitPlace = meal.Recipe.Method.Where(s => s.Timing?.Kind == StepTimingKind.LongWait).ElementAt(i).Timing.WaitPlace,
                 Late = meal.Times.ReadyAt is not null && meal.Next == i,
-                MealDate = Weeks.ToText(meal.Entry.Date), MealSlot = (MealSlot)meal.Entry.Slot, MealTitle = title, RecipeId = meal.Recipe.Id,
+                MealDate = Weeks.ToText(meal.Entry.Date), MealSlot = (MealSlot)meal.Entry.Slot, MealTitle = title, RecipeId = meal.Recipe.Id, Equipment = meal.Recipe.ShownEquipment,
             };
         }
     }

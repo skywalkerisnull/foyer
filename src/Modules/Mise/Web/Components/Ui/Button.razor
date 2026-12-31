@@ -20,7 +20,7 @@ else
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
 
-    private int IconSize => Size == UiSize.Sm ? 16 : 18;
+    private int IconSize => Size == UiSize.Sm ? 16 : Variant == ButtonVariant.Start ? 24 : 18;
 
     private string ClassName => Css.Join(
         "btn",
@@ -32,6 +32,7 @@ else
             ButtonVariant.Danger => "btn--danger",
             ButtonVariant.DangerSecondary => "btn--danger-secondary",
             ButtonVariant.Accent => "btn--accent",
+            ButtonVariant.Start => "btn--start",
             _ => null,
         },
         Size switch { UiSize.Sm => "btn--sm", UiSize.Lg => "btn--lg", _ => null },

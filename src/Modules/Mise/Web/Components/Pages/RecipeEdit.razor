@@ -104,6 +104,13 @@ else
                 </InputSelect>
             </SelectField>
 
+            <SelectField Id="equipment" Label="Mainly made with" Hint="Its picture goes on Start cooking." Error="@ErrorFor("equipment")">
+                <InputSelect id="equipment" class="select" @bind-Value="Form!.Equipment" aria-describedby="@DescribedBy("equipment", "equipment", hint: true)">
+                    <option value="0">Work it out from the steps</option>
+                    @foreach (var (equipment, name) in EquipmentText.All) { <option value="@((int)equipment)">@name</option> }
+                </InputSelect>
+            </SelectField>
+
             <SelectField Id="sides" Label="Offer a side when cooking" Hint="Left to how it's served: yes for a main or entrée, no for a sauce, side or dessert." Error="@ErrorFor("sides_offer")">
                 <InputSelect id="sides" class="select" @bind-Value="Form!.SidesOffer" aria-describedby="@DescribedBy("sides", "sides_offer", hint: true)">
                     <option value="0">Goes by how it's served</option>

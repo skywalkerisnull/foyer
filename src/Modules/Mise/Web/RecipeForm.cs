@@ -40,6 +40,8 @@ public sealed class RecipeForm
     public decimal? MakesQuantity { get; set; }
     [StringLength(100)]
     public string MakesUnit { get; set; } = "";
+    /// <summary>What it's mainly made with (<c>Equipment</c>'s number); 0 works it out.</summary>
+    public int Equipment { get; set; }
 
     /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
@@ -76,6 +78,7 @@ public sealed class RecipeForm
             SidesOffer = (int)r.SidesOffer,
             MakesQuantity = r.MakesQuantity > 0 ? (decimal)r.MakesQuantity : null,
             MakesUnit = r.MakesUnit,
+            Equipment = (int)r.Equipment,
         };
         // An imported draft (or an old client's recipe) has only the steps strings: they become untimed rows.
         form.Steps.AddRange(r.Method.Count > 0
@@ -179,6 +182,7 @@ public sealed class RecipeForm
             SidesOffer = (SidesOffer)SidesOffer,
             MakesQuantity = (double)(MakesQuantity ?? 0),
             MakesUnit = MakesUnit?.Trim() ?? "",
+            Equipment = (Equipment)Equipment,
         };
         r.Ingredients.AddRange(parsedIngredients);
         // Only method is sent: the API fills the steps mirror from it.
