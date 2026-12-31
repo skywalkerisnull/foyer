@@ -48,7 +48,7 @@ internal static class Tables
         {
             FileKind.Feeds => (await FeedsAsync()).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)
                 .Select(f => Row(At(f.Time.ToDateTime()), Yes(f.Breast), f.HasBreastMinutes ? f.BreastMinutes : null, Yes(f.Ebm), f.HasEbmMl ? f.EbmMl : f.EbmNote, Yes(f.Formula), f.HasFormulaMl ? f.FormulaMl : f.FormulaNote, f.Attachment, Yes(f.VitaminD), f.Notes)),
-            FileKind.Nappies => (await FeedsAsync()).Where(NappyGrpcService.IsNappy).Select(e => Row(At(e.DateTime), e.WetNappies?.ToString(), e.DirtyNappies?.ToString(), e.Bowels?.ToString(), e.NappiesColour, e.ClinicalComments)),
+            FileKind.Nappies => (await FeedsAsync()).Where(NappyGrpcService.IsNappy).Select(e => Row(At(e.DateTime), Size(e.WetNappies), Size(e.DirtyNappies), e.Bowels?.ToString(), e.NappiesColour, e.ClinicalComments)),
             FileKind.Sleeps => (await happened.Sleeps.OrderBy(s => s.StartTime).ToListAsync(ct))
                 .Select(s => Row(At(s.StartTime), s.EndTime is { } end ? At(end) : null, s.EndTime is { } woke ? (int)Math.Round((woke - s.StartTime).TotalMinutes) : null)),
             FileKind.Solids => (await happened.Foods.OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
@@ -73,5 +73,7 @@ internal static class Tables
         object At(DateTime utc) => LocalTimes.ToLocal(utc, zone);
         static IReadOnlyList<object?> Row(params object?[] cells) => cells;
         static string Yes(bool so) => so ? "Yes" : "";
+        // One with no size said is only that it was.
+        static string? Size(NappiesType? size) => size == NappySizes.NotSaid ? "Yes" : size?.ToString();
     }
 }

@@ -98,8 +98,8 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
         entry.ClinicalComments = notes;
     }
 
-    private static NappiesType? Size(NappySize size) => size switch { NappySize.Small => NappiesType.S, NappySize.Medium => NappiesType.M, NappySize.Large => NappiesType.L, _ => null };
-    private static NappySize Size(NappiesType? size) => size switch { NappiesType.S => NappySize.Small, NappiesType.M => NappySize.Medium, NappiesType.L => NappySize.Large, _ => NappySize.Unspecified };
+    private static NappiesType? Size(NappySize size) => size switch { NappySize.Small => NappiesType.S, NappySize.Medium => NappiesType.M, NappySize.Large => NappiesType.L, NappySize.NotSaid => NappySizes.NotSaid, _ => null };
+    private static NappySize Size(NappiesType? size) => size switch { NappiesType.S => NappySize.Small, NappiesType.M => NappySize.Medium, NappiesType.L => NappySize.Large, NappySizes.NotSaid => NappySize.NotSaid, _ => NappySize.Unspecified };
     private static NappyColour Colour(FeedingEntry e) => Colours.FirstOrDefault(c => c.Value == e.NappiesColour?.Trim()).Key;
     private static string ColourNote(FeedingEntry e) => Colour(e) == NappyColour.Unspecified ? e.NappiesColour?.Trim() ?? "" : "";
 

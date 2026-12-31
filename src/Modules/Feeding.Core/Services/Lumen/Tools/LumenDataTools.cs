@@ -64,6 +64,7 @@ public abstract class LumenToolBase : ILumenTool
         NappiesType.S => "small",
         NappiesType.M => "medium",
         NappiesType.L => "large",
+        NappySizes.NotSaid => "yes, size not said",
         _ => null,
     };
 }

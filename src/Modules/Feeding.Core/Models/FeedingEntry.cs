@@ -70,6 +70,15 @@ public enum NappiesType
     L  // Large
 }
 
+public static class NappySizes
+{
+    /// <summary>
+    /// Wet or dirty, and nobody said how much. It has no name in <see cref="NappiesType"/> on purpose: the column keeps it as "3", which a build from before this reads without failing, where a name it
+    /// didn't know would throw. Never a size: whatever says sizes asks for this first.
+    /// </summary>
+    public const NappiesType NotSaid = (NappiesType)3;
+}
+
 public enum BowelsType
 {
     Wet,

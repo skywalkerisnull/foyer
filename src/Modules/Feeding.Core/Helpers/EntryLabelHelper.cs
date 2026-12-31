@@ -69,7 +69,7 @@ public static class EntryLabelHelper
             }
             case TimelineEntryType.Nappy when entry.Payload is FeedingEntry fe:
                 if (fe.DirtyNappies.HasValue) return ("Dirty", "nappy");
-                if (fe.WetNappies.HasValue) return ($"Wet {fe.WetNappies}", "nappy");
+                if (fe.WetNappies.HasValue) return ($"Wet{Size(fe.WetNappies)}", "nappy");
                 return null;
             case TimelineEntryType.Event when entry.Payload is BabyEvent ev:
                 return (ev.Category.ToString(), "event");
@@ -111,17 +111,19 @@ public static class EntryLabelHelper
         };
     }
 
+    private static string Size(NappiesType? size) => size == NappySizes.NotSaid ? "" : $" {size}";
+
     private static string NappyLabel(FeedingEntry fe)
     {
         var parts = new List<string>();
         if (fe.DirtyNappies.HasValue)
         {
-            var size = $" {fe.DirtyNappies}";
+            var size = Size(fe.DirtyNappies);
             var colour = string.IsNullOrWhiteSpace(fe.NappiesColour) ? string.Empty : $" {fe.NappiesColour}";
             var bowels = fe.Bowels.HasValue ? $" ({fe.Bowels})" : string.Empty;
             parts.Add($"Dirty{size}{colour}{bowels}".Trim());
         }
-        if (fe.WetNappies.HasValue) parts.Add($"Wet {fe.WetNappies}");
+        if (fe.WetNappies.HasValue) parts.Add($"Wet{Size(fe.WetNappies)}");
         return parts.Count > 0 ? string.Join(" · ", parts) : "Nappy";
     }
 
