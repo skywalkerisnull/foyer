@@ -12,6 +12,7 @@ public sealed class ProviderCategoriesTests
     [InlineData("FOOD_AND_DRINK_GROCERIES", -1, "Groceries")]
     [InlineData("Groceries", -1, "Groceries")]
     [InlineData("  food & drink: groceries ", -1, "Groceries")]
+    [InlineData("FOOD_AND_DRINK_BEER_WINE_AND_LIQUOR", -1, "Alcohol")]
     [InlineData("TRANSPORTATION_GAS", -1, "Fuel")]
     [InlineData("Gas and electricity", -1, "Electricity and gas")]
     [InlineData("BANK_FEES_INTEREST_CHARGE", -1, "Loan interest")]

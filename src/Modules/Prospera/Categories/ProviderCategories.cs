@@ -21,7 +21,7 @@ internal static class ProviderCategories
         ("INCOME", [("WAGES", "Salary"), ("INTEREST_EARNED", "Interest"), ("DIVIDENDS", "Dividends")]),
         ("BANK_FEES", [("ATM_FEES", "Fees"), ("FOREIGN_TRANSACTION_FEES", "Fees"), ("INSUFFICIENT_FUNDS", "Fees"), ("OVERDRAFT_FEES", "Fees"), ("OTHER_BANK_FEES", "Fees"), ("INTEREST_CHARGE", "Loan interest")]),
         ("ENTERTAINMENT", [("MUSIC_AND_AUDIO", "Subscriptions"), ("TV_AND_MOVIES", "Subscriptions"), ("VIDEO_GAMES", "Hobbies")]),
-        ("FOOD_AND_DRINK", [("GROCERIES", "Groceries"), ("COFFEE", "Eating out"), ("FAST_FOOD", "Eating out"), ("RESTAURANT", "Eating out"), ("VENDING_MACHINES", "Eating out")]),
+        ("FOOD_AND_DRINK", [("GROCERIES", "Groceries"), ("COFFEE", "Eating out"), ("FAST_FOOD", "Eating out"), ("RESTAURANT", "Eating out"), ("VENDING_MACHINES", "Eating out"), ("BEER_WINE_AND_LIQUOR", "Alcohol")]),
         ("GENERAL_MERCHANDISE", [("CLOTHING_AND_ACCESSORIES", "Clothing"), ("GIFTS_AND_NOVELTIES", "Gifts"), ("SPORTING_GOODS", "Hobbies")]),
         ("HOME_IMPROVEMENT", [("HARDWARE", "Repairs"), ("REPAIR_AND_MAINTENANCE", "Repairs")]),
         ("MEDICAL", [("DENTAL_CARE", "Medical"), ("EYE_CARE", "Medical"), ("NURSING_CARE", "Medical"), ("PHARMACIES_AND_SUPPLEMENTS", "Medical"), ("PRIMARY_CARE", "Medical"), ("OTHER_MEDICAL", "Medical")]),
