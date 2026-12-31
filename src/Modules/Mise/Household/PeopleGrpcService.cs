@@ -140,20 +140,12 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (subject, subjectName) = (other.Subject, other.SubjectName);
         // Their absences move across, except meals the kept person is already out for (those go with the other).
-        await db.Database.ExecuteSqlAsync(
-            $"""
-            UPDATE absences AS a SET person_id = {target.Id}
-            WHERE a.person_id = {other.Id}
-              AND NOT EXISTS (SELECT 1 FROM absences t WHERE t.person_id = {target.Id} AND t.date = a.date AND t.slot = a.slot)
-            """, ct);
+        await db.Absences.Where(a => a.PersonId == other.Id && !db.Absences.Any(t => t.PersonId == target.Id && t.Date == a.Date && t.Slot == a.Slot))
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PersonId, target.Id), ct);
         await db.MealVotes.Where(v => v.PersonId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(v => v.PersonId, target.Id), ct);
         // The meals they were named on are the kept person's now (once each); the rest go with the other.
-        await db.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO meal_entry_eaters (entry_id, person_id)
-            SELECT entry_id, {target.Id} FROM meal_entry_eaters WHERE person_id = {other.Id}
-            ON CONFLICT DO NOTHING
-            """, ct);
+        await db.MealEntryEaters.Where(e => e.PersonId == other.Id && !db.MealEntryEaters.Any(t => t.PersonId == target.Id && t.EntryId == e.EntryId))
+            .ExecuteUpdateAsync(u => u.SetProperty(e => e.PersonId, target.Id), ct);
         // Remove the other first: its sign-in and name are unique, and may be about to move.
         db.People.Remove(other);
         await db.SaveChangesAsync(ct);
@@ -188,11 +180,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Marking someone out again for the same meal replaces the note and keeps when they were first marked out.
-        await db.Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO absences (person_id, date, slot, note, created_by, created_at) VALUES ({personId}, {date}, {slot}, {note}, {by}, {now})
-            ON CONFLICT (person_id, date, slot) DO UPDATE SET note = excluded.note
-            """, ct);
+        await db.UpsertAsync(new AbsenceEntity { PersonId = personId, Date = date, Slot = slot, Note = note, CreatedBy = by, CreatedAt = now }, ct, change: a => a.Note);
         // Freezer meals that day put back what they'd have had.
         await servings.ReconcileFreezerAsync([(date, slot)], ct);
         await transaction.CommitAsync(ct);

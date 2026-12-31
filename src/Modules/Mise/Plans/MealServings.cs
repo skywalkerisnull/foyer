@@ -126,16 +126,10 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
         if (entries.Count == 0) return;
         var eating = await ResolveAsync(entries, ct);
         // Batches locked in one order, so two changes at once can't deadlock or both take the last portion.
-        var batchIds = entries.Select(e => e.FreezerBatchId!.Value).Distinct().Order().ToList();
-        var left = new Dictionary<Guid, int>();
-        foreach (var batchId in batchIds)
-        {
-            var portions = await db.Database
-                .SqlQuery<int>($"SELECT portions AS \"Value\" FROM freezer_batches WHERE id = {batchId} FOR UPDATE")
-                .ToListAsync(ct);
-            // A batch that's gone has nothing left to give, and nowhere to put portions back.
-            if (portions.Count == 1) left[batchId] = portions[0];
-        }
+        // A batch that's gone has nothing left to give, and nowhere to put portions back.
+        var batchIds = entries.Select(e => e.FreezerBatchId!.Value).Distinct().ToList();
+        var left = await db.FreezerBatches.Where(b => batchIds.Contains(b.Id)).OrderBy(b => b.Id).ForUpdate()
+            .Select(b => new { b.Id, b.Portions }).ToDictionaryAsync(b => b.Id, b => b.Portions, ct);
 
         var moved = false;
         foreach (var entry in entries.OrderBy(e => e.Date).ThenBy(e => e.Slot).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id))

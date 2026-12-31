@@ -10,6 +10,7 @@ public sealed partial class RawSqlTests
         ["Foyer.Shared/Data/TurnTaking.cs"] = "a turn is a PostgreSQL function",
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
+        ["Modules/Mise/Plans/WeekStartGrpcService.cs"] = "how long to wait for a lock is PostgreSQL's setting",
     };
 
     // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
@@ -54,20 +55,6 @@ public sealed partial class RawSqlTests
         "Modules/Feeding.Module/Api/RoomReadings.cs",
         "Modules/Feeding.Module/Api/Sittings.cs",
         "Modules/Feeding.Module/Api/Turns.cs",
-
-        "Modules/Mise/Coles/ProductCache.cs",
-        "Modules/Mise/Cooking/CookSessionStore.cs",
-        "Modules/Mise/Cooking/Help/CookHelpGrpcService.cs",
-        "Modules/Mise/Cooking/Help/CookHelpStore.cs",
-        "Modules/Mise/Cooking/KitchenTimerGrpcService.cs",
-        "Modules/Mise/Cooking/KitchenTimerNews.cs",
-        "Modules/Mise/Household/PeopleGrpcService.cs",
-        "Modules/Mise/Household/PersonDirectory.cs",
-        "Modules/Mise/Plans/MealPlanGrpcService.cs",
-        "Modules/Mise/Plans/MealServings.cs",
-        "Modules/Mise/Plans/WeekRule.cs",
-        "Modules/Mise/Plans/WeekStartGrpcService.cs",
-        "Modules/Mise/Products/ProductLinkGrpcService.cs",
 
         "Modules/Potager/Api/BedGrpcService.cs",
         "Modules/Potager/Api/Boxes.cs",

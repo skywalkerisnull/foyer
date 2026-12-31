@@ -122,6 +122,41 @@ public class FreezerEatersApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task Two_coming_home_at_once_share_what_is_left()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var people = await PeopleAsync(parent, 2);
+        var (a, b) = (people[0], people[1]);
+        // One and a half: two more portions from the freezer when they're home.
+        var hungry = await ReadAsync(await parent.GetAsync($"/mise/v1/people/{b}", Ct));
+        hungry["portion"] = 1.5;
+        await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/people/{b}", hungry, Ct));
+        var (batch, _) = await BatchAsync(parent, 5);
+        var week = FreshWeek();
+        DateOnly[] days = [week.AddDays(1), week.AddDays(2)];
+        var ids = new List<string>();
+        foreach (var day in days)
+        {
+            await OutAsync(parent, b, day);
+            ids.Add(Text(await FreezerDinnerAsync(parent, day, batch, [a, b]), "id"));
+        }
+
+        for (var i = 0; i < 8; i++)
+        {
+            Assert.Equal(3, await LeftAsync(parent, batch));
+            await Task.WhenAll(days.Select(d => HomeAsync(parent, b, d)));
+            // The first takes two, and the other the one that's left.
+            Assert.Equal(0, await LeftAsync(parent, batch));
+            var eaten = new[] { Int(await EntryAsync(parent, days[0], ids[0]), "servings"), Int(await EntryAsync(parent, days[1], ids[1]), "servings") };
+            Assert.Equal([2, 3], eaten.Order());
+            // Both put back at once: none is lost.
+            await Task.WhenAll(days.Select(d => OutAsync(parent, b, d)));
+        }
+
+        Assert.Equal(3, await LeftAsync(parent, batch));
+    }
+
+    [Fact]
     public async Task Explicit_eaters_are_refused_when_the_freezer_is_short()
     {
         var parent = await fixture.ApiClientAsync("parent");

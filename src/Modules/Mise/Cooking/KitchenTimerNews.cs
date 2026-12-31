@@ -19,7 +19,7 @@ public sealed class KitchenTimerNews(MiseDbContext db, Listeners listeners, Cook
         KitchenTimerChange outcome;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
-            timer = await db.KitchenTimers.FromSql($"SELECT * FROM kitchen_timers WHERE id = {id} FOR UPDATE").SingleOrDefaultAsync(ct);
+            timer = await db.KitchenTimers.Where(t => t.Id == id).ForUpdate().SingleOrDefaultAsync(ct);
             if (timer is null) return;
             outcome = KitchenTimers.Heard(timer, news.Occasion, KitchenTimers.ToMicroseconds(clock.GetUtcNow()));
             await db.SaveChangesAsync(ct);

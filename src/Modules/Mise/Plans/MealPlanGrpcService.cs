@@ -27,7 +27,6 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     private const short LeftoversKind = (short)MealKind.Leftovers;
     private const short FreezerKind = (short)MealKind.Freezer;
     private const int MaxEaters = 20;
-    private const long ColesSendLock = 0x4D697365_436F6C65; // "MiseCole"
 
     public override async Task<GetWeekResponse> GetWeek(GetWeekRequest request, ServerCallContext context)
     {
@@ -583,7 +582,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         // One send at a time, so two parents pressing at once don't both send the same packs.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var start = await ParseWeekAsync(request.WeekStart, ct, writes: true);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ColesSendLock})", ct);
+        await db.TakeTurnAsync("mise.coles-send", ct);
         if (request.Again) await db.ColesSends.Where(s => s.WeekStart == start).ExecuteDeleteAsync(ct);
 
         var trolley = (await ShoppingListAsync(start, context)).ColesTrolley;
@@ -592,12 +591,12 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
 
         var now = clock.GetUtcNow();
         var by = Caller(context).Subject;
-        foreach (var line in trolley.Lines)
+        // Added to what the list says was sent: read in this turn, and nobody else sends until it ends.
+        var sent = trolley.Sent.ToDictionary(s => s.Stockcode, s => s.Quantity, StringComparer.Ordinal);
+        await db.UpsertAllAsync(trolley.Lines.Select(l => new ColesSendEntity
         {
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ({start}, {line.Stockcode}, {line.Name}, {line.Quantity}, {by}, {now}) ON CONFLICT (week_start, stockcode) DO UPDATE SET quantity = coles_sends.quantity + excluded.quantity, name = excluded.name, sent_by = excluded.sent_by, sent_at = excluded.sent_at",
-                ct);
-        }
+            WeekStart = start, Stockcode = l.Stockcode, Name = l.Name, Quantity = sent.GetValueOrDefault(l.Stockcode) + l.Quantity, SentBy = by, SentAt = now,
+        }), ct);
 
         await tx.CommitAsync(ct);
         return new SendToColesResponse { Url = ColesTrolleyLink.Url(trolley.Lines, coles.Value.PartnerHost), Lines = { trolley.Lines } };
@@ -716,9 +715,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
         var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
         var now = clock.GetUtcNow(); // once the week is held: a tick is before a change of the week's first day or after it
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO shopping_checks (week_start, item_key, checked, checked_at) SELECT {start}, k, {isChecked}, {now} FROM unnest({keys}) AS k ON CONFLICT (week_start, item_key) DO UPDATE SET checked = excluded.checked, checked_at = excluded.checked_at",
-            context.CancellationToken);
+        await db.UpsertAllAsync(keys.Select(k => new ShoppingCheckEntity { WeekStart = start, ItemKey = k, Checked = isChecked, CheckedAt = now }), context.CancellationToken, change: c => new { c.Checked, c.CheckedAt });
         await tx.CommitAsync(context.CancellationToken);
 
         return new SetShoppingItemCheckedResponse();
@@ -1224,9 +1221,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         // shopped, and only records how (so the Coles extension can mark a week that was done by hand).
         var now = clock.GetUtcNow();
         var by = Caller(context).Subject;
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ({start}, {via}, {by}, {now}) ON CONFLICT (week_start) DO UPDATE SET via = excluded.via",
-            context.CancellationToken);
+        await db.UpsertAsync(new ShoppedWeekEntity { WeekStart = start, Via = via, ShoppedBy = by, ShoppedAt = now }, context.CancellationToken, change: w => w.Via);
         await tx.CommitAsync(context.CancellationToken);
         return new SetShoppingListShoppedResponse();
     }
@@ -1311,7 +1306,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
 
     /// <summary>Reads an entry with a row lock held to the end of the transaction, so leftovers and their meal change one at a time.</summary>
     private async Task<MealEntryEntity?> LockAsync(Guid id, CancellationToken ct) =>
-        await db.MealEntries.FromSql($"SELECT * FROM meal_entries WHERE id = {id} FOR UPDATE").AsNoTracking().FirstOrDefaultAsync(ct);
+        await db.MealEntries.AsNoTracking().Where(m => m.Id == id).ForUpdate().FirstOrDefaultAsync(ct);
 
     /// <summary>The planned leftovers made from each of the given meals, by date.</summary>
     private async Task<ILookup<Guid, LeftoversUse>> LeftoversFromAsync(List<Guid> sourceIds, CancellationToken ct)
