@@ -1,41 +1,70 @@
 using Foyer.Tests;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
 namespace Foyer.EndToEndTests;
 
 /// <summary>
-/// Google Calendar connected from Connections, shown on the calendar and taken away, with and without script. The browser never goes to Google: what Foyer would send it there with is
-/// caught, and it's brought back as Google would. With FOYER_SHOTS set to a folder, pictures at 390 and 1440 px, light and dark.
+/// Google Calendar connected from Connections, shown on the calendar and taken away, with and without script. The browser never goes to Google: it's sent to a stand-in of another
+/// origin instead, so that the redirect after the form, the service worker and the content policy are all as they'd be. With FOYER_SHOTS set to a folder, pictures at 390 and
+/// 1440 px, light and dark.
 /// </summary>
 public class GoogleJourneyTests(Services services, Browser browser)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<(Arrangement Foyer, IPage Page)> StartAsync(BrowserNewContextOptions options)
+    /// <summary>Where someone agrees, as Google has it: a page of its own, which sends them back.</summary>
+    private static async Task<WebApplication> ConsentAsync()
     {
-        var foyer = await Arrangement.StartAsync(services, false, null, Arrangement.WithGoogle);
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        var app = builder.Build();
+        app.MapGet("/auth", (string redirect_uri, string state) => Results.Content(
+            $"<!DOCTYPE html><title>Stand-in</title><a href=\"{System.Net.WebUtility.HtmlEncode($"{redirect_uri}?code=made-up&state={Uri.EscapeDataString(state)}")}\">Allow</a>", "text/html"));
+        await app.StartAsync(Ct);
+        return app;
+    }
+
+    private sealed record Journey(Arrangement Foyer, IPage Page, WebApplication Consent) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await Page.Context.CloseAsync();
+            await Foyer.DisposeAsync();
+            await Consent.DisposeAsync();
+        }
+
+        /// <summary>From the Connections page to the stand-in, yes there, and back.</summary>
+        public async Task ConnectAsync()
+        {
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" }).ClickAsync();
+            await Page.GetByRole(AriaRole.Link, new() { Name = "Allow" }).ClickAsync();
+            await Expect(Page.GetByText("Google Calendar is connected.")).ToBeVisibleAsync();
+        }
+    }
+
+    private async Task<Journey> StartAsync(BrowserNewContextOptions options)
+    {
+        var consent = await ConsentAsync();
+        var foyer = await Arrangement.StartAsync(services, false, null, [.. Arrangement.WithGoogle, $"--Google:Authorize={consent.Urls.First()}/auth"]);
         var tomorrow = DateTime.UtcNow.AddHours(10).AddDays(1).ToString("yyyy-MM-dd");
         foyer.Outside.Google.Add(("/events?", $$$"""{"items":[{"summary":"Swimming","start":{"dateTime":"{{{tomorrow}}}T09:00:00+10:00"},"end":{"dateTime":"{{{tomorrow}}}T10:00:00+10:00"}}]}"""));
         options.TimezoneId = "Australia/Brisbane";
         var context = await browser.Chromium.NewContextAsync(options);
         context.SetDefaultTimeout(10_000);
-        await context.RouteAsync(url => new Uri(url).Host.EndsWith("google.com", StringComparison.Ordinal), route => route.AbortAsync());
-        // A redirect that's followed can't be caught, so it's caught before it: Foyer's answer is taken and the way back given instead.
-        await context.RouteAsync(url => new Uri(url).AbsolutePath == "/connections/google", async route =>
-        {
-            var answer = await route.FetchAsync(new() { MaxRedirects = 0 });
-            var there = new Uri(answer.Headers["location"]);
-            Assert.Equal("accounts.google.com", there.Host);
-            var state = System.Web.HttpUtility.ParseQueryString(there.Query)["state"]!;
-            await route.FulfillAsync(new() { Status = 200, ContentType = "text/html", Body = $"<meta http-equiv=\"refresh\" content=\"0;url=/connections/google/callback?code=made-up&amp;state={Uri.EscapeDataString(state)}\">" });
-        });
         var page = await context.NewPageAsync();
         await page.GotoAsync(foyer.Address.ToString());
         await page.Locator("input[name=username]").FillAsync("alex");
         await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
         await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
-        return (foyer, page);
+        // As a phone has it: the post and what follows go through the worker.
+        if (options.JavaScriptEnabled != false) await page.EvaluateAsync("navigator.serviceWorker.ready.then(() => navigator.serviceWorker.controller || new Promise(on => navigator.serviceWorker.addEventListener('controllerchange', on, { once: true })))");
+        return new(foyer, page, consent);
     }
 
     [Theory]
@@ -45,12 +74,11 @@ public class GoogleJourneyTests(Services services, Browser browser)
     [InlineData(false, 1440)]
     public async Task Connected_shown_and_taken_away(bool script, int width)
     {
-        var (foyer, page) = await StartAsync(new() { JavaScriptEnabled = script, HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 } });
-        await using var _ = foyer;
+        await using var journey = await StartAsync(new() { JavaScriptEnabled = script, HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 } });
+        var (foyer, page, _) = journey;
         await page.GotoAsync(foyer.Address + "connections");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" }).ClickAsync();
+        await journey.ConnectAsync();
         // Straight to the choice, with it ready.
-        await Expect(page.GetByText("Google Calendar is connected.")).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToBeFocusedAsync();
 
         // Left at busy, the calendar says why, and leads back to the choice.
@@ -65,7 +93,6 @@ public class GoogleJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "connections");
         await page.GetByRole(AriaRole.Button, new() { Name = "Disconnect Google Calendar" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" })).ToBeVisibleAsync();
-        await page.Context.CloseAsync();
     }
 
     [Fact]
@@ -77,8 +104,8 @@ public class GoogleJourneyTests(Services services, Browser browser)
         {
             foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
             {
-                var (foyer, page) = await StartAsync(new() { HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = scheme });
-                await using var _ = foyer;
+                await using var journey = await StartAsync(new() { HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = scheme });
+                var (foyer, page, _) = journey;
                 var name = $"{width}-{scheme.ToString().ToLowerInvariant()}.png";
                 async Task TakeAsync(string what)
                 {
@@ -88,14 +115,12 @@ public class GoogleJourneyTests(Services services, Browser browser)
 
                 await page.GotoAsync(foyer.Address + "connections");
                 await TakeAsync("connections");
-                await page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" }).ClickAsync();
-                await Expect(page.GetByText("Google Calendar is connected.")).ToBeVisibleAsync();
+                await journey.ConnectAsync();
                 await TakeAsync("your-calendars");
                 await page.GotoAsync(foyer.Address + "calendar?view=list");
                 await TakeAsync("calendar-busy");
                 await page.GotoAsync(foyer.Address + "calendar");
                 await TakeAsync("calendar");
-                await page.Context.CloseAsync();
             }
         }
     }

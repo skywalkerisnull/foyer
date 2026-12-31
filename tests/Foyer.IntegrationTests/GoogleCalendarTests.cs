@@ -129,8 +129,23 @@ public sealed class GoogleCalendarTests(Services services)
         var (alex, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("child-robin"));
         Assert.Contains("FOYER_GOOGLE_CLIENT_ID", await alex.GetStringAsync("/connections", Ct));
         Assert.DoesNotContain("Google", await robin.GetStringAsync("/connections", Ct));
+        Assert.DoesNotContain("google", await FormsMayLeadToAsync(alex));
         using var api = await foyer.ApiAsync("parent");
         Assert.Equal(HttpStatusCode.NotFound, (await api.PostAsJsonAsync("/v1/connections/google/begin", new { returnTo = "https://foyer.example/connections/google/callback" }, Ct)).StatusCode);
+    }
+
+    /// <summary>A browser applies <c>form-action</c> to the redirect after a post too, so the button gets nowhere unless Google is named.</summary>
+    [Fact]
+    public async Task The_content_policy_lets_the_connect_button_reach_google()
+    {
+        await using var foyer = await StartAsync(services);
+        Assert.Contains(" https://accounts.google.com", await FormsMayLeadToAsync(await foyer.SignInAsync("alex")));
+    }
+
+    private static async Task<string> FormsMayLeadToAsync(HttpClient browser)
+    {
+        using var page = await browser.GetAsync("/connections", Ct);
+        return Assert.Single(page.Headers.GetValues("Content-Security-Policy")).Split("; ").Single(d => d.StartsWith("form-action ", StringComparison.Ordinal));
     }
 
     [Fact]

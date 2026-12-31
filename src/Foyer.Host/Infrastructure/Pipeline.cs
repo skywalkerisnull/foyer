@@ -80,12 +80,13 @@ internal static class Pipeline
 
     /// <summary>
     /// Only our own files, and no inline script or style element. Style attributes are allowed because tile colours and bar widths
-    /// are data, and forms may lead to the sign-in provider because browsers apply <c>form-action</c> to redirects after a post.
+    /// are data, and forms may lead to the sign-in provider, and to wherever else someone is sent to agree to a connection, because browsers apply <c>form-action</c>
+    /// to redirects after a post.
     /// </summary>
-    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth, IEnumerable<string> pictures, BuildId build)
+    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth, IEnumerable<string> pictures, IEnumerable<string?> agreeAt, BuildId build)
     {
         var policy = $"default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'{string.Concat(pictures.Select(p => " https://" + p))}; font-src 'self'; manifest-src 'self'; "
-            + $"connect-src 'self'; form-action 'self' {new Uri(auth.Authority).GetLeftPart(UriPartial.Authority)}; base-uri 'none'; frame-ancestors 'none'";
+            + $"connect-src 'self'; form-action 'self' {new Uri(auth.Authority).GetLeftPart(UriPartial.Authority)}{string.Concat(agreeAt.OfType<string>().Select(a => " " + a))}; base-uri 'none'; frame-ancestors 'none'";
         app.Use((context, next) =>
         {
             // As the answer starts: the error handler clears anything set before it. A part in another container has set its own.

@@ -33,9 +33,17 @@ internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore sto
     private string Id => configuration["Google:ClientId"]?.Trim() ?? "";
     private string Secret => configuration["Google:ClientSecret"]?.Trim() ?? "";
 
-    public override bool IsOffered => Id.Length > 0 && Secret.Length > 0;
+    public override bool IsOffered => IsSetUp(configuration);
 
-    protected override Task<(string Endpoint, Dictionary<string, string?> Asks)> AuthorizationAsync(CancellationToken ct) => Task.FromResult(("https://accounts.google.com/o/oauth2/v2/auth", new Dictionary<string, string?>
+    private static bool IsSetUp(IConfiguration configuration) => !string.IsNullOrWhiteSpace(configuration["Google:ClientId"]) && !string.IsNullOrWhiteSpace(configuration["Google:ClientSecret"]);
+
+    /// <summary>The other site the Connect button's post ends up at, for the content policy; none while Google isn't set up.</summary>
+    public static string? AgreesAt(IConfiguration configuration) => IsSetUp(configuration) ? new Uri(Authorize(configuration)).GetLeftPart(UriPartial.Authority) : null;
+
+    /// <summary>Where they're sent to agree. Given otherwise only by a test, whose browser is to reach a stand-in.</summary>
+    private static string Authorize(IConfiguration configuration) => configuration["Google:Authorize"] ?? "https://accounts.google.com/o/oauth2/v2/auth";
+
+    protected override Task<(string Endpoint, Dictionary<string, string?> Asks)> AuthorizationAsync(CancellationToken ct) => Task.FromResult((Authorize(configuration), new Dictionary<string, string?>
     {
         // Offline for a refresh token; asked each time so there's always one, and which account, as a shared tablet may know several.
         ["client_id"] = Id, ["scope"] = $"{ListScope} {EventsScope}", ["access_type"] = "offline", ["prompt"] = "consent select_account",
