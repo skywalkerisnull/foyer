@@ -14,7 +14,7 @@ public interface ILumen
     IReadOnlyList<string> Questions => [];
 
     /// <summary>The same, where they depend on who's asking or are about something. By itself each of <see cref="Questions"/>, which is sent as it's pressed.</summary>
-    IReadOnlyList<LumenStarter> Starters(System.Security.Claims.ClaimsPrincipal user) => [.. Questions.Select(q => new LumenStarter(q))];
+    IReadOnlyList<LumenStarter> Starters(IServiceProvider services, System.Security.Claims.ClaimsPrincipal user) => [.. Questions.Select(q => new LumenStarter(q))];
 
     /// <summary>Which of its records Lumen can look up and so send, in a sentence or two, for whoever agrees to it.</summary>
     string? Sends => null;
@@ -23,7 +23,17 @@ public interface ILumen
     Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct) => Task.FromResult<Hidden?>(null);
 
     /// <summary>Whether Lumen may be given one of the part's tools at all. A part that names those it may have, rather than those it mayn't, isn't caught out by one added later.</summary>
-    bool MayUse(string tool) => true;
+    bool MayUse(string tool, ISettings settings) => true;
+
+    /// <summary><see cref="LumenGuide"/>, where it goes by what a home has chosen.</summary>
+    string? GuideNow(ISettings settings) => LumenGuide;
+
+    /// <summary>
+    /// Why Lumen may not suggest this change, for the model to go by, or null. Asked as it's drafted and again as it's pressed, as the person asking. A part whose rule is that something is never
+    /// suggested says so here: a yes to a draft isn't the same as somebody choosing it themselves.
+    /// </summary>
+    /// <param name="asks">What the tool would ask first, if anything (<see cref="AsksFirstAttribute"/>).</param>
+    Task<string?> RefuseAsync(IServiceProvider services, string tool, IReadOnlyDictionary<string, System.Text.Json.JsonElement> arguments, string? asks, CancellationToken ct) => Task.FromResult<string?>(null);
 
     /// <summary>A line under the box, wherever a question is asked from this part.</summary>
     string? Note => null;

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features, Ways ways, IWeeks weeks) : ChartService.ChartServiceBase
+internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features, Ways ways, IWeeks weeks, Feeding.Services.Lumen.LumenForecastService forecasts, ZonedSession session) : ChartService.ChartServiceBase
 {
     private const int MostDays = 366;
     private const string Iso = "yyyy-MM-dd";
@@ -21,6 +21,36 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     private static readonly int[] Percentiles = [3, 15, 50, 85, 97];
     /// <summary>How many standard deviations each of those is from the middle.</summary>
     private static readonly double[] Deviations = [-1.880794, -1.036433, 0, 1.036433, 1.880794];
+
+    [AnyFeature(Switches.Feeds, Switches.Sleep)]
+    public override async Task<GetForecastResponse> GetForecast(GetForecastRequest request, ServerCallContext context)
+    {
+        var problems = new Problems();
+        session.Zone = Zone(request.TimeZone, problems);
+        problems.ThrowIfAny();
+        var used = features.Here();
+        var answer = new GetForecastResponse();
+        foreach (var kind in (string[])[.. used[Switches.Feeds] ? (string[])["next_feed"] : [], .. used[Switches.Sleep] ? (string[])["sleep_duration", "next_sleep", "bedtime"] : []])
+        {
+            answer.Forecasts.Add(ToContract(kind, System.Text.Json.JsonSerializer.SerializeToNode(await forecasts.ForecastAsync(kind))!));
+        }
+
+        return answer;
+    }
+
+    private static Forecast ToContract(string kind, System.Text.Json.Nodes.JsonNode of)
+    {
+        string Word(string name) => of[name]?.ToString() ?? "";
+        int Count(System.Text.Json.Nodes.JsonNode? from, string name) => from?[name]?.GetValue<int>() ?? 0;
+        // A length has minutes and a moment has times. Only the times are said as such.
+        var window = of["window"] is System.Text.Json.Nodes.JsonArray { Count: 2 } two && two[0]!.GetValueKind() == System.Text.Json.JsonValueKind.String ? two : null;
+        return new()
+        {
+            Kind = kind, Enough = of["insufficientData"] is null, Expected = Word("prediction") is { Length: > 0 } at ? at : Word("predictedWake"), Earliest = window?[0]!.ToString() ?? "", Latest = window?[1]!.ToString() ?? "",
+            TypicalMinutes = ((string[])["typicalIntervalMinutes", "predictedDurationMinutes", "typicalWakeWindowMinutes"]).Sum(n => Count(of, n)), Status = Word("status"), Note = Word("note"), UsualForAge = Word("ageNorm"),
+            Samples = Count(of["basis"], "samples") + Count(of, "samples"), Days = Count(of["basis"], "windowDays"),
+        };
+    }
 
     [AnyFeature(Switches.Feeds, Switches.Sleep, Switches.Nappies)]
     public override async Task<ListDaysResponse> ListDays(ListDaysRequest request, ServerCallContext context)

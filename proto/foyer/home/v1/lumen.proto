@@ -203,6 +203,17 @@ message LumenDraft {
   string problem = 6;
   // Only in the answer to a yes, for one that's OUT_OF_DATE because what it's about has changed: what it would do now, for them to say yes or no to.
   LumenDraft instead = 7;
+  // While it waits: what can be put right in it before saying yes. Only words, times and choices, never what it's about.
+  repeated LumenDraftField fields = 8;
+}
+
+message LumenDraftField {
+  // The tool's own name for it.
+  string id = 1;
+  string label = 2;
+  string value = 3;
+  // To choose from, where it's one of a few.
+  repeated string choices = 4;
 }
 
 enum LumenDraftState {
@@ -300,6 +311,8 @@ message AnswerLumenDraftRequest {
   string id = 1;
   // Do it. Otherwise it's put aside.
   bool yes = 2;
+  // Other words for some of its fields, by id. It isn't done then: what it would do now is in instead, to say yes or no to.
+  map<string, string> changes = 3;
 }
 
 message AnswerLumenDraftResponse {

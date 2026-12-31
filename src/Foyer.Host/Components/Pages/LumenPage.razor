@@ -12,6 +12,7 @@
             <div class="top"><Icon Name="lumen" /><h1 id="lumen-title" tabindex="-1">@(talk?.Title ?? "Lumen")</h1>@if (talk is not null || subject is not null) { <a class="ib" href="@AskLumen.To(about.Here?.Id ?? "")" aria-label="Conversations"><Icon Name="list" /></a> }</div>
             @if (talk is null && about.Here is null) { <p class="lead">Ask about what's in Foyer.</p> }
             else if (about.Here is { } its && (talk is not null || its.State == LumenHereState.On)) { <p class="lead">Answering from @its.Name</p> }
+            @if (talk is { Messages.Count: > 0, State: not LumenState.Answering } && DateTimeOffset.UtcNow - talk.Messages[^1].At.ToDateTimeOffset() > TimeSpan.FromMinutes(30)) { <p class="n">Resumed from @When(talk.Messages[^1].At)</p> }
             @if (subject is not null) { <p class="from"><span>From @subject.Label</span>@if (subject.Range.Length > 0) { <span>Based on @subject.Range</span> }</p> }
         </div>
         @if (LumenSays.Of(Said, about.AnswersADay) is { } said) { <p class="note wrong" role="alert">@said</p> }

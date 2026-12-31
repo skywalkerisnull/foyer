@@ -21,6 +21,9 @@ public sealed class ModelGateway : IAsyncDisposable
     /// <summary>What to start Foyer with.</summary>
     public string[] Settings => ["--Feeding:Lumen:Enabled=true", "--Lumen:LiteLlm:BaseUrl=" + Address, "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:LiteLlm:ApiKey=k"];
 
+    /// <summary>The same for Foyer's own Lumen, which names who receives things.</summary>
+    public string[] ForFoyer => ["--Lumen:LiteLlm:BaseUrl=" + Address, "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:LiteLlm:ApiKey=k", "--Lumen:SentTo=Nobody Pty Ltd"];
+
     public ModelGateway Says(params string[] pieces) => Then(new { content = pieces });
     public ModelGateway Uses(string tool, object arguments) => Then(new { tool, arguments = JsonSerializer.Serialize(arguments) });
     public ModelGateway Fails() => Then(500);

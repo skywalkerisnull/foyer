@@ -426,7 +426,6 @@ public class ModelTests
         Assert.False(its.Events || its.Food);
         Feeding.Services.FeatureFlags.IChatbotCapabilities may = its;
         foreach (var may1 in new[] { may.IsEnabledAsync(), may.CanChatAsync(), may.CanProactiveFlagsAsync(), may.CanSuggestAsync(), may.CanCreateCatalogAsync(), may.CanCreateEventsAsync(), may.CanCreatePlanAsync() }) Assert.False(await may1);
-        Assert.DoesNotContain(new Feeding.Module.FeedingModule().Info.Settings ?? [], s => s.Id.Contains("lumen", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

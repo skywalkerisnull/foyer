@@ -1,3 +1,5 @@
+using Foyer;
+
 namespace Feeding.Module.Mcp;
 
 /// <summary>Feeding for assistants, offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
@@ -8,9 +10,36 @@ internal static class FeedingGuide
     /// <summary>What Foyer's Lumen may look things up with. Each only looks.</summary>
     public static readonly IReadOnlySet<string> LumenLooks = new HashSet<string>(StringComparer.Ordinal)
     {
-        "get_today", "get_timeline", "list_entries", "get_entry", "find_events", "get_room", "get_vitamin_d", "get_formula_guide", "get_daily_totals", "get_dose_totals", "get_growth", "get_solids_weeks", "get_room_temperatures",
+        "get_today", "get_timeline", "list_entries", "get_entry", "find_events", "get_room", "get_vitamin_d", "get_formula_guide", "get_daily_totals", "get_likely_next", "get_dose_totals", "get_growth", "get_solids_weeks", "get_room_temperatures",
         "list_children", "list_medicines", "list_foods", "get_food", "list_food_kinds", "list_allergens", "list_baby_meals", "get_baby_meal", "get_solids_plan", "get_sitting",
     };
+
+    /// <summary>What it may draft, each by a setting of its own. Never a dose, a medicine, a reaction or a delete.</summary>
+    public static readonly IReadOnlyDictionary<string, Setting<bool>> LumenDrafts = new Dictionary<string, Setting<bool>>(StringComparer.Ordinal)
+    {
+        ["log_event"] = FeedingSettings.LumenEvents, ["add_food"] = FeedingSettings.LumenCatalog, ["add_baby_meal"] = FeedingSettings.LumenCatalog, ["plan_solids"] = FeedingSettings.LumenPlan,
+    };
+
+    /// <summary>What it's told for each thing a home has on, and that it mayn't for each that's off.</summary>
+    public static string LumenNow(ISettings settings) => string.Join('\n', (string[])
+    [
+        ForLumen,
+        settings.Get(FeedingSettings.LumenPatterns) ? "You may point out a pattern you notice while answering, as a plain observation." : "Point out patterns only when asked to.",
+        settings.Get(FeedingSettings.LumenFoods)
+            ? """
+              For food and meal ideas read list_foods, list_allergens and list_baby_meals first, and go by them: meals not had lately, foods that went well put together another way, and allergens and foods not tried yet.
+              Never one with reacted, named_reacted or within_reacted. Textures for the age, a word on choking, and that it's general guidance.
+              """
+            : "Don't suggest foods or meals. Say what has been eaten if they ask.",
+        settings.Get(FeedingSettings.LumenEvents) ? "Draft an event with log_event when they want a first, an injury, a vaccination or a note kept." : "",
+        settings.Get(FeedingSettings.LumenCatalog) ? "Draft a new food or ingredient with add_food and a meal with add_baby_meal, which needs its foods to be there first: draft those, and say to ask again for the meal once they're added." : "",
+        settings.Get(FeedingSettings.LumenPlan)
+            ? """
+              Draft the plan with plan_solids, one meal of one day each, up to 14 days ahead. Read get_solids_plan first and change only what they ask about. Vary it from day to day, keep up allergens already
+              had, and never put two new ones on a day. One answer holds only some drafts: do the nearest days, and offer to go on.
+              """
+            : "",
+    ]);
 
     /// <summary>Besides <see cref="Text"/>, for Lumen: what the one Feeding had was told.</summary>
     public const string ForLumen =

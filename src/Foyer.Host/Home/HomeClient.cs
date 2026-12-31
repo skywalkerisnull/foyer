@@ -132,6 +132,10 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<LumenConversation> LumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<LumenConversation>(HttpMethod.Get, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
     public async Task<string> AskLumenAsync(AskLumenRequest question, CancellationToken ct = default) => (await SendAsync<AskLumenResponse>(HttpMethod.Post, "v1/lumen/questions", question, ct)).ConversationId;
     public Task DeleteLumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<DeleteLumenConversationResponse>(HttpMethod.Delete, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
+    /// <summary>Puts other words in one that waits. What takes its place is <see cref="LumenDraft.Instead"/>.</summary>
+    public Task<LumenDraft> ChangeLumenDraftAsync(string id, IReadOnlyDictionary<string, string> changes, CancellationToken ct = default) =>
+        SendAsync<LumenDraft>(HttpMethod.Post, $"v1/lumen/drafts/{Uri.EscapeDataString(id)}:answer", new AnswerLumenDraftRequest { Changes = { (IDictionary<string, string>)changes.ToDictionary() } }, ct);
+
     public Task<LumenDraft> AnswerLumenDraftAsync(string id, bool yes, CancellationToken ct = default) =>
         SendAsync<LumenDraft>(HttpMethod.Post, $"v1/lumen/drafts/{Uri.EscapeDataString(id)}:answer", new AnswerLumenDraftRequest { Yes = yes }, ct);
 

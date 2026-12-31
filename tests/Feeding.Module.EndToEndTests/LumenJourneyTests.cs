@@ -107,7 +107,7 @@ public class LumenPanelJourneyTests(Containers containers, Browsers browsers) : 
     public async Task The_timeline_is_summarised(bool script, int width, bool dark)
     {
         await using var model = await ModelGateway.StartAsync();
-        await using var app = await FeedingApp.StartAsync(Containers, null, ["--Lumen:LiteLlm:BaseUrl=" + model.Address, "--Lumen:LiteLlm:ApiKey=k", "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:SentTo=Nobody Pty Ltd"]);
+        await using var app = await FeedingApp.StartAsync(Containers, null, model.ForFoyer);
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/timeline?days=30");

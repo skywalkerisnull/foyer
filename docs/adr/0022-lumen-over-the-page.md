@@ -20,6 +20,11 @@ find where to turn it on.
 - **It's turned on where it's asked.** "Ask Lumen" is on every page while the home has a model. Where it's off in the part, it says so, and an adult is asked there to agree: what goes, to whom, one button.
   It's the same yes as Settings', kept by the same code. A part's own offers, such as Summarise, are shown while it's off only to an adult who could turn it on.
 - **A part may let Lumen use fewer tools than outside assistants** (`ILumen.MayUse`). Feeding names each one it may use, so a tool added later isn't Lumen's until somebody says so.
+- **A part may refuse a draft** (`ILumen.RefuseAsync`), asked as it's drafted and again as it's pressed. In Feeding nothing with a reaction to it, for any child, is ever drafted: a yes to a draft isn't
+  somebody choosing it themselves. Doses, medicines, reactions and deletes are never drafted there at all.
+- **A draft can be put right before the yes**: its words, times and choices, never whose or what it's about. What it would do then is a new draft with a yes of its own.
+- **Five of the eight switches the first app had are settings of Feeding's**, on to begin with: pointing out patterns, suggesting foods, and drafting events, foods and the plan. The one over all of it, and the
+  one for its chat, are the adult's yes. The one for explaining did nothing.
 - **In Feeding**, the foods with a reaction on record go with whatever is asked about solids, as never to be suggested, and the guide says the same. A chart sends only its own kind of record. What's
   turned off for the child isn't sent, and the card says it's left out.
 
