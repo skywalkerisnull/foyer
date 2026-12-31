@@ -26,6 +26,7 @@ public class FeedingSettingsTests(Containers containers)
 
     /// <summary>These are what Feeding had fixed before any of them could be set: one that changes here changes it for a home that never chose.</summary>
     [Theory]
+    [InlineData("feeding.nappy_logging", "full")]
     [InlineData("feeding.quick_tiles", "feed,nappy,sleep,solids,dose,measurement,event,reaction")]
     [InlineData("feeding.card_button", "feed")]
     [InlineData("feeding.still_feeding", "180")]
@@ -97,6 +98,19 @@ public class FeedingSettingsTests(Containers containers)
         // These two can only be made more careful: one keeps a cause in sight, the other keeps one dose from being two.
         Assert.Equal((3, 5, 1), (FeedingSettings.ReactionFoods.Least, FeedingSettings.SameRecord.Least, FeedingSettings.SamePress.Least));
         Assert.Equal((3, 5, 1), (FeedingSettings.ReactionFoods.Of(FeedingSettings.ReactionFoods.Usual), FeedingSettings.SameRecord.Of(FeedingSettings.SameRecord.Usual), FeedingSettings.SamePress.Of(FeedingSettings.SamePress.Usual)));
+    }
+
+    [Theory, Setting("feeding.nappy_logging")]
+    [InlineData("full", true, false)]
+    [InlineData("basic", true, true)]
+    [InlineData("none", false, false)]
+    public void Nappies_are_logged_in_full_basic_or_not_at_all(string chosen, bool logged, bool basic)
+    {
+        var ways = With(new Chosen().With(FeedingSettings.NappyLogging, chosen));
+        Assert.Equal((logged, basic), (ways.Logs("nappy", 1), ways.Nappies(1) == Ways.Basic));
+        // Nothing else goes by it.
+        Assert.All(Marks.ToLog.Where(k => k.Kind != "nappy"), k => Assert.True(ways.Logs(k.Kind, 1)));
+        Assert.Equal((true, false), (With(new()).Logs("nappy", 1), With(new()).Nappies(1) == Ways.Basic));
     }
 
     [Theory, Setting("feeding.breakfast_ends"), Setting("feeding.lunch_ends"), Setting("feeding.snack_ends")]

@@ -116,13 +116,13 @@ public sealed class FeedingLookTests
     private static string[] Entries(string html) => [.. Regex.Matches(html, "data-entry=\"([^\"]+)\"").Select(m => m.Groups[1].Value)];
     private static string Words(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), "\\s+", " ").Trim();
 
-    internal static async Task<string> DrawAsync<TPage>(string address, IReadOnlyList<TimelineEntry> entries, bool may = true, GetTodayResponse? today = null) where TPage : IComponent
+    internal static async Task<string> DrawAsync<TPage>(string address, IReadOnlyList<TimelineEntry> entries, bool may = true, GetTodayResponse? today = null, ISettings? settings = null) where TPage : IComponent
     {
         var (path, query) = address.Split('?') is [var p, var q] ? (p, "?" + q) : (address, "");
         var http = new DefaultHttpContext { Request = { Method = "GET", Path = path, QueryString = new(query) }, User = new(new ClaimsIdentity[] { new([], "test"), new Allowed(may ? new HashSet<string> { FeedingPolicies.Log } : []) }) };
         var accessor = new HttpContextAccessor { HttpContext = http };
         using var api = new HttpClient(new Answers(entries, today ?? new())) { BaseAddress = new("http://foyer.example/") };
-        var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<ISettings>(new Chosen()).AddSingleton<IHttpContextAccessor>(accessor)
+        var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<ISettings>(settings ?? new Chosen()).AddSingleton<IHttpContextAccessor>(accessor)
             .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
             .AddSingleton(s => new LumenSettings(s.GetRequiredService<IConfiguration>())).AddSingleton(s => new FeedingClient(api, s.GetRequiredService<CurrentBaby>()));
         services.AddCascadingValue(_ => (HttpContext)http);
