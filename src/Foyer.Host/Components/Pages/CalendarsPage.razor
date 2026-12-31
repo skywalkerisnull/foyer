@@ -13,8 +13,11 @@
             <h2 id="yours">What the family sees</h2>
             @if (!mine.Connected)
             {
-                <p class="n">@(mine.Offered.Count == 0 ? "" : $"Connect {string.Join(" or ", mine.Offered)} to see your appointments here. The family sees only when you're busy, until you share more.")</p>
-                <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+                @if (mine.Offered.Count > 0)
+                {
+                    <p class="n">Connect @string.Join(" or ", mine.Offered) to see your appointments here. The family sees only when you're busy, until you share more.</p>
+                    <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+                }
             }
             else if (mine.Calendars.All(c => c.FromWeb))
             {

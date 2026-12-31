@@ -67,17 +67,9 @@ internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore sto
         // Each permission can be refused by itself.
         var granted = Text(given.Answer, "scope")?.Split(' ') ?? [];
         if (!granted.Contains(ListScope) || !granted.Contains(EventsScope)) throw new ConnectionException("Foyer needs both of the calendar permissions Google asks about. Try again and tick both.");
-        JsonElement main;
-        try
-        {
-            using var list = await ReadAsync(given.Access, "users/me/calendarList?maxResults=250&fields=items(id,primary),nextPageToken", ct);
-            // Their own is the first listed. Its id is their address, and the only thing about them that's asked.
-            main = list.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray().FirstOrDefault(c => Is(c, "primary")).Clone() : default;
-        }
-        catch (ConnectionException ex)
-        {
-            throw new ConnectionException(ex.Message);
-        }
+        // Their main calendar's id is their address, and the only thing about them that's asked.
+        using var list = await ReadAsync(given.Access, "users/me/calendarList?maxResults=250&fields=items(id,primary)", ct);
+        var main = list.RootElement.TryGetProperty("items", out var items) && items.ValueKind == JsonValueKind.Array ? items.EnumerateArray().FirstOrDefault(c => Is(c, "primary")) : default;
 
         if (Text(main, "id") is not { Length: > 0 } account) throw new ConnectionException("Foyer couldn't read a calendar in that account.");
         // Google can't say whether it's the one signed in to Foyer with. One account is one person's here, at least.

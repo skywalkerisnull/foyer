@@ -34,6 +34,21 @@ public sealed class Outside : HttpMessageHandler
     public System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)> Heard { get; } = new();
     public System.Collections.Concurrent.ConcurrentQueue<string> TokenRequests { get; } = new();
 
+    /// <summary>What Google gives for an address, by what it has in it: the first that fits.</summary>
+    public List<(string Has, string Answer)> Google { get; } = [];
+    public System.Collections.Concurrent.ConcurrentQueue<string> GoogleAsked { get; } = new();
+    public System.Collections.Concurrent.ConcurrentQueue<string> GoogleTokenRequests { get; } = new();
+    /// <summary>What Google says to a refresh token: null for yes.</summary>
+    public string? GoogleRefreshRefused { get; set; }
+    /// <summary>What Google says they agreed to.</summary>
+    public string GoogleScope { get; set; } = "https://www.googleapis.com/auth/calendar.calendarlist.readonly https://www.googleapis.com/auth/calendar.events.owned.readonly";
+    /// <summary>Whose account is agreed with: the id of its main calendar.</summary>
+    public string GoogleAccount { get; set; } = "alex@example.com";
+    /// <summary>How long the access tokens Google gives last, in seconds.</summary>
+    public int GoogleLasts { get; set; } = 3600;
+    /// <summary>What Google answers every question about calendars with, when it isn't what's asked for.</summary>
+    public (HttpStatusCode Status, string Reason)? GoogleSays { get; set; }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         if (!Answering) throw new HttpRequestException("Nobody's home.");
@@ -67,6 +82,27 @@ public sealed class Outside : HttpMessageHandler
 
         if (host == "192.168.1.30") return Say(HttpStatusCode.OK, "<html>A printer</html>");
         if (host == "192.168.1.31") return Say(HttpStatusCode.OK, "[]");
+        // Nothing for Google ever goes further than here.
+        if (host == "oauth2.googleapis.com")
+        {
+            GoogleTokenRequests.Enqueue(body);
+            if (GoogleRefreshRefused is { } no && body.Contains("grant_type=refresh_token", StringComparison.Ordinal)) return Say(HttpStatusCode.BadRequest, $$"""{"error":"{{no}}","error_description":"Token has been expired or revoked."}""");
+            var refresh = body.Contains("grant_type=authorization_code", StringComparison.Ordinal) ? "\"refresh_token\":\"google-refresh-token\"," : "";
+            return Say(HttpStatusCode.OK, $$"""{"access_token":"google-access-token-made-up","expires_in":{{GoogleLasts}},{{refresh}}"scope":"{{GoogleScope}}","token_type":"Bearer"}""");
+        }
+
+        if (host == "www.googleapis.com")
+        {
+            var asks = Uri.UnescapeDataString(request.RequestUri.PathAndQuery);
+            GoogleAsked.Enqueue(asks);
+            if (request.Headers.Authorization is not { Scheme: "Bearer", Parameter.Length: > 20 }) return Say(HttpStatusCode.Unauthorized, """{"error":{"errors":[{"reason":"authError"}],"code":401}}""");
+            if (GoogleSays is { } says) return Say(says.Status, $$$"""{"error":{"errors":[{"reason":"{{{says.Reason}}}"}],"code":{{{(int)says.Status}}}}}""");
+            if (Google.ToList().FirstOrDefault(g => asks.Contains(g.Has, StringComparison.Ordinal)) is { Has: not null } found) return found.Answer == "404" ? Say(HttpStatusCode.NotFound, "{}") : Say(HttpStatusCode.OK, found.Answer);
+            return Say(HttpStatusCode.OK, path == "/calendar/v3/users/me/calendarList" ? $$"""{"items":[{"id":"{{GoogleAccount}}","summary":"{{GoogleAccount}}","primary":true,"accessRole":"owner"}]}""" : """{"items":[]}""");
+        }
+
+        if (host.EndsWith(".google.com", StringComparison.Ordinal) || host.EndsWith(".googleapis.com", StringComparison.Ordinal)) throw new HttpRequestException("Google isn't asked from a test.");
+
         if (host == "graph.microsoft.com")
         {
             if (GraphRefuses > 0)

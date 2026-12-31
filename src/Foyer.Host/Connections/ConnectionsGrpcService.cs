@@ -28,7 +28,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
 
     public override async Task<TestConnectionResponse> TestConnection(TestConnectionRequest request, ServerCallContext context)
     {
-        var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
+        var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);
         var connection = await store.FindAsync(request.Id, person, ct) ?? throw RpcErrors.NotFound("Connection");
         try
         {
@@ -44,10 +44,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
 
     public override async Task<DisconnectResponse> Disconnect(DisconnectRequest request, ServerCallContext context)
     {
-        var ct = context.CancellationToken;
-        // One no longer set up can still be taken away by whoever has it.
-        var left = links.Any(l => l.Service == request.Id && !l.IsOffered) && await MeAsync(context) is { } me && await store.FindAsync(request.Id, me, ct) is not null;
-        var person = left ? await MeAsync(context) : await WhoseAsync(request.Id, context);
+        var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);
         if (await store.FindAsync(request.Id, person, ct) is { } connection) tokens.Forget(connection.Id);
         await store.RemoveAsync(request.Id, person);
         return new();
@@ -131,10 +128,14 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     }
 
     /// <summary>Whose a service is: null for the household's. One that isn't theirs to touch doesn't exist.</summary>
-    private async Task<Guid?> WhoseAsync(string service, ServerCallContext context)
+    /// <param name="made">One connected before its service stopped being set up can still be tried and taken away.</param>
+    private async Task<Guid?> WhoseAsync(string service, ServerCallContext context, bool made = false)
     {
-        if (!Offered(context).Contains(service)) throw RpcErrors.NotFound("Connection");
-        return service == ConnectionStore.HomeAssistant ? null : await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
+        var offered = Offered(context).Contains(service);
+        if (!offered && !(made && links.Any(l => l.Service == service))) throw RpcErrors.NotFound("Connection");
+        if (service == ConnectionStore.HomeAssistant) return null;
+        var me = await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
+        return offered || await store.FindAsync(service, me, context.CancellationToken) is not null ? me : throw RpcErrors.NotFound("Connection");
     }
 
     private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
