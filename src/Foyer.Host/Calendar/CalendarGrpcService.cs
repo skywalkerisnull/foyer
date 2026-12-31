@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, PersonDirectory people, PartsGateway gateway, ISettings settings, TimeProvider clock, IZones zones, CalendarReach reach) : CalendarService.CalendarServiceBase
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, IEnumerable<CalendarLink> links, PersonDirectory people, PartsGateway gateway, ISettings settings, TimeProvider clock, IZones zones, CalendarReach reach) : CalendarService.CalendarServiceBase
 {
     /// <summary>Parts are asked for a day more at each end.</summary>
     private const int Most = IDates.MostDays - 2;
@@ -30,10 +30,10 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         // A day wider at each end than any zone needs; which day each is on is settled below.
         var (from, to) = (Midnight(first).AddDays(-1), Midnight(last).AddDays(2));
         var kept = await (from e in db.CalendarEvents.AsNoTracking()
-                          join c in db.Calendars on e.CalendarId equals c.Id
+                          join c in db.Reachable() on e.CalendarId equals c.Id
                           join p in db.People on c.PersonId equals p.Id
                           // Only while they're connected, so what they can no longer see to is never on show.
-                          where e.StartsAt < to && e.EndsAt >= @from && c.IsListed && (c.Address != null || db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == p.Id))
+                          where e.StartsAt < to && e.EndsAt >= @from && c.IsListed
                           select new { Event = e, p.Id, p.Name, Calendar = c.Address != null ? c.Name : "" }).ToListAsync(ct);
         var entries = new List<(int Kind, TimeOnly At, CalendarEntry Entry)>();
         foreach (var k in kept)
@@ -68,19 +68,27 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         }
 
         var before = clock.GetUtcNow() - ServerSettings.LateOf(settings);
-        var behind = await (from c in db.Calendars.AsNoTracking()
+        var behind = await (from c in db.Reachable().AsNoTracking()
                             join p in db.People on c.PersonId equals p.Id
-                            where c.IsListed && c.Address == null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < before) && db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == p.Id)
+                            where c.IsListed && c.Address == null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < before)
                             group c by p.Name into g
                             select new { g.Key, Read = g.Any(c => c.ReadAt == null) ? null : g.Min(c => c.ReadAt) }).ToListAsync(ct);
         var hours = clock.GetUtcNow() - ServerSettings.WebLateOf(settings);
         var webBehind = await db.Calendars.AsNoTracking().Where(c => c.Address != null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < hours))
             .OrderBy(c => c.Name).Join(db.People, c => c.PersonId, p => p.Id, (c, p) => new { c.Name, Person = p.Name, c.ReadAt }).ToListAsync(ct);
         // Connected, and not even its list has been read.
-        var waiting = await db.Connections.AsNoTracking().Where(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId != null && !db.Calendars.Any(c => c.PersonId == x.PersonId && c.Address == null))
-            .Join(db.People, x => x.PersonId, p => p.Id, (x, p) => p.Name).OrderBy(n => n).ToListAsync(ct);
-        var copies = await db.Calendars.AsNoTracking().Where(c => c.IsListed && c.Sharing != CalendarEntity.NotShared && (c.Address != null || db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == c.PersonId)))
-            .Select(c => c.ReadAt).ToListAsync(ct);
+        var waiting = new List<string>();
+        foreach (var service in ConnectionStore.WithCalendars)
+        {
+            var listed = db.Calendars.ComingFrom(service);
+            waiting.AddRange(await db.Connections.AsNoTracking().Where(x => x.Service == service && x.PersonId != null && !listed.Any(c => c.PersonId == x.PersonId))
+                .Join(db.People, x => x.PersonId, p => p.Id, (x, p) => p.Name).ToListAsync(ct));
+        }
+
+        waiting = [.. waiting.Distinct().Order(StringComparer.Ordinal)];
+        // Said once of someone, however much of theirs is behind.
+        behind.RemoveAll(b => waiting.Contains(b.Key));
+        var copies = await db.Reachable().AsNoTracking().Where(c => c.IsListed && c.Sharing != CalendarEntity.NotShared).Select(c => c.ReadAt).ToListAsync(ct);
         var unsure = waiting.Count > 0 || copies.Contains(null) || parts.Any(p => p.Answer is null);
         var unread = Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).Where(d => unsure || copies.Any(c => !reach.Has(d, c!.Value, zone)));
         return new()
@@ -96,17 +104,26 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
     public override async Task<ListCalendarsResponse> ListCalendars(ListCalendarsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (await MeAsync(context) is not { } me) return new();
-        var connected = await connections.FindAsync(ConnectionStore.Microsoft365, me, ct) is not null;
+        if (await MeAsync(context) is not { } me) return new() { Offered = { links.Where(l => l.IsOffered).Select(l => l.Name) } };
+        var connected = new List<CalendarLink>();
+        foreach (var link in links)
+        {
+            if (await connections.FindAsync(link.Service, me, ct) is not null) connected.Add(link);
+        }
+
         var mine = await MineAsync(me, ct);
         // Just connected: they needn't wait for the next round to choose.
-        if (connected && mine.All(c => c.Address is not null))
+        if (connected.Where(l => !mine.Any(c => Of(c) == l.Service)).ToList() is { Count: > 0 } unlisted)
         {
-            await reader.ReadSoonAsync(me, ct);
+            foreach (var link in unlisted) await reader.ReadSoonAsync(me, ct, service: link.Service);
             mine = await MineAsync(me, ct);
         }
 
-        return new() { Connected = connected, Calendars = { mine.Select(ToContract) } };
+        return new()
+        {
+            Connected = connected.Count > 0, Calendars = { mine.Select(ToContract) },
+            Services = { connected.Select(l => l.Name) }, Offered = { links.Where(l => l.IsOffered).Select(l => l.Name) },
+        };
     }
 
     public override async Task<UpdateCalendarResponse> UpdateCalendar(UpdateCalendarRequest request, ServerCallContext context)
@@ -149,7 +166,12 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         if (await MeAsync(context) is not { } me || !Guid.TryParse(request.Id, out var id)) throw RpcErrors.NotFound("Calendar");
         // What was kept of it goes with it.
         if (await db.Calendars.Where(c => c.Id == id && c.PersonId == me && c.Address != null).ExecuteDeleteAsync(ct) == 1) return new();
-        if (await db.Calendars.AnyAsync(c => c.Id == id && c.PersonId == me && c.IsListed, ct)) throw RpcErrors.FailedPrecondition("It's from Microsoft 365. Share nothing of it, or disconnect Microsoft 365.");
+        if (await db.Calendars.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.PersonId == me && c.IsListed, ct) is { } theirs)
+        {
+            var from = ToContract(theirs).Service;
+            throw RpcErrors.FailedPrecondition($"It's from {from}. Share nothing of it, or disconnect {from}.");
+        }
+
         throw RpcErrors.NotFound("Calendar");
     }
 
@@ -158,7 +180,9 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
     private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
         ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(context.CancellationToken) : null;
 
-    private static Contracts.Home.V1.Calendar ToContract(CalendarEntity c) => new() { Id = c.Id.ToString(), Name = c.Name, Sharing = (CalendarSharing)c.Sharing, ReadTime = c.ReadAt?.ToTimestamp(), FromWeb = c.Address is not null, Problem = c.Problem ?? "" };
+    private static string? Of(CalendarEntity c) => c.Address is not null ? null : c.SourceId.StartsWith(ConnectionStore.GooglePrefix, StringComparison.Ordinal) ? ConnectionStore.Google : ConnectionStore.Microsoft365;
+
+    private Contracts.Home.V1.Calendar ToContract(CalendarEntity c) => new() { Service = links.FirstOrDefault(l => l.Service == Of(c))?.Name ?? "", Id = c.Id.ToString(), Name = c.Name, Sharing = (CalendarSharing)c.Sharing, ReadTime = c.ReadAt?.ToTimestamp(), FromWeb = c.Address is not null, Problem = c.Problem ?? "" };
 
     private static DateTimeOffset Midnight(DateOnly day) => new(day.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
     private static bool TryDay(string text, out DateOnly day) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day) && day.Year is > 2000 and < 2200;

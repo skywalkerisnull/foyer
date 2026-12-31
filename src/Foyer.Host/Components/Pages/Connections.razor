@@ -35,18 +35,25 @@
                         <div class="btns"><button class="btn p" aria-label="Connect Home Assistant">Connect</button></div>
                     </form>
                 }
-                @if (c.Id == "microsoft-365" && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
+                @if (!c.Shared && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
                 {
-                    <form method="post" action="/connections/microsoft-365" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p" aria-label="@(connected ? "Connect Microsoft 365 again" : "Connect Microsoft 365")">@(connected ? "Connect again" : "Connect")</button></div></form>
+                    <form method="post" action="/connections/@c.Id" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p" aria-label="@(connected ? $"Connect {c.Name} again" : $"Connect {c.Name}")">@(connected ? "Connect again" : "Connect")</button></div></form>
                 }
                 @if (connected)
                 {
                     <div class="btns">
-                        @if (c.Id == "microsoft-365") { <a class="btn p" href="/calendar">See your calendar</a> }
+                        @if (!c.Shared) { <a class="btn p" href="/calendar">See your calendar</a> }
                         <form method="post" action="/connections/test"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn" aria-label="Test @c.Name">Test</button></form>
                         <form method="post" action="/connections/disconnect"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Disconnect @c.Name">Disconnect</button></form>
                     </div>
                 }
+            </section>
+        }
+        @if (googleNotSetUp)
+        {
+            <section aria-labelledby="google-setup">
+                <h2 id="google-setup">Google Calendar</h2>
+                <p class="n">Not set up, so nobody can connect it. Make a client ID and secret at Google, as the getting started guide says, and give them to Foyer as <code>FOYER_GOOGLE_CLIENT_ID</code> and <code>FOYER_GOOGLE_CLIENT_SECRET</code>. Only whoever runs Foyer sees this.</p>
             </section>
         }
         @if (feeds)
@@ -71,7 +78,7 @@
     [SupplyParameterFromQuery] public string? Address { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Connection>? all;
-    private bool feeds;
+    private bool feeds, googleNotSetUp;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
@@ -79,7 +86,8 @@
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         // Prospera's own, by its ADR-0005: this page only says where they are.
         feeds = await Parts.StateAsync("prospera", Context.User, "bank-feeds.v1", Context.RequestAborted) == PartState.Ready;
-        all = await Api.ConnectionsAsync(Context.RequestAborted);
+        var found = await Api.ConnectionsAsync(Context.RequestAborted);
+        (all, googleNotSetUp) = (found.Connections, found.GoogleNotSetUp);
     }
 
     private string? Said => all!.FirstOrDefault(c => c.Id == Which) is not { } c ? null : Done switch
@@ -87,6 +95,7 @@
         "connected" when c.State == ConnectionState.Working => $"{c.Name} is connected.",
         "tested" => c.State == ConnectionState.Working ? $"{c.Name} is working." : $"{c.Name} didn't work just now.",
         "gone" when c.Id == "microsoft-365" => "Microsoft 365 is disconnected, and Foyer has forgotten its token. To withdraw what you agreed to at Microsoft too, remove Foyer at myapps.microsoft.com.",
+        "gone" when c.Id == "google" => "Google Calendar is disconnected, and Foyer has forgotten its token. To withdraw what you agreed to at Google too, remove Foyer at myaccount.google.com/linkedapps.",
         "gone" => $"{c.Name} is disconnected, and Foyer has forgotten its token. You can delete the token in {c.Name} too.",
         _ => null,
     };

@@ -7,8 +7,8 @@ import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
-// The outside services Foyer uses: the household's Home Assistant, and each person's own Microsoft 365. Tokens go in and never come out. No
-// assistant can use this.
+// The outside services Foyer uses: the household's Home Assistant, and each person's own Microsoft 365 and Google Calendar. Tokens go in and
+// never come out. No assistant can use this.
 service ConnectionsService {
   // Lists the services the caller can connect, connected or not: the household's for adults, their own for anyone.
   rpc ListConnections(ListConnectionsRequest) returns (ListConnectionsResponse) {
@@ -54,6 +54,23 @@ service ConnectionsService {
       response_body: "connection"
     };
   }
+
+  // Begins connecting the caller's Google Calendar: gives the address where they agree to it.
+  rpc BeginGoogle(BeginGoogleRequest) returns (BeginGoogleResponse) {
+    option (google.api.http) = {
+      post: "/v1/connections/google/begin"
+      body: "*"
+    };
+  }
+
+  // Finishes it, with what came back from Google.
+  rpc FinishGoogle(FinishGoogleRequest) returns (FinishGoogleResponse) {
+    option (google.api.http) = {
+      post: "/v1/connections/google/finish"
+      body: "*"
+      response_body: "connection"
+    };
+  }
 }
 
 enum ConnectionState {
@@ -67,7 +84,7 @@ enum ConnectionState {
 }
 
 message Connection {
-  // "home-assistant" or "microsoft-365".
+  // "home-assistant", "microsoft-365" or "google".
   string id = 1;
   string name = 2;
   string about = 3;
@@ -87,6 +104,8 @@ message ListConnectionsRequest {}
 
 message ListConnectionsResponse {
   repeated Connection connections = 1;
+  // True only for whoever runs Foyer, while it has no Google client ID and secret: nobody can connect Google Calendar yet.
+  bool google_not_set_up = 2;
 }
 
 message TestConnectionRequest {
@@ -132,5 +151,26 @@ message FinishMicrosoft365Request {
 }
 
 message FinishMicrosoft365Response {
+  Connection connection = 1;
+}
+
+message BeginGoogleRequest {
+  // Where Google sends them back to. It has to be one that Foyer's client there lists.
+  string return_to = 1;
+}
+
+message BeginGoogleResponse {
+  string address = 1;
+  // To be kept where only this person has it, and given back with the answer within 15 minutes.
+  string handshake = 2;
+}
+
+message FinishGoogleRequest {
+  string handshake = 1;
+  string state = 2;
+  string code = 3;
+}
+
+message FinishGoogleResponse {
   Connection connection = 1;
 }

@@ -66,6 +66,8 @@ message Calendar {
   bool from_web = 5;
   // Why it couldn't be read the last time, in words for its owner. Empty when it could.
   string problem = 6;
+  // The service it's from, like "Google Calendar". Empty for one from the web.
+  string service = 7;
 }
 
 message CalendarEntry {
@@ -121,6 +123,9 @@ message ListCalendarsResponse {
   repeated Calendar calendars = 1;
   // Whether the caller has connected a service with calendars.
   bool connected = 2;
+  // The names of the services the caller has connected, and of those that can be, like "Microsoft 365".
+  repeated string services = 3;
+  repeated string offered = 4;
 }
 
 message UpdateCalendarRequest {

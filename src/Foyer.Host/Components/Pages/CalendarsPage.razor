@@ -13,12 +13,12 @@
             <h2 id="yours">What the family sees</h2>
             @if (!mine.Connected)
             {
-                <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
+                <p class="n">@(mine.Offered.Count == 0 ? "" : $"Connect {string.Join(" or ", mine.Offered)} to see your appointments here. The family sees only when you're busy, until you share more.")</p>
                 <div class="btns"><a class="btn" href="/connections">Connections</a></div>
             }
             else if (mine.Calendars.All(c => c.FromWeb))
             {
-                <p class="n">Your Microsoft 365 calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
+                <p class="n">Your @string.Join(" and ", mine.Services) calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
             }
             @if (mine.Calendars.Count > 0)
             {
@@ -109,5 +109,6 @@
 
     private static string DayName(string day) => HouseWeeks.Setting.Choices!.First(c => c.Value == day).Name;
 
-    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
+    // Where each is from is said only when there's more than one place it could be.
+    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : mine!.Services.Count > 1 ? c.Service : "";
 }
