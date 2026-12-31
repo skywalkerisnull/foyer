@@ -26,6 +26,9 @@ public sealed class LumenMessageEntity
     public bool CutShort { get; set; }
     /// <summary>For a question that got no answer, why, in words for the person.</summary>
     public string? Problem { get; set; }
+    /// <summary>For a question about something on a part's page, what that was ("Timeline, last 30 days"), and the records that went with it, word for word.</summary>
+    public string? About { get; set; }
+    public string? Seen { get; set; }
     public DateTimeOffset At { get; set; }
 }
 

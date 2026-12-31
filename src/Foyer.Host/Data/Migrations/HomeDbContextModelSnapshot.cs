@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230201911_KeptSignIns";
+    public override string LastMigrationId => "20261231100239_LumenSubjects";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -711,6 +711,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<string>("About")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("about");
+
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
@@ -741,6 +746,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Question")
                     .HasColumnType("boolean")
                     .HasColumnName("question");
+
+                b.Property<string>("Seen")
+                    .HasColumnType("text")
+                    .HasColumnName("seen");
 
                 b.Property<string>("Text")
                     .IsRequired()

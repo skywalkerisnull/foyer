@@ -3,6 +3,7 @@
 @if (Of.Question)
 {
     <p class="asked" id="m-@Of.Id" tabindex="-1" data-land="@(Land ? "" : null)"><span class="unseen">You asked: </span>@Of.Text</p>
+    @if (Of.Seen.Length > 0) { <details class="went"><summary>With @Of.About</summary><p>@Of.Seen</p></details> }
 }
 else
 {

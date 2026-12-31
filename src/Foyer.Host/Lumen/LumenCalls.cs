@@ -13,13 +13,13 @@ namespace Foyer.Host.Lumen;
 /// Runs a part's tools for Lumen as the person asking, the way <c>/mcp</c> does: with their own token, and with proof of which methods the tool names
 /// (<see cref="AssistantProof"/>), so one that says it only looks can't do more. Each run is in the assistants' record (ADR-0006), without what was in it.
 /// </summary>
-internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offered, AssistantStore record, AssistantProof proof, LumenParts parts, HomeClient home, IHttpContextAccessor accessor)
+internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offered, AssistantStore record, AssistantProof proof, LumenParts parts, IReadOnlyList<IModule> catalogue, HomeClient home, IHttpContextAccessor accessor)
 {
     private HttpContext Http => accessor.HttpContext!;
 
-    /// <summary>What it may use in these parts: none that reaches outside Foyer, which could carry something out, and none a draft would lose the answer of.</summary>
+    /// <summary>What it may use in these parts: none that reaches outside Foyer, which could carry something out, none a draft would lose the answer of, and none its part keeps from it.</summary>
     public IReadOnlyList<McpServerTool> In(IReadOnlyList<ModuleInfo> open) =>
-        [.. offered.Where(t => tools.Find(t.ProtocolTool.Name) is { Outside: false, ForItsAnswer: false } facts && open.Any(p => p.Id == facts.Part))];
+        [.. offered.Where(t => tools.Find(t.ProtocolTool.Name) is { Outside: false, ForItsAnswer: false } facts && open.Any(p => p.Id == facts.Part) && (catalogue.FirstOrDefault(m => m.Info.Id == facts.Part) as ILumen)?.MayUse(facts.Name) != false)];
 
     /// <summary>One it may use now, asked afresh: a part can be turned off or closed to them while an answer is written, or a draft waits.</summary>
     public async Task<(ToolFacts Facts, McpServerTool Tool)?> FindAsync(string name, CancellationToken ct) =>

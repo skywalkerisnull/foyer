@@ -1,0 +1,32 @@
+@namespace Foyer
+@using Microsoft.AspNetCore.Components.Authorization
+@inject ILumenThere Lumen
+@*
+    Asks Lumen about what's on a part's page: it opens over the page, or as a page where there's no script (js/lumen.js). While it's off in the part it's shown to an adult, who's asked
+    there whether to turn it on, and to nobody else. Nothing is sent by following it: what would be is shown there first.
+*@
+@if (shows)
+{
+    <a class="@Class" data-lumen href="@To(Part, About, Text)">@(ChildContent ?? Usual)</a>
+}
+
+@code {
+    private static readonly RenderFragment Usual = @<text>Ask Lumen</text>;
+    private bool shows;
+
+    /// <summary>The part's id.</summary>
+    [Parameter, EditorRequired] public string Part { get; set; } = "";
+    /// <summary>What it's about, as the part's <see cref="ILumen.SeenAsync"/> reads it.</summary>
+    [Parameter] public string About { get; set; } = "";
+    /// <summary>A question to begin with, for them to change or send. Left out, it's what the part says.</summary>
+    [Parameter] public string Text { get; set; } = "";
+    [Parameter] public string Class { get; set; } = "btn";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Auth { get; set; } = null!;
+
+    protected override async Task OnParametersSetAsync() => shows = await Lumen.ShowsAsync(Part, (await Auth).User);
+
+    /// <summary>Lumen's page, about something of a part's.</summary>
+    public static string To(string part, string about = "", string text = "") =>
+        $"/lumen?from={Uri.EscapeDataString(part)}{(about.Length > 0 ? "&about=" + Uri.EscapeDataString(about) : "")}{(text.Length > 0 ? "&text=" + Uri.EscapeDataString(text) : "")}";
+}

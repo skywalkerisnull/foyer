@@ -145,7 +145,7 @@
 
   document.addEventListener('pointerdown', event => {
     const a = swappable(event);
-    if (a && canSwap() && !(event.button > 0) && !fresh(to(a))) get(to(a));
+    if (a && canSwap() && !a.hasAttribute('data-lumen') && !(event.button > 0) && !fresh(to(a))) get(to(a)); // Lumen's opens over the page (js/lumen.js)
   }, { passive: true });
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
