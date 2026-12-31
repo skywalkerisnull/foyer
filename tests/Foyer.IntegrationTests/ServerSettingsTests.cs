@@ -54,6 +54,8 @@ public class ServerSettingsTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30", "--Home:PartAnswer=4000");
         var alex = await foyer.SignInAsync("alex");
         await alex.GetStringAsync("/alpha/notes", Ct);
+        // The shell writes down what its files say, and a part that started sooner has it at its next look.
+        if (split) await Task.Delay(new Chosen().Get(ServerSettings.SettingsLook) + TimeSpan.FromSeconds(1), Ct);
         var took = Stopwatch.StartNew();
         Assert.Contains("Beta isn&#x27;t available just now", await alex.GetStringAsync("/alpha/plan", Ct), StringComparison.Ordinal);
         // A second, usually.
