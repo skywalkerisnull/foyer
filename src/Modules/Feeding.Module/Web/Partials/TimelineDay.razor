@@ -1,6 +1,5 @@
 @using System.Globalization
 @inject Household Home
-@inject Rights Rights
 <section data-day="@Day.ToString("yyyy-MM-dd")">
     <div class="sh"><h2>@if (At.View == "list")
         {
@@ -9,49 +8,20 @@
         else
         {
             @* A mark may be too small to press, or under another: they're all in the list. *@
-            <a href="@((At with { From = null, Day = Day < Home.Today ? Day : null, Days = TimelineAt.Shortest, View = "list" }).Url())">@Name<span class="unseen"> as a list</span></a>
-        }</h2><small>@Words.List([.. Sums()])</small></div>
+            <a href="@((At with { From = null, Day = Day < Home.Today ? Day : null, Days = TimelineAt.Shortest, View = "list" }).Url())">@Name<span class="unseen"> as a list</span><Icon Name="right" /></a>
+        }</h2><small>@Words.List([.. Sums()])</small>@if (At.View == "list" && mine.Count > 0)
+        {
+            <LumenLink Class="" Label="Timeline" Day="Day" Text="@($"Summarise {Day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.")" />
+        }</div>
     @if (mine.Count == 0)
     {
         <p class="n">@(At.Kinds.Count > 0 ? "Nothing of these kinds." : "Nothing recorded.")</p>
     }
     else if (At.View == "list")
     {
-        <LumenLink Label="Timeline" Day="Day" Text="@($"Summarise {Day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}.")" />
         @foreach (var e in mine)
         {
-            var (tag, age) = (e.Deleted ? "" : Marks.Tag(e), Age(e));
-            <div class="li@(e.Deleted ? " was" : age is not null ? " fresh" : "")" data-entry="@($"{Marks.Id(e)}-{e.Id}")" style="@(age is null ? null : $"--age:-{age}s")">
-                <span class="tile s" style="@Marks.Colour(e)"><Icon Name="@Marks.IconOf(e)" /></span>
-                <span class="grow">
-                    @if (Rights.Log && !e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
-                    {
-                        <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}")">@e.Title</a>
-                    }
-                    else if (e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
-                    {
-                        @* Its notes are read there before it's restored. *@
-                        <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}/deleted")">@e.Title</a>
-                    }
-                    else
-                    {
-                        <strong>@e.Title</strong>
-                    }
-                    <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@(e.Deleted ? e.Detail : Marks.Detail(e))@if (age is not null)
-                    {
-                        <b class="just">Just now</b>
-                    }</small>
-                </span>
-                @if (tag.Length > 0)
-                {
-                    <span class="pill" style="@Marks.Colour(e)">@tag</span>
-                }
-                @if (Rights.Log && e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
-                {
-                    <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
-                }
-                <small class="fig">@TimeOf(e)</small>
-            </div>
+            <EntryRow Of="[e]" At="At" Time="@TimeOf(e)" />
         }
     }
     else
@@ -98,22 +68,13 @@
     protected override void OnParametersSet()
     {
         mine = [.. Entries.Where(e => DateOnly.FromDateTime(Start(e)) <= Day && DateOnly.FromDateTime(End(e)) >= Day)];
-        asleep = (int)mine.Where(e => Counts(e, EntryKind.Sleep)).Sum(Minutes);
-    }
-
-    /// <summary>A sleep counts on the day it was over, whole, as it does everywhere. By the time that passed: a clock put forward or back in the night isn't sleep. Longer than a day, one of its times is wrong.</summary>
-    private double Minutes(TimelineEntry e)
-    {
-        var slept = (e.UnderWay ? DateTime.UtcNow : e.Time.ToDateTime()) - (e.StartTime ?? e.Time).ToDateTime();
-        return DateOnly.FromDateTime(End(e)) == Day && slept.TotalHours is > 0 and <= 24 ? slept.TotalMinutes : 0;
+        asleep = Sleeps.SleptOn(Day, Home.Zone, mine.Where(e => Counts(e, EntryKind.Sleep)).Select(e => ((e.StartTime ?? e.Time).ToDateTime(), e.UnderWay ? Home.UtcNow : e.Time.ToDateTime())));
     }
 
     private DateTime Start(TimelineEntry e) => Home.Local(e.StartTime ?? e.Time);
     private DateTime End(TimelineEntry e) => e.UnderWay ? Home.Now : Home.Local(e.Time);
     private DateTime Clamp(DateTime at) => at < From ? From : at > From.AddDays(1) ? From.AddDays(1) : at;
 
-    /// <summary>For how many seconds it has been written down, while it's still to stand out. feeding.css ends it when that's eight.</summary>
-    private string? Age(TimelineEntry e) => !e.Deleted && e.CreateTime is { } made && (Home.UtcNow - made.ToDateTime()).TotalSeconds is > -5 and < 8 and var age ? Math.Max(0, age).ToString("0.#", CultureInfo.InvariantCulture) : null;
     private string TimeOf(TimelineEntry e) => e.UnderWay ? "Now" : DateOnly.FromDateTime(End(e)) == Day ? Home.Time(e.Time) : Home.Time(e.StartTime ?? e.Time);
     private string Percent(DateTime at) => ((Clamp(at) - From).TotalDays * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
     private string Place(TimelineEntry e) => e.Kind == EntryKind.Sleep

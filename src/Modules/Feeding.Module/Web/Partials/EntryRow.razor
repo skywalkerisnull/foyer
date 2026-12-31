@@ -1,0 +1,58 @@
+@using System.Globalization
+@inject Household Home
+@inject Rights Rights
+@* What was recorded, in a row, or several foods eaten at once in one: on the timeline's list and on Today. All of it opens it, for whoever may change it. *@
+<div class="li@(e.Deleted ? " was" : age is not null ? " fresh" : "")" data-entry="@($"{Marks.Id(e)}-{e.Id}")" style="@(age is null ? null : $"--age:-{age}s")">
+    <small class="fig at">@Time</small>
+    <span class="tile s" style="@Marks.Colour(e)"><Icon Name="@Marks.IconOf(e)" /></span>
+    <span class="grow">
+        @if (to is not null)
+        {
+            <a class="over-row" href="@to">@Marks.Title(Of)</a>
+        }
+        else
+        {
+            <strong>@Marks.Title(Of)</strong>
+        }
+        <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@(e.Deleted ? e.Detail : Of.Count > 1 ? "" : Marks.Detail(e))@if (age is not null)
+        {
+            <b class="just">Just now</b>
+        }</small>
+    </span>
+    @if (tag.Length > 0)
+    {
+        <span class="pill" style="@Marks.Colour(e)">@tag</span>
+    }
+    @if (Rights.Log && e.Deleted && known)
+    {
+        <UndoButton Kind="@Marks.Id(e)" Id="e.Id" At="At" Name="Restore" />
+    }
+    else if (to is not null)
+    {
+        <Icon Name="right" />
+    }
+</div>
+
+@code {
+    /// <summary>One, or all that was eaten at once (<see cref="Marks.Together"/>).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<TimelineEntry> Of { get; set; } = [];
+    /// <summary>The page it's on, to come back to.</summary>
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    [Parameter, EditorRequired] public string Time { get; set; } = "";
+    private TimelineEntry e = null!;
+    private bool known;
+    private string tag = "";
+    private string? age, to;
+
+    protected override void OnParametersSet()
+    {
+        e = Of[0];
+        known = Corrections.Kinds.Contains(Marks.Id(e));
+        tag = e.Deleted ? "" : Marks.Tag(e);
+        // For how many seconds it has been written down, while it's still to stand out. feeding.css ends it when that's eight.
+        age = !e.Deleted && Of.Max(o => o.CreateTime?.ToDateTime()) is { } made && (Home.UtcNow - made).TotalSeconds is > -5 and < 8 and var since ? Math.Max(0, since).ToString("0.#", CultureInfo.InvariantCulture) : null;
+        // A deleted one's notes are read before it's restored.
+        to = !known || !e.Deleted && !Rights.Log ? null
+            : At.Url(Of.Count > 1 ? Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}") : $"/feeding/timeline/{Marks.Id(e)}/{e.Id}{(e.Deleted ? "/deleted" : "")}");
+    }
+}

@@ -49,6 +49,7 @@ internal sealed class TimelineGrpcService(TimelineDataService timeline, Records 
                     StartTime = (e.Payload as SleepSession)?.StartTime.ToTimestamp(), UnderWay = e.Payload is SleepSession s && IsUnderWay(s), DeleteTime = e.IsDeleted ? e.DeletedAt?.ToTimestamp() : null,
                     EventCategory = e.Payload is Models.Events.BabyEvent happened ? EventGrpcService.Category(happened) : default, MeasurementKind = e.Payload is BaseMeasurement of ? MeasurementGrpcService.Kind(of) : default,
                     CreateTime = (e.Payload as IRecord)?.CreatedAt.ToTimestamp(),
+                    MealOfDay = e.Payload switch { Models.Solids.SolidFoodLog food => food.MealType.ToContract(), Models.Solids.MealLog meal => meal.MealType.ToContract(), _ => default },
                 }),
             },
             TurnedOff = { used.Off(Switches.All.Select(f => f.Id)) },

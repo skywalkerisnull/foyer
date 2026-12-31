@@ -52,7 +52,8 @@ public class TimelineTests(Containers containers)
             Assert.Matches($"<a[^>]*view={view}[^>]*aria-current=\"page\"|aria-current=\"page\"[^>]*view={view}", html);
             // 19:00 to midnight on the 1st: five of its hours.
             Assert.Contains($"sleep-{before.Id}", On(html, "2026-07-01"));
-            Assert.Contains("1 feed, 1 nappy, 11h sleep", Browsing.Words(html));
+            // Six hours of the first sleep and three of the second.
+            Assert.Contains("1 feed, 1 nappy, 9h sleep", Browsing.Words(html));
         }
 
         // Halfway through nothing: the first of the lanes' and ribbon's blocks starts at the day's start and is six hours long.
@@ -149,6 +150,23 @@ public class TimelineTests(Containers containers)
             Assert.DoesNotContain(Said, some);
             Assert.DoesNotContain("Nothing recorded", some);
         }
+    }
+
+    /// <summary>Which meal it was goes with a meal as with a food, so that what was eaten at once can be told to be one.</summary>
+    [Fact]
+    public async Task What_was_eaten_says_which_meal_it_was()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (pear, oats) = (await api.FoodAsync("Pear"), await api.FoodAsync("Oats"));
+        var porridge = await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", MealOfDay = MealOfDay.Breakfast, FoodIds = { pear.Id }, MealIds = { porridge.Id }, Time = Rest.At("2026-07-01T22:00Z") });
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-01T23:00Z") });
+        var entries = (await api.GetAsync<ListTimelineResponse>("timeline?from=2026-07-02&to=2026-07-02&time_zone=Australia/Sydney")).Entries;
+        Assert.Equal([(EntryKind.Feed, MealOfDay.Unspecified), (EntryKind.Solids, MealOfDay.Breakfast), (EntryKind.Meal, MealOfDay.Breakfast)], entries.Select(e => (e.Kind, e.MealOfDay)).OrderBy(e => e.Kind));
+        var words = Browsing.Words(await browser.PageAsync("/feeding/timeline?day=2026-07-02&view=list"));
+        Assert.Contains("08:00 Breakfast · Pear", words);
+        Assert.Contains("08:00 Breakfast · Porridge", words);
     }
 
     private static string Row(string html, string entry) => Regex.Match(html, $"<div class=\"li[^>]*data-entry=\"{entry}\".*?</div>", RegexOptions.Singleline) is { Success: true } row ? row.Value : throw new Xunit.Sdk.XunitException($"{entry} isn't in: {html}");
@@ -298,7 +316,7 @@ public class TimelineTests(Containers containers)
         foreach (var (days, range) in (ValueTuple<int, string>[])[(7, "Week"), (30, "Month"), (90, "ThreeMonths")])
         {
             var page = await browser.PageAsync($"/feeding/timeline?days={days}");
-            var link = Regex.Match(page, "<a[^>]*href=\"(/feeding/lumen/new[^\"]*)\"[^>]*>Summarise").Groups[1].Value;
+            var link = Regex.Match(page, "<a[^>]*href=\"(/feeding/lumen/new[^\"]*)\"[^>]*>(?:<svg.*?</svg>)?(?:<span>)?Summarise").Groups[1].Value;
             Assert.Contains($"range={range}&", WebUtility.HtmlDecode(link));
             var ask = await browser.PageAsync(WebUtility.HtmlDecode(link));
             Assert.Equal(($"Summarise the last {days} days.", range), Browsing.Form(ask, "ask").Fields is var f ? (f["text"], f["range"]) : default);

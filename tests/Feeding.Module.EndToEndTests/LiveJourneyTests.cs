@@ -35,6 +35,31 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(one.Page.Locator("#said")).ToContainTextAsync("Feed recorded");
     }
 
+    /// <summary>What's recorded elsewhere comes to the top of Today's recent activity by itself, and pressing anywhere on its row opens it.</summary>
+    [Fact]
+    public async Task Recent_activity_keeps_itself_up_to_date_and_a_whole_row_opens()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var (pear, egg) = (await api.FoodAsync("Pear"), await api.FoodAsync("Egg"));
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { pear.Id, egg.Id }, MealOfDay = MealOfDay.Lunch, TimeZone = "Australia/Brisbane", Time = Rest.Ago(0.5) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await visit.ListeningAsync();
+        var rows = page.Locator("#live-day [data-entry]");
+        await Expect(rows).ToHaveCountAsync(1);
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Large, Time = Rest.Ago(0.1) });
+        await Expect(rows).ToHaveCountAsync(2, new() { Timeout = 3_000 });
+        await Expect(rows.First).ToContainTextAsync("Wet L");
+        await Expect(rows.First).ToContainTextAsync("Just now");
+        await visit.LooksRightAsync("recent-activity-390");
+        // At the end of the row, on its arrow and not its words.
+        var row = (await rows.Last.BoundingBoxAsync())!;
+        await rows.Last.ClickAsync(new() { Position = new() { X = row.Width - 8, Y = row.Height / 2 } });
+        await Expect(page.Locator("#log")).ToContainTextAsync("Pear");
+        await Expect(page.Locator("#log")).ToContainTextAsync("Egg");
+    }
+
     [Fact]
     public async Task What_todays_app_logs_is_seen_and_a_form_being_filled_in_is_left_alone()
     {

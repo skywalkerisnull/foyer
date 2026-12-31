@@ -123,6 +123,47 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
     }
 }
 
+public class RibbonJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
+{
+    /// <summary>What's said of a day is what's drawn for it, and each mark is where its kind is: what went in above the track, the rest below, each with a shape of its own.</summary>
+    [Theory, MemberData(nameof(Ways))]
+    public async Task A_day_says_what_it_draws(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers, null, "--Home:TimeZone=Australia/Brisbane");
+        using var api = await app.ApiAsync();
+        // On 2 July there: until 06:00 from the night before, 12:00 to 13:30, and from 21:00 into the next.
+        foreach (var (from, to) in ((string, string)[])[("2026-07-01T09:00Z", "2026-07-01T20:00Z"), ("2026-07-02T02:00Z", "2026-07-02T03:30Z"), ("2026-07-02T11:00Z", "2026-07-02T19:00Z")]) await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At(from), EndTime = Rest.At(to) });
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.At("2026-07-01T21:00Z") });
+        var pear = await api.FoodAsync("Pear");
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { pear.Id }, MealOfDay = MealOfDay.Lunch, TimeZone = "Australia/Brisbane", Time = Rest.At("2026-07-02T04:00Z") });
+        await api.PostAsync<Nappy>("nappies", new Nappy { Wet = NappySize.Small, Time = Rest.At("2026-07-01T23:00Z") });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.At("2026-07-02T06:00Z") });
+
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/timeline?from=2026-07-02&day=2026-07-02&view=ribbon");
+        var day = page.Locator("section[data-day='2026-07-02']");
+        await Expect(day).ToContainTextAsync("1 feed, 1 nappy, 10h 30m sleep");
+        Assert.InRange(await day.EvaluateAsync<double>("e => { const track = e.querySelector('.track').getBoundingClientRect().width; return [...e.querySelectorAll('.k-sleep')].reduce((all, one) => all + one.getBoundingClientRect().width, 0) / track * 24; }"), 10.4, 10.6);
+        var looks = await day.EvaluateAsync<string[]>("""
+            e => { const track = e.querySelector('.track').getBoundingClientRect(), middle = track.top + track.height / 2;
+              return ['feed', 'solids', 'nappy', 'dose'].map(kind => { const mark = e.querySelector('.k-' + kind), at = mark.getBoundingClientRect(), head = getComputedStyle(mark, '::before');
+                return `${kind} ${at.top + at.height / 2 < middle ? 'above' : 'below'} ${head.display === 'none' ? 'plain' : head.borderRadius === '50%' ? 'round' : 'flat'} ${at.width}x${at.height}`; }); }
+            """);
+        Assert.Equal(["feed above plain 24x24", "solids above round 24x24", "nappy below plain 24x24", "dose below flat 24x24"], looks);
+        await visit.LooksRightAsync(Named("ribbon-day", script, width));
+
+        // By its name, with the keyboard, as before.
+        var mark = day.GetByRole(AriaRole.Link, new() { Name = "Formula, 90 mL F, 07:00" });
+        await Expect(mark).ToHaveAttributeAsync("title", "Formula, 90 mL F, 07:00");
+        await mark.FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.GetByLabel("Formula, mL", new() { Exact = true })).ToHaveValueAsync("90");
+        Assert.Contains($"/feeding/timeline/feed/{feed.Id}", script ? await mark.GetAttributeAsync("href") : page.Url, StringComparison.Ordinal);
+    }
+}
+
 public class EventsJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
 {
     [Theory, MemberData(nameof(Ways))]

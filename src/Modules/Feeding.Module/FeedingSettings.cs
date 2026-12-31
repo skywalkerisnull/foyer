@@ -27,9 +27,9 @@ public static class FeedingSettings
     public static readonly Setting<int> StillFeeding = EachChilds(Setting.Number("feeding.still_feeding", "Feeding:StillFeeding", "Offer to end a breastfeed for", "While its length isn't said, Today asks if it's still going. After this it was only never timed.", 180, 30, 360))
         with { Measure = "minutes", Group = Today, Feature = Module.Switches.Feeds };
 
-    public static readonly Setting<int> LatestShown = Homes(Setting.Number("feeding.latest_shown", "Feeding:LatestShown", "Latest baby records on Today", "How many are listed at most.", 15, 5, 40)) with { Measure = "records", Group = Today };
+    public static readonly Setting<int> LatestShown = Homes(Setting.Number("feeding.latest_shown", "Feeding:LatestShown", "Baby's recent activity on Today", "How many rows are listed at most.", 15, 5, 40)) with { Measure = "records", Group = Today };
 
-    public static readonly Setting<int> LatestDays = Homes(Setting.Number("feeding.latest_days", "Feeding:LatestDays", "How far back Today's latest goes", "For the list of the baby's latest records.", 3, 1, 7)) with { Measure = "days", Group = Today };
+    public static readonly Setting<int> LatestDays = Homes(Setting.Number("feeding.latest_days", "Feeding:LatestDays", "How far back Today's recent activity goes", "For the list of what was recorded of the baby lately.", 3, 1, 7)) with { Measure = "days", Group = Today };
 
     public static readonly Setting<int> NewFoodsShown = Food(Setting.Number("feeding.new_foods_shown", "Feeding:NewFoodsShown", "New baby foods on Today", "How many of the latest to be tried are listed.", 3, 1, 10)) with { Measure = "foods", Group = Today };
 
