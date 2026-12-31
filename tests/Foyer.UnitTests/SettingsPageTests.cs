@@ -113,9 +113,9 @@ public sealed partial class SettingsPageTests
     [Fact]
     public async Task A_refused_model_is_told_of_in_its_own_row()
     {
-        ListModelsResponse models = new() { On = true, Parts = { new PartModels { Id = "mise", Name = "Mise", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "mise.reads", Title = "Reading recipes" } } } } };
+        var models = Ai(Near, Far);
         Task<string> At(string row) => DrawAsync<ModelSettings>(new() { ["Of"] = models, ["View"] = SettingsView.All with { At = row, Wrong = "Not that one." } });
-        Assert.Equal(["models-mise", "model-mise.reads", "model-home"], ModelSettings.IdsOf(models));
+        Assert.Equal(["models-mise", "model-mise", "model-home"], ModelSettings.IdsOf(models));
         foreach (var row in ModelSettings.IdsOf(models))
         {
             var html = await At(row);
@@ -129,6 +129,67 @@ public sealed partial class SettingsPageTests
         }
 
         Assert.DoesNotContain("Not that one.", await At("model-nothing"));
+        // One use has no row of its own, and nor has a yes that was led to.
+        Assert.Equal(["models-mise", "models-mise", "models-mise"], ((string[])["model-mise.reads", "agree-mise-0", "models-mise"]).Select(a => ModelSettings.RowOf(a, models)!));
+        Assert.Equal("models", ModelSettings.RowOf("model-home", Ai(Near)));
+    }
+
+    private static readonly Model Near = new() { Alias = "near", Title = "Near", SentTo = "Near, next door" }, Far = new() { Alias = "far", Title = "Quick", SentTo = "Far, away" };
+    private static ListModelsResponse Ai(params Model[] models) => new()
+    {
+        On = true, Checked = true, Model = "near", Models = { models }, NotReady = { "Potager", "Prospera" },
+        Parts =
+        {
+            new PartModels
+            {
+                Id = "mise", Name = "Mise", Recipients = { new ModelRecipient { SentTo = "Near, next door", Uses = { "mise.chat", "mise.reads" }, From = { "Home", "Mise" } } },
+                Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "mise.chat", Title = "Lumen", Description = "Looks things up.", Model = "near", SentTo = "Near, next door" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "mise.reads", Title = "Reading recipes", Description = "Sends the page.", Model = "near", SentTo = "Near, next door" } },
+            },
+        },
+    };
+
+    [Fact]
+    public async Task With_one_model_theres_nothing_to_choose_but_yes_or_no()
+    {
+        var html = WebUtility.HtmlDecode(await DrawAsync<ModelSettings>(new() { ["Of"] = Ai(Near) }));
+        Assert.DoesNotContain("<select", html);
+        Assert.DoesNotContain("action=\"/settings/model\"", html);
+        foreach (var said in new[] { "Lumen and AI", "Lumen, and reading recipes", "Sends to Near, next door", "What's sent", "Not available in Potager or Prospera.", "Off in every app" }) Assert.Contains(said, html);
+        Assert.Single(Regex.Matches(html, "role=\"switch\""));
+    }
+
+    /// <summary>Nobody could tell what "Mise's" was, beside "Deepseek".</summary>
+    [Fact]
+    public async Task A_picker_has_real_models_only()
+    {
+        var models = Ai(Near, Far);
+        var html = WebUtility.HtmlDecode(await DrawAsync<ModelSettings>(new() { ["Of"] = models }));
+        Assert.Equal(["Near, next door", "Quick (Far, away)", "Near, next door", "Quick (Far, away)"], Regex.Matches(html, "<option[^>]*>([^<]*)</option>").Select(m => m.Groups[1].Value));
+        Assert.Equal(2, Regex.Count(html, "<option value=\"near\" selected"));
+        Assert.DoesNotContain("Use one for all of", html);
+
+        // One that has its own is said in a line, with a way back.
+        (models.Parts[0].Uses[1].Chosen, models.Parts[0].Uses[1].Model, models.Parts[0].Uses[1].SentTo) = ("far", "far", "Far, away");
+        models.Parts[0].Recipients[0].Agreed = true;
+        html = WebUtility.HtmlDecode(await DrawAsync<ModelSettings>(new() { ["Of"] = models }));
+        Assert.Contains("Reading recipes uses Quick.", html);
+        Assert.Contains("Use one for all of Mise", html);
+        Assert.Contains("<li>Reading recipes in Mise, now Far, away</li>", html);
+    }
+
+    [Fact]
+    public async Task A_model_of_somebody_who_isnt_allowed_sends_nothing_until_they_are()
+    {
+        var models = Ai(Near, Far);
+        var mise = models.Parts[0];
+        foreach (var use in mise.Uses) (use.Model, use.SentTo) = ("far", "Far, away");
+        (mise.Chosen, mise.Recipients[0].Agreed) = ("far", true);
+        mise.Recipients[0].Uses.Clear();
+        mise.Recipients.Add(new ModelRecipient { SentTo = "Far, away", Uses = { "mise.chat", "mise.reads" } });
+        var html = WebUtility.HtmlDecode(await DrawAsync<ModelSettings>(new() { ["Of"] = models }));
+        Assert.Contains("Nothing goes to Far, away until you allow it: turn it on to use Quick in Mise.", html);
+        Assert.Contains("May still send to Near, next door.", html);
+        Assert.DoesNotMatch("id=\"agree-mise-1-on\"[^>]*checked", html);
     }
 
     [Fact]

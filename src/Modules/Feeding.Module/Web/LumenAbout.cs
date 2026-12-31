@@ -10,6 +10,10 @@ namespace Feeding.Module.Web;
 /// </summary>
 public sealed record LumenAbout(string Place, LumenRange Range, DateOnly? From = null, DateOnly? To = null, int? Baby = null)
 {
+    /// <summary>One of the conversations with the Lumen Feeding had, to go on from: "talk.12.2".</summary>
+    public int? Talk { get; private init; }
+    public static string Before(int talk, int? baby) => $"talk.{talk}{(baby is { } b ? "." + b : "")}";
+
     private const string Iso = "yyyy-MM-dd", Chart = "chart-";
     private static readonly IReadOnlyDictionary<string, string> Places = new Dictionary<string, string> { ["today"] = "Today", ["timeline"] = "Timeline", ["solids"] = "Solids", ["records"] = "Records" };
     private static readonly IReadOnlyDictionary<string, LumenRange> Ranges = new Dictionary<string, LumenRange>
@@ -33,7 +37,7 @@ public sealed record LumenAbout(string Place, LumenRange Range, DateOnly? From =
     public static LumenAbout? Read(string code)
     {
         if (code.Split('.') is not [var place, var over, .. var rest] || rest.Length > 1) return null;
-        if (!Places.ContainsKey(place) && !(place.StartsWith(Chart, StringComparison.Ordinal) && ChartAt.All.Any(c => c.Name == place[Chart.Length..]))) return null;
+        if (place != "talk" && !Places.ContainsKey(place) && !(place.StartsWith(Chart, StringComparison.Ordinal) && ChartAt.All.Any(c => c.Name == place[Chart.Length..]))) return null;
         int? baby = null;
         if (rest is [var whose])
         {
@@ -41,6 +45,7 @@ public sealed record LumenAbout(string Place, LumenRange Range, DateOnly? From =
             baby = id;
         }
 
+        if (place == "talk") return int.TryParse(over, NumberStyles.None, CultureInfo.InvariantCulture, out var talk) ? new("records", default, Baby: baby) { Talk = talk } : null;
         if (Ranges.TryGetValue(over, out var range)) return new(place, range, Baby: baby);
         var days = over.Split('_').Select(d => DateOnly.TryParseExact(d, Iso, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : (DateOnly?)null).ToList();
         return days.Count is 1 or 2 && days[0] is { } from && days[^1] is { } to && to >= from ? new(place, default, from, to, baby) : null;

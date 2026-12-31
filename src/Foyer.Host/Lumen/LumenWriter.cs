@@ -150,7 +150,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         $"You may look in: {string.Join(", ", open.Select(p => $"{p.Name} ({p.About}; {p.Id})"))}. {(here is null ? "They asked from Home." : $"They asked from {here.Name}.")}",
         .. leftOut.Length > 0 ? (string[])[$"You can't look in {string.Join(", ", leftOut)} here: an adult has agreed to their records going to another company's model, and not to yours. If they ask about something there, say just that, and that Settings says which."] : [],
         .. forgotten ? (string[])["Some of what was said earlier in this conversation can't be given to you. If they mean something you don't have, say so."] : [],
-        .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).LumenGuide]).OfType<string>().Select(t => HouseSettings.WithEmergency(t, settings)),
+        .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).GuideNow(settings)]).OfType<string>().Select(t => HouseSettings.WithEmergency(t, settings)),
     ]).Select(t => t.Trim()));
 
     /// <summary>The conversation up to this question, without what can't go (<see cref="Outgoing.Covers"/>), the oldest left out when it's long. What came of a draft is said, or the model would think it still waiting.</summary>

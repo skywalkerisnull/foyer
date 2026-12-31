@@ -52,6 +52,8 @@ internal static class LumenSetup
         })).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/draft", ([FromForm] string id, [FromForm] string draft, [FromForm] string? answer, HomeClient api, CancellationToken ct) =>
             ThenAsync(id, async () => (await api.AnswerLumenDraftAsync(draft, answer == "yes", ct)).Instead?.Id ?? draft, draft)).RequireAuthorization(Policies.Member);
+        app.MapPost("/lumen/change", ([FromForm] string id, [FromForm] string draft, IFormCollection form, HomeClient api, CancellationToken ct) =>
+            ThenAsync(id, async () => (await api.ChangeLumenDraftAsync(draft, form.Where(f => f.Key.StartsWith("f-", StringComparison.Ordinal)).ToDictionary(f => f.Key[2..], f => f.Value.ToString()), ct)).Instead?.Id ?? draft, draft)).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/delete", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
             try

@@ -16,7 +16,7 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, ISettings settings, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, ISettings settings, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
 {
     public override async Task<GetLumenResponse> GetLumen(GetLumenRequest request, ServerCallContext context)
     {
@@ -47,7 +47,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
 
     private LumenPart ToContract(ModuleInfo part, System.Security.Claims.ClaimsPrincipal user)
     {
-        var starters = Of(part.Id)!.Starters(user);
+        var starters = Of(part.Id)!.Starters(accessor.HttpContext!.RequestServices, user);
         return new() { Id = part.Id, Name = part.Name, Questions = { starters.Where(s => !s.Fills).Select(s => s.Text) }, Starters = { starters.Where(s => s.Fills).Select(s => new Contracts.Home.V1.LumenStarter { Text = s.Text, About = s.About }) } };
     }
 
@@ -169,7 +169,8 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var mine = db.LumenDrafts.Where(d => d.Id == id && db.LumenMessages.Any(m => m.Id == d.MessageId && db.LumenConversations.Any(c => c.Id == m.ConversationId && c.PersonId == me)));
         var draft = await mine.AsNoTracking().FirstOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Draft");
         if (draft.State != LumenDraftEntity.Waiting) return new() { Draft = await AnswerAsync() };
-        if (!request.Yes) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.PutAside, null);
+        if (request.Changes.Count > 0 && draft.RunsOutAt > clock.GetUtcNow()) await ChangeAsync();
+        else if (!request.Yes) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.PutAside, null);
         else if (draft.RunsOutAt <= clock.GetUtcNow()) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.OutOfDate, null);
         else await DoAsync();
         return new() { Draft = await AnswerAsync() };
@@ -195,7 +196,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             if (says != draft.Says)
             {
                 // They'd be saying yes to something else: a thing renamed since, a list that has grown.
-                await ReplaceAsync(says);
+                await ReplaceAsync(says, draft.Arguments);
                 return;
             }
 
@@ -206,8 +207,29 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             await EndAsync(LumenDraftEntity.Running, worked ? LumenDraftEntity.Done : LumenDraftEntity.Failed, worked ? null : said.Length > 300 ? LumenText.Cut(LumenText.Clean(said), 299) + "…" : LumenText.Clean(said));
         }
 
+        // Their own words in it. It's put into words and checked as it was when it was suggested, and waits for a yes of its own.
+        async Task ChangeAsync()
+        {
+            if (await calls.FindAsync(draft.Tool, ct) is not var (facts, tool)) throw RpcErrors.FailedPrecondition(LumenSays.PartOff);
+            var arguments = JsonNode.Parse(draft.Arguments!)!.AsObject();
+            foreach (var field in DraftFields.Of(tool.ProtocolTool, facts, arguments))
+            {
+                if (!request.Changes.TryGetValue(field.Id, out var value)) continue;
+                value = LumenText.Clean(value).Trim();
+                if (value.Length > DraftFields.Longest || (field.Choices.Count > 0 && value.Length > 0 && !field.Choices.Contains(value))) throw RpcErrors.Invalid("changes", $"{field.Label} can't be that.");
+                if (value == field.Value) continue;
+                if (value.Length == 0) arguments.Remove(field.Id); else arguments[field.Id] = value;
+            }
+
+            var changed = facts.Filled(tool.ProtocolTool, arguments, clock.GetUtcNow(), await zones.OfAsync(context.GetHttpContext().User, ct), ownId: false);
+            var (says, reached) = await calls.NowAsync(me, facts, tool, changed, JsonSerializer.Deserialize<List<Lookup>>(draft.Lookups ?? "[]")!, ct);
+            if (!reached) throw RpcErrors.FailedPrecondition(LumenSays.CantCheck);
+            if (says == draft.Says) return;
+            await ReplaceAsync(says, changed.ToJsonString());
+        }
+
         // What it would do now is a draft of its own, so a second press of this one can't be a yes to it.
-        async Task ReplaceAsync(string? says)
+        async Task ReplaceAsync(string? says, string? arguments)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             Guid? instead = says is null ? null : Guid.CreateVersion7();
@@ -215,7 +237,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 .SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), ct) == 0) return;
             if (instead is { } key)
             {
-                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = draft.Arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
+                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
                 await db.SaveChangesAsync(ct);
             }
 
@@ -246,7 +268,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
 
     private LumenDraft ToContract(LumenDraftEntity d) => new()
     {
-        Id = d.Id.ToString(), PartName = record.PartName(d.Part), Title = tools.Find(d.Tool)?.Title ?? d.Tool, Says = d.Says, Problem = d.Problem ?? "",
+        Id = d.Id.ToString(), PartName = record.PartName(d.Part), Title = tools.Find(d.Tool)?.Title ?? d.Tool, Says = d.Says, Problem = d.Problem ?? "", Fields = { Fields(d) },
         State = d.State switch
         {
             LumenDraftEntity.Waiting => d.RunsOutAt > clock.GetUtcNow() ? LumenDraftState.Waiting : LumenDraftState.OutOfDate,
@@ -254,6 +276,9 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             _ => (LumenDraftState)d.State,
         },
     };
+
+    private IReadOnlyList<LumenDraftField> Fields(LumenDraftEntity d) =>
+        d.State == LumenDraftEntity.Waiting && d.Arguments is { } arguments && tools.Find(d.Tool) is { } facts && offered.FirstOrDefault(t => t.ProtocolTool.Name == d.Tool) is { } tool ? DraftFields.Of(tool.ProtocolTool, facts, JsonNode.Parse(arguments)!.AsObject()) : [];
 
     /// <summary>Someone else's is as good as not there.</summary>
     private async Task<LumenConversationEntity> TheirsAsync(string id, Guid me, CancellationToken ct) =>

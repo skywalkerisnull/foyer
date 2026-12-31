@@ -22,6 +22,9 @@ part, and some parts want more than one. Different models belong to different co
 - **A conversation is with one recipient.** Only parts that may send to that recipient are in it, each by its own yes: no tools, guide, search results or "Needs a look" from the others, and Lumen names them and says why.
   A part may send to more than one, so that conversations begun elsewhere can look in it.
 - **What was said to one recipient isn't sent to another**, looked up or not. Each message keeps who it went to beside what was hidden (`Kept`), and an earlier one goes again only when both are the same.
+- **Settings shows none of that order** (31 December 2026): nobody could tell what "the same as Mise's" meant beside "DeepSeek". "Lumen and AI" has a row for each app with its switch, and with one model there's nothing to pick. With
+  several, each app has one picker of real models by name and company, for everything the app does, and "Home" has its own. Picking for Home keeps the apps that followed it on what they had, those that adult can see. A use with its own
+  model, chosen earlier or through the API, is said in a line with a button that clears it. The order itself, the rows kept and the API are as they were.
 - **When the home's model moves to another company**, Settings lists everything that stopped, with nothing ticked, and it stays off until its part may send there.
 - **Settings says beside each part's chat which others can't be looked in from there, and why**, before anybody meets it in a conversation.
 - **One switch over all of it.** "AI, for every app" (`home.lumen`, which was Lumen's own) stops every use of a model, so off means nothing leaves the house for one. Each part has its own besides.

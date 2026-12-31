@@ -147,6 +147,13 @@ public static class FeedingSettings
 
     public static readonly Setting<TimeSpan> CameraWait = Camera(Setting.Duration("feeding.camera_wait", "Feeding:CameraWait", "Wait for the baby's camera", "Then the page says it isn't answering, and tries again.", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30)));
 
+    /// <summary>What Foyer's Lumen may do besides look, once it's on here (Foyer's ADR-0022).</summary>
+    public static readonly Setting<bool> LumenPatterns = Lumens(Setting.Flag("feeding.lumen_patterns", "Feeding:LumenPatterns", "Lumen points out patterns in the baby's records", "Such as a long gap between feeds, said with an answer though nobody asked for it. Never as medical advice.", on: true));
+    public static readonly Setting<bool> LumenFoods = Lumens(Setting.Flag("feeding.lumen_foods", "Feeding:LumenFoods", "Lumen may suggest baby foods and meals", "Never one after a reaction to it.", on: true)) with { Feature = Module.Switches.Solids };
+    public static readonly Setting<bool> LumenEvents = Lumens(Setting.Flag("feeding.lumen_events", "Feeding:LumenEvents", "Lumen may draft baby events", "Nothing is logged until somebody says yes.", on: true)) with { Feature = Module.Switches.Events };
+    public static readonly Setting<bool> LumenCatalog = Lumens(Setting.Flag("feeding.lumen_catalog", "Feeding:LumenCatalog", "Lumen may draft new baby foods and meals", "Nothing is added until somebody says yes.", on: true)) with { Feature = Module.Switches.Solids };
+    public static readonly Setting<bool> LumenPlan = Lumens(Setting.Flag("feeding.lumen_plan", "Feeding:LumenPlan", "Lumen may draft the baby's food plan", "Nothing is planned until somebody says yes.", on: true)) with { Feature = Module.Switches.Solids };
+
     public static IReadOnlyList<Setting> All { get; } =
     [
         QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
@@ -154,10 +161,12 @@ public static class FeedingSettings
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
         TimelineLongest, FileSize, FileHeld, RoomEvery, RoomOld, RoomRefresh, SensorWait, PageRefresh, AgesRefresh, ButtonRest, SamePress, SameRecord, CameraStuck, CameraUnwatched, CameraWatching, CameraWait,
+        LumenPatterns, LumenFoods, LumenEvents, LumenCatalog, LumenPlan,
     ];
 
     // The home's, by whoever may change the baby's details.
     private static Setting<T> Homes<T>(Setting<T> setting) => setting with { Needs = FeedingPolicies.Baby };
+    private static Setting<T> Lumens<T>(Setting<T> setting) => Homes(setting) with { Group = "Lumen" };
     // And one child's.
     private static Setting<T> EachChilds<T>(Setting<T> setting) => Homes(setting) with { Lowest = SettingLevel.Subject };
     // And a person's own.

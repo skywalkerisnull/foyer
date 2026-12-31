@@ -107,7 +107,7 @@ public class LumenPanelJourneyTests(Containers containers, Browsers browsers) : 
     public async Task The_timeline_is_summarised(bool script, int width, bool dark)
     {
         await using var model = await ModelGateway.StartAsync();
-        await using var app = await FeedingApp.StartAsync(Containers, null, ["--Lumen:LiteLlm:BaseUrl=" + model.Address, "--Lumen:LiteLlm:ApiKey=k", "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:SentTo=Nobody Pty Ltd"]);
+        await using var app = await FeedingApp.StartAsync(Containers, null, model.ForFoyer);
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/timeline?days=30");
@@ -116,6 +116,7 @@ public class LumenPanelJourneyTests(Containers containers, Browsers browsers) : 
         // Off, it's asked about there, once, and by name.
         var lumen = page.Locator(".lumen");
         await Expect(lumen.GetByRole(AriaRole.Heading, new() { Name = "records to Nobody Pty Ltd?" })).ToBeVisibleAsync();
+        await Expect(lumen.GetByText("About Lumen")).ToHaveCountAsync(0);
         await visit.LooksRightAsync(Named("lumen-off", script, width));
         await lumen.GetByRole(AriaRole.Button, new() { Name = "Turn it on" }).ClickAsync();
 
@@ -124,6 +125,13 @@ public class LumenPanelJourneyTests(Containers containers, Browsers browsers) : 
         await Expect(lumen).ToContainTextAsync("Based on last 30 days");
         await Expect(lumen.Locator("textarea[name=text]")).ToHaveValueAsync("Summarise the last 30 days.");
         await Expect(lumen).ToContainTextAsync("not medical advice");
+        // Where it's written stays in view, however much goes with it, and what closes it is level with its name.
+        await Expect(lumen.Locator("textarea[name=text]")).ToBeInViewportAsync();
+        if (script) Assert.True(await page.EvaluateAsync<bool>("""
+            (() => { const mid = e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; };
+                const [close, list, title] = ['#lumen-over>button', '#lumen-over .top .ib', '#lumen-title'].map(q => mid(document.querySelector(q)));
+                return Math.abs(close - list) < 2 && Math.abs(close - title) < 3; })()
+            """));
         await visit.LooksRightAsync(Named("lumen-ready", script, width));
         Assert.Empty(model.Asked);
 

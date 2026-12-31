@@ -12,6 +12,7 @@
             <div class="top"><Icon Name="lumen" /><h1 id="lumen-title" tabindex="-1">@(talk?.Title ?? "Lumen")</h1>@if (talk is not null || subject is not null) { <a class="ib" href="@AskLumen.To(about.Here?.Id ?? "")" aria-label="Conversations"><Icon Name="list" /></a> }</div>
             @if (talk is null && about.Here is null) { <p class="lead">Ask about what's in Foyer.</p> }
             else if (about.Here is { } its && (talk is not null || its.State == LumenHereState.On)) { <p class="lead">Answering from @its.Name</p> }
+            @if (talk is { Messages.Count: > 0, State: not LumenState.Answering } && DateTimeOffset.UtcNow - talk.Messages[^1].At.ToDateTimeOffset() > TimeSpan.FromMinutes(30)) { <p class="n">Resumed from @When(talk.Messages[^1].At)</p> }
             @if (subject is not null) { <p class="from"><span>From @subject.Label</span>@if (subject.Range.Length > 0) { <span>Based on @subject.Range</span> }</p> }
         </div>
         @if (LumenSays.Of(Said, about.AnswersADay) is { } said) { <p class="note wrong" role="alert">@said</p> }
@@ -53,27 +54,17 @@
                 <p class="ready" role="status"><strong>Ready when you are.</strong>Review the question and the data below, then send.</p>
                 <LumenSees Of="subject" />
             }
-            <section>
-                <form method="post" action="@Action" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
-                    <AntiforgeryToken /><input type="hidden" name="from" value="@From" />@if (subject is not null) { <input type="hidden" name="about" value="@subject.Seal" /> }
-                    <div class="field">
-                        <label for="lumen-text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
-                        <textarea class="box" id="lumen-text" name="text" rows="3" maxlength="@Settings.Get(ServerSettings.LumenQuestion)" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="lumen-wrong">@Box</textarea>
-                        <p class="wrong" id="lumen-wrong" role="alert">@wrong</p>
-                    </div>
-                    <div class="btns"><button class="btn p">@(subject is null ? "Ask" : "Send")</button></div>
-                    @if (about.Here is { Note.Length: > 0 } noted) { <p class="n">@noted.Note</p> }
-                </form>
-                @if (talk is null && subject is null && questions.Count + starters.Count > 0)
-                {
-                    <h2 class="or">Or ask</h2>
+            @if (talk is null && subject is null && questions.Count + starters.Count > 0)
+            {
+                <section>
+                    <h2>Try asking</h2>
                     @foreach (var (part, q) in starters) { <a class="link" href="@AskLumen.To(part, q.About, q.Text)"><span class="grow">@q.Text.TrimEnd(' ', ':')</span><Icon Name="right" /></a> }
                     @foreach (var q in questions)
                     {
                         <form method="post" action="@Action" @formname="@($"ask-{questions.IndexOf(q)}")" @onsubmit="AskAsync" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="from" value="@From" /><button class="link" name="text" value="@q"><span class="grow">@q</span><Icon Name="right" /></button></form>
                     }
-                }
-            </section>
+                </section>
+            }
         }
         @if (talk is null && subject is null && conversations.Conversations.Count > 0)
         {
@@ -87,14 +78,37 @@
         {
             <p class="n">From here Lumen can't look in @p.Name: its records may only go to @string.Join(" or ", p.SentTo), and this goes to @about.SentTo.@(Context.User.IsAdult() ? " Settings has both." : "")</p>
         }
-        <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, @(about.SentTo.Length > 0 ? $"is sent to {about.SentTo}" : "is sent to nobody"). It can be wrong, and it changes nothing unless you press the button.
-            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+        @if (writes)
+        {
+            <div class="foot">
+                <p class="n">Answers can be wrong. Only you can read your conversations.</p>
+                <details><summary>About Lumen</summary>
+                    <p class="n">Lumen looks in @string.Join(", ", about.Parts.Select(p => p.Name)). What you ask, and what it looks up to answer, is sent to @about.SentTo. It changes nothing unless you press the button.</p>
+                    <p class="n">Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+                </details>
+            </div>
+        }
         @if (talk is not null)
         {
             <div class="btns"><a class="btn" href="/lumen">All conversations</a></div>
             <details class="sure"><summary class="words">Delete this conversation</summary>
                 <form method="post" action="/lumen/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@talk.Id" /><p class="n">It can't be brought back.</p><div class="btns"><button class="btn danger">Delete it</button></div></form>
             </details>
+        }
+        @if (writes)
+        {
+            @* Last, and kept in view at the bottom: what goes with it scrolls above. *@
+            <section class="write">
+                <form method="post" action="@Action" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
+                    <AntiforgeryToken /><input type="hidden" name="from" value="@From" />@if (subject is not null) { <input type="hidden" name="about" value="@subject.Seal" /> }
+                    <div class="field">
+                        <label for="lumen-text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
+                        <div class="line"><textarea class="box" id="lumen-text" name="text" rows="1" maxlength="@Settings.Get(ServerSettings.LumenQuestion)" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="lumen-wrong">@Box</textarea><button class="btn p">@(subject is null ? "Ask" : "Send")</button></div>
+                        <p class="wrong" id="lumen-wrong" role="alert">@wrong</p>
+                    </div>
+                    @if (about.Here is { Note.Length: > 0 } noted) { <p class="n">@noted.Note</p> }
+                </form>
+            </section>
         }
     </div>
 }
@@ -113,6 +127,8 @@
     private GetLumenResponse? about;
     private LumenSubject? subject;
     private bool missing;
+    /// <summary>There's somebody to ask, and somewhere it may look.</summary>
+    private bool writes;
     private LumenConversation? talk;
     private ListLumenConversationsResponse conversations = new();
     private IReadOnlyList<LumenMessage> before = [];
@@ -153,6 +169,7 @@
             }
         }
 
+        writes = (Id is not null || now.Here is null || now.Here.State == LumenHereState.On) && now.SentTo.Length > 0 && now.Parts.Count > 0;
         about = now;
     }
 

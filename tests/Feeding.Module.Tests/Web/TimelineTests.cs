@@ -312,7 +312,7 @@ public class TimelineTests(Containers containers)
     {
         // Offered while it's off, to whoever could turn it on, and nothing is sent by looking.
         await using var model = await ModelGateway.StartAsync();
-        await using var app = await FeedingApp.StartAsync(containers, null, ["--Lumen:LiteLlm:BaseUrl=" + model.Address, "--Lumen:LiteLlm:ApiKey=k", "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:SentTo=Nobody Pty Ltd", "--Home:TimeZone=Australia/Sydney"]);
+        await using var app = await FeedingApp.StartAsync(containers, null, [.. model.ForFoyer, "--Home:TimeZone=Australia/Sydney"]);
         var browser = await app.SignInAsync("sam");
         foreach (var (at, about) in (ValueTuple<string, string>[])[("?days=7", "timeline.7d"), ("?days=30", "timeline.30d"), ("?days=90", "timeline.90d"), ("?day=2026-07-03", "timeline.2026-06-27_2026-07-03"), ("?from=2026-07-01&day=2026-07-03", "timeline.2026-07-01_2026-07-03")])
         {

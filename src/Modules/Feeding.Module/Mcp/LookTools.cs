@@ -135,6 +135,16 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return tell.Of(await api.ChartDosesAsync(Telling.Date(from), Telling.Date(to), tell.Zone, ct));
     }
 
+    [AnyFeature(Switches.Feeds, Switches.Sleep)]
+    [Rpc("GetForecast", "ListBabies")]
+    [McpServerTool(Name = "get_likely_next", Title = "What's likely next", ReadOnly = true, OpenWorld = false)]
+    [Description("When the next feed, sleep, waking and bedtime are likely, worked out from this baby's own last days. Give the range and how many it goes by. Where there isn't enough, say so and never make up a time. A pattern, not advice.")]
+    public async Task<string> Next([Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(child));
+        return tell.Of(await api.ForecastAsync(tell.Zone, ct));
+    }
+
     [NeedsFeature(Switches.Measurements)]
     [Rpc("GetGrowth", "ListBabies")]
     [McpServerTool(Name = "get_growth", Title = "Growth", ReadOnly = true, OpenWorld = false)]

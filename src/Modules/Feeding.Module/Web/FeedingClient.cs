@@ -114,6 +114,7 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<ListDoseDaysResponse> ChartDosesAsync(DateOnly first, DateOnly last, string zone, CancellationToken ct) => ChartAsync<ListDoseDaysResponse>("doses", first, last, zone, ct);
     public Task<ListRoomTemperaturesResponse> ChartRoomAsync(DateOnly first, DateOnly last, string zone, CancellationToken ct) => ChartAsync<ListRoomTemperaturesResponse>("room", first, last, zone, ct);
     public Task<ListSolidsWeeksResponse> ChartSolidsAsync(DateOnly first, DateOnly last, CancellationToken ct) => SendAsync<ListSolidsWeeksResponse>(HttpMethod.Get, $"{At}charts/solids?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct);
+    public Task<GetForecastResponse> ForecastAsync(string zone, CancellationToken ct) => SendAsync<GetForecastResponse>(HttpMethod.Get, $"{At}charts/forecast?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     public Task<GetGrowthResponse> GrowthAsync(string zone, CancellationToken ct) => SendAsync<GetGrowthResponse>(HttpMethod.Get, $"{At}charts/growth?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     private Task<T> ChartAsync<T>(string of, DateOnly first, DateOnly last, string zone, CancellationToken ct) where T : IMessage, new() =>
         SendAsync<T>(HttpMethod.Get, $"{At}charts/{of}?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
