@@ -19,7 +19,7 @@ public static class Switches
         new(Breast, "Breast", "Offered on a feed, with minutes and attachment. Off, past ones are still seen. With every milk off, breast and expressed are offered: to stop feeds, turn Feeds off.", ForEach: true),
         new(Expressed, "Expressed milk", "Offered on a feed. Off, past ones are still seen.", ForEach: true),
         new(Formula, "Formula", "Formula on a feed, and the guide to how much, which says it for expressed milk too. What's been given still counts in a feed's amounts.", ForEach: true),
-        new(OtherMilk, "Other milk", "Cow's, soy, oat, goat or another, on a feed. It counts as having that food. Off, past ones are still seen. Health advice is not to give cow's milk as the main drink before 12 months.", On: false, ForEach: true),
+        new(OtherMilk, "Other milk", "Cow's, soy, oat, goat or another, on a feed. It counts as having that food. Off, past ones are still seen.", On: false, ForEach: true),
         new(Nappies, "Nappies", "Wet and dirty ones, and when the last was. Off, past ones are hidden too. To stop logging them and still see past ones, leave this on and choose under How nappies are logged.", ForEach: true),
         new(Sleep, "Sleep", "Asleep and awake, and the charts of it. A sleep under way isn't ended by turning this off: the next feed or nappy logged ends it, or you can when it's on again.", ForEach: true),
         new(Medicines, "Medicines", "Which there are, how often each may be given, and every dose. You won't see when a dose is due or was last given.", ForEach: true),

@@ -36,6 +36,18 @@ public sealed class FeedingMilkTests
         Assert.Equal(Milks.All.Select(m => m.Switch), Switches.All.Skip(at).Take(4).Select(f => f.Id));
     }
 
+    [Theory]
+    [InlineData("2026-03-10", "2027-03-09", true)]
+    // Gone on the first birthday.
+    [InlineData("2026-03-10", "2027-03-10", false)]
+    [InlineData("2024-02-29", "2025-02-27", true)]
+    [InlineData(null, "2027-03-09", false)]
+    public void Cows_milk_advice_is_said_only_before_the_first_birthday(string? born, string today, bool said) =>
+        Assert.Equal(said, Milks.UnderOne(born is null ? null : DateOnly.Parse(born, System.Globalization.CultureInfo.InvariantCulture), DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Fact]
+    public void The_switch_has_no_child_to_say_it_of() => Assert.DoesNotContain("12 months", Switches.All.Single(f => f.Id == Switches.OtherMilk).Description, StringComparison.Ordinal);
+
     [Fact]
     public void Its_said_by_its_food_and_only_with_an_amount_someone_gave()
     {

@@ -147,7 +147,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
         var answer = new ListMilksResponse
         {
             Milks = { foods.Select(f => new Milk { FoodId = f.Id, Name = f.Name, Warning = Warning(page, f.Id) }) },
-            UnderOne = baby?.BirthDate is { } born && born.AddYears(1) > today,
+            UnderOne = Milks.UnderOne(baby?.BirthDate, today),
         };
         answer.UsualFoodId = foods.FirstOrDefault(f => f.Id == usual)?.Id ?? foods.FirstOrDefault(f => CowsMilk(f.Name))?.Id ?? foods.FirstOrDefault()?.Id ?? 0;
         return answer;
