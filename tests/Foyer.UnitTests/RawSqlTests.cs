@@ -19,18 +19,6 @@ public sealed partial class RawSqlTests
     // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
     private static readonly string[] Owing =
     [
-        "Modules/Feeding.Core/Data/FeedingContext.cs",
-        "Modules/Feeding.Core/Services/ChangeSignal.cs",
-
-        "Modules/Feeding.Module/Api/Clearing.cs",
-        "Modules/Feeding.Module/Api/FileGrpcService.cs",
-        "Modules/Feeding.Module/Api/Kept.cs",
-        "Modules/Feeding.Module/Api/PlanGrpcService.cs",
-        "Modules/Feeding.Module/Api/Records.cs",
-        "Modules/Feeding.Module/Api/RoomReadings.cs",
-        "Modules/Feeding.Module/Api/Sittings.cs",
-        "Modules/Feeding.Module/Api/Turns.cs",
-
         "Modules/Prospera/Accounts/AccountGrpcService.cs",
         "Modules/Prospera/Assistant/AssistantAgreements.cs",
         "Modules/Prospera/Auth/RuleQuestion.cs",
