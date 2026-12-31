@@ -59,8 +59,16 @@ public static class CookText
     public static string Live(int cooks) => $"Live · {cooks} cooking";
 
     /// <summary>"Started by Dad · serves 5 + 4 to freeze", or "Started by Dad · serves 5" with nothing to freeze.</summary>
-    public static string Started(string startedBy, int servings, int extra) =>
-        $"Started by {startedBy} · serves {servings}{(extra > 0 ? $" + {extra} to freeze" : "")}";
+    public static string Started(string startedBy, int servings, int extra, int later = 0) => $"Started by {startedBy} · serves {Serves(servings, extra, later)}";
+
+    /// <summary>"Thursday", as leftovers are never a week on.</summary>
+    public static string Day(string date) => Plans.Weeks.TryParse(date, out var day) ? MealText.DayName(day) : date;
+
+    /// <summary>"4 portions of Beef curry for Thursday"; "2 portions of Beef curry" when they're for no meal yet.</summary>
+    public static string ToFreeze(FreezeNow what) => $"{Plural(what.Portions, "portion")} of {what.Title}{(what.Date.Length > 0 ? $" for {Day(what.Date)}" : "")}";
+
+    /// <summary>"5", "5 + 4 to freeze", "5 + 4 for later": <paramref name="later"/> is for the meal's leftovers on other days.</summary>
+    public static string Serves(int servings, int extra, int later) => $"{servings}{(extra > 0 ? $" + {extra} to freeze" : "")}{(later > 0 ? $" + {later} for later" : "")}";
 
     /// <summary>The step the session is on: the first not done, else the last (0 for a recipe with no steps).</summary>
     public static int CurrentStep(CookSession session)
@@ -142,14 +150,14 @@ public static class CookText
 
     /// <summary>"Started by Dad · serves 5 + 4 to freeze".</summary>
     public static string StartedBy(CookSession session, IReadOnlyList<Person> people) =>
-        Started(StarterName(session, people), session.Servings, session.ExtraToFreeze);
+        Started(StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings);
 
     /// <summary>"×2.25 · 9 portions (5 + 4 to freeze)"; "9 portions" at the recipe's own size.</summary>
     public static string Portions(CookSession session)
     {
-        var total = session.Servings + session.ExtraToFreeze;
+        var total = session.Servings + session.ExtraToFreeze + session.LaterServings;
         var scale = session.Plan is { Scale: > 0 } p && Math.Abs(p.Scale - 1) > 0.0001 ? $"×{Number(p.Scale)} · " : "";
-        var split = session.ExtraToFreeze > 0 ? $" ({session.Servings} + {session.ExtraToFreeze} to freeze)" : "";
+        var split = total > session.Servings ? $" ({Serves(session.Servings, session.ExtraToFreeze, session.LaterServings)})" : "";
         return $"{scale}{total} {(total == 1 ? "portion" : "portions")}{split}";
     }
 
@@ -294,7 +302,8 @@ public static class CookText
         var count = done.Count == steps.Count && steps.Count > 0 ? $"All {Plural(steps.Count, "step")} done" : $"{done.Count} of {steps.Count} steps done";
         var by = doers.Count > 0 ? $" by {Names(doers)}" : "";
         var freeze = session.ExtraToFreeze > 0 ? $", {Plural(session.ExtraToFreeze, "portion")} to freeze" : "";
-        return $"{count}{by}. {session.Servings} to eat{freeze}.";
+        var later = session.LaterServings > 0 ? $", {session.LaterServings} for later" : "";
+        return $"{count}{by}. {session.Servings} to eat{freeze}{later}.";
     }
 
     /// <summary>What the Cook tab says once a cook is finished: "Spaghetti bolognese is finished. It's marked as cooked on the plan."</summary>
@@ -302,7 +311,7 @@ public static class CookText
     {
         var plan = session.MarkedCooked ? " It's marked as cooked on the plan."
             : session.MealEntryId.Length > 0 && !parent ? " Ask an adult to mark it cooked." : "";
-        return $"{session.Title} is finished.{plan}{(session.FrozenBatchId.Length > 0 ? " The extra is in the freezer." : "")}";
+        return $"{session.Title} is finished.{plan}{(session.FrozenBatchId.Length == 0 ? "" : session is { ExtraToFreeze: 0, LaterServings: > 0 } ? " What's for later is in the freezer." : " The extra is in the freezer.")}";
     }
 
     private static string StepText(CookPlan plan, int n) => plan.Steps.FirstOrDefault(s => s.Number == n)?.Text ?? "";

@@ -74,6 +74,16 @@ public sealed record PlanModel(
     /// <summary>The cook under way (or resting) of each meal that has one, by the meal's id.</summary>
     public IReadOnlyDictionary<string, CookSession> Cooking { get; init; } = new Dictionary<string, CookSession>();
 
+    /// <summary>What could be cooked once for two of these days, and what will be (ADR-0013); only for whoever plans.</summary>
+    public ListCookOnceResponse CookOnce { get; init; } = new();
+
+    /// <summary>The offers the plan itself makes: the first few with a meal on the page.</summary>
+    public IReadOnlyList<CookOncePair> CookOnceShown => !CanPlan ? [] :
+        [.. CookOnce.Offers.Where(o => ShownDays.Any(d => d.DateText == o.First.Date || d.DateText == o.Later.Date)).Take(CookOnceText.MostShown)];
+
+    /// <summary>The day a change on the plan itself comes back to: this page's.</summary>
+    public DateOnly Back => ContainsToday ? Today : Start;
+
     /// <summary>Everyone in the household, in its order (parents first). Empty until people are added.</summary>
     public IReadOnlyList<Person> People { get; init; } = [];
 
@@ -324,6 +334,7 @@ public static class PlanLoader
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(starts[0]), Weeks.ToText(starts[^1].AddDays(6)), ct);
         var cooking = CookingAsync(api, ct);
+        var once = may.Plan ? CookOnceAsync(api, starts[0], starts[^1].AddDays(6), ct) : null;
         var toBuy = ToBuyAsync(api, Weeks.ToText(start), ct);
         var shelf = freezer is null ? null : ShelfAsync(api, today, ways, shelfQuery, freezer, WeekAsync, ct);
 
@@ -336,7 +347,7 @@ public static class PlanLoader
         model = model with { MyName = model.People.FirstOrDefault(p => p.IsMe)?.Name ?? myName };
 
         var (buy, check) = await toBuy;
-        model = model with { ToBuy = buy, ToCheck = check, Cooking = await cooking };
+        model = model with { ToBuy = buy, ToCheck = check, Cooking = await cooking, CookOnce = once is null ? new() : await once };
         return shelf is null ? model : model with { Shelf = await shelf };
     }
 
@@ -376,6 +387,19 @@ public static class PlanLoader
         catch (Exception) when (!ct.IsCancellationRequested)
         {
             return (null, 0);
+        }
+    }
+
+    /// <summary>And so are the offers to cook once: the plan is there without them.</summary>
+    private static async Task<ListCookOnceResponse> CookOnceAsync(MiseApiClient api, DateOnly first, DateOnly last, CancellationToken ct)
+    {
+        try
+        {
+            return await api.ListCookOnceAsync(Weeks.ToText(first), Weeks.ToText(last), ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return new();
         }
     }
 

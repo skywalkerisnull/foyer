@@ -110,9 +110,9 @@ public sealed class StartCookingQuery
     }
 }
 
-/// <summary>What to ask <c>GetCookPlan</c> (for <see cref="Servings"/> + <see cref="Extra"/>) and <c>StartCookSession</c> for.</summary>
+/// <summary>What to ask <c>GetCookPlan</c> (for <see cref="Servings"/> + <see cref="Extra"/> + <see cref="Later"/>) and <c>StartCookSession</c> for.</summary>
 public sealed record CookRequest(int Servings, int WeightGrams, Doneness Doneness, DateTimeOffset? ServeTime, DateTimeOffset? StartTime, bool ServeTomorrow,
-    int Extra = 0);
+    int Extra = 0, int Later = 0);
 
 /// <summary>The sheet's choices read from its address, with what they ask the API for (null while something is missing
 /// or wrong) and the field errors (keyed by the sheet's fields: kg, servings, doneness, serve).</summary>
@@ -126,6 +126,8 @@ public sealed record StartCookingChoices(IReadOnlyList<string> Eating, bool Eate
     public bool CooksPosted { get; init; }
     /// <summary>Extra portions to cook and freeze (0 to 100).</summary>
     public int Extra { get; init; }
+    /// <summary>For the planned meal's leftovers on later days, cooked with it.</summary>
+    public int Later { get; init; }
     /// <summary>The planned meal being cooked, when the sheet was opened from the plan.</summary>
     public string? EntryId { get; init; }
     /// <summary>Cook this recipe alone, not the meal's other dishes with it.</summary>
@@ -283,8 +285,12 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Whether <see cref="Running"/> was started by the signed-in person.</summary>
     public bool RunningIsMine => Running is not null && People.Any(p => p.IsMe && p.Id == Running.StartedByPersonId);
 
-    /// <summary>"5 + 4 to freeze", or "5".</summary>
-    public string ServesText => Choices.Extra > 0 ? $"{Choices.Servings} + {Choices.Extra} to freeze" : $"{Choices.Servings}";
+    /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
+    public string ServesText => CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
+
+    /// <summary>"Plus 4 for Thursday and 2 for Friday": the leftovers this cook is for too; null for none.</summary>
+    public string? LaterText => Choices.Later == 0 || Entry is null ? null
+        : $"Plus {CookText.Names([.. Entry.Leftovers.Where(l => l.Servings > 0).Select(l => $"{l.Servings} for {CookText.Day(l.Date)}")])}";
 
     /// <summary>The names of who's cooking, in the household's order: "Mum, Dad".</summary>
     public string CookingNames => string.Join(", ", People.Where(p => Choices.Cooking.Contains(p.Id)).Select(p => p.Name));
@@ -451,6 +457,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>A freezer meal's batch as cook mode names it: "Bolognese ragu (Just the ragu, no pasta)".</summary>
     public static string FreezerName(MealEntry entry) => entry.FrozenPart.Length > 0 ? $"{entry.RecipeTitle} ({entry.FrozenPart})" : entry.RecipeTitle;
 
+    /// <summary>What the meal's planned leftovers on later days add to a cook of <paramref name="others"/>, as the API counts them when it starts.</summary>
+    public static int LaterServings(MealEntry? entry, int others) => entry is null ? 0 : Math.Clamp(100 - others, 0, entry.Leftovers.Sum(l => l.Servings));
+
     /// <summary>The client side of <see cref="CookPlanner.NeedsWeight"/>: the sheet asks for a weight by the same rule.</summary>
     public static bool NeedsWeight(Recipe recipe) => CookPlanner.NeedsWeight(recipe);
 
@@ -503,6 +512,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             else errors["extra"] = ExtraError;
         }
 
+        var later = LaterServings(entry, servings + extra);
         var needsWeight = NeedsWeight(recipe);
         // The address wins; else the weight the planned meal keeps (MealEntry.weight_grams).
         var kgText = q.Kg ?? (needsWeight && entry is { WeightGrams: > 0 } kept ? MealRoasts.KgText(kept.WeightGrams) : "");
@@ -582,11 +592,11 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             if (q.Start == 1) pin = now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
         }
 
-        var request = errors.Count == 0 && !weightMissing ? new CookRequest(servings, grams, doneness, serveTime, startTime, tomorrow, extra) : null;
+        var request = errors.Count == 0 && !weightMissing ? new CookRequest(servings, grams, doneness, serveTime, startTime, tomorrow, extra, later) : null;
         return new StartCookingChoices(eating, posted, auto, servings, typed is not null, kgText, doneness, when, serveText, started, needsWeight,
             request, errors, pin)
         {
-            Cooking = cooking, CooksPosted = cooksPosted, Extra = extra, EntryId = entry?.Id, Week = entry is null ? null : q.Week,
+            Cooking = cooking, CooksPosted = cooksPosted, Extra = extra, Later = later, EntryId = entry?.Id, Week = entry is null ? null : q.Week,
             OnlyThis = entry is not null && q.DishesPosted == "1" && q.Dishes != "1",
             AsWritten = asWritten, Batches = batches, BatchesText = batches > 0 && q.Makes == BatchText.Other ? q.Batches : null, EatersServings = eatersAuto,
             OverDays = overDays, On = on, Part = overDays && int.TryParse(q.Part, NumberStyles.None, CultureInfo.InvariantCulture, out var part) && part is >= 1 and <= 100 ? part : 0,
@@ -778,8 +788,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         {
             try
             {
-                // Extra to freeze scales the whole recipe (the plan is for servings + extra).
-                Task<CookPlan> PlanAsync(int part) => api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
+                // Extra to freeze scales the whole recipe (the plan is for servings + extra), and so do its leftovers on later days.
+                Task<CookPlan> PlanAsync(int part) => api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra + r.Later, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
                     choices.OnlyThis ? null : choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
                     [.. with.Select(d => d.Request())], part);
                 plan = await PlanAsync(choices.Part);

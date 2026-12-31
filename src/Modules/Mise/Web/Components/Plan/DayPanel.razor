@@ -126,6 +126,7 @@
             <StillNeeds RecipeId="@e.FinishRecipeId" Title="@e.FinishRecipeTitle" />
             <FoodAlerts Warnings="e.Warnings" />
             <MealAhead Entry="e" Ways="Model.Plan.Ways" />
+            <CookOnceLine Model="Model.Plan" Entry="e" Date="Model.Day.Date" />
             @if (StartCookingModel.CookRecipeId(e).Length > 0)
             {
                 <ServeTimeForm Entry="e" Date="Model.Day.Date" />
@@ -156,7 +157,7 @@
                     @if (Model.Plan.CanMarkCooked && e.Kind is MealKind.Recipe or MealKind.Unspecified && !e.Cooked)
                     {
                         <PlanForm Action="@($"/mise/plan/entries/{e.Id}/cook")" Date="Model.Day.Date">
-                            <Button Variant="ButtonVariant.Secondary" Icon="IconName.Check">@(e.ExtraToFreeze > 0 ? "Cooked & froze" : "Cooked")</Button>
+                            <Button Variant="ButtonVariant.Secondary" Icon="IconName.Check">@(e.ExtraToFreeze > 0 || e.Leftovers.Any(l => l.PastFridge) ? "Cooked & froze" : "Cooked")</Button>
                         </PlanForm>
                     }
                     @if (Model.CanPlan)
@@ -193,6 +194,7 @@
                         <span class="row__sub">@DishText.Name(d.Course)@(d.Kind == MealKind.Note ? "" : " · " + MealText.Detail(d, Model.Plan.People.Count))@(MealText.Roast(d) is { } dishWeight ? " · " + dishWeight : "")</span>
                         <FoodAlerts Warnings="d.Warnings" />
                         <MealAhead Entry="d" Ways="Model.Plan.Ways" />
+                        <CookOnceLine Model="Model.Plan" Entry="d" Date="Model.Day.Date" />
                         @if (Model.Roasts.GetValueOrDefault(d.Id) is { } dishRoast)
                         {
                             <RoastWeightForm Entry="d" Date="Model.Day.Date" Profile="dishRoast.Profile" />

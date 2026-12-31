@@ -1,11 +1,13 @@
 @* Finishing (m-cook-finished): how far it got and who did it, then one form (Call 10). A parent may mark the meal cooked
-   (a meal entry's session only) and freeze the extra as a new batch; a child is told to ask a parent (the API
+   (a meal entry's session only) and freeze the extra as a new batch, with what's for later meals (ADR-0013); a child is told to ask a parent (the API
    re-checks both). "Finish" finishes the session whatever is ticked and goes to the Cook tab. Once the session has finished it is a read-only
    summary, which is what every other cook's screen swaps to. Another cook's change still re-fetches it, but cook-live.js
    keeps this form's ticks and note through the swap, so a declined freeze or a half-typed note is never lost. *@
 @{
     var heading = CookText.ReadyHeading(Model.Slot);
     var extra = Model.Session.ExtraToFreeze;
+    var forLater = Model.FreezeForLater;
+    var total = Model.FreezeNow.Sum(f => f.Portions);
 }
 <div class="cook-body cook-finish-body">
     <StepProgress Session="Model.Session" Current="Model.Step" People="Model.People" MeId="@Model.MeId" />
@@ -21,8 +23,9 @@
         }
         @if (Model.Session.FrozenBatchId.Length > 0)
         {
+            @* What's spoken for by a later meal is already out of the batch's count. *@
             var portions = Model.FrozenBatch?.Portions ?? extra;
-            <p class="cook-finish__fact"><Icon Name="IconName.Freezer" Size="18" />Frozen: @(Model.FrozenBatch is { } batch ? PlanView.Stock(batch) : PlanView.Portions(portions))@(Model.FrozenBatch?.Part is { Length: > 0 } part ? $" · {part}" : "")</p>
+            <p class="cook-finish__fact"><Icon Name="IconName.Freezer" Size="18" />Frozen: @(portions == 0 ? "for later on the plan" : Model.FrozenBatch is { } batch ? PlanView.Stock(batch) : PlanView.Portions(portions))@(Model.FrozenBatch?.Part is { Length: > 0 } part ? $" · {part}" : "")</p>
         }
         @if (Model.Session.Note.Length > 0)
         {
@@ -42,18 +45,34 @@
                         <Switch FieldName="cooked" Value="on" On="true" Label="Mark as cooked" id="cooked" aria-labelledby="cooked-l" />
                     </div>
                 }
-                @if (extra > 0)
+                @if (total > 0)
                 {
                     <section class="card card--plain k-freezer cook-freezer" aria-labelledby="freezer-h">
                         <div class="cook-freezer__head">
                             <Magnet Icon="IconName.Freezer" Size="UiSize.Lg" />
-                            <span class="cook-freezer__title"><h3 class="t-h3" id="freezer-h">@extra extra @(extra == 1 ? "portion" : "portions") to the freezer</h3><span class="t-small muted">New batch: @Model.Session.Title, frozen today</span></span>
+                            <span class="cook-freezer__title"><h3 class="t-h3" id="freezer-h">@(total == extra ? $"{total} extra" : total) @(total == 1 ? "portion" : "portions") to the freezer</h3><span class="t-small muted">Freeze @(total == 1 ? "it" : "them") now, as you plate up.@(total == extra ? $" New batch: {Model.Session.Title}, frozen today" : "")</span></span>
                         </div>
+                        @if (extra > 0)
+                        {
                         <label class="row check-row check-label cook-freeze" for="freeze">
                             <input type="checkbox" id="freeze" name="freeze" value="@extra" checked class="sr-only" />
                             <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
                             <span class="row__body"><span class="row__title">Freeze @extra @(extra == 1 ? "portion" : "portions")</span></span>
                         </label>
+                        }
+                        @if (forLater.Count > 0)
+                        {
+                            <input type="hidden" name="later_posted" value="1" />
+                            <label class="row check-row check-label cook-freeze" for="freeze-later">
+                                <input type="checkbox" id="freeze-later" name="freezeLater" value="on" checked class="sr-only" />
+                                <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
+                                <span class="row__body"><span class="row__title">Freeze @CookText.Names([.. forLater.Select(CookText.ToFreeze)])</span><span class="row__sub">@(forLater.Count == 1 ? "That meal comes" : "Those meals come") from the freezer. Thaw @(forLater.Count == 1 ? "it" : "them") like any other.</span></span>
+                            </label>
+                        }
+                        @if (Model.FreezeAlong is { Count: > 0 } along)
+                        {
+                            <p class="t-small">And @CookText.Names([.. along.Select(CookText.ToFreeze)]).</p>
+                        }
                         <TextField Id="freeze-each" Label="Portions in each container" Name="perContainer" Type="number" min="1" max="100" inputmode="numeric" Hint="Optional" />
                         <TextField Id="freeze-part" Label="What part are you freezing?" Name="part" maxlength="100" placeholder="Like just the ragu, no pasta" Hint="Leave it blank for the whole meal." />
                     </section>
@@ -61,6 +80,7 @@
             }
             else
             {
+                <CookFreezeNow Model="Model" />
                 <p class="muted">Ask an adult to mark it cooked.</p>
             }
             <div class="field">

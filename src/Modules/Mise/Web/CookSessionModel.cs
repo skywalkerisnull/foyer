@@ -115,16 +115,30 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
         Plan.Steps.FirstOrDefault(s => s.Number == n) is { } step && step.DoneByPersonId.Length == 0
         && (step.ClaimedByPersonId.Length == 0 || step.ClaimedByPersonId == MeId);
 
+    /// <summary>What to freeze as it's plated up. The extra said at the start, at least.</summary>
+    public IReadOnlyList<FreezeNow> FreezeNow => Finished ? []
+        : Session.FreezeNow.Count > 0 || Session.ExtraToFreeze == 0 ? Session.FreezeNow
+        : [new FreezeNow { Title = Session.Title, Portions = Session.ExtraToFreeze }];
+
+    /// <summary>Of that, what's for meals later than the fridge keeps leftovers.</summary>
+    public IReadOnlyList<FreezeNow> FreezeForLater => [.. FreezeNow.Where(f => f.Date.Length > 0)];
+
+    /// <summary>And the other dishes' extra, frozen with the meal.</summary>
+    public IReadOnlyList<FreezeNow> FreezeAlong => [.. FreezeNow.Where(f => f.Date.Length == 0).Skip(Session.ExtraToFreeze > 0 ? 1 : 0)];
+
+    /// <summary>The viewer is on the last step: the food's about to be on the plates.</summary>
+    public bool PlatesUp => Current is not null && NextStep is null && !Finished && !StopsHere;
+
     /// <summary>The last step's button finishes the cook in one tap ("Finish"): nothing left for the finish screen to ask.</summary>
     public bool CanFinishNow => !Finished && ReadyToFinish(Session, Step, Now)
         && (Current is null || Current.DoneByPersonId.Length > 0 || CanComplete(Step));
 
-    /// <summary>Nothing is left once step <paramref name="n"/> is done: it is the last, every other is done, there is no extra
+    /// <summary>Nothing is left once step <paramref name="n"/> is done: it is the last, every other is done, there is nothing
     /// to freeze, and no timer is still going (finishing would stop it).</summary>
     public static bool ReadyToFinish(CookSession session, int n, DateTimeOffset now)
     {
         var steps = session.Plan?.Steps ?? [];
-        return session.ExtraToFreeze == 0
+        return session.ExtraToFreeze == 0 && session.FreezeNow.Count == 0
             && steps.All(s => s.Number <= n && (s.Number == n || s.DoneByPersonId.Length > 0))
             && !session.Timers.Any(t => t.State == CookTimerState.Paused
                 || (t.State == CookTimerState.Running && t.EndTime?.ToDateTimeOffset() > now));

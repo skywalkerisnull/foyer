@@ -147,7 +147,7 @@
                 <Magnet Icon="IconName.Recipe" Kind="KindTone.Recipe" Size="UiSize.Lg" />
                 <span class="cook-now__title">
                     <span class="t-h3">@session.Title</span>
-                    <span class="t-small muted">@CookText.Started(CookText.StarterName(session, people), session.Servings, session.ExtraToFreeze)</span>
+                    <span class="t-small muted">@CookText.Started(CookText.StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings)</span>
                 </span>
             </div>
             <div class="cook-now__progress">
@@ -282,7 +282,7 @@
         loaded = true;
     }
 
-    /// <summary>Works the meal back from its serve time, as the start sheet would for it (its servings, extra and picks).</summary>
+    /// <summary>Works the meal back from its serve time, as the start sheet would for it (its servings, extra, leftovers and picks).</summary>
     private async Task<(string Text, bool Late, bool WeighFirst)?> StartByAsync(MealEntry meal)
     {
         if (!ServeTimes.TryParse(meal.ServeTime, out var time) || time is not { } at || !Weeks.TryParse(meal.Date, out var date)) return null;
@@ -296,7 +296,7 @@
         if (CookText.RoastInput(recipe, profile, meal, meal.LikedDoneness) is not var (grams, doneness)) return (CookText.WeighToStart(MealText.ServeClock(meal)!), false, true);
         try
         {
-            var plan = await Api.GetCookPlanAsync(recipe.Id, servings + meal.ExtraToFreeze, grams, doneness, ServeTimes.At(date, at, zone), null,
+            var plan = await Api.GetCookPlanAsync(recipe.Id, servings + meal.ExtraToFreeze + StartCookingModel.LaterServings(meal, servings + meal.ExtraToFreeze), grams, doneness, ServeTimes.At(date, at, zone), null,
                 default, meal.Id, servings, meal.Picks);
             var first = CookPlanText.NextStart(plan, profile, zone);
             if (first is null) return null;

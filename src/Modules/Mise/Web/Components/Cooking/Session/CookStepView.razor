@@ -63,6 +63,7 @@
             @if (Model.StopsHere && step.WaitEndTime is { } until){<p class="t-small muted">Then stop here. The next part is @WaitText.When(until.ToDateTimeOffset(), Model.Zone, Model.Plan).</p>}
             <CookClaim Model="Model" Step="step" />
         </section>
+        @if (Model.PlatesUp){<CookFreezeNow Model="Model" />}
         @if (Model.CanFinishNow){<a href="@($"{Model.Base}/finish")" class="text-link cook-note-first" id="note-first">Add a note before finishing</a>}
         @if (alarms.Count == 0)
         {

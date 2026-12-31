@@ -1,0 +1,14 @@
+@* The same recipe twice within reach (ADR-0013): offers to cook it once, a few at most, for whoever plans. Not on a page saved for offline. *@
+@if (Model.CookOnceShown is { Count: > 0 } offers)
+{
+    <section class="card card--plain cook-once" aria-label="Cook once for two nights">
+        @foreach (var offer in offers)
+        {
+            <CookOnceOffer Pair="offer" Today="Model.Today" Date="Model.Back" />
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public PlanModel Model { get; set; } = null!;
+}
