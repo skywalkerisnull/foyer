@@ -14,6 +14,9 @@ IModule[] catalogue =
 #endif
 ];
 
+if (args is ["files", ..]) return await Foyer.Host.Files.FilesCommand.RunAsync(args[1..], Console.Out);
+
 var app = FoyerApp.Create(args, catalogue);
 await app.StartFoyerAsync();
 await app.WaitForShutdownAsync();
+return 0;

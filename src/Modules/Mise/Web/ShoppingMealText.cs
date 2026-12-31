@@ -30,6 +30,8 @@ public static class ShoppingMealText
     public static string Feeds(MealEntry entry, IReadOnlyList<Person> people)
     {
         if (entry.FreezerCook) return $"Freezer cook · {Portions(entry.ExtraToFreeze)}";
+        // The pizzas are what is bought for, so it only says who and which.
+        if (entry.Pizza is { } pizza) return $"{PizzaText.Names(pizza)} · {PizzaText.Shared(pizza)}";
         if (people.Count == 0) return entry.Servings == 0 ? "Feeds nobody" : $"Feeds {entry.Servings}";
         var needed = entry.ServingsFixed ? entry.ServingsNeeded : entry.Servings;
         return $"{(needed == 0 ? "Feeds nobody" : $"Feeds {needed}")} · {Eating(entry, people)}";
@@ -37,10 +39,10 @@ public static class ShoppingMealText
 
     /// <summary>"+3 for leftovers Wed" for each planned leftovers meal made from it, joined; empty with none.</summary>
     public static string Leftovers(MealEntry entry) => string.Join(" · ", entry.Leftovers.Select(l =>
-        Weeks.TryParse(l.Date, out var day) ? $"+{l.Servings} for leftovers {day.ToString("ddd", Au)}" : $"+{l.Servings} for leftovers"));
+        l.Pizzas.Count > 0 ? $"{PizzaRules.Pizzas(l.Pizzas.Sum(p => p.Count))} reheated{(Weeks.TryParse(l.Date, out var on) ? " " + on.ToString("ddd", Au) : "")}" : Weeks.TryParse(l.Date, out var day) ? $"+{l.Servings} for leftovers {day.ToString("ddd", Au)}" : $"+{l.Servings} for leftovers"));
 
     /// <summary>Whether a parent typed servings that differ from what who's eating works out to.</summary>
-    public static bool ServingsChanged(MealEntry entry) => entry.ServingsFixed && entry.Servings != entry.ServingsNeeded;
+    public static bool ServingsChanged(MealEntry entry) => entry.Pizza is null && entry.ServingsFixed && entry.Servings != entry.ServingsNeeded;
 
     /// <summary>"Cooking 6 serves (you changed this)".</summary>
     public static string Cooking(MealEntry entry) => $"Cooking {Serves(entry.Servings)} (you changed this)";

@@ -102,7 +102,8 @@ public class McpTests(MiseFixture fixture)
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
         // Changing the day weeks start on is a setting, and no assistant changes those.
         // And what's asked of a model while cooking is asked by a person, about food they can see: a model asking a model would go round, and IModels refuses it (ADR-0012).
-        Assert.Equal(new[] { "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
+        // A photo of a recipe is taken by a person, and no picture is ever given to a model (ADR-0015).
+        Assert.Equal(new[] { "AddRecipePhoto", "GetRecipePhotoFile", "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
     }
 
@@ -132,6 +133,29 @@ public class McpTests(MiseFixture fixture)
         await ReadAsync(client, "finish_cooking", new { cookId = cook, markHad = true });
         var entries = (await ReadAsync(client, "get_week", new { date = "2061-04-06" }))["week"]!["entries"]!.AsArray();
         Assert.Equal(3, entries.Count(e => (bool)e!["cooked"]!));
+    }
+
+    [Fact]
+    public async Task A_pizza_night_is_planned_changed_and_its_leftovers_kept_for_another_day()
+    {
+        await using var client = await ConnectAsync("parent");
+        var (dough, name) = ((string)(await ReadAsync(client, "create_recipe", new
+        {
+            title = "Dough " + Tag(), servings = 4, ingredients = new[] { "600 g flour" }, steps = new[] { new { text = "Stretch each to {size}." } }, pizzaBases = 4, pizzaBaseCm = 30,
+        }))["id"]!, "House " + Tag());
+        var kept = (string)(await ReadAsync(client, "save_pizza", new { name, toppings = new[] { "80 g passata", "100 g mozzarella" } }))["id"]!;
+        // A saved one is taken by its name; one of its own is written out.
+        var meal = await ReadAsync(client, "plan_pizza", new { date = "2061-06-04", meal = "Dinner", doughRecipeId = dough, sizeCm = 30, eatenThatNight = 4, pizzas = new object[] { new { name, count = 4 }, new { name = "Corn", count = 2, toppings = new[] { "50 g corn" } } } });
+        var id = (string)meal["id"]!;
+        Assert.Equal((6, 2, 2), ((int)meal["pizza"]!["made"]!, (int)meal["pizza"]!["spare"]!, meal["pizza"]!["pizzas"]![0]!["toppings"]!.AsArray().Count));
+        await ReadAsync(client, "plan_leftover_pizza", new { mealId = id, date = "2061-06-06", count = 2, name = "Corn", meal = "Lunch" });
+        // Fewer, said without the toppings again: they stay as they were, and it says what that leaves short.
+        var changed = await ReadAsync(client, "change_pizza_meal", new { mealId = id, pizzas = new object[] { new { name = "Corn", count = 4 } } });
+        Assert.Equal((4, 2, "corn", 4), ((int)changed["pizza"]!["made"]!, (int)changed["pizza"]!["short"]!, (string)changed["pizza"]!["pizzas"]![0]!["toppings"]![0]!["name"]!, (int)changed["pizza"]!["tonight"]!));
+        await ReadAsync(client, "update_saved_pizza", new { savedPizzaId = kept, toppings = new[] { "1 onion" } });
+        Assert.False((await CallAsync(client, "remove_saved_pizza", new { savedPizzaId = kept })).Failed);
+        await ReadAsync(client, "add_starter_pizzas", new { starterIds = new[] { "margherita" } });
+        Assert.True((await CallAsync(client, "plan_pizza", new { date = "2061-06-05", meal = "Dinner", doughRecipeId = dough, sizeCm = 300, pizzas = new object[] { new { name = "Corn", count = 1, toppings = new[] { "corn" } } } })).Failed);
     }
 
     [Fact]
@@ -223,7 +247,7 @@ public class McpTests(MiseFixture fixture)
     public async Task Every_look_only_tool_answers()
     {
         await using var client = await ConnectAsync("parent");
-        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places" })
+        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas" })
         {
             await ReadAsync(client, tool);
         }

@@ -1,0 +1,13 @@
+@* One photo, small, that opens large: over the page, or on a page of its own without JavaScript. *@
+<a class="photo-link" data-photo-box href="@PhotoLinks.Open(RecipeId, Photo, Back)" id="@Id" data-panel hx-get="@PhotoLinks.Open(RecipeId, Photo, Back, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">
+    <img src="@PhotoLinks.Small(Photo)" width="@Photo.SmallWidth" height="@Photo.SmallHeight" alt="@PhotoLinks.Alt(Photo, Title)" loading="lazy" decoding="async" data-photo />
+</a>
+
+@code {
+    [Parameter, EditorRequired] public string RecipeId { get; set; } = "";
+    [Parameter, EditorRequired] public RecipePhoto Photo { get; set; } = null!;
+    [Parameter] public string Title { get; set; } = "";
+    /// <summary>Where it's opened from, when that isn't the recipe.</summary>
+    [Parameter] public string? Back { get; set; }
+    [Parameter] public string? Id { get; set; }
+}

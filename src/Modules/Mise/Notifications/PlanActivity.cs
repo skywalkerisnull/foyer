@@ -40,7 +40,7 @@ public sealed class PlanActivityNotices(MiseDbContext db, Listeners listeners, I
         if (entry is null) return 0;
         var actor = await db.People.AsNoTracking().Where(p => p.Subject == activity.ActorSubject).Select(p => new { p.Id, p.Name }).FirstOrDefaultAsync(ct);
         var name = actor?.Name ?? FirstName(activity.ActorName);
-        var title = entry.Recipe?.Title ?? entry.Title;
+        var title = PizzaRules.TitleOf(entry);
         var today = Weeks.LocalDate(activity.At, zones);
         var when = NotificationRules.When(entry.Date, (MealSlot)entry.Slot, today);
         var votes = entry.Votes.Count;

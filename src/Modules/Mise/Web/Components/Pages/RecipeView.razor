@@ -1,8 +1,10 @@
 @page "/mise/recipes/{Id}"
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject NavigationManager Nav
 @inject TimeProvider Clock
 @inject IZones Zones
+@inject ISettings Settings
 
 @if (recipe is null)
 {
@@ -23,6 +25,10 @@ else
                 </AuthorizeView>
             </Actions>
         </PageHeader>
+
+        @if (Loose > 0) { <Alert Tone="AlertTone.Info">@(Loose == 1 ? "A photo of a step that's gone is with the photos of the dish now." : "Photos of steps that are gone are with the photos of the dish now.")</Alert> }
+
+        <RecipeHero Recipe="recipe" />
 
         @if (!string.IsNullOrWhiteSpace(recipe.Description))
         {
@@ -48,6 +54,7 @@ else
             {
                 <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/mise/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
             }
+            @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><PhotoAdd RecipeId="@recipe.Id" Id="add-photo" /></AuthorizeView> }
         </div>
 
         <FoodAlerts Warnings="eatersWarnings" />
@@ -84,6 +91,7 @@ else
                     <noscript><Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button></noscript>
                 </form>
                 <div id="ingredients">
+                    @if (PizzaText.Bases(recipe, Factor, Settings.Inches()) is { } bases) { <p class="recipe__makes"><b>@bases</b></p> }
                     @if (MakesText.Of(recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
                     <IngredientList Ingredients="recipe.Ingredients" Factor="Factor" Warnings="eatersWarnings" Grouped="true" />
                 </div>
@@ -95,7 +103,7 @@ else
                 }
             </section>
 
-            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" />
+            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Size="@(recipe.BaseMm > 0 ? PizzaSize.Text(recipe.BaseMm, Settings.Inches()) : null)" Bases="recipe.Bases" Photos="recipe.Photos" RecipeId="@recipe.Id" />
         </div>
 
         @* Phone (m-recipe): the sticky action bar above the tabs. *@
@@ -132,6 +140,8 @@ else
     [SupplyParameterFromQuery(Name = "batches")] public string? Typed { get; set; }
     /// <summary>Who's eating ("id,id"; "none" for nobody); absent means everyone in the household.</summary>
     [SupplyParameterFromQuery(Name = "eaters")] public string? Eaters { get; set; }
+    /// <summary>How many photos of steps the last save left without theirs.</summary>
+    [SupplyParameterFromQuery(Name = "loose")] public int? Loose { get; set; }
     private Recipe? recipe;
     private DateOnly today;
     private RoastProfile? roast;

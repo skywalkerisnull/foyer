@@ -22,12 +22,13 @@ public static class AppNav
     private static readonly NavItem Products = new("Products", "/mise/products", IconName.Link, ["/mise/products"]);
     private static readonly NavItem Freezer = new("Freezer", "/mise/freezer", IconName.Freezer, ["/mise/freezer"]);
     private static readonly NavItem Takeaway = new("Takeaway places", "/mise/takeaway", IconName.Takeaway, ["/mise/takeaway"]);
+    private static readonly NavItem Pizzas = new("Pizzas", "/mise/pizzas", IconName.PizzaOven, ["/mise/pizzas"]);
     private static readonly NavItem People = new("People", "/mise/people", IconName.People, ["/mise/people"]);
     private static readonly NavItem RoastGuides = new("Roast guides", "/mise/roasts", IconName.Timer, ["/mise/roasts"]);
 
     private static readonly NavItem[] ParentSidebar =
     [
-        Plan, Recipes, WhatCanWeMake, Cook, Shopping, Pantry, Products, Freezer, Takeaway, People, RoastGuides,
+        Plan, Recipes, WhatCanWeMake, Cook, Shopping, Pantry, Products, Pizzas, Freezer, Takeaway, People, RoastGuides,
     ];
 
     private static readonly NavItem[] ChildSidebar = [.. ParentSidebar.Where(i => i != RoastGuides && i != Products)];
@@ -39,10 +40,10 @@ public static class AppNav
         Recipes with { Covers = ["/mise/recipes", "/mise/meals", "/mise/what-can-we-make"] },
         Cook,
         Shopping,
-        new("More", "/mise/more", IconName.Menu, ["/mise/more", "/mise/more", "/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
+        new("More", "/mise/more", IconName.Menu, ["/mise/more", "/mise/more", "/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/pizzas", "/mise/people", "/mise/roasts"]),
     ];
 
-    private static readonly NavItem[] AllMore = [Pantry, Products, Freezer, Takeaway, People, RoastGuides];
+    private static readonly NavItem[] AllMore = [Pantry, Products, Pizzas, Freezer, Takeaway, People, RoastGuides];
 
     public static IReadOnlyList<NavItem> Sidebar(bool isParent) => isParent ? ParentSidebar : ChildSidebar;
 
@@ -60,6 +61,7 @@ public static class AppNav
         "/mise/products" => "k-products",
         "/mise/freezer" => "k-freezer",
         "/mise/takeaway" => "k-takeaway",
+        "/mise/pizzas" => "k-recipe",
         "/mise/people" => "k-people",
         "/mise/roasts" => "k-roasts",
         "/mise/more" => "k-more",

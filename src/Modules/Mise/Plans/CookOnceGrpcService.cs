@@ -37,7 +37,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         // Which are paired hangs on every meal of a recipe, so all of those that are on the plan here are looked at.
         var latest = settings.Get(MiseSettings.LeftoversLatest);
         var (from, until) = (start.AddDays(-latest), end.AddDays(latest));
-        var recipes = await db.MealEntries.Where(m => m.Date >= from && m.Date <= until && m.Status == Planned && m.Kind == RecipeKind && m.RecipeId != null && !m.Cooked)
+        var recipes = await db.MealEntries.Where(m => m.Date >= from && m.Date <= until && m.Status == Planned && m.Kind == RecipeKind && m.PizzaMm == null && m.RecipeId != null && !m.Cooked)
             .GroupBy(m => m.RecipeId!.Value).Where(g => g.Count() > 1).Select(g => g.Key).ToListAsync(ct);
         if (recipes.Count == 0) return response;
         var (offers, contract) = await OffersAsync(recipes, ct);
@@ -115,7 +115,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .Select(r => r.ToContract()).Where(CookOnce.Can).ToDictionary(r => Guid.Parse(r.Id));
         var ids = recipes.Keys.ToList();
         var entries = await db.MealEntries.AsNoTracking().Include(m => m.With).ThenInclude(w => w!.Recipe)
-            .Where(m => m.Date >= today && m.Status == Planned && m.Kind == RecipeKind && m.RecipeId != null && ids.Contains(m.RecipeId.Value) && !m.Cooked).ToListAsync(ct);
+            .Where(m => m.Date >= today && m.Status == Planned && m.Kind == RecipeKind && m.PizzaMm == null && m.RecipeId != null && ids.Contains(m.RecipeId.Value) && !m.Cooked).ToListAsync(ct);
         var eating = await servings.ResolveAsync(entries, ct);
         var later = await servings.LaterAsync([.. entries.Select(e => e.Id)], ct);
         var begun = await BegunAsync(entries, ct);

@@ -1,0 +1,10 @@
+@* A box to take or choose a photo with. A phone gets both, as not every one offers its camera when it's asked for a file. *@
+<label class="@Css.Join("btn btn--secondary photo-file", Camera ? "photo-file--camera" : null, Small ? "btn--sm" : null)"><Icon Name="@(Camera ? IconName.Camera : IconName.Photo)" Size="18" /><span>@Text</span><input type="file" name="@Name" id="@Id" accept="@CookHelpBody.Accepts" capture="@(Camera ? "environment" : null)" /></label>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Text { get; set; } = "";
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public bool Camera { get; set; }
+    [Parameter] public bool Small { get; set; }
+}

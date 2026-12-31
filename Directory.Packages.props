@@ -21,6 +21,12 @@
     <!-- Transitive pin: IdentityModel 8.19 pulls a vulnerable 10.0.2 (GHSA-jhxf-6qff-p2jg). -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="Grpc.StatusProto" Version="2.85.0" />
+    <!-- Two of the places files can be kept (ADR-0024). Apache-2.0 and MIT. -->
+    <PackageVersion Include="AWSSDK.S3" Version="4.1.100.3" />
+    <!-- The last before 12.30, which brings all of Apache Arrow for a kind of list Foyer never asks for. -->
+    <PackageVersion Include="Azure.Storage.Blobs" Version="12.29.2" />
+    <!-- Transitive pin: Azure.Core asks for one from 2018, whose licence is only a link. -->
+    <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
     <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />

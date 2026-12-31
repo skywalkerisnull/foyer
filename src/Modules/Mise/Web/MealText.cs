@@ -52,10 +52,13 @@ public static class MealText
     /// <summary>The meal's colour: a meal cooked just for the freezer takes the freezer's.</summary>
     public static KindTone Tone(MealEntry entry) => entry.FreezerCook ? KindTone.Freezer : Tone(entry.Kind);
 
-    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : Icon(entry.Kind);
+    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is not null ? IconName.PizzaOven : Icon(entry.Kind);
 
-    /// <summary>The kind's word, or "Freezer cook" for a meal cooked just for the freezer.</summary>
-    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : Word(entry.Kind);
+    /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, or "Pizza".</summary>
+    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is not null ? "Pizza" : Word(entry.Kind);
+
+    /// <summary>What the button to a meal's recipe says: a pizza meal's is its dough's.</summary>
+    public static string RecipeWord(MealEntry entry) => entry.Pizza is not null ? "Dough" : "Recipe";
 
     /// <summary>"6:00 pm" for a meal's serve time ("18:00"); null when it has none.</summary>
     public static string? ServeClock(MealEntry entry) =>
@@ -87,7 +90,15 @@ public static class MealText
     public static string Detail(MealEntry entry, int people = 0)
     {
         if (entry.FreezerCook) return $"Freezer cook · {(entry.ExtraToFreeze == 1 ? "1 portion" : $"{entry.ExtraToFreeze} portions")}";
+        // Made for its pizzas, whoever's home. The meal is called "Pizza", so that isn't said again.
+        if (entry.Pizza is { } pizza) return PizzaText.Names(pizza);
         if (people > 0 && entry.Servings == 0) return $"{Word(entry.Kind)} · nobody's home";
+        if (PizzaText.Reheated(entry) is { } reheated)
+        {
+            var which = PizzaText.Which(entry.LeftoverPizzas) is { Length: > 0 } named ? $" · {named}" : "";
+            return entry.Kind == MealKind.Leftovers && Weeks.TryParse(entry.LeftoversSourceDate, out var night) ? $"Leftovers from {DayName(night)} · {reheated}{which}" : $"{Word(entry.Kind)} · {reheated}{which}";
+        }
+
         // Only part of the meal may be in the freezer, so say which: the rest still has to be made.
         var part = entry.FrozenPart.Length > 0 ? $" · {entry.FrozenPart}" : "";
         switch (entry.Kind)

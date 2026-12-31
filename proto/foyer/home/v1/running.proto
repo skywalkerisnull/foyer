@@ -127,6 +127,19 @@ message InFiles {
   string says = 3;
 }
 
+// How it is with the files a part keeps, such as photos (ADR-0024). Looked at about every minute where the part runs.
+message PartsFiles {
+  string part = 1;
+  // "volume", "s3", "azure" or "database". Empty when the server's files don't name one that can be used, and then nothing that needs a file is offered.
+  string store = 2;
+  // Why there's none, or what it says instead of answering. Empty when all is well. Never anything secret.
+  string wrong = 3;
+  // How many files the part should have that aren't in the store.
+  int32 missing = 4;
+  // The store holds another Foyer's files, or files nobody can tell to be this one's. Nothing is put in it or removed.
+  bool others = 5;
+}
+
 message ListRunningSettingsRequest {}
 
 message ListRunningSettingsResponse {
@@ -137,6 +150,8 @@ message ListRunningSettingsResponse {
   bool ignoring = 3;
   // What isn't among them because the feature it's part of is off.
   repeated HiddenSettings hidden = 4;
+  // Of the parts that keep any.
+  repeated PartsFiles files = 5;
 }
 
 message UpdateRunningSettingRequest {

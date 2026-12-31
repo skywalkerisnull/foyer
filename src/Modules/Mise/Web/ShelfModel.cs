@@ -67,7 +67,7 @@ public static class Shelf
         }
 
         var recent = recentEntries
-            .Where(e => e.Status == MealEntryStatus.Planned && e.Kind is MealKind.Recipe or MealKind.Unspecified && e.Leftovers.Count == 0)
+            .Where(e => e.Status == MealEntryStatus.Planned && e.Kind is MealKind.Recipe or MealKind.Unspecified && (e.Pizza is { } pizza ? pizza.Spare > 0 : e.Leftovers.Count == 0))
             .Select(e => (Entry: e, Date: Weeks.TryParse(e.Date, out var d) ? d : (DateOnly?)null))
             .Where(x => x.Date is { } d && d < today && today.DayNumber - d.DayNumber <= keeps)
             .DistinctBy(x => x.Entry.Id)

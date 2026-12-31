@@ -1,5 +1,6 @@
 @page "/mise/cook"
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject IAssets Files
 @inject TimeProvider Clock
 @inject IZones Zones
@@ -25,6 +26,7 @@
     @if (finished is not null)
     {
         <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
+        @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><p><PhotoAdd RecipeId="@finished.RecipeId" Back="@($"/mise/cook?finished={finished.Id}")" Text="Take a photo of how it turned out" Id="photo-of-it" /></p></AuthorizeView> }
         @if (askedLumen)
         {
             <p><a class="text-link" id="cook-asked" href="@($"/mise/cook/sessions/{finished.Id}/help")">What you asked Lumen</a></p>
@@ -89,7 +91,7 @@
             <h2 class="t-h2" id="tonight-h">Nothing to cook tonight</h2>
             @if (tonight is not null)
             {
-                <Chip Kind="MealText.Tone(tonight.Kind)" Icon="MealText.Icon(tonight.Kind)">@MealText.Word(tonight.Kind) · @tonight.RecipeTitle</Chip>
+                <Chip Kind="MealText.Tone(tonight)" Icon="MealText.Icon(tonight)">@(tonight.Pizza is null ? MealText.Word(tonight) + " · " : "")@tonight.RecipeTitle</Chip>
             }
             @if (next is not null && Weeks.TryParse(next.Date, out var nextDate))
             {
@@ -147,7 +149,7 @@
                 <Magnet Icon="IconName.Recipe" Kind="KindTone.Recipe" Size="UiSize.Lg" />
                 <span class="cook-now__title">
                     <span class="t-h3">@session.Title</span>
-                    <span class="t-small muted">@CookText.Started(CookText.StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings)</span>
+                    <span class="t-small muted">@CookText.StartedBy(session, people)</span>
                 </span>
             </div>
             <div class="cook-now__progress">

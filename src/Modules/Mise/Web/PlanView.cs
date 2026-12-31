@@ -150,6 +150,9 @@ public static class PlanView
 public sealed record AddChoice(string Pick, string Title, string Sub, string? Note = null, string? Warn = null, string? Day = null, int? Servings = null,
     bool Batchable = false, int? Portions = null, Course Course = Course.Unspecified)
 {
+    /// <summary>For recipes: the main photo, when there is one.</summary>
+    public Contracts.Recipes.V1.RecipePhoto? Photo { get; init; }
+
     /// <summary>A saved meal (<c>s:{id}</c>): several dishes planned in one go.</summary>
     public bool IsSaved => Pick.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal);
 
@@ -273,7 +276,7 @@ public static class AddMealChoices
     public static IReadOnlyList<AddChoice> Recipes(IEnumerable<Contracts.Recipes.V1.Recipe> recipes) =>
         recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
             .Select(r => new AddChoice("r:" + r.Id, r.Title, r.Batchable ? $"Serves {r.Servings} · good for batch cooking" : $"Serves {r.Servings}",
-                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course))
+                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course) { Photo = r.Main() })
             .ToList();
 
     public const string SavedPrefix = "s:";
@@ -314,13 +317,17 @@ public static class AddMealChoices
             var days = date.DayNumber - d.DayNumber;
             var when = $"{MealText.DayAndDate(d)} · ";
             var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
+            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare)} left over" : "";
             switch (entry.Kind)
             {
+                case MealKind.Recipe when entry.Pizza is { Spare: 0 }:
+                    unusable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + "none left over that aren't planned"));
+                    break;
                 case MealKind.Recipe when days <= keeps:
-                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ", within the fridge window", Day: MealText.DayName(d)));
+                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ", within the fridge window" + spare, Day: MealText.DayName(d)));
                     break;
                 case MealKind.Recipe:
-                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze it when you plate up", Warn: "Freeze it", Day: MealText.DayName(d)));
+                    usable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + ago + ": freeze it when you plate up" + spare, Warn: "Freeze it", Day: MealText.DayName(d)));
                     break;
                 case MealKind.Leftovers:
                     unusable.Add(new AddChoice("l:" + entry.Id, entry.RecipeTitle, when + "already leftovers"));
@@ -390,6 +397,9 @@ public sealed record AddMealModel(
     string? Note,
     string? Error)
 {
+    /// <summary>Whether a recipe says what pizza bases it makes, so pizza can be planned.</summary>
+    public bool HasDough { get; init; }
+
     /// <summary>Whether to offer adding a takeaway place.</summary>
     public bool CanAddPlaces { get; init; } = true;
 
@@ -673,6 +683,7 @@ public sealed record AddMealModel(
         {
             Ways = ways,
             With = with,
+            HasDough = with is null && (await api.ListDoughsAsync(ct)).Count > 0,
             Course = request.Course,
             Separate = request.Separate,
             Picks = picks,

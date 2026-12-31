@@ -30,6 +30,7 @@ Recipes, the week's meals, the shopping list, and cooking.
 - The shopping list is made from the plan, less what's in the pantry. It knows who is home, how much they eat, and what they can't.
 - Freezer meals, leftovers and takeaway nights are part of the plan.
 - It reads a recipe from a web page that marks its recipe up in the usual way.
+- A recipe can have photos of the dish and of its steps, shown beside the step as you cook. They stay in Foyer, wherever you choose to keep them.
 
 | ![The shopping list, made from the plan](docs/screenshots/mise-shopping-phone.webp) | ![A recipe, with its timed steps](docs/screenshots/mise-recipe-desktop.webp) |
 |---|---|
@@ -120,7 +121,7 @@ Everything in these pictures is made up.
 
 ## How it's hosted
 
-One container and a PostgreSQL database, on any computer that runs Docker, behind a reverse proxy with a certificate. A part can also run in a container of its own.
+One container and a PostgreSQL database, on any computer that runs Docker, behind a reverse proxy with a certificate. Photos go in a Docker volume, in S3-compatible storage, in Azure or in the database, as you choose. A part can also run in a container of its own.
 
 Foyer sends no figures about you to its makers. It does ask outside for some things: the weather for where you say home is, notifications (through your phone's maker), product searches if you use them, and whatever you connect yourself.
 

@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231121900_CookOnce";
+    public override string LastMigrationId => "20261231225215_RecipePhotos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,24 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.FileToRemoveEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Since")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("since");
+
+                b.HasKey("Name");
+
+                b.HasIndex("Since");
+
+                b.ToTable("files_to_remove");
+            });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
             {
@@ -464,6 +482,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
 
+                b.Property<int?>("PizzaMm")
+                    .HasColumnType("integer")
+                    .HasColumnName("pizza_mm");
+
                 b.Property<Guid>("RecipeId")
                     .HasColumnType("uuid")
                     .HasColumnName("recipe_id");
@@ -885,6 +907,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
 
+                b.Property<int?>("PizzaMm")
+                    .HasColumnType("integer")
+                    .HasColumnName("pizza_mm");
+
+                b.Property<int?>("PizzasTonight")
+                    .HasColumnType("integer")
+                    .HasColumnName("pizzas_tonight");
+
                 b.Property<DateTimeOffset>("PlacedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("placed_at");
@@ -974,6 +1004,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_meal_entries_kind", "kind BETWEEN 1 AND 5");
 
                         t.HasCheckConstraint("ck_meal_entries_kind_link", "(kind = 1 AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 2 AND recipe_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 3 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 4 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL) OR (kind = 5 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL)");
+
+                        t.HasCheckConstraint("ck_meal_entries_pizza", "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind = 1 AND with_entry_id IS NULL AND NOT freezer_cook AND pizza_mm BETWEEN 100 AND 600 AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))");
 
                         t.HasCheckConstraint("ck_meal_entries_portions_taken", "portions_taken BETWEEN 0 AND 100");
 
@@ -1190,6 +1222,126 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.PizzaEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid?>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("name_key");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<Guid?>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<int>("WrittenMm")
+                    .HasColumnType("integer")
+                    .HasColumnName("written_mm");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.HasIndex("NameKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_pizzas_kept_name")
+                    .HasFilter("entry_id IS NULL AND session_id IS NULL");
+
+                b.HasIndex("SessionId");
+
+                b.ToTable("pizzas", t =>
+                    {
+                        t.HasCheckConstraint("ck_pizzas", "NOT (entry_id IS NOT NULL AND session_id IS NOT NULL) AND count BETWEEN 1 AND 40 AND (written_mm = 0 OR written_mm BETWEEN 100 AND 600)");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>
+            {
+                b.Property<Guid>("PizzaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("pizza_id");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<string>("OriginalText")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("original_text");
+
+                b.Property<decimal?>("Quantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("quantity");
+
+                b.Property<decimal?>("SecondQuantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("second_quantity");
+
+                b.Property<string>("SecondUnit")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("")
+                    .HasColumnName("second_unit");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("unit");
+
+                b.HasKey("PizzaId", "Position");
+
+                b.ToTable("pizza_toppings", t =>
+                    {
+                        t.HasCheckConstraint("ck_pizza_toppings_second", "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)");
+                    });
+            });
+
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1342,6 +1494,18 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue((short)0)
                     .HasColumnName("amounts");
 
+                b.Property<int>("BaseMm")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("base_mm");
+
+                b.Property<int>("Bases")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("bases");
+
                 b.Property<bool>("Batchable")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -1442,6 +1606,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_recipes_amounts", "amounts BETWEEN 0 AND 2");
 
+                        t.HasCheckConstraint("ck_recipes_bases", "(bases = 0 AND base_mm = 0) OR (bases BETWEEN 1 AND 50 AND base_mm BETWEEN 100 AND 600)");
+
                         t.HasCheckConstraint("ck_recipes_course", "course BETWEEN 0 AND 5");
 
                         t.HasCheckConstraint("ck_recipes_equipment", "equipment BETWEEN 0 AND 100 AND equipment_found BETWEEN 0 AND 100");
@@ -1530,6 +1696,61 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_recipe_ingredients_second", "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<string>("Caption")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("caption");
+
+                b.Property<int>("Height")
+                    .HasColumnType("integer")
+                    .HasColumnName("height");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<int>("SizeBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("size_bytes");
+
+                b.Property<int>("SmallHeight")
+                    .HasColumnType("integer")
+                    .HasColumnName("small_height");
+
+                b.Property<int>("SmallWidth")
+                    .HasColumnType("integer")
+                    .HasColumnName("small_width");
+
+                b.Property<int?>("StepPosition")
+                    .HasColumnType("integer")
+                    .HasColumnName("step_position");
+
+                b.Property<int>("Width")
+                    .HasColumnType("integer")
+                    .HasColumnName("width");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RecipeId", "Position");
+
+                b.ToTable("recipe_photos");
             });
 
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>
@@ -2340,6 +2561,28 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Person");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.PizzaEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany("Pizzas")
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Mise.Server.Data.CookSessionEntity", null)
+                    .WithMany("Pizzas")
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PizzaEntity", null)
+                    .WithMany("Toppings")
+                    .HasForeignKey("PizzaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.RecipeEntity", "Recipe")
@@ -2379,6 +2622,15 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
             {
                 b.HasOne("Mise.Server.Data.RecipeEntity", null)
                     .WithMany("Ingredients")
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.RecipeEntity", null)
+                    .WithMany("Photos")
                     .HasForeignKey("RecipeId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
@@ -2438,6 +2690,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("Dishes");
 
+                b.Navigation("Pizzas");
+
                 b.Navigation("Steps");
 
                 b.Navigation("Ticks");
@@ -2453,7 +2707,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("Parts");
 
+                b.Navigation("Pizzas");
+
                 b.Navigation("Votes");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PizzaEntity", b =>
+            {
+                b.Navigation("Toppings");
             });
 
         modelBuilder.Entity("Mise.Server.Data.ProductSearchEntity", b =>
@@ -2464,6 +2725,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Mise.Server.Data.RecipeEntity", b =>
             {
                 b.Navigation("Ingredients");
+
+                b.Navigation("Photos");
 
                 b.Navigation("Steps");
             });

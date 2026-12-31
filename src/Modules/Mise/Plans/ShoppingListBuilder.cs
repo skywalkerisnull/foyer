@@ -22,6 +22,9 @@ public static class ShoppingListBuilder
         /// <summary>Of its lines (by place), the only ones this list buys; null for all. The rest are on the list of the week their part of the cooking is in.</summary>
         public Func<int, bool>? Buys { get; init; }
 
+        /// <summary>What to multiply its amounts by, when that isn't by servings (a pizza dough goes by area).</summary>
+        public decimal? Scale { get; init; }
+
         /// <summary>The day the meal needs them; a line an early part uses is needed on its own.</summary>
         public DateOnly? On { get; init; }
         public IReadOnlyDictionary<int, DateOnly>? EarlierOn { get; init; }
@@ -40,7 +43,7 @@ public static class ShoppingListBuilder
         var items = new Dictionary<string, Accumulator>(StringComparer.Ordinal);
         foreach (var recipe in recipes)
         {
-            var factor = recipe.RecipeServings < 1 ? 1m : (decimal)recipe.PlannedServings / recipe.RecipeServings;
+            var factor = recipe.Scale ?? (recipe.RecipeServings < 1 ? 1m : (decimal)recipe.PlannedServings / recipe.RecipeServings);
             var used = IngredientPicking.Used(recipe.Ingredients, recipe.Picks).ToHashSet(ReferenceEqualityComparer.Instance);
             for (var place = 0; place < recipe.Ingredients.Count; place++)
             {

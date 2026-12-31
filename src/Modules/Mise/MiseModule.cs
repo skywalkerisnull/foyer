@@ -29,11 +29,11 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
             new("/mise/recipes", "Recipes", "book", ["/mise/meals", "/mise/what-can-we-make"]),
             new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers", Turning: new(EquipmentText.Shapes, MiseSettings.CookTabTurns)),
             new("/mise/shopping", "Shopping", "cart", Badge: "/mise/_parts/to-buy"),
-            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
+            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/pizzas", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
         ],
         [],
         Stylesheets: [Files + "css/mise.css"],
-        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
+        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "photos", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
         Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use]);
@@ -71,8 +71,11 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<CookHelpStore>();
         services.AddSingleton<CookHelpTyped>();
         services.AddHostedService<CookHelpTidy>();
+        services.AddScoped<IFilesInUse, RecipePhotoFiles>();
+        services.AddSingleton<PhotosOffered>();
         // A photo in, as it comes from the phone.
-        services.AddGrpc().AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
+        services.AddGrpc().AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
+            .AddServiceOptions<RecipePhotoGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
         // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
         services.AddSingleton<NotificationQueue>();
         services.AddScoped<Listeners>();
@@ -96,12 +99,14 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     public void Map(IEndpointRouteBuilder routes)
     {
         routes.MapGrpcService<RecipeGrpcService>();
+        routes.MapGrpcService<RecipePhotoGrpcService>();
         routes.MapGrpcService<MealPlanGrpcService>();
         routes.MapGrpcService<WeekStartGrpcService>();
         routes.MapGrpcService<CookOnceGrpcService>();
         routes.MapGrpcService<FreezerGrpcService>();
         routes.MapGrpcService<TakeawayGrpcService>();
         routes.MapGrpcService<SavedMealGrpcService>();
+        routes.MapGrpcService<PizzaGrpcService>();
         routes.MapGrpcService<PantryGrpcService>();
         routes.MapGrpcService<ProductLinkGrpcService>();
         routes.MapGrpcService<CookingGrpcService>();
@@ -113,6 +118,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapWebEndpoints();
         routes.MapCookEndpoints();
         routes.MapCookHelpEndpoints();
+        routes.MapRecipePhotoEndpoints();
         routes.MapKitchenTimerEndpoints();
         routes.MapOfflineEndpoints();
         routes.MapShellParts();

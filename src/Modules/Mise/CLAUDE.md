@@ -45,6 +45,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   The plan page shows a rolling week (2 days back, 4 ahead; the default), today's week or two weeks (`PlanRange`, a cookie per device; e2e sign-ins start on today's week), never more than 2 past days
   (`?earlier=1` shows the rest of this week). A rolling range crosses weeks, so a day's links carry its own week (`PlanModel.WeekOf`) and htmx answers go through `PlanBehindAsync`.
   A meal's `serve_time` (HH:mm, `:serveTime`, anyone may set it; a dish reports and sets its meal's) is what the start sheet eats at by default and what the Cook tab works back from ("Start by 2:01 pm · Out of the fridge").
+  **Pizza nights** (ADR-0016): a dough is a recipe with `bases` and `base_mm`, and a pizza meal is its RECIPE entry with `MealEntry.pizza`. Dough and toppings go by area for the number made (`PizzaAmounts`, mirrored in
+  `cook-calc.js`), never by who's eating; how many are that night and what's left over is `PizzaRules`. The page is `/mise/plan/{week}/pizza` (`PizzaForm`), saved pizzas `/mise/pizzas`. A step's `{size}` and `{count}` read as the night's (a dough by itself: its bases at the servings shown, `PizzaAmounts.Bases`). It's never a dish, a cook-once offer or a saved meal.
   **Saved meals** (`SavedMealService`, `/mise/v1/saved-meals`, page `/mise/meals`) keep such a combination by name; `:planSaved` plans it whole, and it's the
   `s:` pick in the add sheet.
 - **Freezer** — `FreezerGrpcService` (`freezer.proto`): batches of pre-made meals, optionally linked to a recipe.
@@ -111,6 +113,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **The board** — ADR-0014, `CookBoard`: cook mode from 48rem wide and 30rem tall (`.cook-wide`; the phone's is `.cook-narrow`), two columns from 56.25rem. `CookUpNext` has what's next and what to get ready (`CookReady`, pure: only
   what the plan says), `CookRings` the session's and the kitchen's timers (`TimerRing`; the scripts empty it through `miseCook.empty`), `CookTimeStrip` the cook to scale (`CookStrip`, pure). What scrolls has
   `data-keep-scroll` with its step in it, so a swap leaves it where it was.
+- **Photos** — ADR-0015, `RecipePhotoService` (`recipe_photos.proto`), `Recipes/RecipePhotos.cs` (the rules), `Web/RecipePhotoEndpoints.cs`, `assets/js/photos.js`. Of the dish (the first is the main one, `recipe.Main()`) or of a step, made again in
+  two sizes by `PhotoMaker`. The pictures are files (`IFiles`, Foyer's ADR-0024), named by `RecipePhotoFiles`, never in the database: put before the row, and let go (`LetFilesGoAsync`) in the transaction that removes it. Whether adding is offered is `PhotosOffered`. A photo follows its step by `RecipeStep.photo_ids`, else by the step's words. Any `<img>` of one has `data-photo` in a
+  `[data-photo-box]`, so it's hidden when it can't load. Never give one to a model or a company.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
   "Start cooking" is `ButtonVariant.Start` (yellow) with the icon of what the recipe is mainly made with (`EquipmentText.Icon(shown_equipment)`): what someone said (`equipment`), else what
@@ -119,7 +124,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
 - **Asking Lumen** — ADR-0012, `Cooking/Help`, `CookHelpService` (`cook_help.proto`), `Web/CookHelp*`. Lumen in cook mode's bar (no card on the step): words or a photo, asked through `IModels` (`mise.cook_help`).
-  What's sent is only what `CookHelpContext` names; photos are made again by `CookPhotos`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
+  What's sent is only what `CookHelpContext` names; photos are made again by `PhotoMaker`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
   safe: `FoodSafety` answers or replaces it. The sheet is in `#panel-host` beside `#cook-live`, never in it. Tests use `MockGateway` and `TestPhotos`, never a real model or photo.
 - **Over several days** — ADR-0011. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
   zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and

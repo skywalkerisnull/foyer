@@ -54,8 +54,8 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
         Open(session);
         var most = settings.Get(MiseSettings.CookPhotoFile, Whom.Platform);
         if (request.Content.IsEmpty) throw RpcErrors.Invalid("content", "Take or choose a photo.");
-        if (request.Content.Length > most) throw RpcErrors.Invalid("content", CookPhotos.TooBig(most));
-        var (made, problem) = await CookPhotos.ReadAsync(request.Content.ToByteArray(), settings.Get(MiseSettings.CookPhotoSide), ct);
+        if (request.Content.Length > most) throw RpcErrors.Invalid("content", PhotoMaker.TooBig(most));
+        var (made, problem) = await PhotoMaker.ReadAsync(request.Content.ToByteArray(), settings.Get(MiseSettings.CookPhotoSide), ct);
         if (made is null) throw RpcErrors.Invalid("content", problem!);
 
         var photo = new CookHelpPhotoEntity

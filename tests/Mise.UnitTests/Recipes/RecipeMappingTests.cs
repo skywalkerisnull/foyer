@@ -8,7 +8,7 @@ namespace Mise.UnitTests.Recipes;
 public class RecipeMappingTests
 {
     /// <summary>What saving doesn't take from the caller: worked out, or kept by the server.</summary>
-    private static readonly string[] Ours = ["id", "create_time", "update_time", "offers_sides", "shown_equipment", "shown_amounts"];
+    private static readonly string[] Ours = ["id", "photos", "create_time", "update_time", "offers_sides", "shown_equipment", "shown_amounts"];
 
     [Fact]
     public void Everything_that_can_be_set_on_a_recipe_is_kept()
@@ -17,7 +17,7 @@ public class RecipeMappingTests
         {
             Title = "Pancakes", Description = "Fluffy", Servings = 3, PrepMinutes = 5, CookMinutes = 20, SourceUrl = "https://example.com/pancakes",
             RoastProfileId = Guid.NewGuid().ToString(), Batchable = true, Course = Course.Side, SidesOffer = SidesOffer.Yes, MakesQuantity = 12, MakesUnit = "pancakes",
-            Equipment = Equipment.FryingPan, Amounts = RecipeAmounts.Eaters,
+            Equipment = Equipment.FryingPan, Amounts = RecipeAmounts.Eaters, Bases = 4, BaseMm = 300,
             Ingredients = { new Ingredient { Name = "flour", Quantity = 2, Unit = "cup" } }, Tags = { "breakfast" },
             Method = { new RecipeStep { Text = "Whisk." } }, Steps = { "Whisk." },
         };

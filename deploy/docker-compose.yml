@@ -17,7 +17,7 @@ services:
         required: false
     container_name: foyer
     restart: unless-stopped
-    # Nothing is written but its keys. Uploads too big for memory go to /tmp, which is memory too: a bank's file never reaches the disk.
+    # Nothing is written but its keys and its files. Uploads too big for memory go to /tmp, which is memory too: a bank's file never reaches the disk.
     read_only: true
     tmpfs:
       - /tmp:size=256m,mode=1777
@@ -58,13 +58,51 @@ services:
       # The one machine whose word is taken for who is asking and over what.
       ForwardedHeaders__KnownProxies__0: ${FOYER_PROXY:?the IP address of the reverse proxy in front of Foyer}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${FOYER_OTLP_ENDPOINT:-}
+      # Where photos and other files go (docs/adr/0024): volume, s3, azure or database. Empty, it's the volume below.
+      Files__Store: ${FOYER_FILES_STORE:-}
+      Files__Endpoint: ${FOYER_FILES_ENDPOINT:-}
+      Files__Bucket: ${FOYER_FILES_BUCKET:-}
+      Files__AccessKey: ${FOYER_FILES_ACCESS_KEY:-}
+      Files__SecretKey: ${FOYER_FILES_SECRET_KEY:-}
+      Files__Region: ${FOYER_FILES_REGION:-}
+      Files__ConnectionString: ${FOYER_FILES_CONNECTION_STRING:-}
+      Files__Account: ${FOYER_FILES_ACCOUNT:-}
+      Files__AccountKey: ${FOYER_FILES_ACCOUNT_KEY:-}
+      Files__Container: ${FOYER_FILES_CONTAINER:-}
     volumes:
       - foyer-keys:/var/lib/foyer/keys
+      # A folder of the server's own instead, when FOYER_FILES_FOLDER names one. It has to belong to uid 1654.
+      - ${FOYER_FILES_FOLDER:-foyer-files}:/var/lib/foyer/files
       # Readable by the container's user (uid 1654). Make it on the server and never copy it off.
       - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
     networks:
       - shared
       - feeding
+      - files
+
+  # Storage that speaks S3, for whoever wants that and hasn't any: only with the profile `files`. Foyer alone can reach it, and nothing else here speaks to it.
+  files:
+    profiles: [files]
+    image: chrislusf/seaweedfs:4.60
+    # One small volume at a time, and none made ahead: as it comes it keeps seven for a bucket, each of which may be given its whole size at once. Only its S3 door is open beyond itself, and it reports to nobody.
+    command: >-
+      server -dir=/data -ip=127.0.0.1 -ip.bind=127.0.0.1 -s3 -s3.ip.bind=0.0.0.0 -s3.port.iceberg=0 -s3.port.lance=0
+      -master.volumeSizeLimitMB=100 -master.volumePreallocate=false -volume.max=0 -master.telemetry=false
+    user: seaweed
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    environment:
+      WEED_MASTER_VOLUME_GROWTH_COPY_1: "1"
+      AWS_ACCESS_KEY_ID: ${FOYER_FILES_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${FOYER_FILES_SECRET_KEY:-}
+    volumes:
+      - foyer-s3:/data
+    networks:
+      - files
 
   # Feeding's camera and language model, each only with its profile (deploy/feeding/README.md). Foyer alone can reach them.
   feeding-camera:
@@ -111,6 +149,10 @@ networks:
   shared:
     external: true
   feeding:
+  files:
+    internal: true
 
 volumes:
   foyer-keys:
+  foyer-files:
+  foyer-s3:

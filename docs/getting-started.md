@@ -224,6 +224,8 @@ Open `/srv/foyer/.env`. It says what each line is. For this guide:
 
 Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
 
+Photos go in a Docker volume unless you say otherwise: [where files go](#where-files-go) has the other ways. It's easiest to choose now.
+
 Start it:
 
 ```bash
@@ -342,12 +344,48 @@ The message goes through Apple, Google or Mozilla, encrypted so that they can't 
 
 Without a connection, pages you've opened lately still open, and much of what you'd log or tick waits on the phone until it's back. A bar at the top says so.
 
+## Where files go
+
+Photos are kept as files. `FOYER_FILES_STORE` in `.env` says where, and [`example.env`](../deploy/example.env) has the lines each one needs:
+
+| `FOYER_FILES_STORE` | What it needs | How it's backed up | Choose it when |
+|---|---|---|---|
+| `volume`, or nothing | Nothing: Compose makes the Docker volume `foyer-files`. Or a folder of yours, in `FOYER_FILES_FOLDER` | With the rest, below | Foyer runs on one server at home |
+| `s3` | An address, two keys and a bucket of any store that speaks S3 | The store's own way, or `rclone` | You have one already |
+| `azure` | A storage account in Azure | Azure's own way | The rest of what you have is in Azure |
+| `database` | Nothing | It's in the database's backup | You want one thing to back up, and don't mind that it grows |
+
+**To have `s3` without a store of your own,** the compose file has SeaweedFS, which only Foyer can reach. In `.env`, add `files` to `COMPOSE_PROFILES`, set `FOYER_FILES_STORE=s3` and `FOYER_FILES_ENDPOINT=http://files:8333`, and make up `FOYER_FILES_ACCESS_KEY` and `FOYER_FILES_SECRET_KEY`.
+Foyer makes the bucket itself. Give each Foyer a bucket of its own.
+
+**To change it later,** copy first. Fill in the new one's lines in `.env`, leave `FOYER_FILES_STORE` as it is, then:
+
+```bash
+cd /srv/foyer
+docker compose up -d
+docker compose run --rm foyer files copy --from volume --to s3
+```
+
+It says how many files it copied, each checked, and deletes nothing. If it stops half way, run it again. Then set `FOYER_FILES_STORE=s3` and run `docker compose up -d`. If anyone added a photo in between, run the copy once more. When all is well for a while, remove the old volume yourself.
+
+If something is wrong with it, Foyer runs without photos, and says why on **Settings, Running Foyer** and in its log.
+
+**One place, one Foyer.** Foyer leaves a small file there, `foyer-mark.txt`, that says whose the photos are. If it finds another Foyer's, or photos it knows nothing about, it adds none and removes none, and Running Foyer says so. That happens when two have been given the same bucket or folder, or when Foyer was started on a new database.
+Give this one a place of its own. Or, if the photos there are its own, restore the database they belong to, or say that they're this one's:
+
+```bash
+docker compose run --rm foyer files claim
+```
+
+After that, photos that no recipe here has are removed in 30 days. To try out a backup while the first Foyer still runs, give the second its own place first: the mark can't tell the two apart.
+
 ## Back it up, and prove it
 
-Two things hold everything, and each is little use without the other:
+Three things hold everything, and each is little use without the others:
 
 - the database `foyer`
 - the volume `foyer-keys`, which opens what's encrypted in the database, such as the tokens of your connections
+- the volume `foyer-files`, with the photos. If you chose another place for them, that one instead, unless it's the database
 
 Keep `.env` and the certificate too. This copies all of it into one folder:
 
@@ -356,9 +394,20 @@ cd /srv/foyer
 (umask 077; d=backup-$(date +%F); mkdir -p $d
  docker exec postgres pg_dump -U postgres -Fc foyer > $d/foyer.dump
  docker run --rm -v foyer_foyer-keys:/keys:ro postgres:17-alpine tar -c -C /keys . > $d/foyer-keys.tar
+ docker run --rm -v foyer_foyer-files:/files:ro postgres:17-alpine tar -c -C /files . > $d/foyer-files.tar
  docker run --rm -v "$PWD/certs":/certs:ro postgres:17-alpine cat /certs/entra.pfx > $d/entra.pfx
  cp .env docker-compose*.yml Caddyfile $d/)
 ```
+
+The files come after the database, so that no photo in it is missing from them. With `s3`, copy the bucket instead of that line. For the one in the compose file, that's its volume: stop it for the moment it takes, as Foyer goes on without it.
+
+```bash
+docker compose stop files
+docker run --rm -v foyer_foyer-s3:/data:ro postgres:17-alpine tar -c -C /data . > backup-$(date +%F)/foyer-s3.tar
+docker compose start files
+```
+
+Of any other store, [rclone](https://rclone.org) takes a copy: `rclone sync store:foyer /srv/backup/foyer-files`.
 
 Run it every night, from cron or whatever your server has, and get the folder off the server: a copy on the same disk goes with the disk. **Guard it.** Whoever has it has everything in Foyer.
 
@@ -381,10 +430,12 @@ To restore for real, onto a new server: follow the guide to the end of step 3, p
 docker exec -i postgres pg_restore -U postgres -d foyer --exit-on-error < foyer.dump
 docker volume create foyer_foyer-keys
 docker run --rm -i -v foyer_foyer-keys:/keys postgres:17-alpine tar -x -C /keys < foyer-keys.tar
+docker volume create foyer_foyer-files
+docker run --rm -i -v foyer_foyer-files:/files postgres:17-alpine tar -x -C /files < foyer-files.tar
 docker compose up -d
 ```
 
-Compose warns that it didn't make the volume itself. That's harmless.
+Compose warns that it didn't make the volumes itself. That's harmless.
 
 ## Update, and go back
 
@@ -410,7 +461,7 @@ docker exec -i postgres pg_restore -U postgres -d foyer --exit-on-error < backup
 docker compose up -d
 ```
 
-What was added since that backup is lost.
+What was added since that backup is lost. The files need nothing: a photo's are kept for 30 days after it's removed, so an older database still finds them.
 
 `docker image prune -a` clears old images, but keep the version before.
 
@@ -450,6 +501,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/v1/people
 | Signing in goes round in circles, or addresses begin with `http` | Foyer doesn't believe the proxy. `docker inspect caddy` shows its address: put it in `FOYER_PROXY` |
 | "That isn't open to you" after signing in | The provider sent no role Foyer knows. The log says which it did send. Check the app roles and who has them |
 | Signed out every so often | Someone stays signed in for 30 days after they last used Foyer, and 180 at most: whoever runs Foyer can change both in Settings, under Foyer itself. If it's every hour or so, the provider gives no refresh token. With Entra ID, look for "didn't renew" or "couldn't be asked" in the log |
+| There's no **Add a photo**, or it says photos can't be kept | Whoever is in `FOYER_RUN_BY` sees why in Settings, Running Foyer. The log says it too: look for `Files__`. If it's that Foyer can't write in the folder: `docker run --rm -v foyer_foyer-files:/files postgres:17-alpine chown -R 1654 /files` |
 | Prospera isn't there | It shows only to those let in. Check `FOYER_FIRST_IN` is exactly the name you sign in with |
 | Something chosen in Settings keeps Foyer from working | `FOYER_SETTINGS_IGNORE=true` in `.env`, start it, put the setting right, and take the line out again |
 | No notifications | Press **Send a test**. On an iPhone, Foyer must be opened from the Home Screen. The server must reach the internet |

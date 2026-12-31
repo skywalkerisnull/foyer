@@ -30,7 +30,7 @@ internal static class WebEndpoints
             new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q }));
 
         // htmx: ingredients rescaled to a different number of servings.
-        app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, string? makes, string? batches, MiseApiClient api, CancellationToken ct) =>
+        app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, string? makes, string? batches, MiseApiClient api, ISettings settings, CancellationToken ct) =>
         {
             var recipe = await api.GetRecipeAsync(id, ct);
             if (recipe is null) return Results.NotFound();
@@ -40,7 +40,7 @@ internal static class WebEndpoints
             var factor = recipe.Servings < 1 ? 1d : (double)shown / recipe.Servings;
             IReadOnlyList<FoodWarning> warnings = people.Count == 0 || eating.Count == 0 ? [] : await api.ListFoodWarningsAsync([recipe.Id], eating, ct);
             var roast = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;
-            return new RazorComponentResult<ScaledRecipe>(new { Recipe = recipe, Factor = factor, Warnings = warnings, Profile = roast });
+            return new RazorComponentResult<ScaledRecipe>(new { Recipe = recipe, Factor = factor, Warnings = warnings, Profile = roast, Inches = settings.Inches() });
         });
 
         // htmx: the start sheet over the recipe page (the /recipes/{id}/prep page is its no-JS form), and its form,
@@ -415,6 +415,15 @@ internal static class WebEndpoints
         {
             return await PlanActionAsync(http, api, form.Week ?? form.Date, async () =>
             {
+                var leftovers = new MealEntry { Kind = MealKind.Leftovers, LeftoversOfEntryId = id, Date = form.Date ?? "", Slot = MealSlot.Dinner, Servings = form.Servings ?? 0 };
+                if ((await api.ListMealEntriesAsync(id, ct)).FirstOrDefault(e => e.Id == id) is { Pizza: { } pizza, Cooked: false })
+                {
+                    // Nobody ate it that night, so every pizza not planned already is left over.
+                    pizza.Tonight = 0;
+                    pizza = (await api.SetMealEntryPizzaAsync(id, pizza, ct: ct)).Pizza;
+                    if (form.Servings is null && pizza.Spare > 0) leftovers.LeftoverPizzas.Add(new LeftoverPizza { Count = pizza.Spare });
+                }
+
                 try
                 {
                     await api.CookMealEntryAsync(id, ct);
@@ -424,16 +433,18 @@ internal static class WebEndpoints
                     // Already marked had: the leftovers can still be planned.
                 }
 
-                await api.CreateMealEntryAsync(new MealEntry
-                {
-                    Kind = MealKind.Leftovers,
-                    LeftoversOfEntryId = id,
-                    Date = form.Date ?? "",
-                    Slot = MealSlot.Dinner,
-                    Servings = form.Servings ?? 0,
-                }, ct);
+                await api.CreateMealEntryAsync(leftovers, ct);
             }, ct);
         }).RequireAuthorization(MisePolicies.Plan, MisePolicies.Freezer); // It marks the meal cooked as well.
+
+        // "Plan the other 2" on a pizza meal: some of what's left, on a later day.
+        app.MapPost("/plan/entries/{id}/pizza-later", async (string id, [FromForm] PizzaLaterForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, async () =>
+            {
+                var meal = new MealEntry { Kind = MealKind.Leftovers, LeftoversOfEntryId = id, Date = form.On ?? "", Slot = MealSlots.Parse(form.Slot) ?? MealSlot.Dinner };
+                if (form.Count is { } count) meal.LeftoverPizzas.Add(new LeftoverPizza { Name = form.Which ?? "", Count = count });
+                await api.CreateMealEntryAsync(meal, ct);
+            }, ct)).RequireAuthorization(MisePolicies.Plan);
 
         app.MapGet("/plan/{week}/_day/{date}",async Task<IResult> (string week, string date, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
@@ -802,6 +813,12 @@ internal static class WebEndpoints
         {
             await api.DeleteSavedMealAsync(id, ct);
             return Results.Redirect("/mise/meals");
+        }).RequireAuthorization(MisePolicies.Plan).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
+
+        app.MapPost("/pizzas/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>
+        {
+            await api.DeleteSavedPizzaAsync(id, ct);
+            return Results.Redirect("/mise/pizzas");
         }).RequireAuthorization(MisePolicies.Plan).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
     }
 
@@ -1400,6 +1417,18 @@ internal static class WebEndpoints
         [FromQuery] public string? Note { get; set; }
         /// <summary>Set by the sheet's own re-render: read who's out from the form, not from what's stored.</summary>
         [FromQuery] public bool? Posted { get; set; }
+    }
+
+    internal sealed class PizzaLaterForm
+    {
+        /// <summary>The meal's own day, to come back to.</summary>
+        public string? Date { get; set; }
+        /// <summary>The day they're for.</summary>
+        public string? On { get; set; }
+        public int? Slot { get; set; }
+        public int? Count { get; set; }
+        /// <summary>Which kind; blank for any of them.</summary>
+        public string? Which { get; set; }
     }
 
     internal sealed class MarkOutForm

@@ -20,6 +20,7 @@
             @for (var i = 0; i < Steps.Count; i++)
             {
                 var step = Steps[i];
+                var n = i + 1;
                 var pill = StepTimingText.Pill(step.Timing, Profile, HasGuide);
                 var heat = StepTimingText.Heat(step);
                 <li class="method__step">
@@ -29,7 +30,7 @@
                         {
                             <span class="t-num method__time">@times[i]</span>
                         }
-                        <span>@(Texts is { } texts && i < texts.Count ? texts[i] : StepText.Show(step.Text, Ingredients, Factor))</span>
+                        <span>@(Texts is { } texts && i < texts.Count ? texts[i] : StepText.Show(step.Text, Ingredients, Factor, size: Size, count: Plans.PizzaAmounts.Bases(Bases, Factor)))</span>
                         @if (pill is not null)
                         {
                             <span class="@PillClass(step)"><Icon Name="IconName.Timer" Size="14" />@pill</span>
@@ -37,6 +38,10 @@
                         @if (heat is not null)
                         {
                             <span class="rule rule--heat"><Icon Name="IconName.Flame" Size="14" />@heat</span>
+                        }
+                        @if (Photos.Where(p => p.StepNumber == n).ToList() is { Count: > 0 } photos)
+                        {
+                            <span class="photo-row">@foreach (var photo in photos) { <PhotoLink RecipeId="@RecipeId" Photo="photo" /> }</span>
                         }
                     </div>
                 </li>
@@ -46,12 +51,19 @@
 </section>
 
 @code {
+    /// <summary>For a pizza dough, how big its bases are: what a step's {size} reads as.</summary>
+    [Parameter] public string? Size { get; set; }
+    /// <summary>And how many it makes as written: at the amounts shown, what {count} reads as.</summary>
+    [Parameter] public int Bases { get; set; }
     [Parameter] public IReadOnlyList<RecipeStep> Steps { get; set; } = [];
     /// <summary>The recipe's lines and what they're multiplied by, for the amounts in the steps.</summary>
     [Parameter] public IReadOnlyList<Ingredient> Ingredients { get; set; } = [];
     [Parameter] public double Factor { get; set; } = 1;
     /// <summary>The steps as a cook's plan already reads them, amounts and all.</summary>
     [Parameter] public IReadOnlyList<string>? Texts { get; set; }
+    /// <summary>The recipe's photos: each step's are shown under it.</summary>
+    [Parameter] public IReadOnlyList<RecipePhoto> Photos { get; set; } = [];
+    [Parameter] public string RecipeId { get; set; } = "";
     /// <summary>Swapped in beside what htmx asked for.</summary>
     [Parameter] public bool Oob { get; set; }
     /// <summary>The recipe's roast guide, for the bench and rest minutes on the pills.</summary>

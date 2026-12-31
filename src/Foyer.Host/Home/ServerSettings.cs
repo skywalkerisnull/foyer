@@ -96,6 +96,8 @@ internal static class ServerSettings
     public static Setting<int> MicrosoftSize { get; } = Answer("home.microsoft_size", "Home:MicrosoftSize", "Microsoft 365 and Google: largest answer", "A calendar comes in pages, each an answer.", 8);
     public static Setting<TimeSpan> PushWait { get; } = Wait("home.push_wait", "Home:PushWait", "Notifications: how long to wait", "For a phone maker's push service to take one.", 15);
 
+    public static Setting<TimeSpan> FilesWait { get; } = Wait("home.files_wait", "Home:FilesWait", "Files such as photos: how long to wait", "For where they're kept to take one, or to begin to give one.", 20, 5, 120);
+
     // AI models. Their keys are under Lumen's, so they're only shown where there's a gateway.
 
     public static Setting<TimeSpan> ModelQuiet { get; } = Runs(Models, Setting.Duration("home.lumen_quiet", "Lumen:Quiet", "How long a model may say nothing",
@@ -171,6 +173,9 @@ internal static class ServerSettings
     /// <summary>More than a week, which is the longest anything is listed and as early as anyone may ask to be told.</summary>
     public static Setting<int> SentKept { get; } = Runs(Kept, Setting.Number("home.notices_sent_kept", "Home:NoticesSentKept", "How long it's remembered which notifications were sent",
         "So that nobody is told the same thing twice.", 30, 8, 90), "days", Takes.NextRound);
+    /// <summary>At least a few days, as a backup is brought back that old.</summary>
+    public static Setting<int> FilesKept { get; } = Runs(Kept, Setting.Number("home.files_kept", "Home:FilesKept", "How long a removed photo's file is kept",
+        "Nobody can see it. It's for bringing back a backup from before it was removed, so no shorter than your oldest backup. Files that nothing names go after as long. Made shorter, those older go within hours, and that can't be undone.", 30, 3, 365), "days", Takes.NextRound);
     public static Setting<TimeSpan> HeardBack { get; } = Runs(Kept, Setting.Duration("home.heard_back", "Home:HeardBack", "How long a part is told again what someone did",
         "With one of its notifications, when it can't take it. Then it's never told: made shorter, what has waited longer than that is dropped within minutes, and that can't be undone.", TimeSpan.FromDays(1), TimeSpan.FromHours(1), TimeSpan.FromDays(3)), takes: Takes.NextRound);
     public static Setting<int> SentChangesKept { get; } = Runs(Kept, Setting.Number("home.sent_changes_kept", "Home:SentChangesKept", "How long it's remembered what phones sent",
@@ -185,11 +190,11 @@ internal static class ServerSettings
         .. PartSettings.All, PartsKept, PartsMakeDo, SettingsLook, LogLevel, SignedInIdle, SignedInMost,
         CalendarRefresh, CalendarLate, WebCalendarRefresh, WebCalendarLate, CalendarWait, WebCalendarsEach, WebCalendarSize, WebCalendarEvents,
         WeatherRefresh, HouseWeatherRefresh, WeatherKept,
-        HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait,
+        HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait, FilesWait,
         ModelQuiet, LumenAnswer, ModelAnswer, ModelsListed, NamesWait, ModelLetters, ModelTokens, LumenHistory, LumenHistoryLetters, LumenFound, LumenTools, LumenAtOnce, LumenDrafts, LumenQuestion,
         AskLasts, YesLasts, AsksWaiting, NoesUntilPause, NoLasts, BetweenAsks,
         .. InScripts.Select(s => s.Setting), SavedPageAfter,
         FormTooBig, SearchLongest, DevicesEach,
-        PushLife, SentKept, HeardBack, SentChangesKept, ActsKept,
+        PushLife, SentKept, FilesKept, HeardBack, SentChangesKept, ActsKept,
     ];
 }

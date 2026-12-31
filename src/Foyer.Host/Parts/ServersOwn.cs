@@ -12,7 +12,7 @@ internal static class ServersOwn
     [
         "Foyer", "Home:FirstIn", "Modules", "Remote", "Self", "ConnectionStrings", "Auth", "Authentication", "Authorization", "DataProtection", "ForwardedHeaders", "Kestrel", "AllowedHosts", "Urls", "Logging",
         "OTEL_EXPORTER_OTLP_ENDPOINT", "Push", "Microsoft365", "Google", "Weather", "Features", Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section,
-        "Camera", "Ecowitt", "Coles",
+        "Files", "Camera", "Ecowitt", "Coles",
     ];
 
     // The keys a part's setting already had elsewhere. What a server's files say of one goes on being read.
@@ -44,7 +44,7 @@ internal static class ServersOwn
     [
         ("Foyer:RunBy", "Who runs Foyer", true), ("Foyer:Fixed", "Settings no page may change", true), (Home.SettingsReader.IgnoreKey, "Start without what's chosen on the pages", true),
         ("Home:FirstIn", "Who may let themselves into a closed part", true), ("Modules", "The parts this container was given", true), ("Remote", "Parts in containers of their own", false),
-        ("ConnectionStrings", "The database", false), ("Auth", "Signing in", false), ("DataProtection", "Where sign-in keys are kept", false), ("ForwardedHeaders", "The proxy in front", false), ("Push", "Notifications to phones", false),
+        ("ConnectionStrings", "The database", false), ("Auth", "Signing in", false), ("DataProtection", "Where sign-in keys are kept", false), ("Files", "Where photos and other files are kept", false), ("ForwardedHeaders", "The proxy in front", false), ("Push", "Notifications to phones", false),
         ("Microsoft365", "Microsoft 365", false), ("Google", "Google Calendar", false), ("Weather", "The weather", false), (Lumen.LumenOptions.Section, "Lumen", false), (Models.ModelList.Section, "AI models", false), ("Camera", "The camera", false),
         ("Ecowitt", "The weather station", false), ("Coles", "Coles", false), ("OTEL_EXPORTER_OTLP_ENDPOINT", "Where traces go", false),
     ];

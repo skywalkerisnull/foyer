@@ -1,15 +1,15 @@
 using SkiaSharp;
 
-namespace Mise.Server.Cooking.Help;
+namespace Mise.Server.Infrastructure;
 
 /// <param name="Jpeg">Made here from the picture's pixels: nothing else that was in the file is in it.</param>
-public sealed record CookedPhoto(byte[] Jpeg, int Width, int Height);
+public sealed record MadePhoto(byte[] Jpeg, int Width, int Height);
 
 /// <summary>
-/// Reads a photo and makes it again (ADR-0012). What it is comes from what's in it, never its name; how big it is comes from its first bytes, before any of it is unpacked; and only its pixels
+/// Reads a photo and makes it again (ADR-0012, ADR-0015). What it is comes from what's in it, never its name; how big it is comes from its first bytes, before any of it is unpacked; and only its pixels
 /// go on, so where and when it was taken, and what took it, stay behind.
 /// </summary>
-public static class CookPhotos
+public static class PhotoMaker
 {
     /// <summary>A phone's largest. A JPEG is unpacked at a fraction of its size, so more fits than of the others.</summary>
     public const int MostPixels = 50_000_000, MostPixelsWhole = 25_000_000;
@@ -26,7 +26,7 @@ public static class CookPhotos
 
     /// <summary>The photo made again, or why not, for whoever chose it.</summary>
     /// <param name="side">The longest side it may have.</param>
-    public static async Task<(CookedPhoto? Photo, string? Problem)> ReadAsync(byte[] file, int side, CancellationToken ct)
+    public static async Task<(MadePhoto? Photo, string? Problem)> ReadAsync(byte[] file, int side, CancellationToken ct)
     {
         if (IsHeic(file)) return (null, Heic);
         if (!IsKnown(file)) return (null, NotAPhoto);
@@ -41,7 +41,7 @@ public static class CookPhotos
         }
     }
 
-    private static (CookedPhoto?, string?) Read(byte[] file, int side)
+    private static (MadePhoto?, string?) Read(byte[] file, int side)
     {
         using var data = SKData.CreateCopy(file);
         using var codec = SKCodec.Create(data);

@@ -31,13 +31,13 @@ public class ServerSettingsTests
             "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
             "calendar_refresh 15m", "calendar_late 40m", "web_calendar_refresh 60m", "web_calendar_late 210m", "calendar_wait 4s", "web_calendars_each 10", "web_calendar_size 5 MB", "web_calendar_events 4200",
             "weather_refresh 240m", "house_weather_refresh 60m", "weather_kept 40",
-            "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s",
+            "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s", "files_wait 20s",
             "lumen_quiet 90s", "lumen_answer 5m", "model_answer 3m", "models_listed 1m", "lumen_names_wait 10s", "model_letters 100000", "model_tokens 16000", "lumen_history 20", "lumen_history_letters 30000",
             "lumen_found 24000", "lumen_tools 100", "lumen_at_once 8", "lumen_drafts 10", "lumen_question 2000",
             "ask_lasts 60m", "yes_lasts 15m", "asks_waiting 10", "noes_until_pause 3", "no_lasts 60m", "between_asks 5m",
             "fetch_ahead 2s", "fetched_fresh 30s", "new_build_look 5m", "offline_form 8s", "offline_send 20s", "offline_again 15s", "offline_save 5m", "saved_page_after 5s",
             "form_too_big 200 MB", "search_longest 100", "devices_each 20",
-            "push_life 60m", "notices_sent_kept 30", "heard_back 1440m", "sent_changes_kept 60", "assistant_acts_kept 90",
+            "push_life 60m", "notices_sent_kept 30", "files_kept 30", "heard_back 1440m", "sent_changes_kept 60", "assistant_acts_kept 90",
         ], ServerSettings.All.Select(s => s.Id["home.".Length..] + " " + s switch
         {
             Setting<TimeSpan> t => t.Of(t.Usual) is var time && time.TotalSeconds % 60 == 0 ? $"{time.TotalMinutes}m" : $"{t.Of(t.Usual).TotalSeconds}s",

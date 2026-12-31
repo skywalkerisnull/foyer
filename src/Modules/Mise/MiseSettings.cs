@@ -63,6 +63,12 @@ public static class MiseSettings
 
     // Recipes and serves
 
+    public static readonly Setting<int> PizzaSize = Homes(Setting.Number("mise.pizza_size", "Mise:PizzaSize", "Usual pizza size", "How big a pizza is across, when planning one. 300 mm is 30 cm, or 12 inches. Toppings are written for this size.", 300, 100, 600)) with { Measure = "mm", Group = Recipes };
+
+    public static readonly Setting<int> PizzaCount = Homes(Setting.Number("mise.pizza_count", "Mise:PizzaCount", "Pizzas made at a time", "What a pizza night starts at, whoever is home. You can change it for each one.", 4, 1, 20)) with { Measure = "pizzas", Group = Recipes };
+
+    public static readonly Setting<string> PizzaSizesIn = Homes(Setting.Choice("mise.pizza_sizes_in", "Mise:PizzaSizesIn", "Pizza sizes in", "The other is beside it where there's room.", "cm", [("cm", "Centimetres"), ("inches", "Inches")])) with { Group = Recipes };
+
     public static readonly Setting<int> ServesWhenUnknown = Homes(Setting.Number("mise.serves_when_unknown", "Mise:ServesWhenUnknown", "Serves when nobody is named", "For leftovers, takeaway and freezer meals, while nobody is listed under Who eats here.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
 
     public static readonly Setting<int> NewRecipeServes = Homes(Setting.Number("mise.new_recipe_serves", "Mise:NewRecipeServes", "A new recipe serves", "And one brought in from a page that doesn't say.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
@@ -71,6 +77,11 @@ public static class MiseSettings
     public static readonly Setting<string> ChildPortion = Homes(Setting.Choice("mise.child_portion", "Mise:ChildPortion", "A new child's portion", "Beside an adult's. Children already here keep theirs.", "0.75", [("0.5", "Half"), ("0.75", "Three quarters"), ("1", "The same")])) with { Group = Recipes };
 
     public static readonly Setting<int> NewGuideOven = Homes(Setting.Number("mise.new_guide_oven", "Mise:NewGuideOven", "Oven for a new roasting guide", "What the oven starts at when you add a guide.", 180, 100, 250)) with { Measure = "°C", Group = Recipes };
+
+    /// <summary>For those added from now on. The small one, for lists, is always the same (<see cref="Recipes.RecipePhotos.SmallSide"/>).</summary>
+    public static readonly Setting<int> RecipePhotoSide = Homes(Setting.Number("mise.recipe_photo_side", "Mise:RecipePhotoSide", "Longest side of a recipe's photos", "They're made this size as they're added. Larger shows more and takes more room. Photos already here stay as they are.", 1600, 800, 2400)) with { Measure = "pixels", Group = Recipes };
+
+    public static readonly Setting<int> RecipePhotosEach = Homes(Setting.Number("mise.recipe_photos_each", "Mise:RecipePhotosEach", "Photos a recipe can have", "Those of the dish and of its steps together. One that has more keeps them.", 20, 1, 50)) with { Measure = "photos", Group = Recipes };
 
     // Shopping
 
@@ -154,7 +165,7 @@ public static class MiseSettings
 
     // Whoever runs Foyer's
 
-    public static readonly Setting<int> CookPhotoFile = Runs(Setting.Size("mise.cook_photo_file", "Mise:CookPhotoFile", "Largest cooking photo taken in", "As it comes from the phone, before it's made smaller.", 15 << 20, 2 << 20, 20 << 20));
+    public static readonly Setting<int> CookPhotoFile = Runs(Setting.Size("mise.cook_photo_file", "Mise:CookPhotoFile", "Largest photo taken in", "Of a recipe, or while cooking: as it comes from the phone, before it's made smaller.", 15 << 20, 2 << 20, 20 << 20));
 
     public static readonly Setting<TimeSpan> StartByWorth = Runs(Setting.Duration("mise.start_by_worth", "Mise:StartByWorth", "“Time to start cooking” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20))) with { Takes = Takes.NextRound };
 
@@ -193,11 +204,14 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
     ];
+
+    /// <summary>Whether the home says its pizza sizes in inches.</summary>
+    public static bool Inches(this ISettings settings) => settings.Get(PizzaSizesIn) == "inches";
 
     /// <summary>What it is until somebody says otherwise.</summary>
     public static T Usually<T>(this Setting<T> setting) => setting.Of(setting.Usual);

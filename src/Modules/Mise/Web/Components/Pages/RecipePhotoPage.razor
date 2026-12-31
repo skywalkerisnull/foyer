@@ -1,0 +1,38 @@
+@page "/mise/recipes/{Id}/photos/{Photo:guid}"
+@inject MiseApiClient Api
+
+@* A photo by itself, large: what pressing one opens without JavaScript, and in a new tab. *@
+<PageTitle>Photo · Mise</PageTitle>
+@if (recipe is not null && photo is not null)
+{
+    <PageHeader Title="@PhotoLinks.Heading(photo, recipe.Title)" BackHref="@back" BackLabel="Back" />
+    @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+    <div class="photo-page"><PhotoLarge Recipe="recipe" Photo="photo" CanChange="canChange" /></div>
+    <p><a class="text-link" href="@back">@(PhotoLinks.CookOf(back) is null ? "Back to the recipe" : "Back to cooking")</a></p>
+}
+else if (loaded)
+{
+    <EmptyState Title="Photo not found" Icon="IconName.Photo" IsPageTitle="true"><Actions><Button Href="@back" Variant="ButtonVariant.Secondary">Back</Button></Actions></EmptyState>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [Parameter] public Guid Photo { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Asked { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    private Recipe? recipe;
+    private RecipePhoto? photo;
+    private string back = "";
+    private bool loaded, canChange;
+
+    protected override async Task OnInitializedAsync()
+    {
+        back = PhotoLinks.Back(Id, Asked);
+        canChange = RecipePhotoEndpoints.MayChange(HttpContext, Id, Asked);
+        if (Error is { Length: > 300 }) Error = Error[..300];
+        recipe = await Api.GetRecipeAsync(Id);
+        photo = recipe?.Photos.FirstOrDefault(p => p.Id == Photo.ToString());
+        loaded = true;
+    }
+}

@@ -71,6 +71,64 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
+    /// <param name="step">The step it's of, from 1; 0 for the dish.</param>
+    /// <param name="id">A UUID of the form's own, so one sent twice is kept once.</param>
+    public async Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync<RecipePhoto>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos",
+                new AddRecipePhotoRequest { RecipeId = recipeId, StepNumber = step, Caption = caption, Id = id, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            throw new ApiValidationException("Photos can't be kept just now. Try again in a while.", new Dictionary<string, string>());
+        }
+    }
+
+    /// <summary>The JPEG as it comes, to dispose of; or none, and 404 when it isn't there or 503 when it can't be reached just now.</summary>
+    public async Task<(KeptFile? File, HttpStatusCode Answer)> OpenRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(size == RecipePhotoSize.Small ? "RECIPE_PHOTO_SIZE_SMALL" : "RECIPE_PHOTO_SIZE_LARGE")}");
+        var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.IsSuccessStatusCode) return (new(await response.Content.ReadAsStreamAsync(ct), "image/jpeg", response.Content.Headers.ContentLength ?? 0, response), response.StatusCode);
+        using (response)
+        {
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable => (null, response.StatusCode),
+                HttpStatusCode.Unauthorized => throw new ApiUnauthorizedException(),
+                HttpStatusCode.Forbidden => throw new ApiForbiddenException(),
+                _ => throw new HttpRequestException("The API didn't give the photo.", null, response.StatusCode),
+            };
+        }
+    }
+
+    /// <summary>What's null stays as it is.</summary>
+    public Task<RecipePhoto> UpdateRecipePhotoAsync(string id, int? step, string? caption, CancellationToken ct = default)
+    {
+        var request = new UpdateRecipePhotoRequest { Id = id };
+        if (step is { } n) request.StepNumber = n;
+        if (caption is not null) request.Caption = caption;
+        return SendAsync<RecipePhoto>(HttpMethod.Patch, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", request, ct);
+    }
+
+    /// <summary>Those named come first, in that order; the rest follow as they were.</summary>
+    public async Task<IReadOnlyList<RecipePhoto>> OrderRecipePhotosAsync(string recipeId, IEnumerable<string> photoIds, CancellationToken ct = default) =>
+        (await SendAsync<OrderRecipePhotosResponse>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos:order", new OrderRecipePhotosRequest { RecipeId = recipeId, PhotoIds = { photoIds } }, ct)).Photos;
+
+    public async Task DeleteRecipePhotoAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteRecipePhotoResponse>(HttpMethod.Delete, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone: the outcome the caller wanted.
+        }
+    }
+
     public async Task<Recipe> ImportRecipeAsync(string url, CancellationToken ct = default) =>
         (await SendAsync<ImportRecipeResponse>(HttpMethod.Post, "mise/v1/recipes:import", new ImportRecipeRequest { Url = url }, ct)).Draft;
 
@@ -241,6 +299,41 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<PlanSavedMealResponse> PlanSavedMealAsync(PlanSavedMealRequest request, CancellationToken ct = default) =>
         SendAsync<PlanSavedMealResponse>(HttpMethod.Post, "mise/v1/meal-entries:planSaved", request, ct);
 
+    /// <summary>The recipes that say what pizza bases they make, by title.</summary>
+    public async Task<IReadOnlyList<Recipe>> ListDoughsAsync(CancellationToken ct = default) =>
+        [.. (await SendAsync<ListRecipesResponse>(HttpMethod.Get, "mise/v1/recipes?pageSize=200&doughs=true", null, ct)).Recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Changes a pizza meal; <paramref name="recipeId"/> empty keeps its dough.</summary>
+    public Task<MealEntry> SetMealEntryPizzaAsync(string id, MealPizza pizza, string recipeId = "", CancellationToken ct = default) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:pizza", new SetMealEntryPizzaRequest { Pizza = pizza, RecipeId = recipeId }, ct);
+
+    public async Task<IReadOnlyList<SavedPizza>> ListSavedPizzasAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListSavedPizzasResponse>(HttpMethod.Get, "mise/v1/saved-pizzas", null, ct)).SavedPizzas;
+
+    public Task<SavedPizza> CreateSavedPizzaAsync(SavedPizza pizza, CancellationToken ct = default) =>
+        SendAsync<SavedPizza>(HttpMethod.Post, "mise/v1/saved-pizzas", pizza, ct);
+
+    public Task<SavedPizza> UpdateSavedPizzaAsync(SavedPizza pizza, CancellationToken ct = default) =>
+        SendAsync<SavedPizza>(HttpMethod.Put, $"mise/v1/saved-pizzas/{Uri.EscapeDataString(pizza.Id)}", pizza, ct);
+
+    public async Task DeleteSavedPizzaAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteSavedPizzaResponse>(HttpMethod.Delete, $"mise/v1/saved-pizzas/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone.
+        }
+    }
+
+    public async Task<IReadOnlyList<StarterPizza>> ListStarterPizzasAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStarterPizzasResponse>(HttpMethod.Get, "mise/v1/starter-pizzas", null, ct)).Starters;
+
+    public Task<AddStarterPizzasResponse> AddStarterPizzasAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
+        SendAsync<AddStarterPizzasResponse>(HttpMethod.Post, "mise/v1/starter-pizzas:add", new AddStarterPizzasRequest { StarterIds = { ids } }, ct);
+
     public async Task<IReadOnlyList<TakeawayPlace>> ListTakeawayPlacesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListTakeawayPlacesResponse>(HttpMethod.Get, "mise/v1/takeaway-places", null, ct)).Places;
 
@@ -363,14 +456,14 @@ public sealed class MiseApiClient(HttpClient http)
 
     public Task<CookPlan> GetCookPlanAsync(string recipeId, int servings, int weightGrams, Doneness doneness,
         DateTimeOffset? serveTime, DateTimeOffset? startTime, CancellationToken ct = default, string? mealEntryId = null, int dishServings = 0,
-        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null, int startPart = 0)
+        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null, int startPart = 0, bool onlyThis = false)
     {
         // Picks for the meal's dishes, and dishes cooked with it, can't ride in a query string: the same call as a POST.
         if ((dishPicks is { Count: > 0 } && !string.IsNullOrEmpty(mealEntryId)) || extraDishes is { Count: > 0 })
         {
             var body = new GetCookPlanRequest
             {
-                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks, StartPart = startPart,
+                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks, StartPart = startPart, OnlyThisRecipe = onlyThis,
                 ServeTime = serveTime is { } s ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(s) : null,
                 StartTime = startTime is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null,
             };
@@ -386,6 +479,7 @@ public sealed class MiseApiClient(HttpClient http)
         if (startTime is { } start) url += "&startTime=" + Rfc3339(start);
         if (!string.IsNullOrEmpty(mealEntryId)) url += $"&mealEntryId={Uri.EscapeDataString(mealEntryId)}&dishServings={dishServings}";
         if (startPart > 0) url += $"&startPart={startPart}";
+        if (onlyThis) url += "&onlyThisRecipe=true";
         // Nothing picked still has to say so: one blank name, which matches no line.
         if (picks is not null) url += string.Concat((picks.Names.Count == 0 ? [""] : picks.Names).Select(n => "&picks.names=" + Uri.EscapeDataString(n)));
         return SendAsync<CookPlan>(HttpMethod.Get, url, null, ct);

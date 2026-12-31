@@ -110,6 +110,8 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("True when it can only be made in whole batches (ice cream), false when any number of servings works. Leave out to go by makes.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with. Leave out to have it worked out from the steps.")] Equipment? madeWith = null,
         [Description("For a roast: its guide, from list_roast_guides.")] string? roastGuideId = null,
+        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size} and {count}, read as how big and how many that night's pizzas are (Divide into {count} equal pieces).")] int pizzaBases = 0,
+        [Description("How big each of those bases is across, in centimetres.")] double pizzaBaseCm = 0,
         CancellationToken ct = default)
     {
         var recipe = new Recipe
@@ -122,6 +124,8 @@ internal sealed class RecipeTools(MiseApiClient api)
             Amounts = ToAmounts(wholeBatchesOnly),
             Equipment = madeWith ?? Equipment.Unspecified,
             RoastProfileId = roastGuideId ?? "",
+            Bases = pizzaBases,
+            BaseMm = (int)Math.Clamp(Math.Round(pizzaBaseCm * 10), -1, 100_000),
         };
         recipe.Ingredients.AddRange(await api.ParseIngredientsAsync(ingredients, ct));
         recipe.Method.AddRange(steps.Select(s => ToStep(s, [])));
@@ -138,7 +142,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         string? title = null,
         int? servings = null,
         [Description("Every ingredient line, not just the changed ones. " + IngredientLines)] string[]? ingredients = null,
-        [Description("Every step, not just the changed ones. A step whose words don't change keeps its roast or per-kilo timing, and what it cooks in unless CooksIn is given.")] StepInput[]? steps = null,
+        [Description("Every step, not just the changed ones. A step whose words don't change keeps its roast or per-kilo timing, and what it cooks in unless CooksIn is given. Its photos stay with it too; those of a step whose words change become photos of the dish, and update_recipe_photo puts them back.")] StepInput[]? steps = null,
         string? description = null,
         int? prepMinutes = null,
         int? cookMinutes = null,
@@ -151,6 +155,8 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("True when it can only be made in whole batches, false when any number of servings works.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with; Unspecified works it out from the steps.")] Equipment? madeWith = null,
         [Description("From list_roast_guides; empty takes it off.")] string? roastGuideId = null,
+        [Description("For a pizza dough: how many bases it makes as written, with pizzaBaseCm. Saying so is what lets a pizza night be planned with it; its steps may then write {size} and {count}, read as how big and how many that night's pizzas are (Divide into {count} equal pieces). 0 with a pizzaBaseCm of 0 takes it off.")] int? pizzaBases = null,
+        [Description("How big each of those bases is across, in centimetres.")] double? pizzaBaseCm = null,
         string? sourceUrl = null,
         CancellationToken ct = default)
     {
@@ -168,6 +174,8 @@ internal sealed class RecipeTools(MiseApiClient api)
         if (makesWhat is not null) recipe.MakesUnit = makesWhat;
         if (wholeBatchesOnly is not null) recipe.Amounts = ToAmounts(wholeBatchesOnly);
         if (madeWith is { } equipment) recipe.Equipment = equipment;
+        if (pizzaBases is { } bases) recipe.Bases = bases;
+        if (pizzaBaseCm is { } cm) recipe.BaseMm = (int)Math.Clamp(Math.Round(cm * 10), -1, 100_000);
         if (offerSides is not null) recipe.SidesOffer = ToOffer(offerSides);
         if (ingredients is not null)
         {
@@ -240,6 +248,31 @@ internal sealed class RecipeTools(MiseApiClient api)
     [Description("Deletes a recipe for good. Check with the person first.")]
     public async Task<string> Delete(string recipeId, CancellationToken ct) => await api.DeleteRecipeAsync(recipeId, ct) ? "Deleted." : "It was already gone.";
 
+    [Rpc("UpdateRecipePhoto")]
+    [McpServerTool(Name = "update_recipe_photo", Title = "Change a recipe's photo", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Says what a recipe's photo shows, or which step it's of. get_recipe lists a recipe's photos: the pictures themselves can't be seen here, and only a person can add one, in the app. Only what's given changes.")]
+    public async Task<string> UpdatePhoto(
+        [Description("From get_recipe.")] string photoId,
+        [Description("What it shows, in a few words. Empty for none.")] string? caption = null,
+        [Description("The step it's of, from 1; 0 for the finished dish.")] int? stepNumber = null,
+        CancellationToken ct = default) => McpJson.Of(await api.UpdateRecipePhotoAsync(photoId, stepNumber, caption, ct));
+
+    [Rpc("OrderRecipePhotos")]
+    [McpServerTool(Name = "order_recipe_photos", Title = "Put a recipe's photos in order", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Puts a recipe's photos in the order given; any left out follow as they were. The first that isn't of a step is the main one, shown wherever the recipe is.")]
+    public async Task<string> OrderPhotos(string recipeId, [Description("From get_recipe.")] string[] photoIds, CancellationToken ct) => McpJson.Of(new OrderRecipePhotosResponse { Photos = { await api.OrderRecipePhotosAsync(recipeId, photoIds, ct) } });
+
+    [Rpc("DeleteRecipePhoto")]
+    [AsksFirst(Says = nameof(SaysDeletePhoto))]
+    [McpServerTool(Name = "delete_recipe_photo", Title = "Delete a recipe's photo", Destructive = true, Idempotent = true, OpenWorld = false)]
+    [Description("Deletes one photo from a recipe for good. Check with the person first.")]
+    public async Task<string> DeletePhoto(string recipeId, [Description("From get_recipe.")] string photoId, CancellationToken ct)
+    {
+        if ((await FindAsync(recipeId, ct)).Photos.All(p => p.Id != photoId)) return "It isn't one of that recipe's photos, or was already gone.";
+        await api.DeleteRecipePhotoAsync(photoId, ct);
+        return "Deleted.";
+    }
+
     [Rpc("ImportRecipe")]
     [AsksFirst(Says = nameof(SaysImport))]
     [McpServerTool(Name = "read_recipe_from_web", Title = "Read a recipe from the web", ReadOnly = true, OpenWorld = true)]
@@ -307,7 +340,16 @@ internal sealed class RecipeTools(MiseApiClient api)
         // Its meals go with it, had and to come.
         var days = (await api.ListMealEntriesOfRecipeAsync(it.Id, ct)).Select(m => m.Date).Distinct().ToList();
         var meals = days.Count switch { 0 => "", <= 6 => $", and take it off the plan on {string.Join(", ", days)}", var n => $", and take it off the plan on {n} days from {days[0]} to {days[^1]}" };
-        return $"Delete the recipe {AsksFirstAttribute.Named(it.Title)} for good{meals}.{(days.Count == 0 ? "" : " Dishes served with it then, and leftovers of it, stay on the plan.")}";
+        var photos = it.Photos.Count switch { 0 => "", 1 => " with its photo", var n => $" with its {n} photos" };
+        return $"Delete the recipe {AsksFirstAttribute.Named(it.Title)} for good{photos}{meals}.{(days.Count == 0 ? "" : " Dishes served with it then, and leftovers of it, stay on the plan.")}";
+    }
+
+    [Rpc("GetRecipe")]
+    private async Task<string> SaysDeletePhoto(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var it = await HeldAsync(call, ct);
+        var photo = McpJson.Held(call, "photoId", it.Photos, p => p.Id);
+        return $"Delete the photo{(photo.Caption.Length > 0 ? " " + AsksFirstAttribute.Named(photo.Caption) : "")} of {(photo.StepNumber > 0 ? $"step {photo.StepNumber} of " : "")}the recipe {AsksFirstAttribute.Named(it.Title)} for good.";
     }
 
     /// <summary>Small changes needn't ask. The whole list of ingredients or steps can't be got back.</summary>

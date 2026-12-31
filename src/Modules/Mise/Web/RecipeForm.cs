@@ -41,13 +41,23 @@ public sealed class RecipeForm
     public decimal? MakesQuantity { get; set; }
     [StringLength(100)]
     public string MakesUnit { get; set; } = "";
+    /// <summary>For a pizza dough, how many bases it makes, and how big each is, as typed in the home's own measure: both blank for anything else.</summary>
+    [Range(0, 50, ErrorMessage = "Say how many pizza bases it makes, up to 50.")]
+    public int? Bases { get; set; }
+    [StringLength(20)]
+    public string? BaseSize { get; set; }
+    /// <summary>The size it has, kept while what's typed still reads as it: 23 cm is 9 inches, and stays 23.</summary>
+    public int BaseMm { get; set; }
     /// <summary>For who's eating or whole batches only (<c>RecipeAmounts</c>'s number); 0 goes by whether it says what it makes.</summary>
     public int Amounts { get; set; }
     /// <summary>What it's mainly made with (<c>Equipment</c>'s number); 0 works it out.</summary>
     public int Equipment { get; set; }
 
-    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
+    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}", "photo:{i}" (the page has kept it by then) or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
+
+    /// <summary>How many photos the step just deleted had: said once, as they stay with the recipe. Never posted.</summary>
+    internal int PhotosLoose { get; private set; }
 
     /// <summary>"Make this a choice": followed by the ingredient line to write as a "Pick one from" group.</summary>
     public const string ChoiceCommand = "choice:";
@@ -69,6 +79,7 @@ public sealed class RecipeForm
         IEnumerable<string?> set =
         [
             MakesQuantity is > 0 and var many ? MakesText.Of(new Recipe { MakesQuantity = (double)many, MakesUnit = MakesUnit ?? "" }, 1) : null,
+            Bases is > 0 and var bases ? $"Makes {(bases == 1 ? "1 pizza base" : $"{bases} pizza bases")}" : null,
             (RecipeAmounts)Amounts switch { RecipeAmounts.Batches => "whole batches only", RecipeAmounts.Eaters => "for however many are eating", _ => null },
             EquipmentText.Name((Equipment)Equipment),
             (SidesOffer)SidesOffer switch { Contracts.Recipes.V1.SidesOffer.Yes => "offers a side", Contracts.Recipes.V1.SidesOffer.No => "no side", _ => null },
@@ -77,7 +88,8 @@ public sealed class RecipeForm
         return string.Join(" · ", set.Where(t => !string.IsNullOrEmpty(t)));
     }
 
-    public static RecipeForm From(Recipe r)
+    /// <param name="inches">Whether this home says pizza sizes in inches.</param>
+    public static RecipeForm From(Recipe r, bool inches = false)
     {
         var form = new RecipeForm
         {
@@ -95,12 +107,15 @@ public sealed class RecipeForm
             SidesOffer = (int)r.SidesOffer,
             MakesQuantity = r.MakesQuantity > 0 ? (decimal)r.MakesQuantity : null,
             MakesUnit = r.MakesUnit,
+            Bases = r.Bases > 0 ? r.Bases : null,
+            BaseSize = r.BaseMm > 0 ? Plans.PizzaSize.Number(r.BaseMm, inches) : null,
+            BaseMm = r.BaseMm,
             Amounts = (int)r.Amounts,
             Equipment = (int)r.Equipment,
         };
         // An imported draft (or an old client's recipe) has only the steps strings: they become untimed rows.
         form.Steps.AddRange(r.Method.Count > 0
-            ? r.Method.Select(StepRow.From)
+            ? r.Method.Select((step, i) => StepRow.From(step, i + 1))
             : r.Steps.Select(text => new StepRow { Text = text }));
         form.Steps.Add(new StepRow());
         return form;
@@ -161,7 +176,7 @@ public sealed class RecipeForm
         var colon = command.IndexOf(':');
         if (colon < 0) return false;
         var verb = command[..colon];
-        if (verb is not ("up" or "down" or "delete" or "wait")) return false;
+        if (verb is not ("up" or "down" or "delete" or "wait" or "photo")) return false;
         if (!int.TryParse(command[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var i) || i >= Steps.Count) return true;
 
         switch (verb)
@@ -176,6 +191,7 @@ public sealed class RecipeForm
                 Steps[i].Take(wait);
                 break;
             case "delete":
+                PhotosLoose = Steps[i].PhotoIds.Count;
                 Steps.RemoveAt(i);
                 if (Steps.Count == 0) Steps.Add(new StepRow());
                 break;
@@ -183,7 +199,9 @@ public sealed class RecipeForm
         return true;
     }
 
-    public Recipe ToRecipe(string id, IEnumerable<Ingredient> parsedIngredients)
+    /// <param name="inches">Whether <see cref="BaseSize"/> was typed in inches.</param>
+    /// <param name="usualMm">The home's usual size, which typing its number means.</param>
+    public Recipe ToRecipe(string id, IEnumerable<Ingredient> parsedIngredients, bool inches = false, int usualMm = 0)
     {
         var r = new Recipe
         {
@@ -200,6 +218,9 @@ public sealed class RecipeForm
             SidesOffer = (SidesOffer)SidesOffer,
             MakesQuantity = (double)(MakesQuantity ?? 0),
             MakesUnit = MakesUnit?.Trim() ?? "",
+            Bases = Bases ?? 0,
+            // Something that isn't a size goes as one too small, for the API to refuse with its reason.
+            BaseMm = string.IsNullOrWhiteSpace(BaseSize) ? 0 : Plans.PizzaSize.Parse(BaseSize, inches, BaseMm, usualMm) ?? 1,
             Amounts = (RecipeAmounts)Amounts,
             Equipment = (Equipment)Equipment,
         };
@@ -215,6 +236,24 @@ public sealed class RecipeForm
 public sealed class StepRow
 {
     public string Text { get; set; } = "";
+    /// <summary>The photos of the step: they go where it goes.</summary>
+    public List<string> PhotoIds { get; set => field = value ?? []; } = []; // the form says null for a list it wasn't sent
+    /// <summary>Which step of the recipe as it's saved this was when the form was opened, from 1; 0 for a new one. A photo added here is of that step until the form is saved.</summary>
+    public int Was { get; set; }
+    /// <summary>What that step said, to know it by if somebody else has changed the recipe meanwhile.</summary>
+    public string WasText { get; set => field = value ?? ""; } = "";
+
+    /// <summary>Whether a photo can be added to it here: it has words and is in the recipe as it's saved.</summary>
+    public bool TakesPhotos => Was > 0 && !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>Which step of <paramref name="saved"/> this is, from 1; null when that can't be told, or it isn't there.</summary>
+    public int? In(Recipe saved)
+    {
+        if (Was < 1) return null;
+        static string Words(string text) => text.ReplaceLineEndings("\n").Trim();
+        var same = Enumerable.Range(1, saved.Method.Count).Where(n => Words(saved.Method[n - 1].Text) == Words(WasText)).ToList();
+        return same.Contains(Was) ? Was : same.Count == 1 ? same[0] : null;
+    }
     public StepTimingKind Rule { get; set; } = StepTimingKind.None;
     /// <summary>Fixed: the timer's minutes. Blank is sent as 0, which the API refuses with the step's number.</summary>
     public int? Minutes { get; set; }
@@ -239,12 +278,15 @@ public sealed class StepRow
     /// <summary>The appliance's °C for the step. Blank is 0: whatever it is already at. Dropped on save with no appliance.</summary>
     public int? Celsius { get; set; }
 
-    public static StepRow From(RecipeStep step)
+    public static StepRow From(RecipeStep step, int was = 0)
     {
         var t = step.Timing ?? new StepTiming();
         var row = new StepRow
         {
             Text = step.Text,
+            PhotoIds = [.. step.PhotoIds],
+            Was = was,
+            WasText = step.Text,
             Appliance = step.Appliance,
             Celsius = step.Appliance != Appliance.Unspecified && step.Celsius > 0 ? step.Celsius : null,
         };
@@ -287,6 +329,7 @@ public sealed class StepRow
     public RecipeStep ToStep() => new()
     {
         Text = Text.Trim(),
+        PhotoIds = { PhotoIds.Where(id => !string.IsNullOrEmpty(id)) },
         Timing = ToTiming(),
         Appliance = Appliance,
         Celsius = Appliance == Appliance.Unspecified ? 0 : Celsius ?? 0,

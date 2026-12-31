@@ -69,7 +69,7 @@
             {
                 if (Weeks.TryParse(use.Date, out var day))
                 {
-                    <Alert Tone="AlertTone.Info">@MealText.DayName(day)'s leftovers come from this meal: @(Model.Plan.Find(use.EntryId)?.RecipeTitle ?? "Leftovers") for @use.Servings.</Alert>
+                    <Alert Tone="AlertTone.Info">@MealText.DayName(day)'s leftovers come from this meal: @(Model.Plan.Find(use.EntryId)?.RecipeTitle ?? "Leftovers") for @(use.Pizzas.Count > 0 ? PizzaRules.Pizzas(use.Pizzas.Sum(p => p.Count)) : use.Servings).</Alert>
                 }
             }
         }
@@ -106,6 +106,7 @@
         <div class="card card--plain entry planned">
             <div class="entry__head">
                 <Magnet Icon="MealText.Icon(e)" Kind="MealText.Tone(e)" Size="UiSize.Lg" />
+                <PhotoThumb Photo="e.Photo" />
                 <div class="entry__title">
                     <h3 class="t-h3">@if (e.RecipeId.Length > 0) { <a href="/mise/recipes/@e.RecipeId">@e.RecipeTitle</a> } else { @e.RecipeTitle }</h3>
                     <span class="tags">
@@ -116,7 +117,8 @@
             </div>
             <div class="meta">
                 @* The chip above says the kind. *@
-                @if (MealText.DetailBesideKind(e, Model.Plan.People.Count) is { Length: > 0 } detail) { <span>@detail</span> }
+                @* A pizza meal lists its pizzas below. *@
+                @if (e.Pizza is null && MealText.DetailBesideKind(e, Model.Plan.People.Count) is { Length: > 0 } detail) { <span>@detail</span> }
                 @if (MealText.Serve(e) is { } serve) { <span class="meal-serve"><Icon Name="IconName.Timer" Size="16" />@serve</span> }
                 @if (e.LeftoversPastFridge) { <span class="leftovers-freeze"><Icon Name="IconName.Freezer" Size="14" />@LeftoversRules.FreezeWarning</span> }
                 @if (guide is not null) { <span><Icon Name="IconName.Flame" Size="16" />Roast guide: @guide</span> }
@@ -135,6 +137,7 @@
             {
                 <RoastWeightForm Entry="e" Date="Model.Day.Date" Profile="roast.Profile" />
             }
+            <PizzaSection Entry="e" Date="Model.Day.Date" Ways="Model.Plan.Ways" CanPlan="Model.CanPlan" />
             <PicksForm Entry="e" Lines="@Model.PickLines.GetValueOrDefault(e.Id, [])" Date="Model.Day.Date" />
             <CooksForm Entry="e" People="Model.Plan.People" Date="Model.Day.Date" />
             @if (Model.Plan.People.Count > 0)
@@ -238,6 +241,7 @@
             <Magnet Icon="MealText.Icon(e)" Kind="MealText.Tone(e)" Size="UiSize.Sm" />
             <div class="row__body">
                 <span class="row__title">@e.RecipeTitle</span>
+                @if (e.Pizza is { } pizza) { <span class="row__sub">@PizzaText.Names(pizza)</span> }
                 <span class="row__sub">@(e.VoterNames.Count == 1 ? "1 vote" : $"{e.VoterNames.Count} votes")@(voters.Length > 0 ? " · " + voters : "")</span>
                 <div class="form-actions">
                     <PlanForm Action="@($"/mise/plan/entries/{e.Id}/vote")" Date="Model.Day.Date">

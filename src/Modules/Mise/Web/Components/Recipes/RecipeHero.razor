@@ -1,0 +1,21 @@
+@* The recipe page's photos of the dish: the main one at the top and the rest small under it, each opening large. A recipe without one has nothing here. *@
+@if (Recipe.Main() is { } main)
+{
+    var more = Recipe.Photos.Where(p => p.StepNumber == 0 && p.Id != main.Id).ToList();
+    <section class="recipe-photos" aria-label="Photos">
+        <a class="recipe-photos__main" data-photo-box href="@PhotoLinks.Open(Recipe.Id, main)" data-panel hx-get="@PhotoLinks.Open(Recipe.Id, main, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">
+            <img src="@PhotoLinks.Large(main)" srcset="@($"{PhotoLinks.Small(main)} {main.SmallWidth}w, {PhotoLinks.Large(main)} {main.Width}w")" sizes="(min-width: 64rem) 50rem, 100vw"
+                 width="@main.Width" height="@main.Height" alt="@PhotoLinks.Alt(main, Recipe.Title)" decoding="async" data-photo />
+        </a>
+        @if (more.Count > 0)
+        {
+            <ul class="photo-row">
+                @foreach (var photo in more) { <li><PhotoLink RecipeId="@Recipe.Id" Title="@Recipe.Title" Photo="photo" /></li> }
+            </ul>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+}

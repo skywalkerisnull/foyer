@@ -28,7 +28,7 @@ RUN dotnet publish src/Foyer.Host/Foyer.Host.csproj -c Release -o /app -p:StandI
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
-RUN mkdir -p /var/lib/foyer/keys && chown -R app:app /var/lib/foyer
+RUN mkdir -p /var/lib/foyer/keys /var/lib/foyer/files && chown -R app:app /var/lib/foyer
 COPY --from=build /app .
 USER app
 ENV ASPNETCORE_HTTP_PORTS=8080 \
