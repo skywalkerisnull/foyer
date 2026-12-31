@@ -9,12 +9,17 @@
         @foreach (var name in Libraries.Texts)
         {
             <details><summary>@(name == "Skia" ? "What's inside Skia" : name)</summary>
-                @if (Libraries.Server.Concat(Libraries.Pages).Where(l => l.Licence == name).ToList() is { Count: > 0 } under)
+                @if (Under(name) is { Count: > 0 } under)
                 {
-                    <ul>@foreach (var l in under) { <li>@l.Name: @l.Holder</li> }</ul>
+                    <ul>@foreach (var (names, holder) in under) { <li>@holder<small>@names</small></li> }</ul>
                 }
                 <pre tabindex="0">@Libraries.Text(name)</pre>
             </details>
         }
     </section>
 </div>
+
+@code {
+    private static List<(string Names, string Holder)> Under(string licence) => [.. Libraries.Others.Where(o => o.Licence == licence).Select(o => (o.Name, o.Holder))
+        .Concat(Libraries.Packages.Where(p => p.Licence == licence).Select(p => (p.Name, p.Holder))).GroupBy(o => o.Holder).Select(g => (string.Join(", ", g.Select(o => o.Name)), g.Key))];
+}
