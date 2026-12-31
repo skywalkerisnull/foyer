@@ -29,7 +29,7 @@ public class CookSessionComponentTests
         Assert.Equal("active", live.GetAttribute("data-state"));
         Assert.Equal("/mise/cook/sessions/s1/_live?view=step&step=4", live.GetAttribute("data-live-url"));
 
-        var phone = root.QuerySelector(".cook-phone.only-phone")!;
+        var phone = root.QuerySelector(".cook-phone.cook-narrow")!;
         var bars = phone.QuerySelectorAll(".progress span");
         Assert.Equal(["is-done", "is-done", "is-done", "is-current", "", "", "", "is-claimed", ""], bars.Select(b => b.ClassName ?? ""));
         Assert.Equal("Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella", phone.QuerySelector(".progress")!.GetAttribute("aria-label"));
@@ -143,11 +143,11 @@ public class CookSessionComponentTests
     }
 
     [Fact]
-    public async Task The_desktop_board_has_three_columns()
+    public async Task The_board_has_the_step_its_ingredients_the_timers_and_whats_next()
     {
         var root = await Render(FlowSession());
 
-        var desk = root.QuerySelector(".cook-desk.only-desktop")!;
+        var desk = root.QuerySelector(".cook-desk.cook-wide")!;
         Assert.Equal("Spaghetti bolognese", desk.QuerySelector("h1")!.TextContent);
         Assert.Contains("×2.25 · 9 portions (5 + 4 to freeze)", desk.QuerySelector(".meta")!.TextContent);
         Assert.Contains("Eat 6:30 pm", desk.QuerySelector(".meta")!.TextContent);
@@ -164,20 +164,86 @@ public class CookSessionComponentTests
 
         var current = board.Children[1].QuerySelector("article.steplist__item--current")!;
         Assert.Equal("Step 4 of 9", current.QuerySelector(".step__count")!.TextContent);
-        Assert.Contains("Uses 1.13 kg beef mince", Text(current));
-        Assert.Equal("Next: stir in tomato paste", current.QuerySelector("#d-next")!.TextContent.Trim());
-        Assert.Equal(3, board.Children[1].QuerySelectorAll(".steplist__item--done").Length);
-        Assert.Equal("/mise/cook/sessions/s1?step=5", board.Children[1].QuerySelector("a#d-step-5")!.GetAttribute("href"));
-        Assert.Equal("Claim step 5", Text(board.Children[1].QuerySelector("#d-claim-5")!));
+        Assert.Equal("Add the mince and cook until browned, breaking it up.", current.QuerySelector(".step__text")!.TextContent);
+        // The others are under it, what's still to come first.
+        var more = board.Children[1].QuerySelector(".cook-board__more")!;
+        Assert.Equal(["5", "6", "7", "8", "9"], more.QuerySelectorAll(".method__num:not(.method__num--done)").Select(n => n.TextContent));
+        Assert.Equal(3, more.QuerySelectorAll(".steplist__item--done").Length);
+        Assert.Equal("/mise/cook/sessions/s1?step=5", more.QuerySelector("a#d-step-5")!.GetAttribute("href"));
+        Assert.Equal("Claim step 5", Text(more.QuerySelector("#d-claim-5")!));
+        Assert.Equal("/mise/cook/sessions/s1/ingredients?step=4", more.QuerySelector("a#d-all-ingredients")!.GetAttribute("href"));
+        var cooks = more.QuerySelectorAll(".cook-cooks .row").Select(r => $"{r.QuerySelector(".row__title")!.TextContent}: {r.QuerySelector(".row__sub")!.TextContent}").ToList();
+        Assert.Equal(["Mum: Free · claim a step", "Dad: Step 4 · add the mince", "Ella: Step 8 · grate the parmesan"], cooks);
+        Assert.Contains("Ticks and claims show up on every screen within a second.", more.TextContent);
 
+        // Beside it: what's for this step, the timers, then what's next.
         var aside = board.Children[2];
-        Assert.Equal(["Timers", "Cooks"], aside.QuerySelectorAll("h2").Select(h => h.TextContent));
-        Assert.Contains("Step 3 · Heat the oil", Text(aside.QuerySelector(".timer--running")!));
+        Assert.Equal(["For this step", "Timers", "Up next · step 5"], aside.QuerySelectorAll("h2").Select(h => h.TextContent));
+        var tick = aside.QuerySelector("form[action='/mise/cook/sessions/s1/ingredients/0/tick'] button#d-use-0[role=checkbox]")!;
+        Assert.Equal("1.13 kg beef mince", tick.QuerySelector(".row__title")!.TextContent);
         // "Add a timer" makes a kitchen timer now (KitchenTimerComponentTests), not a session's free timer.
         Assert.Null(aside.QuerySelector("form[action='/mise/cook/sessions/s1/timers/start'] input[name=label]"));
-        var cooks = aside.QuerySelectorAll(".row").Select(r => $"{r.QuerySelector(".row__title")!.TextContent}: {r.QuerySelector(".row__sub")!.TextContent}").ToList();
-        Assert.Equal(["Mum: Free · claim a step", "Dad: Step 4 · add the mince", "Ella: Step 8 · grate the parmesan"], cooks);
-        Assert.Contains("Ticks and claims show up on every screen within a second.", aside.TextContent);
+
+        // Previous and Next are the ends of the bar, with the ways out between them.
+        var bar = desk.QuerySelector("nav.cook-desk__nav")!;
+        Assert.Equal(["Previous", "All steps", "Next: stir in tomato paste"], bar.QuerySelectorAll("a, button").Select(e => e.TextContent.Trim()));
+        Assert.Equal("/mise/cook/sessions/s1/steps?step=4", bar.QuerySelector("a#d-all-steps")!.GetAttribute("href"));
+        Assert.Same(bar, desk.LastElementChild);
+    }
+
+    [Fact]
+    public async Task The_board_shows_a_timer_as_a_ring_that_empties()
+    {
+        var session = FlowSession();
+        session.Timers.Add(new CookTimer { Id = "t7", StepNumber = 7, DurationSeconds = 600, RemainingSeconds = 150, State = CookTimerState.Paused, StartedByPersonId = "mum" });
+        var rings = (await Render(session)).QuerySelectorAll(".cook-rings .timer--ring");
+        Assert.Equal(["Step 3 · Heat the oil", "Step 7 · Cook the spaghetti"], rings.Select(r => r.QuerySelector(".timer__label")!.TextContent));
+
+        // 2:41 of 8 minutes left: 33.54 hundredths of the ring.
+        Assert.Equal("2:41", rings[0].QuerySelector(".ring .timer__time")!.TextContent);
+        var left = rings[0].QuerySelector("circle[data-ring]")!;
+        Assert.Equal(("480", "33.54 100"), (left.GetAttribute("data-ring"), left.GetAttribute("stroke-dasharray")));
+        Assert.Equal("Pause Heat the oil", rings[0].QuerySelector("form[action$='/timers/t3/pause'] button")!.GetAttribute("aria-label"));
+
+        // Paused says so in a word.
+        Assert.Contains("Paused", Text(rings[1].QuerySelector(".ring")!));
+        Assert.Equal("Cook the spaghetti, 2 minutes 30 seconds left, paused", rings[1].GetAttribute("aria-label"));
+        Assert.NotNull(rings[1].QuerySelector("form[action$='/timers/start'] input[name=timer][value=t7]"));
+        Assert.NotNull(rings[1].QuerySelector("form[action$='/timers/t7/reset']"));
+    }
+
+    [Fact]
+    public async Task A_step_timer_put_back_can_be_started_again_on_the_board()
+    {
+        var session = FlowSession();
+        session.Timers.Add(new CookTimer { Id = "t6", StepNumber = 6, DurationSeconds = 2700, State = CookTimerState.Stopped });
+        var root = await Render(session, step: 6);
+        Assert.Equal("Start", root.QuerySelector(".cook-current form[action$='/timers/start'] button#d-timer-6")!.TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task The_time_strip_has_a_block_for_each_step_a_line_at_now_and_the_serve_time_at_its_end()
+    {
+        var root = await Render(FlowSession());
+        var strip = root.QuerySelector(".cook-desk .cook-strip")!;
+        // 5:10 pm, prep and cooking before 6:30 pm, to then: 5:30 pm is a quarter of the way.
+        Assert.Equal(At(17, 10).ToUnixTimeMilliseconds().ToString(System.Globalization.CultureInfo.InvariantCulture), strip.GetAttribute("data-strip-from"));
+        Assert.Equal("25%", strip.QuerySelector("line[data-strip-now]")!.GetAttribute("x1"));
+        Assert.Equal("Eat6:30 pm", Text(strip.QuerySelector(".cook-strip__end")!));
+
+        var blocks = strip.QuerySelectorAll("a.cook-strip__step");
+        Assert.Equal(9, blocks.Length);
+        Assert.Equal("/mise/cook/sessions/s1?step=6", blocks[5].GetAttribute("href"));
+        Assert.Equal("6 Simmer", blocks[5].QuerySelector("text")!.TextContent);
+        Assert.StartsWith("✓ 1", blocks[0].QuerySelector("text")!.TextContent, StringComparison.Ordinal);
+        Assert.Equal("4", Assert.Single(blocks, b => b.ClassList.Contains("is-here")).QuerySelector("text")!.TextContent.Split(' ')[0]);
+
+        // The drawing is out of the way of a keyboard and a screen reader, which has a plain list instead.
+        Assert.Equal("true", strip.QuerySelector(".cook-strip__lines")!.GetAttribute("aria-hidden"));
+        Assert.All(blocks, b => Assert.Equal("-1", b.GetAttribute("tabindex")));
+        var said = strip.QuerySelectorAll("ol.sr-only li").Select(l => l.TextContent).ToList();
+        Assert.Equal("Step 4: Add the mince, 5:27 pm, 8 min, the step you're on", said[3]);
+        Assert.EndsWith(", done", said[0], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -199,7 +265,9 @@ public class CookSessionComponentTests
         Assert.Equal("/mise/cook/sessions/s1?step=7", next.QuerySelector("a")!.GetAttribute("href"));
 
         // The desktop's timers column shows it done too.
-        Assert.Equal("Stop alarm", root.QuerySelector(".cook-desk .timer--done form[action$='/timers/t6/stop'] button")!.TextContent.Trim());
+        var done = root.QuerySelector(".cook-desk .cook-rings .timer--done[role=alert]")!;
+        Assert.Equal("Simmer done", done.QuerySelector(".timer__label--done")!.TextContent);
+        Assert.Equal("Stop alarm", done.QuerySelector("form[action$='/timers/t6/stop'] button")!.TextContent.Trim());
     }
 
     [Fact]
@@ -296,7 +364,7 @@ public class CookSessionComponentTests
     [InlineData(CookView.Finish)]
     public async Task Every_control_in_cook_live_has_an_id(CookView view)
     {
-        foreach (var session in new[] { FlowSession(), AlarmSession() })
+        foreach (var session in new[] { FlowSession(), AlarmSession(), RoastSession() })
         {
             var root = await Render(session, view);
             var controls = root.QuerySelectorAll("#cook-live a, #cook-live button, #cook-live summary, #cook-live input:not([type=hidden]), #cook-live select, #cook-live textarea");

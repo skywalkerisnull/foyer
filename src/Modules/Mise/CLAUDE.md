@@ -108,6 +108,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   freeze, or a step or timer still going, it opens `/finish`. Either way the finisher lands on `/mise/cook?finished=`. Finish goes through `Plans/MealCooking`, the same code as `:cook`: marking cooked and freezing the
   extra need `mise.freezer`. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
   `/mise/what-can-we-make`.
+- **The board** — ADR-0014, `CookBoard`: cook mode from 48rem wide and 30rem tall (`.cook-wide`; the phone's is `.cook-narrow`), two columns from 56.25rem. `CookUpNext` has what's next and what to get ready (`CookReady`, pure: only
+  what the plan says), `CookRings` the session's and the kitchen's timers (`TimerRing`; the scripts empty it through `miseCook.empty`), `CookTimeStrip` the cook to scale (`CookStrip`, pure). What scrolls has
+  `data-keep-scroll` with its step in it, so a swap leaves it where it was.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
   "Start cooking" is `ButtonVariant.Start` (yellow) with the icon of what the recipe is mainly made with (`EquipmentText.Icon(shown_equipment)`): what someone said (`equipment`), else what

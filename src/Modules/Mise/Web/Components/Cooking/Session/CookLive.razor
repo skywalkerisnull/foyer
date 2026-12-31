@@ -21,8 +21,8 @@
         }
         @if (Model.Kitchen is { } kitchen && Model.View != CookView.Finish)
         {
-            @* The desktop step view keeps its timers in the right-hand column (CookTimersAside). *@
-            <KitchenTimerStrip Model="kitchen" Class="@(Model.View == CookView.Step ? "only-phone" : null)" />
+            @* The board keeps its timers in its right-hand column (CookRings). *@
+            <KitchenTimerStrip Model="kitchen" Class="@(Model.View == CookView.Step ? "cook-narrow" : null)" />
         }
         @switch (Model.View)
         {

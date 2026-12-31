@@ -134,7 +134,7 @@
       var end = Number(el.getAttribute("data-kt-end"));
       if (state === "running" && end > 0) {
         var left = Math.ceil((end - now) / 1000), time = el.querySelector(".timer__time");
-        if (time && time.textContent !== countdown(left)) time.textContent = countdown(left);
+        if (time && time.textContent !== countdown(left)) { time.textContent = countdown(left); if (sound.empty) sound.empty(el, left); }
         if (left > 0) {
           counting = true;
           var aria = el.getAttribute("data-kt-aria");

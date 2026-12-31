@@ -152,7 +152,7 @@ public class KitchenTimerComponentTests
 
         var root = await UiRenderer.RenderAsync<CookLive>(new Dictionary<string, object?> { ["Model"] = model with { Kitchen = kitchen } });
 
-        var strip = root.QuerySelector("#cook-live > section.kt-strip.only-phone")!;
+        var strip = root.QuerySelector("#cook-live > section.kt-strip.cook-narrow")!;
         Assert.Equal("9", strip.GetAttribute("data-kt-stamp"));
         Assert.Equal(["t-pasta", "t-rice"], strip.QuerySelectorAll(".kt-chip").Select(c => c.GetAttribute("data-kt-id")));
         var chip = strip.QuerySelector(".kt-chip")!;
@@ -171,6 +171,8 @@ public class KitchenTimerComponentTests
         // The desktop's timers column has them too, with its own ids.
         var aside = root.QuerySelector(".cook-board__aside")!;
         Assert.Equal(["t-pasta", "t-rice"], aside.QuerySelectorAll(".kt-timer").Select(c => c.GetAttribute("data-kt-id")));
+        Assert.All(aside.QuerySelectorAll(".kt-timer"), t => Assert.NotNull(t.QuerySelector(".ring .timer__time")));
+        Assert.Equal("9", aside.QuerySelector(".cook-rings[data-kt-now]")!.GetAttribute("data-kt-stamp"));
         Assert.NotNull(aside.QuerySelector("summary#d-add-timer"));
         Assert.NotNull(aside.QuerySelector("input#d-timer-minutes"));
         Assert.NotNull(aside.QuerySelector("button#d-timer-add"));

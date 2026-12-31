@@ -918,7 +918,7 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 :where(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
 .cook-nav > :first-child { justify-self: start; } .cook-nav > :last-child { justify-self: end; }
 /* The way on is in Mise's yellow; everything else in the bar stays grey. */
-:is(.cook-nav, .cook-current__nav) { --btn: var(--t-mise); --btn-ink: var(--on-tile); }
+:is(.cook-nav, .cook-desk__nav) { --btn: var(--t-mise); --btn-ink: var(--on-tile); }
 .cook-nav--single { grid-template-columns: minmax(0, 1fr); }
 /* With Lumen in it: back, then all steps and Lumen in the middle, and Next at the far side. */
 .cook-nav--help { grid-template-columns: minmax(min-content, 1fr) auto auto minmax(min-content, 1fr); align-items: center; }
@@ -960,18 +960,6 @@ button.ing.cook-ing { width: 100%; min-height: 44px; align-items: center; backgr
   font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; }
 .cook-ing--ticked .ing__qty, .cook-ing--ticked .ing__name { text-decoration: line-through; color: var(--muted); }
-.cook-toolbar { padding: 18px 28px; border-bottom: 1px solid var(--border); flex-wrap: nowrap; }
-.cook-toolbar__title { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.cook-toolbar__title > .t-h1 { margin: 0; }
-.cook-board__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
-.cook-board__ings { padding: 20px 24px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
-.cook-board__steps { padding: 20px 28px; display: flex; flex-direction: column; gap: var(--s4); }
-.cook-board__aside { width: auto; }
-.cook-current { flex-direction: column; align-items: stretch; gap: var(--s4); padding: 24px; }
-.cook-current__head, .cook-current__meta, .cook-current__nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.cook-current__head { justify-content: space-between; }
-.cook-current__text { font-size: 30px; margin: 0; }
-.cook-current__gap { flex: 1; }
 .cook-add-timer > summary { list-style: none; cursor: pointer; }
 .cook-add-timer > summary::-webkit-details-marker { display: none; }
 .cook-add-timer__form { display: flex; flex-direction: column; gap: var(--s3); padding-top: var(--s3); }
@@ -1047,13 +1035,117 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .cook-finish__note { margin: 0; padding: var(--s3) var(--s4); border-left: 4px solid var(--border); background: var(--surface); border-radius: var(--r-md); overflow-wrap: anywhere; }
 .cook-live > .cook-view { flex: 1; padding: 0 var(--s4) var(--s6); max-width: none; }
 @media (min-width: 64rem) {
-  .cook-desk { height: 100dvh; display: flex; flex-direction: column; }
-  .cook-board { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(16rem, 1fr) minmax(0, 2fr) 20rem; }
-  .cook-board__col { min-height: 0; overflow-y: auto; }
   :where(:scope, *).cook-mode .cook-header { padding: 18px 28px; }
   .cook-body { padding: 22px 28px; width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
   .cook-nav--single { width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
   .cook-live > .cook-view { padding: 22px 28px; width: 100%; max-width: 48rem; margin: 0 auto; box-sizing: border-box; }
+}
+
+/* Cook mode's board (ADR-0014, CookBoard): from 48rem on anything tall enough, so a phone on its side keeps the phone's screens. One column upright, two from
+   56.25rem (the step | what's for it, timers and what's next), and every ingredient beside them from 90rem. Only the columns scroll: the strip and the bar stay put. */
+@media not ((min-width: 64rem) or ((min-width: 48rem) and (min-height: 30rem))) { .cook-wide { display: none !important; } }
+@media (min-width: 64rem) or ((min-width: 48rem) and (min-height: 30rem)) { .cook-narrow { display: none !important; } .cook-live:has(> .cook-desk) { min-height: 0; } }
+.cook-desk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cook-toolbar { padding: 10px var(--s5); border-bottom: 1px solid var(--border); flex-wrap: nowrap; }
+.cook-toolbar__title { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cook-toolbar__title > .t-h1 { margin: 0; font-size: 22px; overflow-wrap: anywhere; }
+.cook-toolbar .meta { row-gap: 0; }
+.cook-toolbar .btn-icon { width: 48px; height: 48px; } .cook-toolbar .btn { white-space: nowrap; }
+@media (max-width: 56.249rem) { .cook-toolbar__words { display: none; } }
+.cook-board { flex: 1; min-height: 0; overflow-y: auto; }
+.cook-board__head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.cook-board__ings { display: none; flex-direction: column; gap: 4px; padding: var(--s5); border-right: 1px solid var(--border); }
+.cook-board__steps { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3) var(--s5); }
+.cook-board__aside { display: flex; flex-direction: column; gap: var(--s4); padding: 0 var(--s5) 0; }
+.cook-board__stay { display: flex; flex-direction: column; gap: var(--s3); padding-bottom: var(--s2); }
+.cook-board__more { display: none; flex-direction: column; gap: var(--s3); padding-top: var(--s4); }
+.cook-board__uses { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.cook-board__ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--s2); }
+.cook-board button.row.cook-tick { min-height: 60px; }
+.cook-current { flex-direction: column; align-items: stretch; gap: var(--s4); padding: var(--s5); }
+.cook-current__head, .cook-current__meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cook-current__head { justify-content: space-between; } .cook-current__head > .chip { align-self: center; }
+.cook-current__text { font-size: clamp(28px, 3.1vw, 40px); line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.cook-current__text--long { font-size: 26px; }
+.cook-current .cook-timer { padding: 0; } .cook-current .cook-timer .btn { min-height: 60px; min-width: 60px; }
+.cook-board .btn--sm { min-height: 48px; }
+.cook-desk__nav { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s4) max(var(--s3), var(--safe-b)); background: var(--bg); }
+.cook-desk__nav .btn { min-height: 60px; padding: 6px var(--s4); line-height: 1.15; }
+.cook-desk__nav .btn--primary { min-width: 8rem; }
+.cook-desk__gap { flex: 1; }
+.cook-desk__nav > :last-child { max-width: 24rem; }
+/* What's next, and what of it to get ready. */
+.cook-upnext { display: flex; flex-direction: column; gap: 6px; padding: var(--s3) var(--s4); }
+.cook-upnext > :is(h2, h3, p) { margin: 0; }
+.cook-upnext__text { color: var(--ink); text-decoration: none; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.cook-upnext__facts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; }
+.cook-upnext__ready { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.cook-upnext__ready li { display: flex; gap: var(--s2); overflow-wrap: anywhere; } .cook-upnext__ready li > span { min-width: 0; } .cook-upnext__ready svg { margin-top: 2px; }
+/* Timers as rings that empty; done, a solid disc that says "Done" and then a card with a tick and "Stop alarm". */
+.cook-rings { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.cook-rings__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); }
+.cook-rings__head > .kt-add[open] { flex-basis: 100%; }
+.cook-rings__head .kt-add > summary { min-height: 60px; }
+.cook-rings__all { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11.75rem, 100%), 1fr)); gap: var(--s2); }
+.cook-rings .btn-icon { width: 60px; height: 60px; }
+.timer--ring { max-width: 24rem; flex-wrap: wrap; justify-content: center; gap: var(--s2); padding: 0; border: 0; border-radius: var(--r-md); background: none; }
+.ring__side { flex: 1 1 9rem; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.timer--ring .timer__label { color: var(--ink); font-weight: 680; overflow-wrap: anywhere; }
+.timer--ring .timer__actions { gap: 4px; justify-content: center; }
+.timer--ring .kt-when { display: none; }
+@media (scripting: none) { .timer--ring .kt-when { display: block; } }
+.ring { position: relative; flex: none; width: 112px; height: 112px; }
+.ring > svg { display: block; width: 100%; height: 100%; }
+.ring circle { fill: none; stroke-width: 10; }
+.ring__track { stroke: var(--raised); } .ring__left { stroke: var(--ink); }
+.ring__in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.ring .timer__time { font-size: 28px; } .ring--long .timer__time { font-size: 21px; letter-spacing: -.5px; }
+.ring__word { font-size: 14px; font-weight: 680; color: var(--muted); } .ring__word--done { display: none; }
+.timer--paused .ring__left { stroke: var(--muted); } .timer--paused .ring__track { stroke-dasharray: 3 5; }
+.timer--done .ring { border-radius: 50%; background: var(--success); }
+.timer--done .ring > svg, .timer--done .ring .timer__time { display: none; }
+.timer--done .ring .ring__word--done { display: block; font-size: 22px; color: var(--success-bg); }
+.cook-rings__done, .cook-rings .kt-alarm { flex-wrap: wrap; gap: var(--s3); padding: var(--s3); border: 3px solid var(--success); }
+.cook-rings__done .timer__label--done { font-size: 20px; font-weight: 760; }
+.cook-rings__done > .cook-form { flex: 1 1 100%; } .cook-rings :is(.cook-rings__done, .kt-alarm) .btn { min-height: 60px; }
+.cook-rings .kt-alarm .timer__time { display: none; }
+/* The time strip: a line for each dish, to scale. */
+.cook-strip { position: relative; flex: none; padding: 6px var(--s4) 0; border-top: 1px solid var(--border); background: var(--bg); }
+.cook-strip__lines { display: grid; grid-template-columns: fit-content(8.5rem) minmax(0, 1fr) auto; align-items: center; column-gap: var(--s3); max-height: 9rem; overflow-y: auto; font-size: 14px; }
+.cook-strip__clock { grid-column: 1; color: var(--muted); font-size: 13px; }
+.cook-strip__dish { grid-column: 1; font-weight: 680; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cook-strip :is(.cook-strip__top, .cook-strip__lane) { grid-column: 2; display: block; }
+.cook-strip__end { grid-column: 3; grid-row: 1 / span 20; align-self: stretch; display: flex; flex-direction: column; justify-content: center; padding-left: var(--s3); border-left: 4px solid var(--outline); }
+.cook-strip__lane { --dish: var(--p1); }
+.cook-strip__lane[data-dish="2"] { --dish: var(--p2); } .cook-strip__lane[data-dish="3"] { --dish: var(--p3); } .cook-strip__lane[data-dish="4"] { --dish: var(--p4); } .cook-strip__lane[data-dish="5"] { --dish: var(--p5); }
+.cook-strip__step rect { fill: var(--dish); stroke: var(--bg); stroke-width: 3; }
+.cook-strip__step text { fill: var(--on-p); font-size: 14px; font-weight: 680; }
+.cook-strip__step.is-done rect { fill: var(--raised); } .cook-strip__step.is-done text { fill: var(--muted); }
+.cook-strip__step.is-here rect { stroke: var(--outline); stroke-width: 7; }
+.cook-strip__now { stroke: var(--outline); stroke-width: 3; stroke-dasharray: 5 3; pointer-events: none; }
+.cook-strip__word { fill: var(--ink); font-size: 13px; font-weight: 760; }
+/* Upright, the timers and what's next stay at the bottom while a long step or list goes by behind them. Not with "Add a timer" open, whose top would be out of reach. */
+@media (max-width: 56.249rem) and (min-height: 56rem) {
+  .cook-board__stay:not(:has(.kt-add[open])) { position: sticky; bottom: 0; background: var(--bg); }
+  .cook-upnext__text { -webkit-line-clamp: 2; }
+}
+@media (min-width: 56.25rem) {
+  .cook-strip__lines { grid-template-columns: fit-content(11rem) minmax(0, 1fr) auto; }
+  .cook-board { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); overflow: visible; }
+  .cook-board__col { min-height: 0; overflow-y: auto; }
+  .cook-board__more { display: flex; }
+  .cook-board__stay { padding-bottom: 0; }
+  .cook-board__aside { padding: var(--s3); gap: var(--s3); border-left: 1px solid var(--border); }
+  .cook-board__aside > * { flex: none; }
+  /* A long list gives way, and scrolls by itself, so the timers and what's next stay in view. */
+  .cook-board__aside > .cook-board__uses { flex: 0 1 auto; min-height: 5.75rem; }
+  .cook-board__ticks { min-height: 0; overflow-y: auto; grid-template-columns: minmax(0, 1fr); }
+  .cook-upnext__text { -webkit-line-clamp: 2; }
+}
+@media (min-width: 90rem) {
+  .cook-board { grid-template-columns: 19rem minmax(0, 1.85fr) minmax(24rem, 1fr); }
+  .cook-board__ings { display: flex; }
+  #d-all-ingredients { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) { :scope * { transition: none !important; animation: none !important; } }
@@ -1153,7 +1245,7 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
   .plan-desk .shelf__results .list { display: flex; flex-direction: column; }
 }
 
-/* Kitchen timers (KitchenTimerStrip in cook mode, KitchenTimersPanel on the Cook tab and in d-cook's timers column):
+/* Kitchen timers (KitchenTimerStrip in cook mode, CookRings on its board, KitchenTimersPanel on the Cook tab):
    the household's free-form timers, built from .timer, .timer--mini and .cook-alarm. */
 .kt-strip, .kt-panel { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
 .kt-strip { padding: 0 var(--s4); }
@@ -1162,10 +1254,9 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .kt-chip__body { display: flex; flex-direction: column; min-width: 0; }
 .kt-chip .timer__label { color: var(--ink); font-weight: 680; overflow-wrap: anywhere; }
 .kt-when { font-size: 13px; color: var(--muted); }
+.kt-timer__side { display: contents; }
 .kt-timer .timer__label { overflow-wrap: anywhere; }
 .kt-alarm__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
-.kt-panel--aside .kt-alarm { padding: var(--s4); }
-.kt-panel--aside .kt-alarm__actions { grid-template-columns: minmax(0, 1fr); }
 .kt-presets { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--s2); }
 .kt-presets__list { display: flex; flex-wrap: wrap; gap: var(--s2); }
 .kt-presets__list .btn { min-height: 44px; }

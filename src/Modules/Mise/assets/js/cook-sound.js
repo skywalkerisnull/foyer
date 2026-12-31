@@ -98,5 +98,11 @@
   document.addEventListener("htmx:afterSwap", showScreen);
   document.addEventListener("DOMContentLoaded", showScreen);
 
-  window.miseCook = { chime: chime, keepAwake: keepAwake, showScreen: showScreen, rings: rings, every: every, use: function (w) { said = w; } };
+  // A timer's ring (TimerRing.razor) empties as its time goes: left seconds of [data-ring].
+  function empty(el, left) {
+    var ring = el.querySelector("[data-ring]"), full = ring && Number(ring.getAttribute("data-ring"));
+    if (full > 0) ring.setAttribute("stroke-dasharray", (Math.min(1, Math.max(0, left / full)) * 100).toFixed(2) + " 100");
+  }
+
+  window.miseCook = { empty: empty, chime: chime, keepAwake: keepAwake, showScreen: showScreen, rings: rings, every: every, use: function (w) { said = w; } };
 })();
