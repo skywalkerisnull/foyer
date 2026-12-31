@@ -28,6 +28,10 @@ public static class FeedingSettings
         "Full asks size, bowels and colour. Basic asks only wet, poo and notes. Not logged any more offers no new ones, and past ones are still seen and can be changed. Turning Nappies off instead hides past ones too.",
         Ways.Full, [(Ways.Full, "Full"), (Ways.Basic, "Basic"), (Ways.NotLogged, "Not logged any more")])) with { Group = Today, Everyday = true, Feature = Module.Switches.Nappies };
 
+    public static readonly Setting<string> ChildColour = Homes(Setting.Choice("feeding.child_colour", "Feeding:ChildColour", "Show each child's colour",
+        "Washes their pages and forms with it, so whose it is can be seen at a glance. Never leaves the names.",
+        Ways.ColourAlways, [(Ways.ColourAlways, "Always"), (Ways.ColourSeveral, "Only with more than one child"), (Ways.ColourNever, "Never")])) with { Group = Today };
+
     public static readonly Setting<IReadOnlyList<string>> QuickTiles = Own(Setting.Order("feeding.quick_tiles", "Feeding:QuickTiles", "Order of the baby's log buttons", "On Today, behind the plus, and the first six over each page.",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
@@ -167,7 +171,7 @@ public static class FeedingSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        FeedsLogged, NappyLogging, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
+        FeedsLogged, NappyLogging, ChildColour, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
@@ -207,6 +211,11 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
 
     /// <summary>What <see cref="FeedingSettings.NappyLogging"/> is kept as.</summary>
     public const string Full = "full", Basic = "basic", NotLogged = "none", WithFood = "food";
+
+    /// <summary>What <see cref="FeedingSettings.ChildColour"/> is kept as.</summary>
+    public const string ColourAlways = "always", ColourSeveral = "several", ColourNever = "never";
+
+    public bool ShowsColour(int children) => Get(FeedingSettings.ChildColour) is var chosen && chosen != ColourNever && (chosen != ColourSeveral || children > 1);
 
     public string Nappies(int? baby) => Of(FeedingSettings.NappyLogging, baby);
 

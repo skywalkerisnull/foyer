@@ -242,6 +242,8 @@ public sealed class Forms(Household home)
     public static void Fill(Baby b, Posted p, Dictionary<string, string> errors)
     {
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
+        b.ClearColour();
+        if (p.Has("colour")) b.Colour = p["colour"];
         b.ClearUsualMilkFoodId();
         if (p.Has("usual_milk_food_id")) b.UsualMilkFoodId = p.Choice("usual_milk_food_id");
         var born = b.HasBirthWeightKg ? b.BirthWeightKg : (double?)null;
@@ -264,6 +266,7 @@ public sealed class Forms(Household home)
     public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
     {
         ["seen"] = b.UpdateTime is { } seen ? Seen(seen) : "", ["name"] = b.Name, ["birth_date"] = b.BirthDate, ["sex"] = Text((int)b.Sex), ["notes"] = b.Notes,
+        ["colour"] = b.Colour,
         ["usual_milk_food_id"] = b.HasUsualMilkFoodId ? Text(b.UsualMilkFoodId) : "",
         ["birth_weight_g"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg * 1000) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
     }).Opened();

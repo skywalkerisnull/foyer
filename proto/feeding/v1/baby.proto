@@ -90,6 +90,8 @@ message Baby {
   bool deleted = 13;
   // The food of the other milk this child is usually given. Left out when updating: as it was. 0: none chosen.
   optional int32 usual_milk_food_id = 14;
+  // The colour their pages are washed with: blue, pink, green, plum, teal, olive, navy or slate. Given as the first nobody else has until one is chosen. Left out when updating: as it was.
+  optional string colour = 15;
 }
 
 message GetBabyRequest { int32 baby_id = 1; }
