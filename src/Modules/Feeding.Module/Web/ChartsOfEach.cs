@@ -9,6 +9,7 @@ namespace Feeding.Module.Web;
 public sealed partial class ChartMaker
 {
     private static readonly IReadOnlyList<ChartPart> Milks = [new("breast", "Breast", "dot1", "breast"), new("ebm", "Expressed", "dot2", "ebm"), new("formula", "Formula", "dot3", "formula")];
+    private static readonly ChartPart OtherPart = new("other", "Other milk", "dot4", "other");
     private static readonly IReadOnlyList<string> MilkColours = ["breast", "ebm", "formula"];
     private static readonly IReadOnlyList<(double, string)> Hours = [.. Enumerable.Range(0, 5).Select(n => (n / 4d, $"{n * 6 % 24:00}:00"))];
 
@@ -25,23 +26,24 @@ public sealed partial class ChartMaker
     private async Task<Chart> EachBottleAsync(ChartAt at, CancellationToken ct)
     {
         var (from, to) = Instants(at);
-        var feeds = (await FeedsAsync(from, to, ct)).Where(f => f.Ebm || f.Formula).ToList();
+        var feeds = (await FeedsAsync(from, to, ct)).Where(f => f.Ebm || f.Formula || f.HasOtherMilkFoodId).ToList();
         // One of both kinds is two amounts at the same time.
-        var given = feeds.SelectMany(f => new[] { (f, Kind: 2, Has: f.HasEbmMl, Ml: f.EbmMl), (f, Kind: 3, Has: f.HasFormulaMl, Ml: f.FormulaMl) }).Where(g => g.Has).ToList();
+        var given = feeds.SelectMany(f => new[] { (f, Kind: 2, Has: f.HasEbmMl, Ml: f.EbmMl), (f, Kind: 3, Has: f.HasFormulaMl, Ml: f.FormulaMl), (f, Kind: 4, Has: f.HasOtherMilkMl, Ml: f.OtherMilkMl) }).Where(g => g.Has).ToList();
+        var other = feeds.Any(f => f.HasOtherMilkFoodId);
         if (given.Count == 0) return Chart.Nothing("No bottles with an amount recorded in this time.");
-        var without = feeds.Count(f => f.Ebm && !f.HasEbmMl || f.Formula && !f.HasFormulaMl);
+        var without = feeds.Count(f => f.Ebm && !f.HasEbmMl || f.Formula && !f.HasFormulaMl || f.HasOtherMilkFoodId && !f.HasOtherMilkMl);
         var bottles = given.GroupBy(g => g.f.Id).Select(g => g.Sum(b => b.Ml)).ToList();
-        string Name(int kind) => Milks[kind - 1].Name;
+        string Name(int kind) => kind == 4 ? OtherPart.Name : Milks[kind - 1].Name;
         return new($"{bottles.Average():0} mL a feed", "A mark for each bottle, by when it was given." + (without > 0 ? $" {Words.Count(without, "feed has", "feeds have")} no amount that can be read, and {(without == 1 ? "isn't" : "aren't")} here." : ""),
             [
-                new Plot("Each bottle", "mL", ["Breast", "Expressed", "Formula"])
+                new Plot("Each bottle", "mL", other ? ["Breast", "Expressed", "Formula", "Other milk"] : ["Breast", "Expressed", "Formula"])
                 {
-                    Colours = MilkColours, Bottom = Along(at, from, to),
-                    Dots = [.. given.Where(g => at.Shows(Milks[g.Kind - 1].Id)).Select(g => new PlotPoint((g.f.Time.ToDateTime() - from) / (to - from), g.Ml, $"{Moment(g.f.Time)}: {g.Ml} mL {Name(g.Kind).ToLowerInvariant()}") { Kind = g.Kind })],
+                    Colours = other ? [.. MilkColours, "other"] : MilkColours, Bottom = Along(at, from, to),
+                    Dots = [.. given.Where(g => at.Shows(g.Kind == 4 ? OtherPart.Id : Milks[g.Kind - 1].Id)).Select(g => new PlotPoint((g.f.Time.ToDateTime() - from) / (to - from), g.Ml, $"{Moment(g.f.Time)}: {g.Ml} mL {Name(g.Kind).ToLowerInvariant()}") { Kind = g.Kind })],
                 }.Scaled(least: 100),
             ], ["When", "Kind", "mL"], [.. Enumerable.Reverse(given).Select(g => (IReadOnlyList<string>)[Moment(g.f.Time), Name(g.Kind), $"{g.Ml}"])])
         {
-            Parts = [.. Milks.Skip(1)], Sums = [("Feeds", $"{bottles.Count}"), ("Smallest", $"{bottles.Min()} mL"), ("Largest", $"{bottles.Max()} mL")],
+            Parts = [.. Milks.Skip(1), .. other ? [OtherPart] : (ChartPart[])[]], Sums = [("Feeds", $"{bottles.Count}"), ("Smallest", $"{bottles.Min()} mL"), ("Largest", $"{bottles.Max()} mL")],
         };
     }
 

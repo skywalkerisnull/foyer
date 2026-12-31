@@ -50,8 +50,15 @@ internal static class Marks
     private static bool Eaten(TimelineEntry e) => e.Kind is EntryKind.Solids or EntryKind.Meal;
 
     /// <summary>What was eaten at once is one, a meal before the foods beside it. Anything else is by itself.</summary>
-    public static IEnumerable<IReadOnlyList<TimelineEntry>> Together(IEnumerable<TimelineEntry> entries) =>
-        entries.GroupBy(e => Eaten(e) ? (e.Time.ToDateTime(), e.MealOfDay, EntryKind.Solids, 0) : (default, default, e.Kind, e.Id)).Select(g => (IReadOnlyList<TimelineEntry>)[.. g.OrderBy(e => e.Kind != EntryKind.Meal)]);
+    public static IEnumerable<IReadOnlyList<TimelineEntry>> Together(IEnumerable<TimelineEntry> entries)
+    {
+        var all = entries.ToList();
+        // A feed saved with the food, at the very same time, is one line with it, after the food.
+        var meals = all.Where(Eaten).GroupBy(e => (e.Time.ToDateTime(), e.Deleted)).ToDictionary(g => g.Key, g => g.First().MealOfDay);
+        return all.GroupBy(e => Eaten(e) ? (e.Time.ToDateTime(), e.MealOfDay, EntryKind.Solids, 0)
+                : e.Kind == EntryKind.Feed && meals.TryGetValue((e.Time.ToDateTime(), e.Deleted), out var meal) ? (e.Time.ToDateTime(), meal, EntryKind.Solids, 0) : (default, default, e.Kind, e.Id))
+            .Select(g => (IReadOnlyList<TimelineEntry>)[.. g.OrderBy(e => e.Kind switch { EntryKind.Meal => 0, EntryKind.Solids => 1, _ => 2 })]);
+    }
 
     /// <summary>What one is called, or all that was eaten at once: "Lunch · Egg, Pear".</summary>
     public static string Title(params IReadOnlyList<TimelineEntry> together)

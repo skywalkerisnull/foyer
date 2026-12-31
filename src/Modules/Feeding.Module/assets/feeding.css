@@ -2,7 +2,7 @@
 /* Each kind's colour, as the family knows it from the app before this. Beside an icon or a word, never alone. */
 .fd{--k-feed:light-dark(#8e2e2e,#ff8a7b);--k-nappy:light-dark(#2d5066,#7ab8ff);--k-sleep:light-dark(#5e3a6e,#b69aff);--k-solids:light-dark(#2d5c3d,#6bd7ab);--k-dose:light-dark(#8f5410,#ffb770);--k-room:light-dark(#1f6f68,#5bd1c9);--k-measurement:light-dark(#1f6f68,#5bd1c9);--k-event:light-dark(#7d5c0c,#ffcf5e);--k-reaction:light-dark(#a3326b,#ff93c7);
 /* On the charts, where several are side by side: the same hues, at steps that people who see red and green alike can still tell apart. */
---k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#7058be);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
+--k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-other:light-dark(#66701f,#b9c65c);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#7058be);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
 /* Medicines on one chart: any two of the five can be told apart. */
 --k-med1:light-dark(#2e91f2,#1b6ab6);--k-med2:light-dark(#8f2b0d,#bf3957);--k-med3:light-dark(#738800,#2eab98);--k-med4:light-dark(#5339a8,#a679ed);--k-med5:light-dark(#dc7095,#c98510);
 --amber:light-dark(#8f5410,#ffb770);--red:light-dark(#8e2e2e,#ff8080)}
@@ -265,3 +265,4 @@
 @container app (max-width:799px){#today .sums{gap:5px}#today .sums>div{padding:6px 7px}#today .sums div b{font-size:16px;letter-spacing:-.02em}#today .sums dt,#today .sums small{font-size:13px;line-height:1.2}#today .sums .line{padding:4px 8px}.fd section{padding:13px 14px}}
 /* What's chosen is a tick, a tint and an edge, and not a block of ink. */
 .fd :is(.seg,.chips) :is(a,span){border-width:1px;border-color:var(--edge)}.fd .seg:not(.one) a[aria-current],.fd .seg input:checked+span,.fd .spans .btn[aria-pressed=true]{background:color-mix(in srgb,var(--here) 14%,var(--surface));color:var(--ink);border-color:var(--here)}.fd .seg.one a{border-color:transparent;border-width:3px}.fd .seg :is(a[aria-current],input:checked+span) svg{color:var(--here)}
+.fd .dot.c4{border-radius:0;transform:rotate(45deg)}.fd .chips .dot4{border-radius:0;transform:rotate(45deg)}
