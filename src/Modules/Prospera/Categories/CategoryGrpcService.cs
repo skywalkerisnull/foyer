@@ -257,7 +257,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         if (category.Version != 0 && category.Kind != kind)
         {
             // Whatever is being saved with it finishes first, so that it is seen here.
-            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM categories WHERE id = {category.Id} FOR UPDATE", ct);
+            await db.Categories.Where(x => x.Id == category.Id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
             if (await IsInUseAsync(category.Id, ct)) throw RpcErrors.Invalid("kind", "This category is in use, so its kind can't change. Make a new category instead.");
         }
 

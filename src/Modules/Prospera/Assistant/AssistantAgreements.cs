@@ -31,7 +31,7 @@ internal static class AssistantAgreements
     /// ended by an unlink or is given after it, by someone who still signs in.
     /// </summary>
     public static Task LockPeopleAsync(this ProsperaDbContext db, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"SELECT 1 FROM people ORDER BY id FOR UPDATE", ct);
+        db.People.OrderBy(p => p.Id).ForUpdate().Select(p => p.Id).ToListAsync(ct);
 
     /// <summary>Whose records a person's assistant is answered from now; null when it isn't let in, because that person doesn't agree themselves. Whether anyone else does changes only what it sees.</summary>
     public static Sight? SightOf(this IReadOnlyList<Agreement> agreements, Guid? personId, DateTimeOffset now) =>

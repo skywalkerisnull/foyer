@@ -55,8 +55,7 @@ public sealed partial class ImportGrpcService
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var wanted = ids.ToArray();
-            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = ANY({wanted}) ORDER BY id FOR NO KEY UPDATE", ct);
+            await db.Imports.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
             var (shown, drafts) = await PlanDraftsAsync(ids, me.Id, ct);
             if (shown.PlanToken != request.PlanToken) throw RpcErrors.Stale();
             var answer = await PrepareAsync(shown, drafts, request, ct);
@@ -79,8 +78,7 @@ public sealed partial class ImportGrpcService
         // Every import of the accounts, as removing one can pass its opening to another and an account takes its own with it; then the accounts,
         // with those on the other side of a transfer. One order throughout, as a confirm has it.
         var mine = db.Imports.Where(i => i.BatchId == batch && i.State != ImportState.Discarded);
-        await db.Database.ExecuteSqlAsync(
-            $"SELECT 1 FROM imports WHERE batch_id = {batch} OR account_id IN (SELECT account_id FROM imports WHERE batch_id = {batch}) ORDER BY id FOR UPDATE", ct);
+        await db.Imports.Where(i => i.BatchId == batch || (i.AccountId != null && db.Imports.Any(b => b.BatchId == batch && b.AccountId == i.AccountId))).OrderBy(i => i.Id).ForUpdate().Select(i => i.Id).ToListAsync(ct);
         var its = await mine.Where(i => i.AccountId != null).Select(i => new { i.AccountId, i.MadeAccount }).ToListAsync(ct);
         if (its.Count == 0) throw RpcErrors.NotFound("Import");
         var transfers = db.Transactions.Where(t => t.TransferId != null && mine.Any(i => i.Id == t.ImportId)).Select(t => t.TransferId);
@@ -383,11 +381,7 @@ public sealed partial class ImportGrpcService
         var ids = wanted.Values.OfType<Guid>().Distinct().ToList();
         if (await db.Categories.CountAsync(c => ids.Contains(c.Id) && !c.Archived, ct) != ids.Count) throw RpcErrors.Invalid("category_id", "Choose a category that is in use.");
         // In one order, so that two people answering at once wait for each other and neither fails.
-        foreach (var (key, category) in wanted.OrderBy(w => w.Key, StringComparer.Ordinal))
-        {
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO bank_categories (name, category_id) VALUES ({key}, {category}) ON CONFLICT (name) DO UPDATE SET category_id = excluded.category_id", ct);
-        }
+        await db.UpsertAllAsync(wanted.OrderBy(w => w.Key, StringComparer.Ordinal).Select(w => new BankCategoryEntity { Name = w.Key, CategoryId = w.Value }), ct);
     }
 
     /// <summary>

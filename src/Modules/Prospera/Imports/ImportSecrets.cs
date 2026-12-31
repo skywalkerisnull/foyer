@@ -71,7 +71,7 @@ public sealed class ImportSecrets(ProsperaDbContext db, IDataProtectionProvider 
             // None yet, or only ones made under other Data Protection keys, which are left alone: whoever has those may still use them.
             var made = keys.Protect(RandomNumberGenerator.GetBytes(32));
             // Another upload may have made it meanwhile: that one stands.
-            await db.Database.ExecuteSqlAsync($"INSERT INTO account_number_keys (id, protected_key) VALUES ({next}, {made}) ON CONFLICT (id) DO NOTHING", ct);
+            await db.InsertMissingAsync(new AccountNumberKeyEntity { Id = next, ProtectedKey = made }, ct);
             found = (await FindKeyAsync(ct)).Found ?? throw new InvalidOperationException("No account number key could be made.");
         }
 

@@ -69,11 +69,11 @@ public sealed partial class ImportGrpcService
     {
         var (feedId, now) = (fetched.FeedAccountId, time.GetUtcNow());
         // Held until this is written, so that nobody else can take the connection meanwhile.
-        var isOurs = (await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE claimed_by = {fetched.Claim} AND claimed_until > {now} FOR UPDATE").ToListAsync(ct)).Count > 0;
+        var isOurs = (await db.FeedTurns.Where(t => t.ClaimedBy == fetched.Claim && t.ClaimedUntil > now).ForUpdate().Select(t => t.ConnectionId).ToListAsync(ct)).Count > 0;
         if (!isOurs) return (FetchedState.Dropped, null);
 
         // The imports, then the account, then the feed: the order of every write here. Those that are in as well, since one of them may be given its closing balance, and a correction holds them first.
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE feed_account_id = {feedId} AND state IN ('Draft', 'Confirmed') ORDER BY id FOR NO KEY UPDATE", ct);
+        await db.Imports.Where(i => i.FeedAccountId == feedId && (i.State == ImportState.Draft || i.State == ImportState.Confirmed)).OrderBy(i => i.Id).ForNoKeyUpdate().Select(i => i.Id).ToListAsync(ct);
         var accountId = await db.FeedAccounts.Where(f => f.Id == feedId).Select(f => f.AccountId).SingleOrDefaultAsync(ct);
         if (accountId is not { } wanted) return (FetchedState.Dropped, null);
         var account = await db.LockAccountAsync(wanted, ct);
@@ -187,7 +187,7 @@ public sealed partial class ImportGrpcService
     /// <summary>Locks the account at the bank, after the account here. Null when it's gone.</summary>
     private async Task<FeedAccountEntity?> LockFeedAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE id = {id} FOR NO KEY UPDATE", ct);
+        await db.FeedAccounts.Where(x => x.Id == id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.FeedAccounts.SingleOrDefaultAsync(f => f.Id == id, ct);
     }
 

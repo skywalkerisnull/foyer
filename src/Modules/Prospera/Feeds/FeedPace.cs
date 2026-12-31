@@ -18,12 +18,18 @@ internal sealed class FeedPace(IServiceScopeFactory scopes, TimeProvider clock, 
     {
         var now = clock.GetUtcNow();
         await using var scope = scopes.CreateAsyncScope();
-        var turn = (await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.SqlQuery<DateTimeOffset>(
-            $"""
-            INSERT INTO feed_paces (limited_by, next_call_at) VALUES ({limitedBy}, {now + between})
-            ON CONFLICT (limited_by) DO UPDATE SET next_call_at = GREATEST(feed_paces.next_call_at, {now}) + {between}
-            RETURNING next_call_at AS "Value"
-            """).ToListAsync(ct))[0] - between;
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        DateTimeOffset turn;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            // Held from reading when the next call may be until this one is counted, so no two have the same turn.
+            await db.InsertMissingAsync(new FeedPaceEntity { LimitedBy = limitedBy, NextCallAt = now }, ct);
+            var next = await db.FeedPaces.Where(p => p.LimitedBy == limitedBy).ForUpdate().Select(p => p.NextCallAt).SingleAsync(ct);
+            turn = next > now ? next : now;
+            await db.FeedPaces.Where(p => p.LimitedBy == limitedBy).ExecuteUpdateAsync(set => set.SetProperty(p => p.NextCallAt, turn + between), ct);
+            await transaction.CommitAsync(ct);
+        }
+
         if (Wait(turn - now) is var wait && wait > TimeSpan.Zero) await Task.Delay(wait, clock, ct);
     }
 
@@ -34,10 +40,11 @@ internal sealed class FeedPace(IServiceScopeFactory scopes, TimeProvider clock, 
     {
         var until = clock.GetUtcNow() + time;
         await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
-            $"""
-            INSERT INTO feed_paces (limited_by, next_call_at) VALUES ({limitedBy}, {until})
-            ON CONFLICT (limited_by) DO UPDATE SET next_call_at = GREATEST(feed_paces.next_call_at, EXCLUDED.next_call_at)
-            """, ct);
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        // Only ever later.
+        if (await db.InsertMissingAsync(new FeedPaceEntity { LimitedBy = limitedBy, NextCallAt = until }, ct) == 0)
+        {
+            await db.FeedPaces.Where(p => p.LimitedBy == limitedBy && p.NextCallAt < until).ExecuteUpdateAsync(set => set.SetProperty(p => p.NextCallAt, until), ct);
+        }
     }
 }

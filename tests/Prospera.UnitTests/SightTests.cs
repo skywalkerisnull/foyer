@@ -119,8 +119,8 @@ public sealed class SightTests
         // What a narrowed context sees is read before there is anything to go by. A new rule goes after every other, and what a person is asked about one is for the person, whose number is kept.
         var round = files.Where(f => f.Name != "Sight.cs").Select(f => (f.Name, Regex.Count(f.Text, @"\bIgnoreQueryFilters\("))).Where(f => f.Item2 > 0).OrderBy(f => f.Name, StringComparer.Ordinal);
         Assert.Equal([("CategoryGrpcService.cs", 2), ("RuleQuestion.cs", 1)], round);
-        // The candidates leave out by themselves what isn't seen, and the version is a number for all of it. Nothing marked for assistants reaches the others: locks, feeds and what goes straight through.
-        Assert.Equal(["AccountGrpcService.cs", "FeedPace.cs", "FeedRounds.cs", "HouseholdVersion.cs", "ImportGrpcService.Feeds.cs", "PendingPayments.cs", "ShareReportGrpcService.cs", "StraightThrough.cs", "TransferCandidates.cs"],
+        // The candidates leave out by themselves what isn't seen, and the version is a number for all of it. Nothing marked for assistants reaches what goes straight through.
+        Assert.Equal(["HouseholdVersion.cs", "StraightThrough.cs", "TransferCandidates.cs"],
             files.Where(f => Regex.IsMatch(f.Text, @"\b(SqlQuery|SqlQueryRaw|FromSql|FromSqlRaw|FromSqlInterpolated)\b")).Select(f => f.Name).Order(StringComparer.Ordinal));
         var candidates = files.Single(f => f.Name == "TransferCandidates.cs").Text;
         Assert.Equal(Regex.Count(candidates, "SqlQuery<"), Regex.Count(candidates, "db.IsNarrowed"));

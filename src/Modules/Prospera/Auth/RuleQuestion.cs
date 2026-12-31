@@ -59,10 +59,9 @@ public sealed class AskedCounts(TimeProvider clock)
     {
         var id = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { whose.Issuer, whose.Subject, text }));
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Two questions at once must have one number.
-        await db.Database.ExecuteSqlAsync($"LOCK TABLE rule_counts IN SHARE ROW EXCLUSIVE MODE", ct);
-        var asked = await db.RuleCounts.IgnoreQueryFilters().SingleOrDefaultAsync(c => c.Id == id, ct);
-        if (asked is null) db.RuleCounts.Add(asked = new() { Id = id });
+        // Two questions at once must have one number. This adds it as one that has run out, or changes nothing on the one that's there but holds it: the second question waits for the first.
+        await db.UpsertAsync(new RuleCountEntity { Id = id, Until = DateTimeOffset.UnixEpoch }, ct, change: c => c.Id);
+        var asked = await db.RuleCounts.IgnoreQueryFilters().SingleAsync(c => c.Id == id, ct);
         var number = await AskAsync(asked, count);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

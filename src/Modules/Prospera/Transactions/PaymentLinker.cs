@@ -66,7 +66,7 @@ public sealed class PaymentLinker(
         Begin(LinkLotOrigin.Arrived);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Before the accounts, as removing it has them.
-        if (await db.Database.ExecuteSqlAsync($"UPDATE imports SET link_due = NULL, link_tries = 0 WHERE id = {id} AND link_due IS NOT NULL", ct) == 0) return false;
+        if (await db.Imports.Where(i => i.Id == id && i.LinkDue != null).ExecuteUpdateAsync(set => set.SetProperty(i => i.LinkDue, (DateTimeOffset?)null).SetProperty(i => i.LinkTries, (short)0), ct) == 0) return false;
         await LinkArrivedAsync(await db.Transactions.Where(t => t.ImportId == id && db.Imports.Any(i => i.Id == id && i.State == ImportState.Confirmed)).Select(t => t.Id).ToListAsync(ct), ct);
         await transaction.CommitAsync(ct);
         return true;

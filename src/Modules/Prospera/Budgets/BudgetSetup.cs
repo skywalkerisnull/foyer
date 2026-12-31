@@ -11,8 +11,11 @@ internal static class BudgetSetup
     public static async Task AddMissingBudgetsAsync(this ProsperaDbContext db, DateOnly today, CancellationToken ct)
     {
         var (joint, week) = (BudgetEntity.JointId, await new WeekRule(db).WeekStartAsync(today, ct));
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO budgets (id, person_id, start_week) SELECT id, id, {week} FROM people UNION ALL SELECT {joint}, NULL, {week} ON CONFLICT DO NOTHING", ct);
+        await using var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        // Held, as pointing at them would do: none can go between being read here and having a budget.
+        var people = await db.People.Where(p => !db.Budgets.Any(b => b.Id == p.Id)).OrderBy(p => p.Id).ForKeyShare().Select(p => p.Id).ToListAsync(ct);
+        await db.InsertAllMissingAsync([.. people.Select(p => new BudgetEntity { Id = p, PersonId = p, StartWeek = week }), new BudgetEntity { Id = joint, StartWeek = week }], ct);
+        if (own is not null) await own.CommitAsync(ct);
     }
 
     /// <summary>A new person's budget, to save with them.</summary>

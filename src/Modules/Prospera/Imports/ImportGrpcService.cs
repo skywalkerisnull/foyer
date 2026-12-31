@@ -375,7 +375,9 @@ public sealed partial class ImportGrpcService(
         // A removal can pass the account's opening to another import. So two of them must not each hold their own and wait for
         // the other's: they take all of the account's, in one order, before the account.
         var its = await db.Imports.AsNoTracking().Where(i => i.Id == id).Select(i => i.AccountId).SingleOrDefaultAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {id} OR (account_id = {its} AND (state = 'Confirmed' OR (state = 'Draft' AND format = 'Feed'))) ORDER BY id FOR NO KEY UPDATE", ct);
+        // One without an account has no others: in C#, two that have none would be of the same.
+        await db.Imports.Where(i => i.Id == id || (its != null && i.AccountId == its && (i.State == ImportState.Confirmed || (i.State == ImportState.Draft && i.Format == ImportFormat.Feed))))
+            .OrderBy(i => i.Id).ForNoKeyUpdate().Select(i => i.Id).ToListAsync(ct);
         var import = await LockAsync(id, ct);
         if (import.State == ImportState.Undone) return import;
         if (import.State != ImportState.Confirmed) throw RpcErrors.Precondition("Only a confirmed import can be removed.");
@@ -797,7 +799,7 @@ public sealed partial class ImportGrpcService(
     /// <summary>Locks and loads an import until the transaction ends. Not a key lock: transactions may still be given to it. NOT_FOUND when it doesn't exist.</summary>
     private async Task<ImportEntity> LockAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {id} FOR NO KEY UPDATE", ct);
+        await db.Imports.Where(x => x.Id == id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.Imports.SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Import");
     }
 

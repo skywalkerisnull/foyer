@@ -85,7 +85,7 @@ public sealed partial class ForecastGrpcService
     /// <summary>Locks recurring items and loads those that exist, with their accounts. Lock an account that is changing before them.</summary>
     private async Task<List<RecurringItemEntity>> LockItemsAsync(Guid[] ids, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recurring_items WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
+        await db.RecurringItems.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.RecurringItems.Include(i => i.Account).Include(i => i.OtherAccount).Where(i => ids.Contains(i.Id)).ToListAsync(ct);
     }
 

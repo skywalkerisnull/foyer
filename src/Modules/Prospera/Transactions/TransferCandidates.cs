@@ -3,7 +3,7 @@ using Prospera.Server.Data;
 
 namespace Prospera.Server.Transactions;
 
-/// <summary>Reads what <see cref="TransferMatcher"/> suggests transfers from. The context's filters don't reach SQL of its own, so each statement here leaves out what a narrowed one doesn't see.</summary>
+/// <summary>Reads what <see cref="TransferMatcher"/> suggests transfers from. The context's filters don't reach SQL of its own, so the statement here leaves out what a narrowed one doesn't see.</summary>
 internal static class TransferCandidates
 {
     /// <summary>
@@ -35,20 +35,14 @@ internal static class TransferCandidates
     /// What has arrived for a side that is waiting for it and wasn't linked by itself, for a person to confirm. Never clear. For a
     /// side Prospera marked, also what any other account has close by: the mark may be wrong.
     /// </summary>
-    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) => db.Database.SqlQuery<Suggestion>($"""
-        SELECT CASE WHEN w.amount_cents < 0 THEN w.id ELSE t.id END AS "OutId", CASE WHEN w.amount_cents < 0 THEN t.id ELSE w.id END AS "InId",
-            false AS "Unambiguous", t.linked_by = 'Undone' AS "Undone", t.categorised_by = 'Person' AS "Sorted"
-        FROM transactions w
-        JOIN transactions t ON t.amount_cents = -w.amount_cents AND t.account_id <> w.account_id
-            AND t.date BETWEEN w.date - {rules.WaitingDays} AND w.date + {rules.WaitingDays}
-            AND (t.account_id = w.transfer_account_id
-                OR w.linked_by = 'Prospera' AND t.date BETWEEN w.date - {rules.DaysApart} AND w.date + {rules.DaysApart})
-        JOIN accounts a ON a.id = t.account_id AND a.closed_on IS NULL
-        JOIN accounts own ON own.id = w.account_id AND own.closed_on IS NULL
-        WHERE (t.transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
-            AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0
-            AND w.transfer_id IS NULL AND w.transfer_account_id IS NOT NULL
-            AND ({!db.IsNarrowed} OR (w.account_id = ANY ({db.Seen.Accounts.ToArray()}) AND t.account_id = ANY ({db.Seen.Accounts.ToArray()})))
-        ORDER BY w.date DESC, w.id, t.id
-        """).ToListAsync(ct);
+    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) => (
+        from w in db.Transactions
+        join t in db.Transactions on -w.AmountCents equals t.AmountCents
+        where w.TransferId == null && w.TransferAccountId != null && w.AmountCents != 0
+            && t.AccountId != w.AccountId && t.Date >= w.Date.AddDays(-rules.WaitingDays) && t.Date <= w.Date.AddDays(rules.WaitingDays)
+            && (t.AccountId == w.TransferAccountId || (w.LinkedBy == LinkSource.Prospera && t.Date >= w.Date.AddDays(-rules.DaysApart) && t.Date <= w.Date.AddDays(rules.DaysApart)))
+            && (t.TransferId == null || db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)) && t.TransferAccountId == null && !t.IsSplit
+            && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null) && db.Accounts.Any(a => a.Id == w.AccountId && a.ClosedOn == null)
+        orderby w.Date descending, w.Id, t.Id
+        select new Suggestion(w.AmountCents < 0 ? w.Id : t.Id, w.AmountCents < 0 ? t.Id : w.Id, false, t.LinkedBy == LinkSource.Undone, t.CategorisedBy == CategorySource.Person)).ToListAsync(ct);
 }

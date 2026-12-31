@@ -38,7 +38,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await LockOrderAsync(ct);
         // Locked, so that its kind stays what a goal can be on.
-        if (accountId is not null) await db.Database.ExecuteSqlAsync($"SELECT 1 FROM accounts WHERE id = {accountId} FOR UPDATE", ct);
+        if (accountId is not null) await db.Accounts.Where(x => x.Id == accountId).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         var account = accountId is null ? null : await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, ct);
         if (accountId is not null)
         {
@@ -134,7 +134,7 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
     /// <summary>An envelope with its budget locked, as every change to one does, so that it stays set aside until the goal is saved.</summary>
     private async Task<EnvelopeEntity?> LockEnvelopeAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM budgets WHERE id = (SELECT budget_id FROM envelopes WHERE id = {id}) FOR UPDATE", ct);
+        await db.Budgets.Where(b => db.Envelopes.Any(e => e.Id == id && e.BudgetId == b.Id)).ForUpdate().Select(b => b.Id).ToListAsync(ct);
         return await db.Envelopes.AsNoTracking().SingleOrDefaultAsync(e => e.Id == id, ct);
     }
 

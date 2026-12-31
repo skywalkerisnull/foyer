@@ -225,7 +225,7 @@ public sealed class BankFeedGrpcService(
         await LockDraftsAsync(both, ct);
         var account = wanted is { } one ? (await db.LockAccountAsync(one, ct)).RequireOpen() : null;
         if (account is not null && account.Source != BalanceSource.Transactions) throw RpcErrors.Precondition("This account doesn’t take its balance from its transactions, so nothing can be fetched into it.");
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE id = ANY ({both}) ORDER BY id FOR NO KEY UPDATE", ct);
+        await db.FeedAccounts.Where(x => both.Contains(x.Id)).OrderBy(x => x.Id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         var feeds = await db.FeedAccounts.Where(f => both.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
         if (!feeds.TryGetValue(id, out var feed)) throw RpcErrors.NotFound("Account at the bank");
         if (feed.Version != request.Version || (account is not null && await db.FeedAccounts.AnyAsync(f => f.AccountId == account.Id && !both.Contains(f.Id), ct))) throw RpcErrors.Stale();
@@ -379,7 +379,7 @@ public sealed class BankFeedGrpcService(
     /// <summary>A connection's turn, locked: before anything else of it.</summary>
     private async Task<FeedTurnEntity> LockTurnAsync(Guid connection, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_turns WHERE connection_id = {connection} FOR UPDATE", ct);
+        await db.FeedTurns.Where(t => t.ConnectionId == connection).ForUpdate().Select(t => t.ConnectionId).ToListAsync(ct);
         return await db.FeedTurns.SingleOrDefaultAsync(t => t.ConnectionId == connection, ct) ?? throw RpcErrors.NotFound("Connection");
     }
 
@@ -391,7 +391,7 @@ public sealed class BankFeedGrpcService(
     }
 
     private Task LockDraftsAsync(IReadOnlyList<Guid> feeds, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE feed_account_id = ANY ({feeds}) AND state = 'Draft' ORDER BY id FOR NO KEY UPDATE", ct);
+        db.Imports.Where(i => i.FeedAccountId != null && feeds.Contains(i.FeedAccountId.Value) && i.State == ImportState.Draft).OrderBy(i => i.Id).ForNoKeyUpdate().Select(i => i.Id).ToListAsync(ct);
 
     /// <summary>What waits for an account that isn't fetched for any more, or not into the same one.</summary>
     private async Task DiscardAsync(IReadOnlyList<Guid> feeds, CancellationToken ct)
@@ -405,7 +405,7 @@ public sealed class BankFeedGrpcService(
     {
         var wanted = await db.FeedAccounts.Where(f => f.Id == id).Select(f => f.AccountId).SingleOrDefaultAsync(ct) ?? throw RpcErrors.Precondition("This account isn’t matched to any here.");
         await db.LockAccountAsync(wanted, ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE id = {id} FOR NO KEY UPDATE", ct);
+        await db.FeedAccounts.Where(x => x.Id == id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.FeedAccounts.SingleOrDefaultAsync(f => f.Id == id && f.AccountId == wanted, ct) ?? throw RpcErrors.Stale();
     }
 

@@ -266,7 +266,7 @@ public sealed class RecurringGrpcService(
     /// <summary>Locks an item and loads it with everything it refers to. NOT_FOUND when it doesn't exist.</summary>
     private async Task<RecurringItemEntity> LockAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM recurring_items WHERE id = {id} FOR UPDATE", ct);
+        await db.RecurringItems.Where(x => x.Id == id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.RecurringItems.Include(i => i.Account).Include(i => i.OtherAccount).Include(i => i.Category).Include(i => i.Person)
             .SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Recurring item");
     }

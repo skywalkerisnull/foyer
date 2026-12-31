@@ -15,7 +15,7 @@ internal sealed class FeedRounds(
     IServiceScopeFactory scopes, FeedProviders providers, FeedSecrets secrets, ISettings settings, IZones zones, TimeProvider clock, ILogger<FeedRounds> logger)
 {
     /// <summary>What is wrong with a whole connection until somebody has typed another key.</summary>
-    private static readonly string[] NeedKey = [nameof(FeedTrouble.KeyRefused), nameof(FeedTrouble.KeyTooWeak), nameof(FeedTrouble.KeyLost)];
+    private static readonly FeedTrouble[] NeedKey = [FeedTrouble.KeyRefused, FeedTrouble.KeyTooWeak, FeedTrouble.KeyLost];
 
     /// <summary>When the last round looked at the home's time of day.</summary>
     private DateTimeOffset? lookedAt;
@@ -55,16 +55,16 @@ internal sealed class FeedRounds(
     {
         await using var scope = scopes.CreateAsyncScope();
         var now = clock.GetUtcNow();
-        var found = await Db(scope).Database.SqlQuery<Claimed>(
-            $"""
-            UPDATE feed_turns SET claimed_by = {claim}, claimed_until = {now + FeedTimes.Claim}
-            WHERE connection_id = (
-                SELECT t.connection_id FROM feed_turns t JOIN feed_connections c ON c.id = t.connection_id
-                WHERE t.due_at <= {now} AND (t.claimed_until IS NULL OR t.claimed_until <= {now}) AND NOT c.is_paused AND (c.trouble IS NULL OR c.trouble <> ALL ({NeedKey}))
-                ORDER BY t.due_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
-            RETURNING connection_id AS "Connection", due_at AS "DueAt"
-            """).ToListAsync(ct);
-        return found.Count == 0 ? null : found[0];
+        var db = Db(scope);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // One that another round is claiming is passed over, and stays held here until it says whose it is.
+        var found = await db.FeedTurns
+            .Where(t => t.DueAt <= now && (t.ClaimedUntil == null || t.ClaimedUntil <= now) && db.FeedConnections.Any(c => c.Id == t.ConnectionId && !c.IsPaused && (c.Trouble == null || !NeedKey.Contains(c.Trouble.Value))))
+            .OrderBy(t => t.DueAt).ForUpdateSkippingHeld().Select(t => new Claimed(t.ConnectionId, t.DueAt)).FirstOrDefaultAsync(ct);
+        if (found is null) return null;
+        await db.FeedTurns.Where(t => t.ConnectionId == found.Connection).ExecuteUpdateAsync(set => set.SetProperty(t => t.ClaimedBy, claim).SetProperty(t => t.ClaimedUntil, now + FeedTimes.Claim), ct);
+        await transaction.CommitAsync(ct);
+        return found;
     }
 
     private async Task AskAsync(Guid id, Guid claim, DateTimeOffset dueAt, CancellationToken ct)
@@ -98,7 +98,7 @@ internal sealed class FeedRounds(
         await using var scope = scopes.CreateAsyncScope();
         var db = Db(scope);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_turns WHERE connection_id = {id} FOR UPDATE", ct);
+        await db.FeedTurns.Where(t => t.ConnectionId == id).ForUpdate().Select(t => t.ConnectionId).ToListAsync(ct);
         if (await db.FeedTurns.SingleOrDefaultAsync(t => t.ConnectionId == id && t.ClaimedBy == claim, ct) is not { } turn) return;
         var (now, at) = (clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
         (turn.ClaimedBy, turn.ClaimedUntil) = (null, null);
@@ -275,8 +275,8 @@ internal sealed class FeedRounds(
         var keyed = await prints.FeedPrintsAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // What another key saw, or somebody paused meanwhile, isn't written over what is there.
-        if ((await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE connection_id = {connection} AND claimed_by = {claim} FOR UPDATE").ToListAsync(ct)).Count == 0) throw new ClaimLostException();
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE bank_id IN (SELECT id FROM feed_banks WHERE connection_id = {connection}) ORDER BY id FOR NO KEY UPDATE", ct);
+        if ((await db.FeedTurns.Where(t => t.ConnectionId == connection && t.ClaimedBy == claim).ForUpdate().Select(t => t.ConnectionId).ToListAsync(ct)).Count == 0) throw new ClaimLostException();
+        await db.FeedAccounts.Where(a => db.FeedBanks.Any(b => b.Id == a.BankId && b.ConnectionId == connection)).OrderBy(a => a.Id).ForNoKeyUpdate().Select(a => a.Id).ToListAsync(ct);
         var known = await db.FeedBanks.Where(b => b.ConnectionId == connection).ToListAsync(ct);
         var bankIds = known.Select(b => b.Id).ToList();
         var accounts = await db.FeedAccounts.Where(a => bankIds.Contains(a.BankId)).ToListAsync(ct);
