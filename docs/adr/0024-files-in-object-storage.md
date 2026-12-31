@@ -26,13 +26,25 @@ one wants a single thing to back up. Where files are is hard to change once ther
 - **Always through Foyer's own addresses,** with the sign-in checked. No links that open a file by themselves, and never a public bucket.
 - **The file first, then its row.** A file whose row fails is removed. When a row goes, its files are written down in the part's own table (`files_to_remove`) in the same transaction, and are removed 30 days later (`home.files_kept`): a backup of the database brought back within that time still finds them.
   A few times a day the store is held against the rows. What no row names is written down as well, from that day, and goes the same way: a server that stopped between the two leaves nothing behind for good.
-- **Changing it** is `files copy --from volume --to s3`, a command of the image. It checks each file by its size and its sum, deletes nothing and can be run again. Running Foyer says how many files the rows name that aren't in the store in use, and names the command.
+- **The store carries a mark of whose it is:** `foyer-mark.txt`, beside the parts' folders, so no part can write it. It holds an id that the home's database made once and that is in every backup of it. It's read before every tidy and each minute.
+
+  | In the store | What Foyer does |
+  |---|---|
+  | This home's mark | Everything above |
+  | Nothing at all | Marks it |
+  | Files and no mark, and its rows name one of them | Marks it: it was just copied to, or restored |
+  | Files and no mark, and its rows name none | Adds nothing, writes nothing down, removes nothing, and Running Foyer says so |
+  | Another's mark | The same |
+
+  `files claim` says that they are this Foyer's after all. In a store that isn't its own a photo can still be shown, but none is added: the owner would take it for one that nothing names.
+- **Changing it** is `files copy --from volume --to s3`, a command of the image. It checks each file by its size and its sum, deletes nothing and can be run again. It marks the new store before the first file, leaves the old one's mark where it is, and refuses a store with another's files in it. Running Foyer says how many files the rows name that aren't in the store in use, and names the command.
 - **Two packages,** both allowing sale: AWSSDK.S3 (Apache-2.0) and Azure.Storage.Blobs (MIT). With what they bring they add about 6.6 MB to the image, 2.4 MB as it's downloaded: S3's are 2.5 and 0.8 of that. Azure's stays at 12.29, as 12.30 brings all of Apache Arrow for lists Foyer never asks for.
 
 ## Consequences
 
 - **A backup is two things now, and three with the keys:** the database, then the files, in that order. A file is there before its row and stays after it, so files copied after the database are never too few.
-- **A store is one Foyer's.** A second one given the same bucket would find files its rows don't name, and remove them after 30 days. So would one started on an empty database. Give each its own.
+- **A store is one Foyer's,** and Foyer makes sure of it by the mark. Should somebody lose the database and start on an empty one, no photo can be added until they say whose the files are.
+- **The mark can't tell a database from its copy.** Both have the id. A second Foyer tried out on a backup, beside the one it came from, needs a store of its own.
 - A copy, a check or the database store holds no more than one file at a time. The database store holds that file in memory.
 - With a container for each part, all of them are given the same `Files__` variables. Only the container a part runs in opens that part's files.
 - SeaweedFS as it comes keeps seven volumes for each bucket, up to its size limit each, and says how it's used to its makers. `docker-compose.yml` has it keep one small one and tell nobody: an empty bucket takes 0.2 MB, and five photos 2.4 MB.

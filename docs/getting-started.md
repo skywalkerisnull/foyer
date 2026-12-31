@@ -326,7 +326,7 @@ Photos are kept as files. `FOYER_FILES_STORE` in `.env` says where, and [`exampl
 | `database` | Nothing | It's in the database's backup | You want one thing to back up, and don't mind that it grows |
 
 **To have `s3` without a store of your own,** the compose file has SeaweedFS, which only Foyer can reach. In `.env`, add `files` to `COMPOSE_PROFILES`, set `FOYER_FILES_STORE=s3` and `FOYER_FILES_ENDPOINT=http://files:8333`, and make up `FOYER_FILES_ACCESS_KEY` and `FOYER_FILES_SECRET_KEY`.
-Foyer makes the bucket itself. Give each Foyer a bucket of its own: one removes what it doesn't know, after 30 days.
+Foyer makes the bucket itself. Give each Foyer a bucket of its own.
 
 **To change it later,** copy first. Fill in the new one's lines in `.env`, leave `FOYER_FILES_STORE` as it is, then:
 
@@ -339,6 +339,15 @@ docker compose run --rm foyer files copy --from volume --to s3
 It says how many files it copied, each checked, and deletes nothing. If it stops half way, run it again. Then set `FOYER_FILES_STORE=s3` and run `docker compose up -d`. If anyone added a photo in between, run the copy once more. When all is well for a while, remove the old volume yourself.
 
 If something is wrong with it, Foyer runs without photos, and says why on **Settings, Running Foyer** and in its log.
+
+**One place, one Foyer.** Foyer leaves a small file there, `foyer-mark.txt`, that says whose the photos are. If it finds another Foyer's, or photos it knows nothing about, it adds none and removes none, and Running Foyer says so. That happens when two have been given the same bucket or folder, or when Foyer was started on a new database.
+Give this one a place of its own. Or, if the photos there are its own, restore the database they belong to, or say that they're this one's:
+
+```bash
+docker compose run --rm foyer files claim
+```
+
+After that, photos that no recipe here has are removed in 30 days. To try out a backup while the first Foyer still runs, give the second its own place first: the mark can't tell the two apart.
 
 ## Back it up, and prove it
 
