@@ -1,0 +1,32 @@
+@* The next step, always in view on the board (ADR-0014), and what of it can be got ready now (CookReady). *@
+<section class="card card--plain cook-upnext" aria-labelledby="d-next-h">
+    @if (Model.Plan.Steps.FirstOrDefault(s => s.Number == Model.NextStep) is { } next)
+    {
+        var ready = CookReady.For(Model, next);
+        var said = next.DoneByPersonId.Length > 0 ? CookText.DoneBy(next, Model.People, Model.MeId) : CookText.Claim(next, Model.People, Model.MeId);
+        <h2 class="t-label" id="d-next-h">Up next · step @next.Number@(next.Dish.Length > 0 ? $" · {next.Dish}" : "")</h2>
+        <a class="t-h3 cook-upnext__text" href="@Model.StepUrl(next.Number)" id="d-next-step">@next.Text</a>
+        <p class="t-small muted cook-upnext__facts">
+            @if (next.DoneByPersonId.Length == 0){<span>@CookReady.When(Model.Plan, next, Model.Now, Model.Zone)</span>}
+            @if (next.Minutes > 0){<span class="rule"><Icon Name="IconName.Timer" Size="14" />@next.Minutes min</span>}
+            @if (said.Length > 0){<span>@said</span>}
+        </p>
+        @if (ready.Count > 0)
+        {
+            <h3 class="t-label">Get ready</h3>
+            <ul class="cook-upnext__ready">
+                @foreach (var item in ready){<li><Icon Name="item.Icon" Size="18" /><span>@item.Text</span></li>}
+            </ul>
+        }
+    }
+    else
+    {
+        <h2 class="t-label" id="d-next-h">Up next</h2>
+        <p class="t-h3">That's the last step.</p>
+        @if (Model.Plan.ServeTime is { } serve){<p class="t-small muted">Eat @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</p>}
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+}

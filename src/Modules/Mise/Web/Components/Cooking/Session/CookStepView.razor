@@ -7,7 +7,7 @@
     // Done timers lead as alarms; the other running ones float as mini chips.
     var minis = Model.Session.Timers.Where(t => t.StepNumber != Model.Step && Model.StateOf(t) == CookTimerState.Running).ToList();
 }
-<div class="cook-phone only-phone">
+<div class="cook-phone cook-narrow">
     <StepProgress Session="Model.Session" Current="Model.Step" Here="true" People="Model.People" MeId="@Model.MeId" />
     @if (Model.NextHeat is { } heat)
     {
@@ -98,7 +98,7 @@
         }
     }
 </div>
-<nav class="@Css.Join("cook-nav", Model.ShowsHelp ? "cook-nav--help" : null, "only-phone")" aria-label="Steps">
+<nav class="@Css.Join("cook-nav", Model.ShowsHelp ? "cook-nav--help" : null, "cook-narrow")" aria-label="Steps">
     @if (Model.Step > 1 && Model.ShowsHelp)
     {
         @* Its word makes way for Lumen on a phone. *@

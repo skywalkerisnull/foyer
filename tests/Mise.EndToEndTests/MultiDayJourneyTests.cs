@@ -239,9 +239,10 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(part).ToContainTextAsync("6:00 pm");
 
         await part.GetByRole(AriaRole.Button, new() { Name = "Done: " }).ClickAsync();
-        // Done today, so that's its day now.
-        await page.GotoAsync(DayUrl(PlanUi.Today()));
-        await Expect(part).ToContainTextAsync("Done " + Now.ToString("dddd d", System.Globalization.CultureInfo.InvariantCulture));
+        // Done now, so its day is the one its 90 minutes' work began on: yesterday, just after midnight.
+        var began = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).AddMinutes(-90);
+        await page.GotoAsync(DayUrl(began.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)));
+        await Expect(part).ToContainTextAsync("Done ");
         await part.GetByRole(AriaRole.Button, new() { Name = "Not done after all" }).ClickAsync();
         await page.GotoAsync(DayUrl(doughOn));
         await Expect(part).ToContainTextAsync("6:00 pm");

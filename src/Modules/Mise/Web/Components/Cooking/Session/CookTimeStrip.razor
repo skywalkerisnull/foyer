@@ -1,0 +1,62 @@
+@* The whole cook along the bottom of the board, to scale (ADR-0014, CookStrip): a line for each dish, a block for each step, a line at now that cook-live.js moves,
+   and the serve time at the end. A block goes to its step. The drawing is for eyes and fingers; the list beside it says the same, and "All steps" has the links. *@
+@if (CookStrip.For(Model.Session) is { } strip)
+{
+    var high = strip.Rows switch { 1 => 48, 2 => 40, _ => 34 };
+    var now = P(strip.At(Model.Now));
+    var part = Model.Plan.Parts.FirstOrDefault(p => p.Number == strip.Lanes[0].Blocks[0].Step.Part);
+    <section class="cook-strip" aria-labelledby="d-strip-h" data-strip-from="@strip.From.ToUnixTimeMilliseconds()" data-strip-to="@strip.To.ToUnixTimeMilliseconds()">
+        <h2 class="sr-only" id="d-strip-h">@(part is null ? "The whole cook" : $"This part: {WaitText.PartName(part)}")</h2>
+        <ol class="sr-only">
+            @foreach (var block in strip.Lanes.SelectMany(l => l.Blocks).OrderBy(b => b.Step.Number)){<li>@Say(block.Step)</li>}
+        </ol>
+        <div class="cook-strip__lines" aria-hidden="true">
+            <span class="cook-strip__clock">@Clock(strip.From)</span>
+            <svg class="cook-strip__top" width="100%" height="16"><text class="cook-strip__word" x="@now" y="12" text-anchor="@Anchor(strip.At(Model.Now))" data-strip-now>Now</text></svg>
+            @foreach (var (lane, i) in strip.Lanes.Select((l, i) => (l, i)))
+            {
+                <span class="cook-strip__dish" title="@lane.Dish">@lane.Dish</span>
+                <svg class="cook-strip__lane" data-dish="@(i % 5 + 1)" width="100%" height="@(lane.Rows * high)">
+                    @foreach (var b in lane.Blocks)
+                    {
+                        var done = b.Step.DoneByPersonId.Length > 0;
+                        <a href="@Model.StepUrl(b.Step.Number)" tabindex="-1" id="@($"d-strip-{b.Step.Number}")" class="@Css.Join("cook-strip__step", done ? "is-done" : null, b.Step.Number == Model.Step ? "is-here" : null)">
+                            <title>@Say(b.Step)</title>
+                            <svg x="@P(b.Left)" y="@(b.Row * high)" width="@P(b.Width)" height="@high"><rect width="100%" height="100%" rx="8" /><text x="7" y="@(high / 2 + 5)">@Word(b)</text></svg>
+                        </a>
+                    }
+                    <line class="cook-strip__now" x1="@now" x2="@now" y1="0" y2="100%" data-strip-now />
+                </svg>
+            }
+            <span class="cook-strip__end"><b>@(strip.Eats ? "Eat" : "Then wait")</b><span>@Clock(strip.To)</span></span>
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+
+    private static string P(double percent) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{percent:0.##}%");
+
+    private string Clock(DateTimeOffset at) => CookPlanText.Clock(at, Model.Zone);
+
+    /// <summary>The word stays inside the strip at either end; cook-live.js has the same two figures.</summary>
+    internal static string Anchor(double percent) => percent < 5 ? "start" : percent > 95 ? "end" : "middle";
+
+    /// <summary>"6 Simmer", or just "6" where the words mightn't fit on a tablet held upright. A tick goes before one that's done, and is all there's room for on the narrowest.</summary>
+    private static string Word(CookStripBlock b)
+    {
+        var done = b.Step.DoneByPersonId.Length > 0;
+        if (done && b.Width < 5.5) return "✓";
+        var number = $"{(done ? "✓ " : "")}{b.Step.Number}";
+        var words = $"{number} {CookText.Clause(b.Step.Text)}";
+        return b.Width >= 2 + words.Length * 1.3 ? words : number;
+    }
+
+    /// <summary>"Step 4, Beef curry: Add the beef, 5:30 pm, 8 min, done".</summary>
+    private string Say(CookStep step) => string.Join(", ", new[]
+    {
+        $"Step {step.Number}{(step.Dish.Length > 0 ? $", {step.Dish}" : "")}: {CookText.Clause(step.Text)}", Clock(step.StartTime.ToDateTimeOffset()),
+        step.Minutes > 0 ? $"{step.Minutes} min" : "", step.DoneByPersonId.Length > 0 ? "done" : "", step.Number == Model.Step ? "the step you're on" : "",
+    }.Where(s => s.Length > 0));
+}

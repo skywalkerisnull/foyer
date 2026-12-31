@@ -1,0 +1,15 @@
+@* A timer's ring (ADR-0014): full when it starts, empty at the end, the time in the middle. cook-live.js and kitchen-timers.js write the time and, through
+   cook-sound.js, how much of [data-ring] is left, both from the server's end time. Done, it's a solid disc that says so. *@
+<span class="@Css.Join("ring", Full >= 3600 ? "ring--long" : null)">
+    <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false"><circle class="ring__track" cx="50" cy="50" r="45" /><circle class="ring__left" cx="50" cy="50" r="45" pathLength="100" transform="rotate(-90 50 50)" stroke-dasharray="@Left" data-ring="@Full" /></svg>
+    <span class="ring__in"><span class="timer__time">@CookText.Countdown(Seconds)</span>@if (Paused){<span class="ring__word">Paused</span>}<span class="ring__word ring__word--done" aria-hidden="true">Done</span></span>
+</span>
+
+@code {
+    [Parameter, EditorRequired] public int Seconds { get; set; }
+    /// <summary>The timer's whole length, in seconds.</summary>
+    [Parameter, EditorRequired] public int Full { get; set; }
+    [Parameter] public bool Paused { get; set; }
+
+    private string Left => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(Full > 0 ? Math.Clamp(Seconds * 100.0 / Full, 0, 100) : 0):0.##} 100");
+}

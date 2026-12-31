@@ -15,6 +15,7 @@
 //   aria-label (data-timer-aria with "{left}" read out) from the server's end time, so every screen agrees. At zero it
 //   turns timer--done, chimes and re-fetches, so the server renders "Stop alarm". A done timer chimes again every so
 //   often while the page is visible, for a while after it ended (cook-sound.js says how often and how long).
+// - The board (ADR-0014): the time strip's line follows the clock, and what was scrolled ([data-keep-scroll], by step) stays where it was through a swap.
 // - Kitchen timers (ADR-0004 D6): #cook-live holds them too, so it also calls WatchKitchen, and a timersChanged stamp newer
 //   than the region's data-kt-stamp re-fetches it. kitchen-timers.js counts them down and rings, and asks for a
 //   re-fetch (window.miseCookLive.refresh) when one runs out.
@@ -121,6 +122,16 @@
     });
   }
 
+  var scrolled = {};
+  function keepScroll(r) {
+    scrolled = {};
+    r.querySelectorAll("[data-keep-scroll]").forEach(function (el) { if (el.scrollTop > 0) scrolled[el.getAttribute("data-keep-scroll")] = el.scrollTop; });
+  }
+  function restoreScroll(r) {
+    r.querySelectorAll("[data-keep-scroll]").forEach(function (el) { var top = scrolled[el.getAttribute("data-keep-scroll")]; if (top) el.scrollTop = top; });
+    scrolled = {};
+  }
+
   // A finish note, a question for Lumen, or anything else open over the step.
   function beingTyped() {
     var at = document.activeElement;
@@ -152,6 +163,7 @@
       return;
     }
     if (d.elt && d.elt.id === "cook-live") kept = keepFinishForm(d.target);
+    if (root()) keepScroll(root());
   });
 
   document.addEventListener("htmx:afterSwap", function () {
@@ -160,6 +172,7 @@
     kept = null;
     if (!r) return;
     seeFinish();
+    restoreScroll(r);
     if (state) restoreFinishForm(r, state);
     if (!active(r)) { stopWatching(); return; }
     if (versionOf(r) < latest) refresh();
@@ -200,7 +213,7 @@
       var state = el.getAttribute("data-timer-state");
       if (state === "running") {
         var left = Math.ceil((end - now) / 1000), time = el.querySelector(".timer__time");
-        if (time && time.textContent !== countdown(left)) time.textContent = countdown(left);
+        if (time && time.textContent !== countdown(left)) { time.textContent = countdown(left); if (sound.empty) sound.empty(el, left); }
         if (left > 0) {
           var aria = el.getAttribute("data-timer-aria");
           var label = aria && aria.replace("{left}", spoken(left));
@@ -218,6 +231,20 @@
       }
       if (state === "done" && !rang[id]) { rang[id] = true; ring(id, end, now); }
     }
+    strip(now);
+  }
+
+  // The time strip's line at now, between data-strip-from and data-strip-to. Its word stays inside at either end (CookTimeStrip.razor's Anchor).
+  function strip(now) {
+    var s = document.querySelector("[data-strip-from]");
+    if (!s) return;
+    var from = Number(s.getAttribute("data-strip-from")), to = Number(s.getAttribute("data-strip-to"));
+    var at = Math.min(100, Math.max(0, (now - from) / (to - from) * 100)), x = at.toFixed(2) + "%";
+    s.querySelectorAll("[data-strip-now]").forEach(function (mark) {
+      if (mark.tagName === "line") { mark.setAttribute("x1", x); mark.setAttribute("x2", x); return; }
+      mark.setAttribute("x", x);
+      mark.setAttribute("text-anchor", at < 5 ? "start" : at > 95 ? "end" : "middle");
+    });
   }
 
   window.miseCookLive = { refresh: function () { if (!stopped) refresh(); } };
