@@ -179,8 +179,11 @@ public abstract class FileStoreTests(Services services)
         await first.LetGoAsync("one.jpg");
         await StoreMark.WriteAsync(store, await second.MarkAsync(), Ct);
         Assert.True((await first.TidyAsync(days: 31)).Others);
-        Assert.Equal((["alpha/one.jpg", StoreMark.Name], 1), (await NamesAsync(store), await first.ToGoAsync()));
-        Assert.Equal(1, (await second.TidyAsync(days: 29)).Others ? 0 : await second.ToGoAsync());
+        Assert.Equal(["alpha/one.jpg", StoreMark.Name], await NamesAsync(store));
+        Assert.Equal(1, await first.ToGoAsync());
+        Assert.False((await second.TidyAsync(days: 29)).Others);
+        Assert.Equal(1, await second.ToGoAsync());
+        Assert.Equal(["alpha/one.jpg", StoreMark.Name], await NamesAsync(store));
         await second.TidyAsync(days: 2);
         Assert.Equal([StoreMark.Name], await NamesAsync(store));
     }
