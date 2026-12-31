@@ -387,4 +387,20 @@ public class StartCookingQueryTests
         Assert.Equal("/mise/recipes/r2/_prep-sheet?eaters_posted=1&eater=mum&eater=dad&kg=2%2C6&doneness=Rare&when=now",
             model.Url(start: false, path: "_prep-sheet", when: "now", resetServings: true));
     }
+
+    [Fact]
+    public void A_recipe_made_in_whole_batches_asks_how_many_and_not_who_is_eating()
+    {
+        var recipe = Bolognese();
+        recipe.ShownAmounts = Mise.Contracts.Recipes.V1.RecipeAmounts.Batches;
+        StartCookingChoices Of(StartCookingQuery q) => StartCookingModel.Resolve(q, recipe, null, People(), At(14, 0), Zone);
+
+        var one = Of(new StartCookingQuery { EatersPosted = "1", Eater = [People()[0].Id], Servings = "2" });
+        Assert.Equal((1, recipe.Servings, false), (one.Batches, one.Servings, one.ServingsOverridden));
+        var two = Of(new StartCookingQuery { Makes = "2" });
+        Assert.Equal((2, recipe.Servings * 2), (two.Batches, two.Servings));
+        Assert.Equal(1, Of(new StartCookingQuery { Makes = "eaters" }).Batches);
+        Assert.Equal(100 / recipe.Servings, Of(new StartCookingQuery { Makes = "9999" }).Batches);
+        Assert.Equal(0, Resolve(new StartCookingQuery { Makes = "2" }).Batches);
+    }
 }

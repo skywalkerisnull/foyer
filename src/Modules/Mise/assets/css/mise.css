@@ -642,6 +642,11 @@ dialog.panel-dialog { overflow: hidden; }
 .step-amounts > p { margin: 0 0 var(--s2); }
 .step-amounts__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; }
 .step-amounts__pick > .btn { grid-column: 1 / -1; justify-self: start; }
+.recipe-advanced { border: 1px solid var(--border); border-radius: var(--r-md); padding: 0 var(--s4); }
+.recipe-advanced > summary { cursor: pointer; min-height: 48px; padding: var(--s3) 0; }
+.recipe-advanced > summary > .t-small { display: block; margin-top: 2px; }
+.recipe-advanced > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-md); }
+.recipe-advanced > .form-stack { padding: var(--s2) 0 var(--s4); }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .rule-picker > summary::-webkit-details-marker { display: none; }
 .rule-picker > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-pill); }

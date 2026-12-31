@@ -67,15 +67,6 @@ else
                 </TextField>
             </div>
 
-            <div class="field-row">
-                <TextField Id="makes" Label="Makes" Hint="Optional. It scales with the servings." Error="@ErrorFor("makes_quantity")">
-                    <InputNumber id="makes" class="input" @bind-Value="Form!.MakesQuantity" min="0" max="10000" step="any" inputmode="decimal" aria-describedby="@DescribedBy("makes", "makes_quantity", hint: true)" />
-                </TextField>
-                <TextField Id="makes-unit" Label="Of what" Hint="Such as biscuits, loaves or large tubs.">
-                    <InputText id="makes-unit" class="input" @bind-Value="Form!.MakesUnit" maxlength="100" aria-describedby="makes-unit-hint" />
-                </TextField>
-            </div>
-
             <IngredientsBox Text="@Form!.IngredientsText" Error="@ErrorFor("ingredients")" />
 
             <StepsEditor Form="Form!" Profile="@roastProfiles.FirstOrDefault(p => p.Id == Form!.RoastProfileId)"
@@ -90,32 +81,10 @@ else
                 </TextField>
             </div>
 
-            <SelectField Id="roast" Label="Roast timer" Hint="For recipes built around a roast joint." Error="@ErrorFor("roast_profile_id")">
-                <InputSelect id="roast" class="select" @bind-Value="Form!.RoastProfileId" aria-describedby="@DescribedBy("roast", "roast_profile_id", hint: true)">
-                    <option value="">None</option>
-                    @foreach (var p in roastProfiles) { <option value="@p.Id">@p.Name</option> }
-                </InputSelect>
-            </SelectField>
-
             <SelectField Id="course" Label="Usually served as" Hint="Where it goes when several dishes make one meal." Error="@ErrorFor("course")">
                 <InputSelect id="course" class="select" @bind-Value="Form!.Course" aria-describedby="@DescribedBy("course", "course", hint: true)">
                     <option value="0">Not said</option>
                     @foreach (var (course, name) in DishText.Courses) { <option value="@((int)course)">@name</option> }
-                </InputSelect>
-            </SelectField>
-
-            <SelectField Id="equipment" Label="Mainly made with" Hint="Its picture goes on Start cooking." Error="@ErrorFor("equipment")">
-                <InputSelect id="equipment" class="select" @bind-Value="Form!.Equipment" aria-describedby="@DescribedBy("equipment", "equipment", hint: true)">
-                    <option value="0">Work it out from the steps</option>
-                    @foreach (var (equipment, name) in EquipmentText.All) { <option value="@((int)equipment)">@name</option> }
-                </InputSelect>
-            </SelectField>
-
-            <SelectField Id="sides" Label="Offer a side when cooking" Hint="Left to how it's served: yes for a main or entrée, no for a sauce, side or dessert." Error="@ErrorFor("sides_offer")">
-                <InputSelect id="sides" class="select" @bind-Value="Form!.SidesOffer" aria-describedby="@DescribedBy("sides", "sides_offer", hint: true)">
-                    <option value="0">Goes by how it's served</option>
-                    <option value="1">Yes</option>
-                    <option value="2">No</option>
                 </InputSelect>
             </SelectField>
 
@@ -124,6 +93,51 @@ else
                 <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
                 Good for batch cooking — cook once, eat over several days
             </label>
+
+            @* What most recipes never need: closed until one of them has something wrong. What's set is said on the closed line. *@
+            <details class="recipe-advanced" open="@Advanced.Any(f => ErrorFor(f) is not null)">
+                <summary><span class="t-h3">Advanced</span><span class="t-small muted">@(Form!.AdvancedText(roastProfiles) is { Length: > 0 } set ? set : "What it makes, whole batches, equipment, sides, roast timer")</span></summary>
+                <div class="form-stack">
+                    <div class="field-row">
+                        <TextField Id="makes" Label="Makes" Hint="Optional. It scales with the servings." Error="@ErrorFor("makes_quantity")">
+                            <InputNumber id="makes" class="input" @bind-Value="Form!.MakesQuantity" min="0" max="10000" step="any" inputmode="decimal" aria-describedby="@DescribedBy("makes", "makes_quantity", hint: true)" />
+                        </TextField>
+                        <TextField Id="makes-unit" Label="Of what" Hint="Such as biscuits, loaves or large tubs.">
+                            <InputText id="makes-unit" class="input" @bind-Value="Form!.MakesUnit" maxlength="100" aria-describedby="makes-unit-hint" />
+                        </TextField>
+                    </div>
+
+                    <SelectField Id="amounts" Label="Can be made" Hint="Left to the recipe: whole batches when it says what it makes, such as tubs or loaves." Error="@ErrorFor("amounts")">
+                        <InputSelect id="amounts" class="select" @bind-Value="Form!.Amounts" aria-describedby="@DescribedBy("amounts", "amounts", hint: true)">
+                            <option value="0">Goes by what it makes</option>
+                            <option value="1">For however many are eating</option>
+                            <option value="2">In whole batches only</option>
+                        </InputSelect>
+                    </SelectField>
+
+                    <SelectField Id="equipment" Label="Mainly made with" Hint="Its picture goes on Start cooking." Error="@ErrorFor("equipment")">
+                        <InputSelect id="equipment" class="select" @bind-Value="Form!.Equipment" aria-describedby="@DescribedBy("equipment", "equipment", hint: true)">
+                            <option value="0">Work it out from the steps</option>
+                            @foreach (var (equipment, name) in EquipmentText.All) { <option value="@((int)equipment)">@name</option> }
+                        </InputSelect>
+                    </SelectField>
+
+                    <SelectField Id="sides" Label="Offer a side when cooking" Hint="Left to how it's served: yes for a main or entrée, no for a sauce, side or dessert." Error="@ErrorFor("sides_offer")">
+                        <InputSelect id="sides" class="select" @bind-Value="Form!.SidesOffer" aria-describedby="@DescribedBy("sides", "sides_offer", hint: true)">
+                            <option value="0">Goes by how it's served</option>
+                            <option value="1">Yes</option>
+                            <option value="2">No</option>
+                        </InputSelect>
+                    </SelectField>
+
+                    <SelectField Id="roast" Label="Roast timer" Hint="For recipes built around a roast joint." Error="@ErrorFor("roast_profile_id")">
+                        <InputSelect id="roast" class="select" @bind-Value="Form!.RoastProfileId" aria-describedby="@DescribedBy("roast", "roast_profile_id", hint: true)">
+                            <option value="">None</option>
+                            @foreach (var p in roastProfiles) { <option value="@p.Id">@p.Name</option> }
+                        </InputSelect>
+                    </SelectField>
+                </div>
+            </details>
 
             <div class="form-actions">
                 <Button>Save recipe</Button>
@@ -219,6 +233,9 @@ else
             saveError = "Some details need fixing.";
         }
     }
+
+    /// <summary>The fields under Advanced, as the API names them.</summary>
+    private static readonly string[] Advanced = ["makes_quantity", "amounts", "equipment", "sides_offer", "roast_profile_id"];
 
     private string? ErrorFor(string field) => fieldErrors.TryGetValue(field, out var message) ? message : null;
 

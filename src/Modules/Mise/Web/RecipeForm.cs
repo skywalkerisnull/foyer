@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
+using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Cooking;
 using Mise.Server.Recipes;
@@ -40,6 +41,8 @@ public sealed class RecipeForm
     public decimal? MakesQuantity { get; set; }
     [StringLength(100)]
     public string MakesUnit { get; set; } = "";
+    /// <summary>For who's eating or whole batches only (<c>RecipeAmounts</c>'s number); 0 goes by whether it says what it makes.</summary>
+    public int Amounts { get; set; }
     /// <summary>What it's mainly made with (<c>Equipment</c>'s number); 0 works it out.</summary>
     public int Equipment { get; set; }
 
@@ -60,6 +63,20 @@ public sealed class RecipeForm
     /// <summary>An empty form for a new recipe: one blank step row.</summary>
     public static RecipeForm New(int serves) => new() { Servings = serves, Steps = [new StepRow()] };
 
+    /// <summary>What's set under Advanced, for its closed line: "Makes 2 large tubs · whole batches only · Ice cream maker".</summary>
+    public string AdvancedText(IReadOnlyList<RoastProfile> guides)
+    {
+        IEnumerable<string?> set =
+        [
+            MakesQuantity is > 0 and var many ? MakesText.Of(new Recipe { MakesQuantity = (double)many, MakesUnit = MakesUnit ?? "" }, 1) : null,
+            (RecipeAmounts)Amounts switch { RecipeAmounts.Batches => "whole batches only", RecipeAmounts.Eaters => "for however many are eating", _ => null },
+            EquipmentText.Name((Equipment)Equipment),
+            (SidesOffer)SidesOffer switch { Contracts.Recipes.V1.SidesOffer.Yes => "offers a side", Contracts.Recipes.V1.SidesOffer.No => "no side", _ => null },
+            guides.FirstOrDefault(g => g.Id == RoastProfileId)?.Name,
+        ];
+        return string.Join(" · ", set.Where(t => !string.IsNullOrEmpty(t)));
+    }
+
     public static RecipeForm From(Recipe r)
     {
         var form = new RecipeForm
@@ -78,6 +95,7 @@ public sealed class RecipeForm
             SidesOffer = (int)r.SidesOffer,
             MakesQuantity = r.MakesQuantity > 0 ? (decimal)r.MakesQuantity : null,
             MakesUnit = r.MakesUnit,
+            Amounts = (int)r.Amounts,
             Equipment = (int)r.Equipment,
         };
         // An imported draft (or an old client's recipe) has only the steps strings: they become untimed rows.
@@ -182,6 +200,7 @@ public sealed class RecipeForm
             SidesOffer = (SidesOffer)SidesOffer,
             MakesQuantity = (double)(MakesQuantity ?? 0),
             MakesUnit = MakesUnit?.Trim() ?? "",
+            Amounts = (RecipeAmounts)Amounts,
             Equipment = (Equipment)Equipment,
         };
         r.Ingredients.AddRange(parsedIngredients);

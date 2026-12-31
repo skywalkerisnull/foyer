@@ -75,6 +75,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         + "the lines after it, until an empty line or the next \"Pick from\" line, are its options, picked by default unless they start with \"?\" (e.g. \"? 2 carrots\"). "
         + "Only the picked options are bought and cooked. For one thing or another (\"chicken thighs or breast\"), \"Pick one from Chicken:\" with the usual first and \"?\" before the others.";
 
+    private static RecipeAmounts ToAmounts(bool? whole) => whole switch { true => RecipeAmounts.Batches, false => RecipeAmounts.Eaters, null => RecipeAmounts.Unspecified };
     private static SidesOffer ToOffer(bool? sides) => sides switch { true => SidesOffer.Yes, false => SidesOffer.No, null => SidesOffer.Unspecified };
 
     [Rpc("CreateRecipe", "ParseIngredients")]
@@ -95,6 +96,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("Whether starting to cook it offers adding a side. Leave out to go by servedAs.")] bool? offerSides = null,
         [Description("How many it makes, with makesWhat: 24 of \"biscuits\".")] double makes = 0,
         [Description("What makes counts, in the plural.")] string? makesWhat = null,
+        [Description("True when it can only be made in whole batches (ice cream), false when any number of servings works. Leave out to go by makes.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with. Leave out to have it worked out from the steps.")] Equipment? madeWith = null,
         [Description("For a roast: its guide, from list_roast_guides.")] string? roastGuideId = null,
         CancellationToken ct = default)
@@ -106,6 +108,7 @@ internal sealed class RecipeTools(MiseApiClient api)
             SidesOffer = ToOffer(offerSides),
             MakesQuantity = makes,
             MakesUnit = makesWhat ?? "",
+            Amounts = ToAmounts(wholeBatchesOnly),
             Equipment = madeWith ?? Equipment.Unspecified,
             RoastProfileId = roastGuideId ?? "",
         };
@@ -134,6 +137,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("Whether starting to cook it offers adding a side.")] bool? offerSides = null,
         [Description("How many it makes, with makesWhat; 0 with an empty makesWhat takes it off.")] double? makes = null,
         string? makesWhat = null,
+        [Description("True when it can only be made in whole batches, false when any number of servings works.")] bool? wholeBatchesOnly = null,
         [Description("What it's mainly made with; Unspecified works it out from the steps.")] Equipment? madeWith = null,
         [Description("From list_roast_guides; empty takes it off.")] string? roastGuideId = null,
         string? sourceUrl = null,
@@ -151,6 +155,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         if (servedAs is { } course) recipe.Course = (Course)course;
         if (makes is { } many) recipe.MakesQuantity = many;
         if (makesWhat is not null) recipe.MakesUnit = makesWhat;
+        if (wholeBatchesOnly is not null) recipe.Amounts = ToAmounts(wholeBatchesOnly);
         if (madeWith is { } equipment) recipe.Equipment = equipment;
         if (offerSides is not null) recipe.SidesOffer = ToOffer(offerSides);
         if (ingredients is not null)

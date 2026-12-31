@@ -35,8 +35,7 @@ internal static class WebEndpoints
             if (recipe is null) return Results.NotFound();
             var people = await api.ListPeopleAsync(ct);
             var eating = RecipeEatersQuery.Parse(eaters, people);
-            var shown = servings is >= 1 and <= 100 ? servings.Value
-                : people.Count > 0 ? RecipeEatersQuery.Serves(people, eating, recipe.Servings) : recipe.Servings;
+            var shown = RecipeEatersQuery.Shown(recipe, servings, people, eating);
             var factor = recipe.Servings < 1 ? 1d : (double)shown / recipe.Servings;
             IReadOnlyList<FoodWarning> warnings = people.Count == 0 || eating.Count == 0 ? [] : await api.ListFoodWarningsAsync([recipe.Id], eating, ct);
             var roast = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;

@@ -86,6 +86,17 @@ enum Course {
   COURSE_DESSERT = 5;
 }
 
+// How much of a recipe can be made.
+enum RecipeAmounts {
+  // Nobody has said: whole batches when the recipe says what it makes (makes_quantity), else
+  // for who's eating.
+  RECIPE_AMOUNTS_UNSPECIFIED = 0;
+  // Any number of servings, so it can be made for whoever is eating.
+  RECIPE_AMOUNTS_EATERS = 1;
+  // Once, twice, three times the recipe and nothing between: ice cream can't be churned for two.
+  RECIPE_AMOUNTS_BATCHES = 2;
+}
+
 // Whether starting to cook a recipe offers adding a side to cook with it.
 enum SidesOffer {
   // Goes by course: offered for a main or entrée, not for a sauce, side or dessert. With no
@@ -181,6 +192,12 @@ message Recipe {
   Equipment equipment = 21;
   // Output only: equipment, or else what was worked out.
   Equipment shown_equipment = 22;
+  // How much of it can be made: for who's eating, or only whole batches. A planned meal of a
+  // recipe made in batches is bought and cooked for the fewest batches that feed everyone,
+  // unless its servings were typed.
+  RecipeAmounts amounts = 23;
+  // Output only: what amounts comes to for this recipe.
+  RecipeAmounts shown_amounts = 24;
 }
 
 // One step of a recipe's method.

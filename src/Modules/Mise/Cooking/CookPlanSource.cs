@@ -76,7 +76,7 @@ public static class CookPlanSource
     /// <paramref name="each"/>), picks, and (a roast dish) its own guide, weight and doneness.</summary>
     public static CookPlanInput Input(CookPlanInput main, PlanDish dish, int each) => main with
     {
-        Recipe = dish.Recipe, Profile = dish.Profile, Servings = dish.Servings ?? each, WeightGrams = dish.WeightGrams, Doneness = dish.Doneness, Picks = dish.Picks,
+        Recipe = dish.Recipe, Profile = dish.Profile, Servings = dish.Servings ?? Batches.Servings(dish.Recipe, each), WeightGrams = dish.WeightGrams, Doneness = dish.Doneness, Picks = dish.Picks,
     };
 
     /// <summary>The most <c>extra_dishes</c> one cook takes.</summary>

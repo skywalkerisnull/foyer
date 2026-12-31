@@ -132,6 +132,8 @@ public sealed record StartCookingChoices(IReadOnlyList<string> Eating, bool Eate
     public string? Week { get; init; }
     /// <summary>Servings follow what the recipe makes rather than who's eating.</summary>
     public bool AsWritten { get; init; }
+    /// <summary>How many whole batches, for a recipe made only so; 0 for one made for who's eating.</summary>
+    public int Batches { get; init; }
     /// <summary>The servings for who's eating (or the planned meal's), offered beside the recipe's own.</summary>
     public int EatersServings { get; init; }
     /// <summary>What's picked from the recipe's pick groups; null: the meal's picks, else the recipe's defaults.</summary>
@@ -311,6 +313,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     {
         get
         {
+            if (Choices.Batches > 0) return "";
             if (Choices.AsWritten)
                 return Choices.ServingsOverridden ? $"The recipe makes {Recipe.Servings}. You changed it to {Choices.Servings}." : $"As the recipe is written.";
             var eating = People.Where(p => Choices.Eating.Contains(p.Id)).ToList();
@@ -352,7 +355,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             foreach (var id in c.Eating) Add("eater", id);
         }
 
-        if (c.AsWritten != (c.EntryId is null)) Add("makes", c.AsWritten ? "recipe" : "eaters");
+        if (c.Batches > 0) Add("makes", c.Batches.ToString(CultureInfo.InvariantCulture));
+        else if (c.AsWritten != (c.EntryId is null)) Add("makes", c.AsWritten ? "recipe" : "eaters");
         if (c.PicksPosted && c.Picks is { } picks)
         {
             Add("picks_posted", "1");
@@ -471,6 +475,17 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var asWritten = q.Makes is "recipe" || (q.Makes is not "eaters" && entry is null);
         if (asWritten) auto = Math.Max(recipe.Servings, 1);
         var typed = int.TryParse(q.Servings?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 100 ? n : (int?)null;
+        // Made only in whole batches: the sheet asks how many, starting at enough for the meal it's cooked for.
+        var batches = 0;
+        if (Batches.Only(recipe))
+        {
+            batches = int.TryParse(q.Makes, NumberStyles.None, CultureInfo.InvariantCulture, out var b) && b >= 1 ? b
+                : entry is null ? 1 : Batches.Count(mealServings, recipe.Servings);
+            batches = Math.Min(batches, Batches.Most(recipe.Servings));
+            auto = batches * Math.Max(recipe.Servings, 1);
+            (typed, asWritten) = (null, true);
+        }
+
         var servings = typed ?? auto;
 
         var me = people.FirstOrDefault(p => p.IsMe)?.Id;
@@ -571,7 +586,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         {
             Cooking = cooking, CooksPosted = cooksPosted, Extra = extra, EntryId = entry?.Id, Week = entry is null ? null : q.Week,
             OnlyThis = entry is not null && q.DishesPosted == "1" && q.Dishes != "1",
-            AsWritten = asWritten, EatersServings = eatersAuto,
+            AsWritten = asWritten, Batches = batches, EatersServings = eatersAuto,
             OverDays = overDays, On = on, Part = overDays && int.TryParse(q.Part, NumberStyles.None, CultureInfo.InvariantCulture, out var part) && part is >= 1 and <= 100 ? part : 0,
             Picks = PicksOf(q, recipe, entry), PicksPosted = q.PicksPosted is "1" or "true" && IngredientPicking.HasGroups(recipe.Ingredients),
         };

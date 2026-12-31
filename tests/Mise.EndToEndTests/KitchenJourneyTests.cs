@@ -14,6 +14,7 @@ public class KitchenJourneyTests(E2eFixture fixture)
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "6");
         await page.FillAsync("#ingredients", ingredients);
+        if (roastGuide is not null) await page.Locator(".recipe-advanced > summary").ClickAsync();
         if (roastGuide is not null) await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = roastGuide });
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);

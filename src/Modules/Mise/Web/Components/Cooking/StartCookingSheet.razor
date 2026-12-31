@@ -158,22 +158,6 @@
             </div>
         }
 
-        @if (Model.People.Count > 0)
-        {
-            @* Kept (hidden) while the recipe's amount is cooked, so switching back finds the same people ticked. *@
-            <div class="field eaters" role="group" aria-labelledby="start-eating" hidden="@Model.Choices.AsWritten">
-                <span id="start-eating" class="field__label">Who's eating</span>
-                <input type="hidden" name="eaters_posted" value="1" />
-                <div class="eaters__people">
-                    @foreach (var person in Model.People)
-                    {
-                        <PersonCheck Name="@person.Name" FieldName="eater" InputId="@($"eater-{person.Id}")" Value="@person.Id" Colour="person.AvatarColour"
-                                     Checked="@Model.Choices.Eating.Contains(person.Id)" Sub="@PeopleText.Portion(person.Portion)" />
-                    }
-                </div>
-            </div>
-        }
-
         @* Pick from these: each group's lines as checkboxes, ticked from the meal's picks or the recipe's defaults. *@
         @{ var groups = IngredientPicking.Groups(Model.Recipe.Ingredients); }
         @if (groups.Count > 0) { <input type="hidden" name="picks_posted" value="1" /> }
@@ -194,29 +178,68 @@
             </fieldset>
         }
 
-        <div class="field">
-            <span class="field__label" id="start-makes">How much</span>
-            <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-makes">
-                <label><input type="radio" id="makes-recipe" name="makes" value="recipe" checked="@Model.Choices.AsWritten" />What the recipe makes · @Model.Recipe.Servings</label>
-                @if (Model.People.Count > 0 || Model.Choices.EntryId is not null)
-                {
-                    <label><input type="radio" id="makes-eaters" name="makes" value="eaters" checked="@(!Model.Choices.AsWritten)" />@(Model.Choices.EntryId is null ? "For who's eating" : "For the meal") · @Model.Choices.EatersServings</label>
-                }
+        @if (Model.Choices.Batches > 0)
+        {
+            @* Made only in whole batches: how many of them, and no people, as it can't be made for two. *@
+            <div class="field">
+                <span class="field__label" id="start-makes">How much</span>
+                <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-makes">
+                    @foreach (var n in BatchText.Choices(Model.Recipe, Model.Choices.Batches))
+                    {
+                        <label><input type="radio" id="makes-@n" name="makes" value="@n" checked="@(n == Model.Choices.Batches)" />@BatchText.Count(n)</label>
+                    }
+                </div>
+                <span class="field__hint">@BatchText.Comes(Model.Recipe, Model.Choices.Batches)</span>
             </div>
-        </div>
+        }
+        else
+        {
+            <div class="field">
+                <span class="field__label" id="start-makes">How much</span>
+                <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-makes">
+                    <label><input type="radio" id="makes-recipe" name="makes" value="recipe" checked="@Model.Choices.AsWritten" />What the recipe makes · @Model.Recipe.Servings</label>
+                    @if (Model.People.Count > 0 || Model.Choices.EntryId is not null)
+                    {
+                        <label><input type="radio" id="makes-eaters" name="makes" value="eaters" checked="@(!Model.Choices.AsWritten)" />@(Model.Choices.EntryId is null ? "For who's eating" : "For the meal") · @Model.Choices.EatersServings</label>
+                    }
+                </div>
+            </div>
+
+            @if (Model.People.Count > 0)
+            {
+                @* Kept (hidden) while the recipe's amount is cooked, so switching back finds the same people ticked. *@
+                <div class="field eaters" role="group" aria-labelledby="start-eating" hidden="@Model.Choices.AsWritten">
+                    <span id="start-eating" class="field__label">Who's eating</span>
+                    <input type="hidden" name="eaters_posted" value="1" />
+                    <div class="eaters__people">
+                        @foreach (var person in Model.People)
+                        {
+                            <PersonCheck Name="@person.Name" FieldName="eater" InputId="@($"eater-{person.Id}")" Value="@person.Id" Colour="person.AvatarColour"
+                                         Checked="@Model.Choices.Eating.Contains(person.Id)" Sub="@PeopleText.Portion(person.Portion)" />
+                        }
+                    </div>
+                </div>
+            }
+        }
 
         <div class="start-sheet__servings">
-            <InputStepper Id="servings" Name="servings" Label="Servings" Value="@(Model.Choices.ServingsOverridden ? Model.Choices.Servings : null)"
-                          Min="1" Max="100" Hint="@Model.ServingsHint" DecreaseLabel="One fewer serving" IncreaseLabel="One more serving"
-                          placeholder="@Model.Choices.AutoServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
-            @if (Model.Choices.ServingsOverridden)
+            @if (Model.Choices.Batches == 0)
             {
-                <Button Href="@Model.Url(start: false, resetServings: true)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm">Reset to @Model.Choices.AutoServings</Button>
+                <InputStepper Id="servings" Name="servings" Label="Servings" Value="@(Model.Choices.ServingsOverridden ? Model.Choices.Servings : null)"
+                              Min="1" Max="100" Hint="@Model.ServingsHint" DecreaseLabel="One fewer serving" IncreaseLabel="One more serving"
+                              placeholder="@Model.Choices.AutoServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                @if (Model.Choices.ServingsOverridden)
+                {
+                    <Button Href="@Model.Url(start: false, resetServings: true)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm">Reset to @Model.Choices.AutoServings</Button>
+                }
+                @if (Model.Errors.TryGetValue("servings", out var servingsError)) { <p class="field__error" role="alert">@servingsError</p> }
             }
-            @if (Model.Errors.TryGetValue("servings", out var servingsError)) { <p class="field__error" role="alert">@servingsError</p> }
-            <InputStepper Id="extra" Name="extra" Label="Extra to freeze" Value="@Model.Choices.Extra" Min="0" Max="100" Hint="@ExtraHint"
-                          DecreaseLabel="One fewer to freeze" IncreaseLabel="One more to freeze" />
-            @if (Model.Errors.TryGetValue("extra", out var extraError)) { <p class="field__error" role="alert">@extraError</p> }
+            @if (Model.Choices.Batches == 0 || Model.Choices.Extra > 0)
+            {
+                <InputStepper Id="extra" Name="extra" Label="Extra to freeze" Value="@Model.Choices.Extra" Min="0" Max="100" Hint="@ExtraHint"
+                              DecreaseLabel="One fewer to freeze" IncreaseLabel="One more to freeze" />
+                @if (Model.Errors.TryGetValue("extra", out var extraError)) { <p class="field__error" role="alert">@extraError</p> }
+            }
         </div>
 
         @if (Model.Profile is { } profile && profile.Timings.Count > 0)

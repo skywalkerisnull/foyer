@@ -64,6 +64,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.SidesOffer).HasColumnName("sides_offer").HasDefaultValue((short)0);
             e.Property(r => r.MakesQuantity).HasColumnName("makes_quantity").HasPrecision(9, 2).HasDefaultValue(0m);
             e.Property(r => r.MakesUnit).HasColumnName("makes_unit").HasMaxLength(100).IsRequired().HasDefaultValue("");
+            e.Property(r => r.Amounts).HasColumnName("amounts").HasDefaultValue((short)0);
             e.Property(r => r.Equipment).HasColumnName("equipment").HasDefaultValue((short)0);
             e.Property(r => r.EquipmentFound).HasColumnName("equipment_found");
             // Deleting a roasting profile just removes the recipe's timer.
@@ -76,6 +77,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 t.HasCheckConstraint("ck_recipes_servings_positive", "servings >= 1");
                 t.HasCheckConstraint("ck_recipes_course", "course BETWEEN 0 AND 5");
                 t.HasCheckConstraint("ck_recipes_equipment", "equipment BETWEEN 0 AND 100 AND equipment_found BETWEEN 0 AND 100");
+                t.HasCheckConstraint("ck_recipes_amounts", "amounts BETWEEN 0 AND 2");
                 t.HasCheckConstraint("ck_recipes_sides_offer", "sides_offer BETWEEN 0 AND 2");
             });
 

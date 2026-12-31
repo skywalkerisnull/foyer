@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231054613_RecipeEquipment";
+    public override string LastMigrationId => "20261231060432_RecipeAmounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1292,6 +1292,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<short>("Amounts")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("amounts");
+
                 b.Property<bool>("Batchable")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -1390,6 +1396,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("recipes", t =>
                     {
+                        t.HasCheckConstraint("ck_recipes_amounts", "amounts BETWEEN 0 AND 2");
+
                         t.HasCheckConstraint("ck_recipes_course", "course BETWEEN 0 AND 5");
 
                         t.HasCheckConstraint("ck_recipes_equipment", "equipment BETWEEN 0 AND 100 AND equipment_found BETWEEN 0 AND 100");

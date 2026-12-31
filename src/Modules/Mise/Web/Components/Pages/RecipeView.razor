@@ -52,7 +52,7 @@ else
 
         <FoodAlerts Warnings="eatersWarnings" />
 
-        @if (people.Count > 0)
+        @if (people.Count > 0 && !Batches.Only(recipe))
         {
             <RecipeEaters RecipeId="@recipe.Id" People="people" Eating="eating" Warnings="warnings" Serves="ShownServings" />
         }
@@ -70,8 +70,21 @@ else
                 <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
                 <form method="get" action="/mise/recipes/@recipe.Id" class="scale"
                       hx-get="/mise/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit">
-                    <TextField Id="servings" Name="servings" Label="Serves" Type="number" Small="true"
-                               Value="@ShownServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="1" max="100" />
+                    @if (Batches.Only(recipe))
+                    {
+                        var shown = Batches.Count(ShownServings, recipe.Servings);
+                        <div class="segmented segmented--radios" role="radiogroup" aria-label="How much">
+                            @foreach (var n in BatchText.Choices(recipe, shown))
+                            {
+                                <label><input type="radio" name="servings" value="@(n * recipe.Servings)" checked="@(n == shown)" />@BatchText.Count(n)</label>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <TextField Id="servings" Name="servings" Label="Serves" Type="number" Small="true"
+                                   Value="@ShownServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="1" max="100" />
+                    }
                     @if (Eaters is not null) { <input type="hidden" name="eaters" value="@Eaters" /> }
                     <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button>
                 </form>
@@ -131,10 +144,7 @@ else
     /// <summary>The warnings for who's eating: the alerts and ingredient chips.</summary>
     private IReadOnlyList<FoodWarning> eatersWarnings = [];
 
-    private int ShownServings => Servings is >= 1 and <= 100 ? Servings.Value
-        : recipe is null ? 1
-        : people.Count > 0 ? RecipeEatersQuery.Serves(people, eating, recipe.Servings)
-        : recipe.Servings;
+    private int ShownServings => recipe is null ? 1 : RecipeEatersQuery.Shown(recipe, Servings, people, eating);
     private string PrepHref => $"/mise/recipes/{recipe!.Id}/prep";
     private double Factor => recipe is null || recipe.Servings < 1 ? 1 : (double)ShownServings / recipe.Servings;
 

@@ -35,6 +35,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "6");
+        await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = SeededRibEye });
         await StepsUi.FillAsync(page, "Out of the fridge.", "Season it all over.", "Into the oven.", "Out to rest.");
         await SetRuleAsync(page, 1, "Roast guide", stage: "Bench");

@@ -210,6 +210,9 @@ public class CookWithJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey-eggs", width: 390, height: 844);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}?servings=8");
         await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 4 large tubs (709 ml)");
+        await Expect(page.Locator(".recipe-eaters")).ToHaveCountAsync(0);
+        await page.Locator("form.scale").GetByText("3 batches").ClickAsync();
+        await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 6 large tubs (709 ml)");
         // Start cooking is yellow, with a picture of what it's made in: read from the steps.
         await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
         await Expect(page.Locator(".actionbar a.btn--start")).ToHaveCSSAsync("background-color", "rgb(255, 211, 78)");
@@ -217,6 +220,12 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep?makes=recipe");
         var sheet = page.Locator("form.start-sheet");
         await Expect(sheet.Locator("#with-add, .start-sheet__with")).ToHaveCountAsync(0);
+        // It says what it makes, so it's whole batches: no people to tick, and two batches is twice everything.
+        await Expect(sheet.Locator("[name=eater], #servings")).ToHaveCountAsync(0);
+        await sheet.GetByText("2 batches", new() { Exact = true }).ClickAsync();
+        await Expect(sheet).ToContainTextAsync("Makes 4 large tubs (709 ml), serves 8.");
+        await Expect(sheet.Locator(".start-sheet__left")).ToContainTextAsync("You'll have 14 egg whites left");
+        await sheet.GetByText("1 batch", new() { Exact = true }).ClickAsync();
         await Expect(sheet.Locator("#prep-preview")).ToContainTextAsync("Makes 2 large tubs (709 ml)");
         var left = sheet.Locator(".start-sheet__left");
         await Expect(left).ToContainTextAsync("You'll have 7 egg whites left");
@@ -227,6 +236,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/edit");
         await Expect(page.Locator("#makes")).ToHaveValueAsync("2");
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } edit) await page.ScreenshotAsync(new() { Path = Path.Combine(edit, "recipe-edit-sides.png"), FullPage = true });
+        await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.Locator("#sides").SelectOptionAsync("1");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save recipe" }).ClickAsync();
         await page.WaitForURLAsync($"**/mise/recipes/{gelato}");

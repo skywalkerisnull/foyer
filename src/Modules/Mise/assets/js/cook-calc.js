@@ -792,6 +792,14 @@
     return total > 0 ? Math.ceil(total) : Math.max(recipeServings, 1);
   }
 
+  // As Batches.cs: a recipe made only in whole batches, the fewest that serve this many, and the servings that comes to.
+  function byBatch(recipe) { return recipe.shownAmounts === 'RECIPE_AMOUNTS_BATCHES'; }
+  function batches(servings, recipe) {
+    var one = Math.max(recipe.servings, 1);
+    return Math.min(Math.max(1, Math.ceil(servings / one)), Math.max(1, Math.floor(100 / one)));
+  }
+  function wholeBatches(recipe, servings) { return byBatch(recipe) && servings > 0 ? batches(servings, recipe) * Math.max(recipe.servings, 1) : servings; }
+
   function clause(step) {
     var t = (step || '').trim(), cut = t.length;
     [',', ' and ', '.'].forEach(function (mark) { 
@@ -814,7 +822,7 @@
     plan: plan, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
-    grams: grams, kg: kg, servingsFor: servingsFor, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },
+    grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, wholeBatches: wholeBatches, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },
     ways: ways, use: function (w) { Object.assign(ways, w); },
   };
 })();
