@@ -27,7 +27,7 @@ public class LeftoversRulesTests
     {
         Assert.Equal("Leftovers have to come after the meal.",
             LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday, 6));
-        Assert.Equal("That's more than 6 days after the meal: too long, even with some frozen.",
+        Assert.Equal("That's more than 6 days after the meal: too long.",
             LeftoversRules.CheckSource(MealKind.Recipe, MealEntryStatus.Planned, Sunday, Sunday.AddDays(7), 6));
     }
 
@@ -38,8 +38,8 @@ public class LeftoversRulesTests
     [InlineData(6, true)]
     public void Past_three_days_the_leftovers_should_be_frozen(int daysAfter, bool freeze)
     {
-        Assert.Equal(freeze, LeftoversRules.PastFridge(Sunday, Sunday.AddDays(daysAfter)));
-        Assert.Equal("Cooked 4+ days earlier — freeze some portions", LeftoversRules.FreezeWarning);
+        Assert.Equal(freeze, LeftoversRules.PastFridge(Sunday, Sunday.AddDays(daysAfter), 3));
+        Assert.Equal("Freeze this one when you plate up", LeftoversRules.FreezeWarning);
     }
 
     [Fact]

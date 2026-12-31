@@ -24,7 +24,7 @@ public class DidntHappenPanelTests
 
     [Theory]
     [Setting("mise.leftovers_latest")]
-    [InlineData(6, "they keep 3 days in the fridge")]
+    [InlineData(6, "here they're eaten within 3 days")]
     [InlineData(2, "here they're eaten within 2 days")]
     [InlineData(1, "here they're eaten within a day")]
     public async Task Too_late_for_leftovers_says_what_the_home_chose(int latest, string why)

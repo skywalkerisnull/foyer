@@ -20,7 +20,7 @@
             {
                 @if (Model.Nights.Count == 0)
                 {
-                    <p class="muted">It's too late for leftovers: @(Model.Keeps < LeftoversRules.FridgeDays ? $"here they're eaten within {(Model.Keeps == 1 ? "a day" : $"{Model.Keeps} days")}" : $"they keep {LeftoversRules.FridgeDays} days in the fridge").</p>
+                    <p class="muted">It's too late for leftovers: here they're eaten within @(Model.Keeps == 1 ? "a day" : $"{Model.Keeps} days").</p>
                 }
                 else
                 {

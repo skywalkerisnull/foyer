@@ -356,8 +356,8 @@ public static class PlanLoader
             return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways);
         }
 
-        // Meals from the last three days, which may sit in last week.
-        var weeks = new[] { Weeks.StartOf(today.AddDays(-LeftoversRules.FridgeDays), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
+        // Meals the fridge still keeps, which may sit in last week.
+        var weeks = new[] { Weeks.StartOf(today.AddDays(-ways.Keeps), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
         var pantry = await api.ListPantryItemsAsync(ct);
         var garden = Shelf.GardenNames(pantry);
         IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);

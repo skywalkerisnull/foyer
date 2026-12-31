@@ -51,7 +51,7 @@ service MealPlanService {
   // A recipe cooked once: the earliest day and slot is a RECIPE meal and every later one is
   // LEFTOVERS of it, so the shopping list buys for every day once (that meal's servings plus each
   // leftovers day's, plus extra_to_freeze). Leftovers follow their usual rules: after the cooking
-  // day, at most 6 days on, or fewer by mise.leftovers_latest (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after 3.
+  // day, at most 6 days on, or fewer by mise.leftovers_latest (INVALID_ARGUMENT otherwise), flagged leftovers_past_fridge after mise.fridge_days.
   // A recipe cooked each time: a RECIPE meal on every day, each bought for. Unspecified cooking
   // follows the recipe's batchable flag.
   //
@@ -438,7 +438,7 @@ message MealEntry {
   // always set on output.
   MealKind kind = 14;
   // The planned meal these are the leftovers of, for a LEFTOVERS meal. It must be a PLANNED
-  // RECIPE meal 1 to 6 days earlier (or fewer, by mise.leftovers_latest), in any week; more than 3 days on, some portions should be
+  // RECIPE meal 1 to 6 days earlier (or fewer, by mise.leftovers_latest), in any week; later than the fridge keeps them, they should be
   // frozen (see leftovers_past_fridge). A leftovers meal's servings
   // (default 4) are added to that meal's on the shopping list once the leftovers are planned.
   string leftovers_of_entry_id = 15;
@@ -488,9 +488,8 @@ message MealEntry {
   // When it was put in its day and slot (added, chosen or moved there): the slot's order, which
   // decides the first planned meal with nobody named, who gets everyone else. Output only.
   google.protobuf.Timestamp place_time = 31;
-  // For a LEFTOVERS meal, whether it's more than 3 days after the meal it comes from (the
-  // fridge's limit), so some portions should be frozen: worth adding extra_to_freeze to that
-  // meal. A flag, never a refusal. Output only.
+  // For a LEFTOVERS meal, whether it's later than the fridge keeps leftovers (mise.fridge_days, 3 until the home
+  // says otherwise), so its portions are frozen as they're plated up. A flag, never a refusal. Output only.
   bool leftovers_past_fridge = 32;
   // Cooked just for the freezer: a PLANNED RECIPE meal nobody eats ("bulk cook"). It feeds nobody
   // and takes nobody from the other meals in its slot (servings 0, no eaters), buys for

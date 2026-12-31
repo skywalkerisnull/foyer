@@ -22,6 +22,9 @@ public sealed record PlanWays
     public string WhichDays { get; init; } = MiseSettings.WhichDaysSlots.Usually();
     public int FreeNightReach { get; init; } = MiseSettings.FreeNightReach.Usually();
     public int LeftoversLatest { get; init; } = MiseSettings.LeftoversLatest.Usually();
+    public int FridgeDays { get; init; } = MiseSettings.FridgeDays.Usually();
+    /// <summary>How late leftovers can be eaten from the fridge.</summary>
+    public int Keeps => Math.Min(FridgeDays, LeftoversLatest);
     public int FreezerPortions { get; init; } = MiseSettings.FreezerOnlyPortions.Usually();
     /// <summary>What a meal serves while the household has nobody in it.</summary>
     public int Serves { get; init; } = MiseSettings.ServesWhenUnknown.Usually();
@@ -40,7 +43,7 @@ public sealed record PlanWays
             DaysBack = Get(MiseSettings.DaysBack), DaysShown = Get(MiseSettings.DaysShown), WeeksAhead = Get(MiseSettings.WeeksAhead),
             SnacksAlways = Get(MiseSettings.SnacksAlways), SupperAlways = Get(MiseSettings.SupperAlways),
             NewMeal = Slot(Get(MiseSettings.NewMealSlot)), WhichDays = Get(MiseSettings.WhichDaysSlots), FreeNightReach = Get(MiseSettings.FreeNightReach),
-            LeftoversLatest = Get(MiseSettings.LeftoversLatest), FreezerPortions = Get(MiseSettings.FreezerOnlyPortions), Serves = Get(MiseSettings.ServesWhenUnknown),
+            LeftoversLatest = Get(MiseSettings.LeftoversLatest), FridgeDays = Get(MiseSettings.FridgeDays), FreezerPortions = Get(MiseSettings.FreezerOnlyPortions), Serves = Get(MiseSettings.ServesWhenUnknown),
             ShelfResults = Get(MiseSettings.ShelfResults), ShelfGarden = Get(MiseSettings.ShelfGarden),
         };
     }

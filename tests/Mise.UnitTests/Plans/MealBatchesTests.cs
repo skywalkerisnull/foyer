@@ -23,7 +23,7 @@ public class MealBatchesTests
     [Fact]
     public void Cook_once_cooks_on_the_first_day_and_the_rest_are_leftovers()
     {
-        var plan = MealBatches.Plan(MealKind.Recipe, cookOnce: true, MealBatches.Order([Dinner(3), Dinner(1), Dinner(2)]));
+        var plan = MealBatches.Plan(MealKind.Recipe, cookOnce: true, MealBatches.Order([Dinner(3), Dinner(1), Dinner(2)]), 3);
 
         Assert.Equal([BatchRole.Cook, BatchRole.Leftovers, BatchRole.Leftovers], plan.Select(p => p.Role));
         Assert.Equal(Dinner(1), plan[0].Day);
@@ -34,8 +34,8 @@ public class MealBatchesTests
     {
         var days = MealBatches.Order([Dinner(1), Dinner(2)]);
 
-        Assert.All(MealBatches.Plan(MealKind.Recipe, cookOnce: false, days), p => Assert.Equal(BatchRole.Cook, p.Role));
-        Assert.All(MealBatches.Plan(MealKind.Freezer, cookOnce: true, days), p => Assert.Equal(BatchRole.Freezer, p.Role));
+        Assert.All(MealBatches.Plan(MealKind.Recipe, cookOnce: false, days, 3), p => Assert.Equal(BatchRole.Cook, p.Role));
+        Assert.All(MealBatches.Plan(MealKind.Freezer, cookOnce: true, days, 3), p => Assert.Equal(BatchRole.Freezer, p.Role));
     }
 
     [Fact]
@@ -61,9 +61,11 @@ public class MealBatchesTests
     [Fact]
     public void Past_three_days_cook_once_flags_the_leftovers_to_freeze()
     {
-        var plan = MealBatches.Plan(MealKind.Recipe, cookOnce: true, MealBatches.Order([Dinner(0), Dinner(3), Dinner(4)]));
+        var plan = MealBatches.Plan(MealKind.Recipe, cookOnce: true, MealBatches.Order([Dinner(0), Dinner(3), Dinner(4)]), 3);
 
         Assert.Equal([false, false, true], plan.Select(p => p.PastFridge));
+        // A home whose fridge keeps them longer.
+        Assert.DoesNotContain(MealBatches.Plan(MealKind.Recipe, cookOnce: true, MealBatches.Order([Dinner(0), Dinner(3), Dinner(4)]), 5), p => p.PastFridge);
     }
 
     [Fact]

@@ -310,7 +310,7 @@ public class AddMealPanelTests
         var root = await RenderAsync(model);
 
         Assert.True(root.QuerySelector("input[name=cooking][value=once]")!.HasAttribute("checked"));
-        Assert.Contains("Cooked 4+ days earlier — freeze some portions", root.QuerySelector("[data-freeze-warning]")!.TextContent);
+        Assert.Contains("The fridge keeps leftovers for 3 days: freeze the later ones when you plate up.", root.QuerySelector("[data-freeze-warning]")!.TextContent);
         Assert.Equal("Plan Pasta bake for 5 nights", root.QuerySelector("[data-plan-button]")!.TextContent.Trim());
         // Several days aren't one slot to vote on.
         Assert.Null(root.QuerySelector(".add-actions button[value=vote]"));
