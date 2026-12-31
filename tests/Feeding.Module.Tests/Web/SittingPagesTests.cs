@@ -133,7 +133,7 @@ public class SittingPagesTests(Containers containers)
         Assert.Contains($"href=\"{One(pear.Id)}\"", Plain(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}?alone=true")));
         Assert.Contains("Eaten with Porridge", Browsing.Words(await browser.PageAsync($"/feeding/timeline/solids/{pears[5..]}?alone=true")));
         // From the sitting it may have been any of it, a meal's foods too.
-        var link = Regex.Match(Plain(await browser.PageAsync("/feeding/solids/sitting/" + pears)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
+        var link = Regex.Match(Plain(Browsing.Inside(await browser.PageAsync("/feeding/solids/sitting/" + pears))), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
         Assert.EndsWith(at, link, StringComparison.Ordinal);
         Assert.Equal(new[] { pear.Id, ham.Id, oats.Id }.Order(), Regex.Matches(link, @"food=(\d+)").Select(m => int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)).Order());
 
@@ -181,7 +181,7 @@ public class SittingPagesTests(Containers containers)
         Assert.Contains(link, Plain(await browser.PageAsync("/feeding/solids")));
         Assert.Contains(link, Plain(await browser.PageAsync($"/feeding/timeline/solids/{eggs}?alone=true")));
         // At a time nobody wrote down, so it's asked for.
-        var asked = Regex.Match(Plain(await browser.PageAsync("/feeding/solids/sitting/food-" + eggs)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
+        var asked = Regex.Match(Plain(Browsing.Inside(await browser.PageAsync("/feeding/solids/sitting/food-" + eggs))), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
         var form = await browser.PageAsync(asked);
         Assert.Contains($"name=\"date\" value=\"{day:yyyy-MM-dd}\"", form);
         Assert.Contains("name=\"time\" value=\"\"", form);
@@ -212,7 +212,7 @@ public class SittingPagesTests(Containers containers)
         var id = (await ServeAsync(api, 2, [egg.Id]))[0].Id;
         await api.SendAsync<DeleteFoodResponse>(HttpMethod.Delete, $"foods/{egg.Id}");
         var page = await browser.PageAsync("/feeding/solids/sitting/" + id);
-        var link = Regex.Match(Plain(page), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
+        var link = Regex.Match(Plain(Browsing.Inside(page)), "href=\"(/feeding/log/reaction[^\"]*)\"").Groups[1].Value;
         using var saved = await browser.SubmitAsync(await browser.PageAsync(link), "log-reaction", ("severity", "2"), ("description", "Hives"));
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal("Egg", Assert.Single(Assert.Single((await api.GetAsync<ListReactionsResponse>("reactions")).Reactions).Foods).Name);

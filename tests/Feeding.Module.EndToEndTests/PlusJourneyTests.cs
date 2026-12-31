@@ -19,10 +19,21 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         await page.GotoAsync(app.Address + "feeding/charts");
         if (script) await page.EvaluateAsync("window.same = true");
         var plus = page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Log" });
-        await plus.ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Log something" })).ToBeVisibleAsync();
-        await visit.LooksRightAsync(Named("plus", script, width));
-        await page.Locator(".quick:visible").GetByRole(AriaRole.Link, new() { Name = "Nappy" }).ClickAsync();
+        if (width >= 1100)
+        {
+            // Every kind is in the row over the page, so there's no tab for it.
+            await Expect(plus).ToBeHiddenAsync();
+            await Expect(page.Locator(".round .six a:visible")).ToHaveCountAsync(8);
+            await page.Locator(".round").GetByRole(AriaRole.Link, new() { Name = "Nappy" }).ClickAsync();
+        }
+        else
+        {
+            await plus.ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Log something" })).ToBeVisibleAsync();
+            await visit.LooksRightAsync(Named("plus", script, width));
+            await page.Locator(".quick:visible").GetByRole(AriaRole.Link, new() { Name = "Nappy" }).ClickAsync();
+        }
+
         await page.Locator("input[name=wet][value='2']").CheckAsync(new() { Force = true });
         await visit.LooksRightAsync(Named("plus-nappy", script, width));
         await Button(page, "Save").ClickAsync();

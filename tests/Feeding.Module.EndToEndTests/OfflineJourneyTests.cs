@@ -516,7 +516,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await using var visit = await ReadyAsync(app);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/today");
-        await page.Locator("a[data-panel][href^='/feeding/log/dose']").First.ClickAsync();
+        await page.Locator("#main a[data-panel][href^='/feeding/log/dose']").First.ClickAsync();
         await Expect(page.Locator("#log form")).ToBeVisibleAsync();
         visit.Away = true;
         using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });

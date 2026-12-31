@@ -64,105 +64,99 @@
                 }
             </div>
         </div>
-        <div class="col">
-            @if (Rights.Log)
-            {
-                <section id="live-quick" data-fresh>
-                    <div class="sh"><h2>Log</h2></div>
-                    <LogTiles Asleep="today.CurrentSleep is not null" />
-                </section>
-            }
-            <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
-            @if (sums > 0 || on[Switches.VitaminD])
-            {
-            <section>
-                <div class="sh"><h2>So far today</h2><small>@Home.Today.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)</small><LumenLink Class="" Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
-                <dl class="sums" style="@($"--n:{sums + (on[Switches.VitaminD] ? 1 : 0)};--few:{Math.Max(1, sums)}")">
-                    @if (on[Switches.Feeds])
-                    {
-                        <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
-                    }
-                    @if (on[Switches.Nappies])
-                    {
-                        <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
-                    }
-                    @if (on[Switches.Sleep])
-                    {
-                        <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@Words.Count(today.Sleeps, "sleep", "sleeps")</small></dd></div>
-                    }
-                    @if (on[Switches.Solids])
-                    {
-                        <div style="@Marks.Colour("solids")"><dt>Meals</dt><dd><b>@sittings.Count(s => s != MealOfDay.Snack)</b><small>@Words.List(sittings.Count(s => s == MealOfDay.Snack) is > 0 and var snacks ? Words.Count(snacks, "snack", "snacks") : "", allergensToday > 0 ? Words.Count(allergensToday, "allergen", "allergens") : "")</small></dd></div>
-                    }
-                    @if (on[Switches.VitaminD])
-                    {
-                        <div class="line" style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
-                    }
-                </dl>
+        @if (Rights.Log)
+        {
+            <section id="live-quick" data-fresh>
+                <div class="sh"><h2>Log</h2></div>
+                <LogTiles Asleep="today.CurrentSleep is not null" />
             </section>
-            }
-            @if (!on[Switches.Solids])
-            {
-            }
-            else if (allergens.Count > 0)
-            {
-                <AllergenGrid Of="allergens" />
-            }
-            else
-            {
-                <section><div class="sh"><h2>Allergens</h2><a href="@Api.To("/feeding/foods")">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
-            }
-            @if (on[Switches.Medicines])
-            {
-            <section>
-                <div class="sh"><h2>Medicines</h2><a href="@Api.To("/feeding/medicines")">Manage</a></div>
-                @if (today.Medicines.Count == 0)
+        }
+        <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
+        @if (sums > 0 || on[Switches.VitaminD])
+        {
+        <section>
+            <div class="sh"><h2><Icon Name="sun" />So far today</h2><small>@Home.Today.ToString("dddd", System.Globalization.CultureInfo.InvariantCulture)</small><LumenLink Class="" Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
+            <dl class="sums" style="@($"--n:{sums + (on[Switches.VitaminD] ? 1 : 0)};--few:{Math.Max(1, sums)}")">
+                @if (on[Switches.Feeds])
                 {
-                    <p class="n">None is being given.</p>
+                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
                 }
-                @foreach (var m in today.Medicines)
+                @if (on[Switches.Nappies])
                 {
-                    <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn give"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
+                    <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
                 }
-            </section>
+                @if (on[Switches.Sleep])
+                {
+                    <div style="@Marks.Colour("sleep")"><dt>Sleep</dt><dd><b>@Household.Span(today.SleepMinutes)</b><small>@Words.Count(today.Sleeps, "sleep", "sleeps")</small></dd></div>
+                }
+                @if (on[Switches.Solids])
+                {
+                    <div style="@Marks.Colour("solids")"><dt>Meals</dt><dd><b>@sittings.Count(s => s != MealOfDay.Snack)</b><small>@Words.List(sittings.Count(s => s == MealOfDay.Snack) is > 0 and var snacks ? Words.Count(snacks, "snack", "snacks") : "", allergensToday > 0 ? Words.Count(allergensToday, "allergen", "allergens") : "")</small></dd></div>
+                }
+                @if (on[Switches.VitaminD])
+                {
+                    <div class="line" style="@Marks.Colour("dose")"><dt>Vitamin D</dt><dd><b data-vitamin-d>@(today.VitaminD ? "Given" : "Not yet")</b></dd></div>
+                }
+            </dl>
+        </section>
+        }
+        @if (!on[Switches.Solids])
+        {
+        }
+        else if (allergens.Count > 0)
+        {
+            <AllergenGrid Of="allergens" Overdue="overdue" />
+        }
+        else
+        {
+            <section><div class="sh"><h2><Icon Name="check" />Allergens</h2><a href="@Api.To("/feeding/foods")">Foods</a></div><p class="n">No allergens tracked. Tick "Allergen" on a food to start.</p></section>
+        }
+        @if (on[Switches.Solids])
+        {
+        <section>
+            <div class="sh"><h2><Icon Name="mise" />Solids</h2><a href="@Api.To("/feeding/solids")">All</a></div>
+            <h3>Next planned</h3>
+            @if (planned.Count == 0)
+            {
+                <p class="n">Nothing planned</p>
             }
-            </div>
+            @foreach (var p in planned)
+            {
+                <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (could be what a reaction was to)" : "")))</small></span></div>
+            }
+            <h3>New lately</h3>
+            @if (introduced.Count == 0)
+            {
+                <p class="n">No new foods yet</p>
+            }
+            @foreach (var f in introduced)
+            {
+                <div class="li"><span class="grow"><a class="over-row" href="@Api.To($"/feeding/foods/{f.Id}")">@f.Name</a>@if (f.FirstHadVia.Length > 0)
+                {
+                    <small>via @f.FirstHadVia</small>
+                }</span><small class="fig">@Named(f.FirstHad)</small></div>
+            }
+            <div class="btns"><a class="btn" href="@Api.To("/feeding/solids/plan")">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
+        </section>
+        }
+        @if (on[Switches.Medicines])
+        {
+        <section>
+            <div class="sh"><h2><Icon Name="pill" />Medicines</h2><a href="@Api.To("/feeding/medicines")">Manage</a></div>
+            @if (today.Medicines.Count == 0)
+            {
+                <p class="n">None is being given.</p>
+            }
+            @foreach (var m in today.Medicines)
+            {
+                <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn give"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
+            }
+        </section>
+        }
         </div>
         <div class="col" id="live-day" data-fresh>
-            @if (on[Switches.Solids])
-            {
             <section>
-                <div class="sh"><h2>Solids</h2><a href="@Api.To("/feeding/solids")">All</a></div>
-                @if (overdue.Count > 0)
-                {
-                    <a class="late-foods" href="@Api.To("/feeding/solids")"><strong>@overdue.Count</strong><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(overdue)</span></a>
-                }
-                <h3>Next planned</h3>
-                @if (planned.Count == 0)
-                {
-                    <p class="n">Nothing planned</p>
-                }
-                @foreach (var p in planned)
-                {
-                    <div class="li"><Icon Name="week" /><span class="grow"><strong>@char.ToUpperInvariant(Named(p.Date)[0])@Named(p.Date)[1..], @p.MealOfDay.ToString().ToLowerInvariant()</strong><small>@string.Join(", ", p.Items.Where(i => !i.Given).Select(i => i.Name + (i.Reacted ? " (reaction recorded)" : i.NamedReacted ? " (named like something reacted to)" : i.WithinReacted ? " (could be what a reaction was to)" : "")))</small></span></div>
-                }
-                <h3>New lately</h3>
-                @if (introduced.Count == 0)
-                {
-                    <p class="n">No new foods yet</p>
-                }
-                @foreach (var f in introduced)
-                {
-                    <div class="li"><span class="grow"><a class="over-row" href="@Api.To($"/feeding/foods/{f.Id}")">@f.Name</a>@if (f.FirstHadVia.Length > 0)
-                    {
-                        <small>via @f.FirstHadVia</small>
-                    }</span><small class="fig">@Named(f.FirstHad)</small></div>
-                }
-                <div class="btns"><a class="btn" href="@Api.To("/feeding/solids/plan")">@(Rights.Food ? "Change the plan" : "The plan")</a></div>
-            </section>
-            }
-            <section>
-                <div class="sh"><h2>Recent activity</h2><a href="@Api.To("/feeding/timeline")">Full timeline</a></div>
+                <div class="sh"><h2><Icon Name="clock" />Recent activity</h2><a href="@Api.To("/feeding/timeline")">Full timeline</a></div>
                 @if (latest.Count == 0 || before)
                 {
                     <p class="n">Nothing in the last @Words.Count(Back, "day", "days"). @(before ? "The latest before that:" : "What's logged is listed here.")</p>

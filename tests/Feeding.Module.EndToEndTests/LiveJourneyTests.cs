@@ -241,9 +241,9 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(1) });
         await using var visit = await Visit.StartAsync(Browsers, app, true, 1100, false);
         var (page, other) = (visit.Page, await visit.Page.Context.NewPageAsync());
-        await page.GotoAsync(app.Address + "feeding/today?baby=1");
+        await page.GotoAsync(app.Address + "feeding/timeline?baby=1");
         await visit.ListeningAsync();
-        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await other.GotoAsync(app.Address + $"feeding/timeline?baby={second}");
         await page.BringToFrontAsync();
         await page.EvaluateAsync("() => { const last = document.getElementById('live-round'); last.closest('[data-baby]').removeAttribute('data-baby'); last.dataset.at = ''; last.textContent = ''; }");
         await api.PostAsync<Nappy>("nappies?baby_id=1", new Nappy { Wet = NappySize.Medium });

@@ -125,7 +125,7 @@ public class SolidsPagesTests(Containers containers)
         var today = await browser.PageAsync("/feeding/today");
         Assert.Matches($"id=\"allergen-{egg.Id}\"[^>]*data-state=\"reacted\"", today);
         Assert.Matches($"id=\"allergen-{milk.Id}\"[^>]*data-state=\"overdue\"", today);
-        Assert.DoesNotMatch("Overdue(?: |, |and )*[^.]*Egg", Browsing.Words(System.Text.RegularExpressions.Regex.Match(today, "class=\"late-foods\".*?</p>", System.Text.RegularExpressions.RegexOptions.Singleline).Value));
+        Assert.DoesNotMatch("Overdue(?: |, |and )*[^.]*Egg", Browsing.Words(System.Text.RegularExpressions.Regex.Match(today, "class=\"late-foods\".*?</a>", System.Text.RegularExpressions.RegexOptions.Singleline).Value));
 
         Assert.Contains("Reaction recorded. Ask your doctor before giving it again", Browsing.Words(await browser.PageAsync("/feeding/solids")));
         Assert.Contains("ASCIA suggests at least once a week", Browsing.Words(await browser.PageAsync("/feeding/solids")));

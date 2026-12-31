@@ -16,7 +16,7 @@
         }
         <small>@(e.Deleted ? Words.Before(e.DeleteTime is { } gone ? $"Deleted {Home.When(gone)}" : "Deleted") : "")@(e.Deleted ? e.Detail : Of.Count > 1 ? "" : Marks.Detail(e))@if (age is not null)
         {
-            <b class="just">Just now</b>
+            @(" ")<b class="just">Just now</b>
         }</small>
     </span>
     @if (tag.Length > 0)
