@@ -14,7 +14,7 @@
         }
         else
         {
-            <Alert><b>@CookPlanText.Scale(plan)</b>@(Model.Choices.Extra > 0 ? $" ({Model.ServesText})" : "")<br />@CookPlanText.Summary(plan, Model.Zone, Model.Today)</Alert>
+            <Alert><b>@CookPlanText.Scale(plan)</b>@(Model.Choices.Extra > 0 ? $" ({Model.ServesText})" : "")<br />@CookPlanText.Summary(plan, Model.Zone, Model.Today)@if (MakesText.Of(Model.Recipe, plan.Scale) is { } makes) {<br />@makes}</Alert>
         }
 
         @if (WaitText.TooLong(plan) is { } tooLong)

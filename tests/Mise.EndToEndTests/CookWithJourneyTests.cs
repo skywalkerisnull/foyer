@@ -176,4 +176,60 @@ public class CookWithJourneyTests(E2eFixture fixture)
     private static Task HtmxIdleAsync(IPage page, bool javaScript) => javaScript
         ? page.WaitForFunctionAsync("() => !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling')")
         : Task.CompletedTask;
+
+    [Fact]
+    public async Task A_dessert_offers_no_side_but_what_to_do_with_its_egg_whites()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        using var api = await fixture.ApiClientAsync("parent");
+        async Task<string> RecipeAsync(object body)
+        {
+            var r = await api.PostAsJsonAsync("mise/v1/recipes", body, ct);
+            var text = await r.Content.ReadAsStringAsync(ct);
+            Assert.True(r.IsSuccessStatusCode, text);
+            return JsonNode.Parse(text)!["id"]!.GetValue<string>();
+        }
+
+        var gelato = await RecipeAsync(new
+        {
+            title = $"Gelato {tag}", servings = 4, course = "COURSE_DESSERT", makesQuantity = 2, makesUnit = "large tubs (709 ml)",
+            ingredients = new object[] { new { name = "egg yolks", quantity = 7.0, unit = "" }, new { name = "milk", quantity = 600.0, unit = "ml" } },
+            method = new object[]
+            {
+                new { text = "Freeze for 24 hours.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 1440, shortestMinutes = 1440, longestMinutes = 20160, waitPlace = "WAIT_PLACE_FREEZER", partName = "Fill the tubs" } },
+                new { text = "Process it." },
+            },
+        });
+        var meringue = await RecipeAsync(new
+        {
+            title = $"Meringue {tag}", servings = 4, course = "COURSE_DESSERT",
+            ingredients = new object[] { new { name = "egg whites", quantity = 7.0, unit = "" } }, method = new object[] { new { text = "Whisk." } },
+        });
+
+        var page = await fixture.SignInAsync("aubrey-eggs", width: 390, height: 844);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}?servings=8");
+        await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 4 large tubs (709 ml)");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep?makes=recipe");
+        var sheet = page.Locator("form.start-sheet");
+        await Expect(sheet.Locator("#with-add, .start-sheet__with")).ToHaveCountAsync(0);
+        await Expect(sheet.Locator("#prep-preview")).ToContainTextAsync("Makes 2 large tubs (709 ml)");
+        var left = sheet.Locator(".start-sheet__left");
+        await Expect(left).ToContainTextAsync("You'll have 7 egg whites left");
+        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.start-sheet__left a')].every(e => e.getBoundingClientRect().right <= innerWidth)"));
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "start-sheet-eggs.png"), FullPage = true });
+
+        // Turned on for this recipe in the editor, the side picker is there.
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/edit");
+        await Expect(page.Locator("#makes")).ToHaveValueAsync("2");
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } edit) await page.ScreenshotAsync(new() { Path = Path.Combine(edit, "recipe-edit-sides.png"), FullPage = true });
+        await page.Locator("#sides").SelectOptionAsync("1");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save recipe" }).ClickAsync();
+        await page.WaitForURLAsync($"**/mise/recipes/{gelato}");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep");
+        await Expect(page.Locator("#with-add")).ToBeVisibleAsync();
+
+        await page.Locator(".start-sheet__left a", new() { HasTextString = $"Meringue {tag}" }).ClickAsync();
+        await page.WaitForURLAsync($"**/mise/recipes/{meringue}");
+    }
 }

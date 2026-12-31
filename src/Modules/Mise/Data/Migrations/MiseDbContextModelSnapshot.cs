@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230085145_CookHelp";
+    public override string LastMigrationId => "20261231053809_SidesAndMakes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1318,6 +1318,21 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(4000)")
                     .HasColumnName("description");
 
+                b.Property<decimal>("MakesQuantity")
+                    .ValueGeneratedOnAdd()
+                    .HasPrecision(9, 2)
+                    .HasColumnType("numeric(9,2)")
+                    .HasDefaultValue(0m)
+                    .HasColumnName("makes_quantity");
+
+                b.Property<string>("MakesUnit")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasDefaultValue("")
+                    .HasColumnName("makes_unit");
+
                 b.Property<int>("PrepMinutes")
                     .HasColumnType("integer")
                     .HasColumnName("prep_minutes");
@@ -1329,6 +1344,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Servings")
                     .HasColumnType("integer")
                     .HasColumnName("servings");
+
+                b.Property<short>("SidesOffer")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("sides_offer");
 
                 b.Property<string>("SourceUrl")
                     .IsRequired()
@@ -1362,6 +1383,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_recipes_course", "course BETWEEN 0 AND 5");
 
                         t.HasCheckConstraint("ck_recipes_servings_positive", "servings >= 1");
+
+                        t.HasCheckConstraint("ck_recipes_sides_offer", "sides_offer BETWEEN 0 AND 2");
                     });
             });
 
@@ -1542,7 +1565,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_recipe_steps_heat", "appliance BETWEEN 0 AND 2 AND (celsius = 0 OR (appliance > 0 AND celsius BETWEEN 30 AND 300))");
 
-                        t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 5 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3) AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 2))");
+                        t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 5 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3) AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 3))");
                     });
             });
 

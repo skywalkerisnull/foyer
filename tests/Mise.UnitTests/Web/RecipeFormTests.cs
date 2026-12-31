@@ -154,6 +154,16 @@ public class RecipeFormTests
         Assert.True(form.ToRecipe("id", []).Batchable);
     }
 
+    [Theory]
+    [InlineData(SidesOffer.Unspecified)]
+    [InlineData(SidesOffer.Yes)]
+    [InlineData(SidesOffer.No)]
+    public void Whether_it_offers_sides_comes_back_from_the_form(SidesOffer offer)
+    {
+        var form = RecipeForm.From(new Recipe { Title = "Gelato", Servings = 6, SidesOffer = offer });
+        Assert.Equal(offer, form.ToRecipe("id", []).SidesOffer);
+    }
+
     [Fact]
     public void A_step_keeps_what_it_cooks_in_both_ways()
     {

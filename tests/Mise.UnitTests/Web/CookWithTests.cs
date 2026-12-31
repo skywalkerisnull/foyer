@@ -153,11 +153,23 @@ public class CookWithTests
     public void A_planned_meal_offers_no_cook_with()
     {
         var recipe = Bolognese();
+        recipe.OffersSides = true;
         var meal = new MealEntry { Id = "meal", RecipeId = recipe.Id, Status = MealEntryStatus.Planned };
         var choices = StartCookingModel.Resolve(new StartCookingQuery { Entry = "meal" }, recipe, null, People(), At(14, 0), Zone, meal);
         Assert.False(new StartCookingModel(recipe, null, People(), choices, null, choices.Errors, At(14, 0), Zone).OffersWith);
         var fromRecipe = StartCookingModel.Resolve(new StartCookingQuery(), recipe, null, People(), At(14, 0), Zone);
         Assert.True(new StartCookingModel(recipe, null, People(), fromRecipe, null, fromRecipe.Errors, At(14, 0), Zone).OffersWith);
+    }
+
+    [Fact]
+    public void A_recipe_that_offers_no_sides_shows_cook_with_only_for_its_saved_meals()
+    {
+        var recipe = Bolognese();
+        recipe.OffersSides = false;
+        var choices = StartCookingModel.Resolve(new StartCookingQuery(), recipe, null, People(), At(14, 0), Zone);
+        var model = new StartCookingModel(recipe, null, People(), choices, null, choices.Errors, At(14, 0), Zone);
+        Assert.False(model.OffersWith);
+        Assert.True((model with { SavedWith = StartCookingModel.SavedWithChoices(recipe.Id, [Dinner(recipe.Id)], []) }).OffersWith);
     }
 
     [Fact]

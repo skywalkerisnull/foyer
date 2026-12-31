@@ -307,7 +307,7 @@ message GetCookPlanResponse {
 
 // A recipe worked out for one cook: scaled ingredients and its steps on the clock. A cook
 // session (cook_sessions.proto) carries one, re-planned on every read. For a meal of several dishes it covers them all:
-// steps from every recipe in clock order, and each recipe's ingredients in turn. Fields 18 and up are free.
+// steps from every recipe in clock order, and each recipe's ingredients in turn. Fields 20 and up are free.
 message CookPlan {
   // The recipe's id.
   string recipe_id = 1;
@@ -353,6 +353,26 @@ message CookPlan {
   google.protobuf.Timestamp ready_time = 17;
   // Which ingredients (0-based) are what was weighed: their amount is the weight entered, not the recipe's scaled.
   repeated int32 weighed_ingredients = 18;
+  // What cooking this leaves over and which recipes use it: the whites when only the yolks go in, or the yolks. Only
+  // from GetCookPlan.
+  repeated Leftover leftovers = 19;
+}
+
+// Something a cook leaves over, counted at the amounts being cooked.
+message Leftover {
+  // One of it, e.g. "egg white".
+  string name = 1;
+  int32 count = 2;
+  // The family's recipes that use it, at most 5: those there's enough for first. Never one being cooked.
+  repeated LeftoverUse uses = 3;
+}
+
+// A recipe that uses up a leftover.
+message LeftoverUse {
+  string recipe_id = 1;
+  string title = 2;
+  // How many of it the recipe needs as written.
+  int32 needs = 3;
 }
 
 // One hands-on part of a plan that goes over days: the steps up to and including a long wait, or those after the last.

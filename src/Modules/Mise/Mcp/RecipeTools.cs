@@ -23,7 +23,7 @@ public sealed record StepInput([property: Description("What to do. Write {flour}
 
 /// <summary>Where a long wait is.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<WaitsIn>))]
-public enum WaitsIn { Fridge = 1, Bench }
+public enum WaitsIn { Fridge = 1, Bench, Freezer }
 
 /// <summary>What a step cooks in, when the cook plan should keep track of its temperature.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CooksIn>))]
@@ -75,6 +75,8 @@ internal sealed class RecipeTools(MiseApiClient api)
         + "the lines after it, until an empty line or the next \"Pick from\" line, are its options, picked by default unless they start with \"?\" (e.g. \"? 2 carrots\"). "
         + "Only the picked options are bought and cooked. For one thing or another (\"chicken thighs or breast\"), \"Pick one from Chicken:\" with the usual first and \"?\" before the others.";
 
+    private static SidesOffer ToOffer(bool? sides) => sides switch { true => SidesOffer.Yes, false => SidesOffer.No, null => SidesOffer.Unspecified };
+
     [Rpc("CreateRecipe", "ParseIngredients")]
     [McpServerTool(Name = "create_recipe", Title = "Add a recipe", Destructive = false, OpenWorld = false)]
     [Description("Saves a new recipe. To take one from a web page, call read_recipe_from_web first and save what it finds with this.")]
@@ -90,6 +92,9 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description("The web page it came from.")] string? sourceUrl = null,
         [Description("Whether it keeps well enough to cook once for several days.")] bool batchable = false,
         [Description("The part of a meal it usually is.")] ServedAs? servedAs = null,
+        [Description("Whether starting to cook it offers adding a side. Leave out to go by servedAs.")] bool? offerSides = null,
+        [Description("How many it makes, with makesWhat: 24 of \"biscuits\".")] double makes = 0,
+        [Description("What makes counts, in the plural.")] string? makesWhat = null,
         [Description("For a roast: its guide, from list_roast_guides.")] string? roastGuideId = null,
         CancellationToken ct = default)
     {
@@ -97,6 +102,9 @@ internal sealed class RecipeTools(MiseApiClient api)
         {
             Title = title, Servings = servings, Description = description ?? "", PrepMinutes = prepMinutes, CookMinutes = cookMinutes, SourceUrl = sourceUrl ?? "", Batchable = batchable,
             Course = (Course)(servedAs ?? 0),
+            SidesOffer = ToOffer(offerSides),
+            MakesQuantity = makes,
+            MakesUnit = makesWhat ?? "",
             RoastProfileId = roastGuideId ?? "",
         };
         recipe.Ingredients.AddRange(await api.ParseIngredientsAsync(ingredients, ct));
@@ -121,6 +129,9 @@ internal sealed class RecipeTools(MiseApiClient api)
         string[]? tags = null,
         bool? batchable = null,
         ServedAs? servedAs = null,
+        [Description("Whether starting to cook it offers adding a side.")] bool? offerSides = null,
+        [Description("How many it makes, with makesWhat; 0 with an empty makesWhat takes it off.")] double? makes = null,
+        string? makesWhat = null,
         [Description("From list_roast_guides; empty takes it off.")] string? roastGuideId = null,
         string? sourceUrl = null,
         CancellationToken ct = default)
@@ -135,6 +146,9 @@ internal sealed class RecipeTools(MiseApiClient api)
         if (roastGuideId is not null) recipe.RoastProfileId = roastGuideId;
         if (sourceUrl is not null) recipe.SourceUrl = sourceUrl;
         if (servedAs is { } course) recipe.Course = (Course)course;
+        if (makes is { } many) recipe.MakesQuantity = many;
+        if (makesWhat is not null) recipe.MakesUnit = makesWhat;
+        if (offerSides is not null) recipe.SidesOffer = ToOffer(offerSides);
         if (ingredients is not null)
         {
             var parsed = await api.ParseIngredientsAsync(ingredients, ct);

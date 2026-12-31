@@ -104,6 +104,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         input = input with { Days = input.Days with { Known = [.. known[entryId]] } };
         if (CookOverDays.Plan(input, others, request.StartPart, input.StartTime ?? (input.ServeTime is null ? input.Now : null)) is not var (plan, _)) throw RpcErrors.Invalid("start_part", "It hasn't that many parts.");
         plan.LeftOut.AddRange(leftOut);
+        if (await EggParts.LeftoverAsync(db, plan.Ingredients, [recipeId, .. others.Select(o => Guid.Parse(o.Recipe.Id))], ct) is { } eggs) plan.Leftovers.Add(eggs);
         return new GetCookPlanResponse { Plan = plan };
     }
 

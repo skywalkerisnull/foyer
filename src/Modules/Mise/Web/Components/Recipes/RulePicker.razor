@@ -99,7 +99,7 @@
     private static readonly (Appliance Value, string Text)[] Appliances =
         [(Appliance.Unspecified, "None"), (Appliance.Oven, "Oven"), (Appliance.AirFryer, "Air fryer")];
 
-    private static readonly (WaitPlace Value, string Text)[] Places = [(WaitPlace.Fridge, "Fridge"), (WaitPlace.Bench, "Bench"), (WaitPlace.Unspecified, "Not said")];
+    private static readonly (WaitPlace Value, string Text)[] Places = [(WaitPlace.Fridge, "Fridge"), (WaitPlace.Freezer, "Freezer"), (WaitPlace.Bench, "Bench"), (WaitPlace.Unspecified, "Not said")];
 
     private static string? Typed(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture);
 

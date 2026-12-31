@@ -17,7 +17,9 @@ public static partial class LongWaitPhrases
     /// <summary>The long wait the step seems to describe; null when it says none.</summary>
     public static StepTiming? In(string text)
     {
-        if (!Waiting().IsMatch(text) || Cooking().IsMatch(text) || Keeping().IsMatch(text)) return null;
+        // "Freeze for 24 hours" is a wait; "freeze what's left" and "freezes well for 3 days" are keeping.
+        var freezing = Freezing().IsMatch(text);
+        if (!freezing && !Waiting().IsMatch(text) || Cooking().IsMatch(text) || (!freezing && Keeping().IsMatch(text))) return null;
         int shortest, longest;
         if (Length().Match(text) is { Success: true } m)
         {
@@ -39,7 +41,7 @@ public static partial class LongWaitPhrases
         {
             Kind = StepTimingKind.LongWait, ShortestMinutes = shortest, LongestMinutes = longest,
             WaitMinutes = Math.Min(longest, (int)Math.Ceiling((shortest + longest) / 2.0 / step) * step),
-            WaitPlace = Fridge().IsMatch(text) ? WaitPlace.Fridge : Bench().IsMatch(text) ? WaitPlace.Bench : WaitPlace.Unspecified,
+            WaitPlace = freezing ? WaitPlace.Freezer : Fridge().IsMatch(text) ? WaitPlace.Fridge : Bench().IsMatch(text) ? WaitPlace.Bench : WaitPlace.Unspecified,
         };
     }
 
@@ -65,6 +67,9 @@ public static partial class LongWaitPhrases
 
     [GeneratedRegex(@"\b(?:keeps?|stor(?:e|es|ed|ing)|left\s?overs?|will last|lasts|within|freez\w*|up to \w+ (?:days?|hours?|weeks?) (?:ahead|in advance|before))\b", RegexOptions.IgnoreCase)]
     private static partial Regex Keeping();
+
+    [GeneratedRegex(@"\bfreeze (?:it |them |the \w+ )?(?:for (?:at least )?\d|over\s?night)", RegexOptions.IgnoreCase)]
+    private static partial Regex Freezing();
 
     [GeneratedRegex(@"\b(?:refrigerat\w*|fridge|chill\w*)\b", RegexOptions.IgnoreCase)]
     private static partial Regex Fridge();

@@ -131,12 +131,28 @@
                         }
                     </div>
                 }
-                @if (Model.With.Count < Mise.Server.Cooking.CookPlanSource.MaxExtraDishes && Model.SideOptions.Count > 1)
+                @if (Model.Recipe.OffersSides && Model.With.Count < Mise.Server.Cooking.CookPlanSource.MaxExtraDishes && Model.SideOptions.Count > 1)
                 {
                     <div class="start-sheet__with-add">
                         <SearchSelect Id="with-add" Name="add" Label="Add a side" Options="Model.SideOptions" Value="" SearchLabel="Search recipes"
                                       Hint="Cooked with it and ready at the same time. Nothing goes on the plan." />
                         <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" id="with-add-go" hx-get="@SheetUrl" hx-include="closest form" hx-target="closest form" hx-swap="outerHTML">Add</Button>
+                    </div>
+                }
+            </div>
+        }
+
+        @foreach (var left in Model.Plan?.Leftovers ?? [])
+        {
+            <div class="field start-sheet__left" role="group" aria-labelledby="start-left">
+                <span class="field__label" id="start-left">You'll have @(left.Count) @(left.Name)@(left.Count == 1 ? "" : "s") left</span>
+                @if (left.Uses.Count > 0)
+                {
+                    <div class="start-sheet__with-saved">
+                        @foreach (var use in left.Uses)
+                        {
+                            <a class="chip" href="/mise/recipes/@use.RecipeId"><b>@use.Title</b> · uses @use.Needs</a>
+                        }
                     </div>
                 }
             </div>

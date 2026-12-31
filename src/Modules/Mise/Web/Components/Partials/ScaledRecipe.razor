@@ -1,4 +1,5 @@
 @* htmx's answer to other servings on the recipe page: the ingredients, and the method for the amounts in its steps. *@
+@if (MakesText.Of(Recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
 <IngredientList Ingredients="Recipe.Ingredients" Factor="Factor" Warnings="Warnings" Grouped="true" />
 <MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Oob="true" />
 

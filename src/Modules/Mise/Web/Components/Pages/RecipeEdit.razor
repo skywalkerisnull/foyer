@@ -67,6 +67,15 @@ else
                 </TextField>
             </div>
 
+            <div class="field-row">
+                <TextField Id="makes" Label="Makes" Hint="Optional. It scales with the servings." Error="@ErrorFor("makes_quantity")">
+                    <InputNumber id="makes" class="input" @bind-Value="Form!.MakesQuantity" min="0" max="10000" step="any" inputmode="decimal" aria-describedby="@DescribedBy("makes", "makes_quantity", hint: true)" />
+                </TextField>
+                <TextField Id="makes-unit" Label="Of what" Hint="Such as biscuits, loaves or large tubs.">
+                    <InputText id="makes-unit" class="input" @bind-Value="Form!.MakesUnit" maxlength="100" aria-describedby="makes-unit-hint" />
+                </TextField>
+            </div>
+
             <IngredientsBox Text="@Form!.IngredientsText" Error="@ErrorFor("ingredients")" />
 
             <StepsEditor Form="Form!" Profile="@roastProfiles.FirstOrDefault(p => p.Id == Form!.RoastProfileId)"
@@ -92,6 +101,14 @@ else
                 <InputSelect id="course" class="select" @bind-Value="Form!.Course" aria-describedby="@DescribedBy("course", "course", hint: true)">
                     <option value="0">Not said</option>
                     @foreach (var (course, name) in DishText.Courses) { <option value="@((int)course)">@name</option> }
+                </InputSelect>
+            </SelectField>
+
+            <SelectField Id="sides" Label="Offer a side when cooking" Hint="Left to how it's served: yes for a main or entrée, no for a sauce, side or dessert." Error="@ErrorFor("sides_offer")">
+                <InputSelect id="sides" class="select" @bind-Value="Form!.SidesOffer" aria-describedby="@DescribedBy("sides", "sides_offer", hint: true)">
+                    <option value="0">Goes by how it's served</option>
+                    <option value="1">Yes</option>
+                    <option value="2">No</option>
                 </InputSelect>
             </SelectField>
 

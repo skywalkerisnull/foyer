@@ -75,6 +75,7 @@ else
                     <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button>
                 </form>
                 <div id="ingredients">
+                    @if (MakesText.Of(recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
                     <IngredientList Ingredients="recipe.Ingredients" Factor="Factor" Warnings="eatersWarnings" Grouped="true" />
                 </div>
                 @if (recipe.Ingredients.Count > 0)
