@@ -1,5 +1,5 @@
 @inject ISettings Settings
-@* The camera the card's "Take a photo" opens. It's kept out of the live region, so a re-fetch while the camera is open doesn't lose the photo. Nothing shows until a photo is
+@* The camera the sheet's "Retake" opens. It's kept out of the live region, so a re-fetch while the camera is open doesn't lose the photo. Nothing shows until a photo is
    chosen; then its answer is the sheet. *@
 <form id="cook-help-camera" class="cook-help-camera" method="post" action="@Action" enctype="multipart/form-data" hx-post="@Action" hx-encoding="multipart/form-data" hx-target="#panel-host" hx-swap="innerHTML" data-photo-side="@Settings.Get(MiseSettings.CookPhotoSide)">
     <AntiforgeryToken />

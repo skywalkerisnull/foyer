@@ -22,7 +22,7 @@
             <CookIngredients Model="Model" Prefix="d-" />
         </section>
         <section class="cook-board__col cook-board__steps" aria-label="Steps">
-            <StepProgress Session="Model.Session" Current="Model.Step" People="Model.People" MeId="@Model.MeId" />
+            <StepProgress Session="Model.Session" Current="Model.Step" Here="true" People="Model.People" MeId="@Model.MeId" />
             @if (before.Count > 0){<CookStepItems Model="Model" Items="before" Prefix="d-" />}
             @if (step is null)
             {
@@ -56,10 +56,11 @@
                         <CookTimerCard Model="Model" Step="step" Prefix="d-" />
                     }
                     @if (Model.CanFinishNow){<a href="@($"{Model.Base}/finish")" class="text-link cook-note-first" id="d-note-first">Add a note before finishing</a>}
-                    <CookHelpCard Model="Model" Prefix="d-" />
                     <div class="cook-current__nav">
                         @if (Model.Step > 1){<Button Href="@Model.StepUrl(Model.Step - 1)" Variant="ButtonVariant.Ghost" Icon="IconName.ChevronLeft" id="d-prev">Previous</Button>}
                         <span class="cook-current__gap"></span>
+                        @if (Model.OffersHelp){<Button Href="@Model.HelpUrl" Variant="ButtonVariant.Ghost" Icon="IconName.Lumen" id="d-help-ask" data-cook-help="" data-panel="" hx-get="@($"{Model.Base}/help/_sheet?step={Model.Step}")" hx-target="#panel-host" hx-swap="innerHTML">Ask Lumen</Button>}
+                        else if (Model.ShowsHelp){<Button Href="/settings/at/models-mise" Variant="ButtonVariant.Ghost" Icon="IconName.Lumen" id="d-help-turn-on">Turn on Lumen for Mise</Button>}
                         <CookNext Model="Model" Text="@CookText.NextLabel(Model.Plan, Model.Step)" Id="d-next" Size="UiSize.Lg" />
                     </div>
                 </article>

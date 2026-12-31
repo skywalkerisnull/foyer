@@ -11,6 +11,7 @@ html:has(.mise dialog:modal) main { overflow: hidden; }
   --outline: var(--ink); --outline-ink: var(--on-ink); --btn: var(--ink); --btn-ink: var(--on-ink); --block-ink: var(--on-tile);
   --danger: var(--bad); --success: var(--good); --warn-bg: var(--warn-wash);
   --tint: light-dark(#e6ece8, #1f2522); --danger-bg: light-dark(#fbe9e6, #3a1d1a); --success-bg: light-dark(#dff1e6, #17301f);
+  --here: light-dark(#b07f00, #ffd34e);
   --scrim: light-dark(rgb(17 32 26 / .45), rgb(0 0 0 / .66));
   --garden: light-dark(#a7e3b5, #6fcf8b); --ppl: light-dark(#ffb3d1, #f48bb6); --plan: light-dark(#b3c4ff, #8fa6ff); --find: light-dark(#9be3da, #4fd0c0);
   --cook: light-dark(#ffa8a3, #ff8f86); --shop: light-dark(#d3ec8c, #bcdc62); --prod: light-dark(#e3cda8, #d9b77e);
@@ -852,9 +853,11 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 .match .tags { align-items: center; }
 
 /* Cook mode */
-.progress { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
+.progress { display: grid; align-items: center; min-height: 10px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; }
 .progress span { height: 6px; border-radius: 3px; background: var(--raised); }
-.progress .is-done { background: var(--ink); } .progress .is-current { background: var(--outline); } .progress .is-claimed { background: var(--muted); }
+/* Only the step being looked at is bright and thick; the done ones are filled in behind it, a claimed one is outlined. */
+.progress .is-done { background: color-mix(in srgb, var(--ink) 50%, var(--raised)); } .progress .is-claimed { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.progress .is-current { height: 10px; border-radius: 5px; background: var(--here); }
 .step { display: flex; flex-direction: column; gap: var(--s3); }
 .step__count { font-size: 14px; font-weight: 680; color: var(--muted); }
 .step__text { font-size: 24px; font-weight: 680; line-height: 1.3; }
@@ -881,15 +884,19 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 :where(:scope, *).cook-mode { height: 100dvh; overflow: auto; padding: 0; display: flex; flex-direction: column; }
 .cook-live { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .cook-header__title { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.screen-on[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
+@media (scripting: none) { .screen-on { display: none; } }
+.screen-on[aria-pressed="true"] { background: var(--t-mise); color: var(--on-tile); }
 .cook-phone, .cook-body { flex: 1; padding: 0 var(--s4) var(--s6); display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .cook-error { margin: var(--s3) var(--s4) 0; }
 :where(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
 .cook-nav > :first-child { justify-self: start; } .cook-nav > :last-child { justify-self: end; }
+/* The way on is in Mise's yellow; everything else in the bar stays grey. */
+:is(.cook-nav, .cook-current__nav) { --btn: var(--t-mise); --btn-ink: var(--on-tile); }
 .cook-nav--single { grid-template-columns: minmax(0, 1fr); }
 /* With Lumen in it: back, then all steps and Lumen in the middle, and Next at the far side. */
 .cook-nav--help { grid-template-columns: minmax(min-content, 1fr) auto auto minmax(min-content, 1fr); align-items: center; }
 .cook-nav--help > .btn { min-width: 48px; }
+.cook-nav--help > :last-child { grid-column: 4; }
 @media (max-width: 22rem) { .cook-nav--help { gap: 4px; } .cook-nav--help .btn { padding: 0 6px; } .cook-nav--help > .btn { min-width: 44px; } }
 .cook-nav--single > :last-child { justify-self: stretch; }
 .cook-form { display: block; margin: 0; }
@@ -942,11 +949,6 @@ button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-o
 .cook-add-timer > summary::-webkit-details-marker { display: none; }
 .cook-add-timer__form { display: flex; flex-direction: column; gap: var(--s3); padding-top: var(--s3); }
 /* Asking Lumen about a step (ADR-0012): the card on it, and the sheet. */
-.cook-help-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: var(--s4); }
-.cook-help-card[hidden] { display: none; }
-.cook-help-card__text > .t-h3 { margin: 0; }
-.cook-help-card__do { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--s2); }
-.cook-help-card__do .btn { padding: 0 10px; white-space: nowrap; }
 .cook-help-camera__file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .cook-help-camera__busy, .cook-help__busy { display: none; }
 .cook-help-camera:is(.is-busy, .htmx-request) .cook-help-camera__busy { display: block; position: fixed; inset: auto var(--s4) calc(96px + var(--safe-b)); z-index: 20; padding: 12px 16px; border-radius: var(--r-md);

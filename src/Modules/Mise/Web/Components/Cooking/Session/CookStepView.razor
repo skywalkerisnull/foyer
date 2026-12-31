@@ -8,7 +8,7 @@
     var minis = Model.Session.Timers.Where(t => t.StepNumber != Model.Step && Model.StateOf(t) == CookTimerState.Running).ToList();
 }
 <div class="cook-phone only-phone">
-    <StepProgress Session="Model.Session" Current="Model.Step" People="Model.People" MeId="@Model.MeId" />
+    <StepProgress Session="Model.Session" Current="Model.Step" Here="true" People="Model.People" MeId="@Model.MeId" />
     @if (Model.NextHeat is { } heat)
     {
         <a href="@Model.TimelineUrl" class="cook-heat t-small" id="next-heat"><Icon Name="IconName.Flame" Size="16" /><span>@CookPlanText.Clock(heat.Time.ToDateTimeOffset(), Model.Zone): @CookPlanText.HeatTitle(heat)</span></a>
@@ -81,7 +81,6 @@
             {
                 <CookTimerCard Model="Model" Step="step" />
             }
-            <CookHelpCard Model="Model" />
         }
         else if (Model.NextStep is { } n && Model.Plan.Steps.FirstOrDefault(s => s.Number == n) is { } next)
         {
@@ -98,8 +97,8 @@
         }
     }
 </div>
-<nav class="@Css.Join("cook-nav", Model.OffersHelp ? "cook-nav--help" : null, "only-phone")" aria-label="Steps">
-    @if (Model.Step > 1 && Model.OffersHelp)
+<nav class="@Css.Join("cook-nav", Model.ShowsHelp ? "cook-nav--help" : null, "only-phone")" aria-label="Steps">
+    @if (Model.Step > 1 && Model.ShowsHelp)
     {
         @* Its word makes way for Lumen on a phone. *@
         <Button Href="@Model.StepUrl(Model.Step - 1)" Variant="ButtonVariant.Ghost" Icon="IconName.ChevronLeft" id="prev" aria-label="Previous" />
@@ -116,6 +115,11 @@
     @if (Model.OffersHelp)
     {
         <Button Href="@Model.HelpUrl" Variant="ButtonVariant.Ghost" Icon="IconName.Lumen" id="nav-help" aria-label="Ask Lumen" title="Ask Lumen" data-cook-help="" data-panel="" hx-get="@($"{Model.Base}/help/_sheet?step={Model.Step}")" hx-target="#panel-host" hx-swap="innerHTML" />
+    }
+    else if (Model.ShowsHelp)
+    {
+        @* Otherwise an adult would never learn it's there: nothing goes to anyone until one of them says so, on the settings page this leads to. *@
+        <Button Href="/settings/at/models-mise" Variant="ButtonVariant.Ghost" Icon="IconName.Lumen" id="help-turn-on" aria-label="Turn on Lumen for Mise" title="Turn on Lumen for Mise" />
     }
     <CookNext Model="Model" Text="@(Model.NextStep is null ? "Done" : "Next")" Id="next" />
 </nav>
