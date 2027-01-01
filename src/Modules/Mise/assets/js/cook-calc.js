@@ -11,7 +11,7 @@
 
   var MINUTE = 60000;
   // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
-  var ways = { clock: 12, eatAt: '18:30', earlyStepsAt: '18:00', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED', inches: false };
+  var ways = { clock: 12, eatAt: '18:30', earlyStepsAt: '18:00', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED', inches: false, finishAsks: 30 };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',
@@ -804,6 +804,8 @@
     if (ways.clock === 24) return String(t.hour).padStart(2, '0') + ':' + String(t.minute).padStart(2, '0');
     return (t.hour % 12 || 12) + ':' + String(t.minute).padStart(2, '0') + (t.hour < 12 ? ' am' : ' pm');
   }
+  // As CookSessionModel.Early.
+  function early(plan, now) { return ways.finishAsks > 0 && !!plan.serveTime && Date.parse(plan.serveTime) - now >= ways.finishAsks * 60000; }
   function addDays(date, days) { return new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10); }
   function dayName(date, short) {
     return new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', weekday: short ? 'short' : 'long', day: 'numeric' }).format(new Date(date + 'T00:00:00Z')).replace(',', '');
@@ -965,7 +967,7 @@
   }
 
   window.miseCalc = {
-    plan: plan, pizza: pizzaCook, mealOf: mealOf, cookedFor: cookedFor, many: many, onText: onText, isMealLine: isMealLine, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
+    plan: plan, pizza: pizzaCook, mealOf: mealOf, cookedFor: cookedFor, early: early, many: many, onText: onText, isMealLine: isMealLine, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, batchServings: batchServings, wholeBatches: wholeBatches, quantity: quantity, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },

@@ -88,6 +88,7 @@ public class MiseSettingsTests
     [InlineData("mise.screen_on", "true")]
     [InlineData("mise.cook_tab_turns", "15")]
     [InlineData("mise.alarm_for", "120")]
+    [InlineData("mise.finish_asks", "30")]
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
     [InlineData("mise.thaw_worth", "43200")]
@@ -617,8 +618,8 @@ public class MiseSettingsTests
     [Fact]
     public void What_the_scripts_are_told_is_what_was_chosen()
     {
-        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
-        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"inches":false,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true}""", ways.ToJson().ToJsonString());
+        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well").With(MiseSettings.FinishAsks, 45), null);
+        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"inches":false,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true,"finishAsks":45}""", ways.ToJson().ToJsonString());
     }
 
     [Fact]

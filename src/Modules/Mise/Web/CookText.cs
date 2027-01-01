@@ -301,6 +301,12 @@ public static class CookText
         return step is null ? "Free · claim a step" : $"Step {step.Number} · {LowerClause(step.Text)}";
     }
 
+    /// <summary>The finish screen's heading well before the time to eat.</summary>
+    public const string FinishNow = "Finish now?";
+
+    /// <summary>"It's for 6:30 pm.", or "It's for Saturday 2, 6:30 pm." when it's cooked over days.</summary>
+    public static string EatingAt(CookPlan plan, TimeZoneInfo zone) => $"It's for {WaitText.When(plan.ServeTime.ToDateTimeOffset(), zone, plan)}.";
+
     /// <summary>The finish screen's heading (m-cook-finished): "Dinner's ready" after the meal entry's slot, "Ready to eat"
     /// with no meal (Call 10).</summary>
     public static string ReadyHeading(MealSlot? slot) => slot switch
