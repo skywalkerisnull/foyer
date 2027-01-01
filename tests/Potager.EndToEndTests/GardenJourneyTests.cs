@@ -2,7 +2,6 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-using Foyer.EndToEndTests;
 using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -22,7 +21,7 @@ public sealed class Browser : IAsyncLifetime
     {
         await server.StartAsync();
         playwright = await Playwright.CreateAsync();
-        Chromium = await server.ConnectAsync(playwright);
+        Chromium = await server.ConnectAsync(playwright.Chromium);
     }
 
     public async ValueTask DisposeAsync()

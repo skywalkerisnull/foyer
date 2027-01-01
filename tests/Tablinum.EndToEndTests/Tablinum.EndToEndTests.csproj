@@ -20,7 +20,7 @@
   <ItemGroup>
     <Using Include="Xunit" />
     <Compile Include="../Support/*.cs" LinkBase="Support" />
-    <Compile Include="../Foyer.EndToEndTests/BrowserServer.cs;../Foyer.EndToEndTests/Landing.cs" LinkBase="Support" />
+    <Compile Include="../Support/Browser/*.cs;../Foyer.EndToEndTests/Landing.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
