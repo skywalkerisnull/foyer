@@ -25,7 +25,9 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
         var (days, wide) = await DaysAsync(at, d => d.Feeds > 0, ct);
         if (days.Count == 0) return Chart.Nothing("No feeds recorded in this time.");
         var (unmeasured, unreadable) = (days.Values.Sum(d => d.UnmeasuredFeeds), days.Values.Sum(d => d.UnreadableFeeds));
-        return new($"{Mean(days, d => d.EbmMl + d.FormulaMl):0} mL a day",
+        // Other milk is its own line, never added to the rest, and only where there is some.
+        var other = days.Values.Any(d => d.OtherMilkFeeds > 0);
+        var chart = new Chart($"{Mean(days, d => d.EbmMl + d.FormulaMl):0} mL a day",
             Average + (unmeasured > 0 ? $" {Words.Count(unmeasured, "feed has", "feeds have")} no amount, and {(unmeasured == 1 ? "isn't" : "aren't")} counted." : "")
             + (unreadable > 0 ? $" {Words.Count(unreadable, "feed has", "feeds have")} an amount that can't be read as a number, and {(unreadable == 1 ? "isn't" : "aren't")} counted." : ""),
             [
@@ -38,6 +40,12 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
             ],
             ["Day", "Expressed, mL", "Formula, mL", "Total, mL", .. RunningColumn(at)], Rows(days, (day, d) => [$"{d.EbmMl}", $"{d.FormulaMl}", $"{d.EbmMl + d.FormulaMl}", .. RunningCell(at, wide, day, d => d.EbmMl + d.FormulaMl, n => $"{n:0}")]))
         { Parts = [Bar("ebm", "Expressed"), Bar("formula", "Formula"), .. RunningPart(at)] };
+        if (!other) return chart;
+        return chart with
+        {
+            About = chart.About + " Other milk has a chart of its own below.",
+            Plots = [.. chart.Plots, new Plot("Other milk", "mL", ["Other milk"]) { Colours = ["other"], Bottom = Dates(at), Slots = Slots(at, days, [("", d => d.OtherMilkMl)], v => $"{v[0]:0} mL of other milk") }.Scaled(least: 100)],
+        };
     }
 
     private async Task<Chart> FeedsAsync(ChartAt at, CancellationToken ct)
@@ -48,8 +56,9 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
         if (days.Count == 0) return Chart.Nothing("No feeds recorded in this time.");
         if (at.View == "count")
         {
-            var both = days.Values.Any(d => d.BreastFeeds + d.EbmFeeds + d.FormulaFeeds > d.Feeds) ? " A feed of more than one kind is in the bar once for each." : "";
-            return new($"{Mean(days, d => d.Feeds):0.#} feeds a day", Average + both,
+            var other = days.Values.Any(d => d.OtherMilkFeeds > 0);
+            var both = days.Values.Any(d => d.BreastFeeds + d.EbmFeeds + d.FormulaFeeds + d.OtherMilkFeeds > d.Feeds) ? " A feed of more than one kind is in the bar once for each." : "";
+            var counted = new Chart($"{Mean(days, d => d.Feeds):0.#} feeds a day", Average + both,
                 [
                     new Plot("Feeds", "feeds", ["Breast", "Expressed", "Formula"])
                     {
@@ -60,6 +69,11 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
                 ], ["Day", "Feeds", "Breast", "Expressed", "Formula", "Usually apart", .. RunningColumn(at)],
                 Rows(days, (day, d) => [$"{d.Feeds}", $"{d.BreastFeeds}", $"{d.EbmFeeds}", $"{d.FormulaFeeds}", Apart(d), .. RunningCell(at, wide, day, d => d.Feeds, n => $"{n:0.#}")]))
             { Parts = [Bar("breast", "Breast"), Bar("ebm", "Expressed"), Bar("formula", "Formula"), .. RunningPart(at)] };
+            if (!other) return counted;
+            return counted with
+            {
+                Plots = [.. counted.Plots, new Plot("Other milk", "feeds", ["Other milk"]) { Colours = ["other"], Bottom = Dates(at), Whole = true, Slots = Slots(at, days, [("", d => d.OtherMilkFeeds)], v => $"{v[0]:0.#} feeds of other milk") }.Scaled()],
+            };
         }
 
         var apart = days.Where(d => d.Value.HasUsualGapMinutes).ToDictionary();
@@ -384,7 +398,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
         if (allergens.Count > 0)
         {
             foreach (var (start, end) in Askings(first, all[^1].AddDays(6), 91))
-                foreach (var s in await api.ServingsAsync(start, end, ct))
+                foreach (var s in await api.ServingsAsync(start, end, ct, withMilk: true))
                     given[Week(Day(s.Date))] = given.GetValueOrDefault(Week(Day(s.Date))) + s.Foods.Count(f => allergens.Contains(f.FoodId));
         }
 

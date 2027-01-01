@@ -165,14 +165,15 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                     DateTime = line.Time("When"), IsBF = line.Yes("Breast"), IsEBM = line.Yes("Expressed"), IsIF = line.Yes("Formula"), VitaminDAdministered = line.Yes("Vitamin D"), BFDurationMinutes = line.Whole("Minutes", 0, 1440),
                     SuckingCode = line.Words("Attachment", 50), ClinicalComments = line.Words("Notes", 4000), CreatedAt = now,
                 };
-                if (!FeedGrpcService.IsFeed(feed)) throw new NotRight("it doesn't say breast, expressed milk or formula");
+                if (line.Words("Other milk", 1000) is { } milk) (feed.OtherMilkFoodId, feed.OtherMilkMl) = (names.Food(milk)?.Id ?? throw new NotRight($"there's no food called {milk} here. Add it first"), line.Whole("Other milk mL", 1, 1000));
+                if (!FeedGrpcService.IsFeed(feed)) throw new NotRight("it doesn't say breast, expressed milk, formula or another milk");
                 (feed.AmountEBM, feed.AmountFormula) = (Amount("Expressed mL", feed.IsEBM), Amount("Formula mL", feed.IsIF));
                 Feeds.Add(feed);
                 break;
             case Shape.Nappies:
                 var nappy = new FeedingEntry
                 {
-                    DateTime = line.Time("When"), WetNappies = line.Choice<NappiesType>("Wet"), DirtyNappies = line.Choice<NappiesType>("Dirty"), Bowels = line.Choice<BowelsType>("Bowels"),
+                    DateTime = line.Time("When"), WetNappies = line.Size("Wet"), DirtyNappies = line.Size("Dirty"), Bowels = line.Choice<BowelsType>("Bowels"),
                     NappiesColour = line.Words("Colour", 100), ClinicalComments = line.Words("Notes", 4000), CreatedAt = now,
                 };
                 if (!NappyGrpcService.IsNappy(nappy)) throw new NotRight("it's neither wet nor dirty");
@@ -322,7 +323,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
             return new()
             {
                 DateTime = line.Time(time), IsBF = breast, IsEBM = expressed, IsIF = bottle, AmountEBM = Amount(ebmMl, true), AmountFormula = Amount(formulaMl, true), BFDurationMinutes = line.Whole(minutes, 0, 1440), SuckingCode = line.Words(sucking, 50),
-                WetNappies = line.Choice<NappiesType>(wet), DirtyNappies = line.Choice<NappiesType>(dirty), NappiesColour = line.Words(colour, 100), Bowels = line.Choice<BowelsType>("Bowels"), ClinicalComments = line.Words(notes, 4000), CreatedAt = now,
+                WetNappies = line.Size(wet), DirtyNappies = line.Size(dirty), NappiesColour = line.Words(colour, 100), Bowels = line.Choice<BowelsType>("Bowels"), ClinicalComments = line.Words(notes, 4000), CreatedAt = now,
             };
         }
     }
@@ -392,6 +393,9 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
 
         public decimal? Figure(string column) => this[column] is not { Length: > 0 } said ? null : decimal.TryParse(said, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out var n) && Math.Abs(n) < 1_000_000 ? n : throw new NotRight($"{column} isn't a number");
         public int? Whole(string column, int least, int most) => Figure(column) is not { } n ? null : n == decimal.Truncate(n) && n >= least && n <= most ? (int)n : throw new NotRight($"{column} can't be right");
+
+        /// <summary>A size, or "Yes" for one nobody said the size of.</summary>
+        public NappiesType? Size(string column) => string.Equals(this[column], "Yes", StringComparison.OrdinalIgnoreCase) ? NappySizes.NotSaid : Choice<NappiesType>(column);
 
         /// <summary>By name only: a number would be taken for one of them.</summary>
         public T? Choice<T>(string column) where T : struct, Enum => this[column] is not { Length: > 0 } said ? null : Enum.GetNames<T>().FirstOrDefault(n => string.Equals(n, said, StringComparison.OrdinalIgnoreCase)) is { } name ? Enum.Parse<T>(name) : throw new NotRight($"{column} can't be {(said.Length > 40 ? said[..40] + "…" : said)}");

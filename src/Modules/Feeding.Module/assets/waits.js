@@ -17,6 +17,11 @@
     const names = [form.elements.baby?.dataset.name, ...[...form.querySelectorAll('[name=also_for_ids]:checked')].map(one => one.dataset.name)].filter(Boolean);
     return (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}: ` : names.length ? names[0] + ': ' : '') + what(form);
   };
+  // The milks ticked on a feed, or on the milk line under the food, each with its amount.
+  const milks = form => [['breast', 'Breast', ''], ['ebm', 'EBM', 'ebm_ml'], ['formula', 'Formula', 'formula_ml'], ['other', form.elements.other_milk_food_id?.selectedOptions[0].textContent ?? 'Other milk', 'other_milk_ml']]
+    .filter(([name]) => form.elements[name]?.checked)
+    .map(([, words, amount]) => { const ml = amount && value(form, amount); return ml ? `${words} ${ml} mL` : words; });
+
   const what = form => {
     const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
     switch (value(form, '_handler')) {
@@ -25,13 +30,12 @@
       case 'log-past': return `Sleep ${value(form, 'start_time')} to ${value(form, 'end_time')}`;
     }
     if (kind === 'dose') return `${form.querySelector('[name=medicine_id]:checked')?.closest('label').querySelector('strong').textContent ?? 'Medicine'} ${when}`;
-    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(news(form)).join(', ')} ${when}`;
+    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(news(form), milks(form)).join(', ')} ${when}`;
     if (kind === 'reaction') return `Reaction: ${value(form, 'description').trim()} ${when}`;
     if (kind === 'event') return `${value(form, 'title').trim()} ${when}`;
     if (kind === 'measurement') return `${MEASURES.map(([name, unit]) => [value(form, name).replace(unit, '').trim(), unit]).filter(([figure]) => figure).map(measure => measure.join(' ')).join(', ')} ${when}`;
     if (kind === 'nappy') return `Nappy ${when}`;
-    const had = [['breast', 'Breast'], ['ebm', 'EBM'], ['formula', 'Formula']].filter(([name]) => form.elements[name]?.checked)
-      .map(([name, words]) => { const ml = name === 'breast' ? '' : value(form, name + '_ml'); return ml ? `${words} ${ml} mL` : words; });
+    const had = milks(form);
     return `Feed ${when}, ${[...had, ...(form.elements.vitamin_d?.checked ? ['Vitamin D'] : [])].join(' and ')}`;
   };
 
@@ -57,8 +61,12 @@
   // What would certainly be refused. Later is too late to put it right.
   const mistake = form => {
     const ticked = names => names.some(name => form.elements[name]?.checked);
-    if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula'])) return [form.elements.breast, 'Choose what it was.'];
-    if (value(form, '_handler') === 'log-nappy' && !Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
+    if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula', 'other'])) return [form.elements.breast, 'Choose what it was.'];
+    if (value(form, '_handler') === 'log-nappy') {
+      // The basic form has two ticks, the full one a size for each.
+      if (form.elements.basic) { if (!ticked(['had_wet', 'had_dirty'])) return [form.elements.had_wet, 'Say whether it was wet or a poo.']; }
+      else if (!Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
+    }
     if (value(form, '_handler') === 'log-dose' && !value(form, 'medicine_id')) return [form.querySelector('[name=medicine_id]'), 'Choose a medicine.'];
     if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && news(form).length === 0) return [form.elements.new_food, 'Choose what was eaten.'];
     if (value(form, '_handler') === 'log-reaction' && !value(form, 'description').trim()) return [form.elements.description, 'Say what you saw.'];

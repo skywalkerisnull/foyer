@@ -25,9 +25,22 @@ public abstract class Journey(Containers containers, Browsers browsers)
     }
 
     /// <summary>"Save" is the button that saves, which goes on to say what: "Save feed".</summary>
+    /// <summary>To another child's page, from the top bar: a tab where there's room for them, or else the list.</summary>
+    protected static async Task ChooseAsync(IPage page, string name)
+    {
+        var tab = page.Locator($"header .kid-tabs a[title='{name}']");
+        if (await tab.IsVisibleAsync()) await tab.ClickAsync();
+        else
+        {
+            // Left open by a press that went nowhere.
+            if (!await page.Locator("header .kid-menu .kid-go").IsVisibleAsync()) await page.Locator("header summary.kid-now").ClickAsync();
+            await page.Locator("header .kid-menu .kid-go a", new() { HasText = name }).ClickAsync();
+        }
+    }
+
     protected static ILocator Button(IPage page, string name) => Button(page.Locator("main"), name);
     protected static ILocator Button(ILocator within, string name) =>
-        name == "Save" ? within.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save( [a-z]+)?$") }) : within.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        name == "Save" ? within.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save( changes)?( [a-z]+| for .+)?$") }) : within.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
     /// <summary>A box that asks whether to save it anyway takes no press for the moment after it comes up.</summary>
     protected static async Task YesAsync(ILocator box)
     {

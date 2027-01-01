@@ -226,7 +226,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
 
     public static IEnumerable<(string, string)> Lines(Baby b) =>
         [("Name", Or(b.Name, "Not said")), ("Date of birth", DateOnly.TryParseExact(b.BirthDate, "yyyy-MM-dd", out var born) ? born.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture) : Or(b.BirthDate, "Not said")), ("Sex", Or(b.Sex)),
-            ("Weight at birth", b.HasBirthWeightKg ? $"{Words.Figure(b.BirthWeightKg * 1000)} g" : "Not said"), ("Length at birth", b.HasBirthLengthCm ? $"{Words.Figure(b.BirthLengthCm)} cm" : "Not said"), ("Notes", Or(b.Notes))];
+            ("Weight at birth", b.HasBirthWeightKg ? $"{Words.Figure(b.BirthWeightKg * 1000)} g" : "Not said"), ("Length at birth", b.HasBirthLengthCm ? $"{Words.Figure(b.BirthLengthCm)} cm" : "Not said"), ("Notes", Or(b.Notes)), ("Colour", ChildColours.All.FirstOrDefault(c => c.Id == b.Colour).Name ?? "Not said")];
 
     private sealed record Known(IReadOnlyDictionary<int, string> Foods, IReadOnlyDictionary<int, string> Kinds, IReadOnlyDictionary<int, string> Meals);
     private Known names = new(new Dictionary<int, string>(), new Dictionary<int, string>(), new Dictionary<int, string>());

@@ -1,4 +1,5 @@
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Auth;
 using Feeding.Models;
 using Feeding.Services;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NeedsFeature(Switches.Nappies)]
-internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines) : NappyService.NappyServiceBase
+internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines, Ways ways) : NappyService.NappyServiceBase
 {
     private const string What = "Nappy";
 
@@ -37,7 +38,10 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
         var problems = new Problems();
         var entry = new FeedingEntry { ClientId = problems.ClientId(nappy.ClientId), DateTime = problems.Time(nappy.Time, "time", records.Now) };
         Apply(entry, nappy, problems);
-        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()), context.CancellationToken)) };
+        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, MakeAsync, context.CancellationToken)) };
+
+        // Asked only of one that isn't here yet: the same one sent again is answered with what was made of it.
+        Task<FeedingEntry> MakeAsync() => ways.Logs("nappy", WhoseRecords.Baby) ? feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()) : throw Problems.NotNow(Ways.NappiesNotLogged);
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -98,8 +102,8 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
         entry.ClinicalComments = notes;
     }
 
-    private static NappiesType? Size(NappySize size) => size switch { NappySize.Small => NappiesType.S, NappySize.Medium => NappiesType.M, NappySize.Large => NappiesType.L, _ => null };
-    private static NappySize Size(NappiesType? size) => size switch { NappiesType.S => NappySize.Small, NappiesType.M => NappySize.Medium, NappiesType.L => NappySize.Large, _ => NappySize.Unspecified };
+    private static NappiesType? Size(NappySize size) => size switch { NappySize.Small => NappiesType.S, NappySize.Medium => NappiesType.M, NappySize.Large => NappiesType.L, NappySize.NotSaid => NappySizes.NotSaid, _ => null };
+    private static NappySize Size(NappiesType? size) => size switch { NappiesType.S => NappySize.Small, NappiesType.M => NappySize.Medium, NappiesType.L => NappySize.Large, NappySizes.NotSaid => NappySize.NotSaid, _ => NappySize.Unspecified };
     private static NappyColour Colour(FeedingEntry e) => Colours.FirstOrDefault(c => c.Value == e.NappiesColour?.Trim()).Key;
     private static string ColourNote(FeedingEntry e) => Colour(e) == NappyColour.Unspecified ? e.NappiesColour?.Trim() ?? "" : "";
 

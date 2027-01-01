@@ -1,8 +1,10 @@
+@inject FeedingClient Api
 @inject Uses Uses
+@inject Ways Ways
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind)" />
+    <h2 tabindex="-1">@Named(food ? "Food and milk" : TitleOf(Kind))</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind, basic)" />
     @if (Kind == "reaction")
     {
         <PhoneFirst />
@@ -17,6 +19,10 @@
     @if (off is not null)
     {
         <OffForm Off="@off" />
+    }
+    else if (stopped)
+    {
+        <OffForm Instead="@Ways.NappiesNotLogged" />
     }
     else if (on is not null)
     {
@@ -59,31 +65,42 @@
     public bool Adding => Action?.Split('?')[0].EndsWith("/new", StringComparison.Ordinal) == true;
     /// <summary>What's on for its child.</summary>
     public Used On => on!;
+    /// <summary>The child it writes about, when they've a name to say. A food, a recipe and a medicine are everyone's.</summary>
+    public Kid? For { get; private set; }
+    public string Named(string title) => For is null ? title : $"{title} for {For.Name}";
     private Used? on;
     private string? off;
+    /// <summary>A new nappy where they're no longer logged. One already recorded is still changed.</summary>
+    private bool stopped, basic, food;
 
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
+        if (Kind is not ("food" or "recipe" or "medicine") && await Kid.OfAsync(Api, Ways) is { Name.Length: > 0 } kid) For = kid;
         off = on.Kind(Kind) ? null : Switches.OfKind(Kind);
+        if (Kind == "solids" && !Editing && on[Switches.Feeds]) food = Ways.Feeds(await Api.WhoseAsync(), on[Switches.Solids]) == Ways.WithFood;
+        if (Kind != "nappy") return;
+        var whose = await Api.WhoseAsync();
+        (stopped, basic) = (!Editing && !Ways.Logs(Kind, whose), Ways.Nappies(whose) == Ways.Basic);
     }
 
     public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", "solids" => "Log solids", "reaction" => "Record a reaction", _ => "Feeding" };
 
     /// <summary>What it's for, under its title.</summary>
-    public static string LeadOf(string kind) => kind switch
+    public static string LeadOf(string kind, bool basicNappy = false) => kind switch
     {
-        "feed" => "Choose all that apply.", "nappy" => "Wet, dirty or both.", "sleep" => "Just asleep, just awake, or one to add.", "dose" => "What was given, and when.",
+        "feed" => "Choose all that apply.", "nappy" => basicNappy ? "Wet, poo or both." : "Wet, dirty or both.", "sleep" => "Just asleep, just awake, or one to add.", "dose" => "What was given, and when.",
         "measurement" => "Growth together, or a temperature.", "event" => "Firsts, injuries, vaccines and notes.", "solids" => "Find or tap what was eaten.",
         "reaction" => "What you saw, and what it may be from.", "food" => "What it is, and how often to give it.", "recipe" => "Foods that are given together.",
         "medicine" => "Its rules say when it may be given again.", _ => "",
     };
 
     /// <summary>What Save saves. With the script, a measurement says which (feeding.js).</summary>
-    public string Saves => Kind switch
+    public string Saves => For is not null ? (Editing && !Adding ? "Save changes for " : "Save for ") + For.Name : Kind switch
     {
         "plan" => "Save plan", "baby" or "formula" => "Save",
         _ when Editing && !Adding => "Save changes",
+        "solids" when food => "Save",
         "recipe" => "Save meal", "solids" or "meal" or Sittings.Kind => "Save solids", _ => $"Save {Kind}",
     };
 

@@ -272,11 +272,19 @@ public class FeedingService
         var query = includeDeleted
             ? context.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.FeedingEntries.AsQueryable();
-        return await query
+        var found = await query
             .AsNoTracking()
             .Where(e => e.DateTime >= start && e.DateTime <= end)
             .OrderByDescending(e => e.DateTime)
             .ToListAsync();
+        var milks = found.Where(e => e.OtherMilkFoodId != null).Select(e => e.OtherMilkFoodId!.Value).Distinct().ToList();
+        if (milks.Count > 0)
+        {
+            var names = await context.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Where(f => milks.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.Name);
+            foreach (var e in found.Where(e => e.OtherMilkFoodId != null)) e.MilkName = names.GetValueOrDefault(e.OtherMilkFoodId!.Value);
+        }
+
+        return found;
     }
 
     /// <summary>
@@ -787,7 +795,7 @@ public class FeedingService
         using var context = _contextFactory.CreateDbContext();
         
         var lastFeedEntry = await context.FeedingEntries
-            .Where(e => e.IsBF || e.IsEBM || e.IsIF)
+            .Where(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)
             .OrderByDescending(e => e.DateTime)
             .FirstOrDefaultAsync();
 
@@ -848,7 +856,7 @@ public class FeedingService
         using var context = _contextFactory.CreateDbContext();
         return await context.FeedingEntries
             .AsNoTracking()
-            .Where(e => !e.IsDeleted && (e.IsBF || e.IsEBM || e.IsIF))
+            .Where(e => !e.IsDeleted && (e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null))
             .OrderByDescending(e => e.DateTime)
             .FirstOrDefaultAsync();
     }

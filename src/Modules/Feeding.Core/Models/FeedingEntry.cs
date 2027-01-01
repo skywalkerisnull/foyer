@@ -15,6 +15,19 @@ public class FeedingEntry : IMadeOnce, IOfABaby
     public bool IsEBM { get; set; } = false; // Expressed Breast Milk
     public bool IsIF { get; set; } = false; // Infant Formula
     
+    /// <summary>A milk that isn't breast milk or formula: the food it is. Having it is having that food, so it has a <see cref="Solids.SolidFoodLog"/> of its own, kept by <see cref="Data.FeedingContext"/>.</summary>
+    public int? OtherMilkFoodId { get; set; }
+
+    public int? OtherMilkMl { get; set; }
+
+    /// <summary>The day it was where the family is, for the food's record. Not stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateOnly? MilkDay { get; set; }
+
+    /// <summary>What the other milk's food is called, where it's been looked up. Not stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? MilkName { get; set; }
+
     public string? SuckingCode { get; set; }
     
     // Breast feeding duration in minutes
@@ -68,6 +81,15 @@ public enum NappiesType
     S, // Small
     M, // Medium  
     L  // Large
+}
+
+public static class NappySizes
+{
+    /// <summary>
+    /// Wet or dirty, and nobody said how much. It has no name in <see cref="NappiesType"/> on purpose: the column keeps it as "3", which a build from before this reads without failing, where a name it
+    /// didn't know would throw. Never a size: whatever says sizes asks for this first.
+    /// </summary>
+    public const NappiesType NotSaid = (NappiesType)3;
 }
 
 public enum BowelsType

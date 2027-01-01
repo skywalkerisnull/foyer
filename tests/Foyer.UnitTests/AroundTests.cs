@@ -102,7 +102,7 @@ public sealed class AroundTests
         var (accessor, page) = (services.GetRequiredService<IHttpContextAccessor>(), Page(services, 7));
         accessor.HttpContext = page;
         using var activity = new Activity("page").Start();
-        var (above, beside) = await services.GetRequiredService<Around>().OfAsync("rounded", page, TestContext.Current.CancellationToken);
+        var (_, above, beside) = await services.GetRequiredService<Around>().OfAsync("rounded", page, TestContext.Current.CancellationToken);
         var said = Of(page) + "|token-of-alex|True|" + activity.TraceId;
         Assert.Equal((said, said), (WebUtility.HtmlDecode(above?.Value), WebUtility.HtmlDecode(beside?.Value)));
         // The page still has its own, with nothing of theirs on it.
@@ -150,7 +150,7 @@ public sealed class AroundTests
             var drawing = around.OfAsync("rounded", page, ct);
             var said = Of(page);
             for (var i = 0; i < 20; i++) page.Items[new object()] = i;
-            var (above, beside) = await drawing;
+            var (_, above, beside) = await drawing;
             Assert.Equal((said + "|token-of-alex|True|", said + "|token-of-alex|True|"), (WebUtility.HtmlDecode(above?.Value), WebUtility.HtmlDecode(beside?.Value)));
         });
     }

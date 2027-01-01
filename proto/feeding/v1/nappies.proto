@@ -21,7 +21,7 @@ service NappyService {
     };
   }
 
-  // Records a nappy. One changed in the last five minutes also ends a sleep that's under way.
+  // Records a nappy. Refused with FAILED_PRECONDITION where the child's nappies aren't logged any more (feeding.nappy_logging). One changed in the last five minutes also ends a sleep that's under way.
   rpc CreateNappy(CreateNappyRequest) returns (CreateNappyResponse) {
     option (google.api.http) = {
       post: "/v1/nappies"
@@ -58,6 +58,8 @@ enum NappySize {
   NAPPY_SIZE_SMALL = 1;
   NAPPY_SIZE_MEDIUM = 2;
   NAPPY_SIZE_LARGE = 3;
+  // It was, and nobody said how much: one logged as only wet or dirty. It counts as one, and is never a size.
+  NAPPY_SIZE_NOT_SAID = 4;
 }
 
 enum Bowels {

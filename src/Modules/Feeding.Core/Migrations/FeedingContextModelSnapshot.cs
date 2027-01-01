@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229213520_DropTheVersionBefore";
+    public override string LastMigrationId => "20261231232358_BabyColour";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -80,6 +80,9 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
+                b.Property<string>("Colour")
+                    .HasColumnType("text");
+
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -112,6 +115,9 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("UpdatedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<int?>("UsualMilkFoodId")
+                    .HasColumnType("integer");
 
                 b.HasKey("Id");
 
@@ -475,6 +481,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("NappiesColour")
                     .HasColumnType("text");
+
+                b.Property<int?>("OtherMilkFoodId")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("OtherMilkMl")
+                    .HasColumnType("integer");
 
                 b.Property<string>("SuckingCode")
                     .HasColumnType("text");
@@ -1280,6 +1292,9 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Notes")
                     .HasColumnType("text");
 
+                b.Property<int?>("OfFeedId")
+                    .HasColumnType("integer");
+
                 b.Property<DateTime?>("UpdatedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -1293,6 +1308,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.HasIndex("FoodId");
 
                 b.HasIndex("MealLogId");
+
+                b.HasIndex("OfFeedId");
 
                 b.ToTable("SolidFoodLogs");
             });
@@ -1725,9 +1742,16 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("MealLogId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("Feeding.Models.FeedingEntry", "OfFeed")
+                    .WithMany()
+                    .HasForeignKey("OfFeedId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.Navigation("Food");
 
                 b.Navigation("MealLog");
+
+                b.Navigation("OfFeed");
             });
 
         modelBuilder.Entity("FoodReactionFoods", b =>

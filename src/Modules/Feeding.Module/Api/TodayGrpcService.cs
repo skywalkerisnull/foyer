@@ -25,7 +25,7 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
         await using var db = await contexts.CreateDbContextAsync(ct);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).ToListAsync(ct);
         var newest = db.FeedingEntries.AsNoTracking().OrderByDescending(e => e.DateTime).ThenByDescending(e => e.Id);
-        var lastFeed = await newest.FirstOrDefaultAsync(e => e.IsBF || e.IsEBM || e.IsIF, ct);
+        var lastFeed = await newest.FirstOrDefaultAsync(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null, ct);
         var lastNappy = await newest.FirstOrDefaultAsync(e => e.WetNappies != null || e.DirtyNappies != null, ct);
         var recent = now - SleepGrpcService.Longest;
         var asleep = await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null && s.StartTime >= recent).OrderByDescending(s => s.StartTime).FirstOrDefaultAsync(ct);
@@ -45,11 +45,13 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
         };
         if (feeding)
         {
-            answer.LastFeed = lastFeed is null ? null : FeedGrpcService.ToContract(lastFeed);
+            answer.LastFeed = lastFeed is null ? null : (await FeedGrpcService.NamedAsync(db, [FeedGrpcService.ToContract(lastFeed)], ct))[0];
             answer.Feeds = feeds.Count;
             answer.BreastMinutes = feeds.Where(e => e.IsBF).Sum(e => e.BFDurationMinutes ?? 0);
             answer.EbmMl = feeds.Sum(e => Amounts.Read(e.AmountEBM).Ml ?? 0);
             answer.FormulaMl = feeds.Sum(e => Amounts.Read(e.AmountFormula).Ml ?? 0);
+            answer.OtherMilkMl = feeds.Sum(e => e.OtherMilkMl ?? 0);
+            answer.UnmeasuredFeeds = feeds.Count(e => e.IsEBM && Amounts.Read(e.AmountEBM).Ml is null || e.IsIF && Amounts.Read(e.AmountFormula).Ml is null || e.OtherMilkFoodId != null && e.OtherMilkMl is null);
         }
 
         if (changing)

@@ -426,7 +426,8 @@ public class SolidsService
         DateOnly start,
         DateOnly end,
         bool includeDeleted = false,
-        bool excludeMealComponents = false)
+        bool excludeMealComponents = false,
+        bool milk = true)
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
@@ -437,6 +438,8 @@ public class SolidsService
         {
             query = query.Where(l => l.MealLogId == null);
         }
+        // Other milk is listed as the feed it is, wherever feeds are listed beside food.
+        if (!milk) query = query.Where(l => l.OfFeedId == null);
         return await query
             .Include(l => l.Food)
             .OrderByDescending(l => l.LogDate)

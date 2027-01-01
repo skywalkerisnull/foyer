@@ -107,7 +107,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
 
     public static readonly IReadOnlyList<(string Name, string Title, string About)> All =
     [
-        ("intake", "Milk by bottle", "Expressed milk and formula, in mL"), ("feeds", "Feeds", "How many, how far apart, and when"), ("breastfeeding", "Breastfeeding", "Minutes at the breast"),
+        ("intake", "Milk by bottle", "Expressed milk, formula and other milk, in mL"), ("feeds", "Feeds", "How many, how far apart, and when"), ("breastfeeding", "Breastfeeding", "Minutes at the breast"),
         ("sleep", "Sleep", "Night and day, the longest, and by hour"), ("nappies", "Nappies", "Wet and dirty"), ("medicines", "Medicines", "Doses beside what's allowed"),
         ("temperature", "Temperature", "The baby's own"), ("growth", "Growth", "Weight, length and head, beside the WHO's standards"), ("solids", "Solids", "Foods, allergens and reactions by week"),
         ("nursery", "Nursery", "How warm the room is"),

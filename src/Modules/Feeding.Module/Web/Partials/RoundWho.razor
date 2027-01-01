@@ -1,0 +1,57 @@
+@inject FeedingClient Api
+@inject Uses Uses
+@inject Ways Ways
+@inject Household Home
+@inject IHttpContextAccessor Accessor
+@* Whose pages these are, in the top bar in place of the part's name, with their colour washed over the page (feeding.css). Drawn apart from the page (IHasAround). The strip and the forms go by the same child. *@
+@if (kid is not null)
+{
+    <div class="kid-who" data-colour="@kid.Colour" data-kids="@kid.Among.Count">
+        @if (kid.Name.Length == 0)
+        {
+        }
+        else if (kid.Among.Count == 1)
+        {
+            <p class="kid-now"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span></p>
+        }
+        else
+        {
+            <details class="menu kid-menu">
+                <summary class="kid-now" aria-label="@kid.Name. Change child"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span><Icon Name="down" /></summary>
+                <nav class="pop l kid-go" aria-label="Which child">
+                    @foreach (var (id, name, colour, _) in kid.Among)
+                    {
+                        <a class="row" href="@To(id)" data-child="@id" aria-current="@(id == kid.Id ? "page" : null)"><span class="kid-av" data-colour="@colour" aria-hidden="true">@Letter(name)</span><span><strong>@name</strong></span>@if (id == kid.Id) {<Icon Name="check" />}</a>
+                    }
+                </nav>
+            </details>
+            <nav class="kid-tabs kid-go" aria-label="Which child">
+                @foreach (var (id, name, colour, _) in kid.Among)
+                {
+                    <a href="@To(id)" title="@name" data-child="@id" data-colour="@colour" aria-current="@(id == kid.Id ? "page" : null)"><span class="kid-av" aria-hidden="true">@Letter(name)</span><b>@name</b></a>
+                }
+            </nav>
+        }
+    </div>
+}
+
+@code {
+    private Kid? kid;
+    private HttpContext page = null!;
+    private string Said => kid!.PutAway ? "Put away" : kid.Born is { } born && born <= Home.Today ? Words.Age(born, Home.Today) : "";
+    private static string Letter(string name) => System.Globalization.StringInfo.GetNextTextElement(name).ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+    private string To(int id) => SamePage.For(id, page, Uses, SamePage.ListFor(page.Request));
+
+    protected override async Task OnInitializedAsync()
+    {
+        page = Accessor.HttpContext!;
+        try
+        {
+            if (!await Api.NobodysAsync()) kid = await Kid.OfAsync(Api, Ways);
+        }
+        catch (HttpRequestException)
+        {
+            // The page says its own.
+        }
+    }
+}

@@ -147,7 +147,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public async Task<IReadOnlyList<FoodKind>> FoodKindsAsync(CancellationToken ct) => (await SendAsync<ListFoodKindsResponse>(HttpMethod.Get, At + "food-kinds", null, ct)).Kinds;
     public async Task<IReadOnlyList<Allergen>> AllergensAsync(string zone, CancellationToken ct) => (await SendAsync<ListAllergensResponse>(HttpMethod.Get, $"{At}allergens?time_zone={Uri.EscapeDataString(zone)}", null, ct)).Allergens;
     public async Task<IReadOnlyList<Meal>> MealsAsync(CancellationToken ct, bool deleted = false) => (await SendAsync<ListMealsResponse>(HttpMethod.Get, $"{At}meals{(deleted ? "?show_deleted=true" : "")}", null, ct)).Meals;
-    public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).Servings;
+    public Task<ListMilksResponse> MilksAsync(CancellationToken ct) => SendAsync<ListMilksResponse>(HttpMethod.Get, $"{At}milks", null, ct);
+
+    public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct, bool withMilk = false) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}{(withMilk ? "&with_milk=true" : "")}", null, ct)).Servings;
     public async Task<IReadOnlyList<PlannedMeal>> PlanAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListPlannedMealsResponse>(HttpMethod.Get, $"{At}plans?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).PlannedMeals;
     public async Task<IReadOnlyList<Reaction>> ReactionsAsync(CancellationToken ct) => (await SendAsync<ListReactionsResponse>(HttpMethod.Get, At + "reactions", null, ct)).Reactions;
     public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await AddForAllAsync(sitting, ct)).Servings;

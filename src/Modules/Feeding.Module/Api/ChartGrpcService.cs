@@ -61,7 +61,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var used = features.Here();
         var (feeds, nappies) = (used[Switches.Feeds], used[Switches.Nappies]);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct);
-        var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF)).MaxAsync(e => (DateTime?)e.DateTime, ct);
+        var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)).MaxAsync(e => (DateTime?)e.DateTime, ct);
         var recent = now - SleepGrpcService.Longest;
         var slept = !used[Switches.Sleep] ? [] : await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
 
@@ -84,7 +84,8 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             day.Feeds++;
             day.EbmMl += ebm ?? 0;
             day.FormulaMl += formula ?? 0;
-            if (odd.Length + strange.Length > 0) day.UnreadableFeeds++; else if (ebm is null || formula is null) day.UnmeasuredFeeds++;
+            if (e.OtherMilkFoodId != null) (day.OtherMilkFeeds, day.OtherMilkMl) = (day.OtherMilkFeeds + 1, day.OtherMilkMl + (e.OtherMilkMl ?? 0));
+            if (odd.Length + strange.Length > 0) day.UnreadableFeeds++; else if (ebm is null || formula is null || e.OtherMilkFoodId != null && e.OtherMilkMl is null) day.UnmeasuredFeeds++;
             if (e.IsBF) day.BreastFeeds++;
             if (e.IsEBM) day.EbmFeeds++;
             if (e.IsIF) day.FormulaFeeds++;

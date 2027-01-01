@@ -27,7 +27,8 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         var rows = await db.Babies.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Where(b => request.ShowDeleted || !b.IsDeleted).OrderBy(b => b.SortOrder).ThenBy(b => b.Id).ToListAsync(context.CancellationToken);
         var lost = await LostAsync(db, context.CancellationToken);
-        return new() { Babies = { rows.Select(b => ToContract(b, lost)) } };
+        var colours = await ColoursAsync(db, context.CancellationToken);
+        return new() { Babies = { rows.Select(b => ToContract(b, lost, colours)) } };
     }
 
     [Authorize(Policy = FeedingPolicies.Baby)]
@@ -47,6 +48,15 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
             if (sent.HasPutAway && sent.PutAway && !row.PutAway) await NotTheOnlyOneAsync(db, id, ct);
             if (sent.HasPutAway) row.PutAway = sent.PutAway;
             if (sent.HasSortOrder) row.SortOrder = sent.SortOrder;
+            if (sent.HasColour && sent.Colour.Length > 0)
+            {
+                // Everyone else keeps what they've been seen with, so one chosen that another has stays theirs too, and both are told.
+                var seen = await ColoursAsync(db, ct);
+                foreach (var other in await db.Babies.Where(b => b.Id != id && b.Colour == null).ToListAsync(ct)) other.Colour = seen.GetValueOrDefault(other.Id);
+                row.Colour = sent.Colour;
+            }
+
+            if (sent.HasUsualMilkFoodId) row.UsualMilkFoodId = sent.UsualMilkFoodId > 0 ? sent.UsualMilkFoodId : null;
             // Typed in again. What couldn't be read is kept all the same.
             if (row.BirthDate is not null && await LostAsync(db, ct) == id) (await db.AppSettings.SingleAsync(s => s.Key == Children.Unread, ct)).Key = "BabyProfile.unread";
             return true;
@@ -70,12 +80,14 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
             await NotAnothersAsync(db, sent.Name, 0, ct);
             var row = new BabyRow { ClientId = clientId, CreatedAt = records.Now, SortOrder = sent.HasSortOrder ? sent.SortOrder : (await db.Babies.MaxAsync(b => (int?)b.SortOrder, ct) ?? 0) + 10 };
             Apply(row, sent);
+            row.UsualMilkFoodId = sent.UsualMilkFoodId > 0 ? sent.UsualMilkFoodId : null;
+            row.Colour = sent.Colour.Length > 0 ? sent.Colour : ChildColours.Next((await ColoursAsync(db, ct)).Values);
             db.Add(row);
             await db.SaveChangesAsync(ct);
             await changes.NotifyDataChanged();
             return row;
         }, ct), ct);
-        return new() { Baby = ToContract(made, null) };
+        return new() { Baby = await OneAsync(made.Id, ct) };
     }
 
     [Authorize(Policy = FeedingPolicies.Baby)]
@@ -143,15 +155,19 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
     {
         var row = await records.GetAsync<BabyRow>(id, What, Any, ct);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return ToContract(row, await LostAsync(db, ct));
+        return ToContract(row, await LostAsync(db, ct), await ColoursAsync(db, ct));
     }
+
+    private static async Task<IReadOnlyDictionary<int, string>> ColoursAsync(FeedingContext db, CancellationToken ct) =>
+        ChildColours.Of((await db.Babies.AsNoTracking().Select(b => new { b.Id, b.Colour }).ToListAsync(ct)).Select(b => (b.Id, b.Colour)));
 
     /// <summary>The child whose profile couldn't be read when it was brought here: the first there was. Null once it's been typed in again.</summary>
     private static async Task<int?> LostAsync(FeedingContext db, CancellationToken ct) => await db.AppSettings.AnyAsync(s => s.Key == Children.Unread, ct) ? await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).MinAsync(b => (int?)b.Id, ct) : null;
 
     private void Apply(BabyRow row, Baby sent)
     {
-        var (problems, was) = (new Problems(), ToContract(row, null));
+        var (problems, was) = (new Problems(), ToContract(row, null, null));
+        problems.Unless(!sent.HasColour || sent.Colour.Length == 0 || ChildColours.Is(sent.Colour), "colour", "Choose one of the colours.");
         var (name, notes) = (sent.Name.Trim(), sent.Notes.Trim());
         problems.Unless(name.Length <= 60 || name == was.Name, "name", "Use 60 characters or fewer.");
         problems.Unless(notes.Length <= 2000 || notes == was.Notes, "notes", "Use 2000 characters or fewer.");
@@ -180,7 +196,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         row.BirthLengthCm = sent.HasBirthLengthCm ? decimal.Round((decimal)sent.BirthLengthCm, 2) : null;
     }
 
-    private static Baby ToContract(BabyRow row, int? lost)
+    private static Baby ToContract(BabyRow row, int? lost, IReadOnlyDictionary<int, string>? colours)
     {
         var baby = new Baby
         {
@@ -190,6 +206,8 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         };
         if (row.BirthWeightGrams is { } grams) baby.BirthWeightKg = (double)(grams / 1000);
         if (row.BirthLengthCm is { } length) baby.BirthLengthCm = (double)length;
+        if (colours?.GetValueOrDefault(row.Id) is { } colour) baby.Colour = colour;
+        if (row.UsualMilkFoodId is { } milk) baby.UsualMilkFoodId = milk;
         return baby;
     }
 }

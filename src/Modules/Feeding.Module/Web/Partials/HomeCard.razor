@@ -29,9 +29,9 @@
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        @if (Rights.Log && on!.Kind(Button))
+        @if (Rights.Log && on!.Kind(Button) && offered)
         {
-            <div class="btns"><a class="btn" href="@($"/feeding/log/{Button}{whose}")"><Icon Name="plus" />@Marks.ToLogOne(Button)</a></div>
+            <div class="btns"><a class="btn" href="@($"/feeding/log/{Button}{whose}")"><Icon Name="plus" />@(food && Button == "solids" ? "Log food and milk" : Marks.ToLogOne(Button))</a></div>
         }
         @* This card is about one of them, and nobody chose which here. *@
         @foreach (var (id, called, fed) in others)
@@ -42,16 +42,21 @@
 }
 
 @code {
-    private string Button => Ways.Mine(FeedingSettings.CardButton);
+    /// <summary>With food, a feed has no button: the food one, which has the milk line, stands for it.</summary>
+    private string Button => Ways.Mine(FeedingSettings.CardButton) is var chosen && chosen == "feed" && food ? "solids" : chosen;
+    private bool food;
     private GetTodayResponse? today;
     private Used? on;
     private string whose = "", name = "";
+    private bool offered;
     private readonly List<(int Id, string Name, Feed? Fed)> others = [];
 
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
         var (all, mine) = (await Api.BabiesAsync(), await Api.WhoseAsync());
+        food = Ways.Feeds(mine, on![Switches.Solids]) == Ways.WithFood;
+        offered = Ways.Offers(Button, mine, on!);
         foreach (var other in all.Where(b => b.Id != mine && !b.PutAway && Uses.Of(b)[Switches.Feeds]))
         {
             using var theirs = Api.Only(other);

@@ -2,7 +2,7 @@
 /* Each kind's colour, as the family knows it from the app before this. Beside an icon or a word, never alone. */
 .fd{--k-feed:light-dark(#8e2e2e,#ff8a7b);--k-nappy:light-dark(#2d5066,#7ab8ff);--k-sleep:light-dark(#5e3a6e,#b69aff);--k-solids:light-dark(#2d5c3d,#6bd7ab);--k-dose:light-dark(#8f5410,#ffb770);--k-room:light-dark(#1f6f68,#5bd1c9);--k-measurement:light-dark(#1f6f68,#5bd1c9);--k-event:light-dark(#7d5c0c,#ffcf5e);--k-reaction:light-dark(#a3326b,#ff93c7);
 /* On the charts, where several are side by side: the same hues, at steps that people who see red and green alike can still tell apart. */
---k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#7058be);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
+--k-breast:light-dark(#a83232,#e0503f);--k-ebm:light-dark(#2f6f9f,#5b9be0);--k-formula:light-dark(#bf8016,#c99a2a);--k-other:light-dark(#66701f,#b9c65c);--k-night:light-dark(#6b3d8a,#9f7ff0);--k-nap:light-dark(#a47fc9,#7058be);--k-wet:var(--k-ebm);--k-dirty:var(--k-breast);--k-allergens:var(--k-formula);--k-foods:light-dark(#2e7d54,#2f9c86);
 /* Medicines on one chart: any two of the five can be told apart. */
 --k-med1:light-dark(#2e91f2,#1b6ab6);--k-med2:light-dark(#8f2b0d,#bf3957);--k-med3:light-dark(#738800,#2eab98);--k-med4:light-dark(#5339a8,#a679ed);--k-med5:light-dark(#dc7095,#c98510);
 --amber:light-dark(#8f5410,#ffb770);--red:light-dark(#8e2e2e,#ff8080)}
@@ -46,7 +46,7 @@
 .fd .done{display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:var(--on-ink);border-radius:12px;padding:8px 14px;margin-bottom:12px;font-weight:560}
 .fd .sums{margin:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}.fd .sums dt{color:var(--soft);font-size:14px}.fd .sums dd{margin:0}.fd .sums b{display:block;font-size:22px;font-weight:720}
 /* Only the boxes for what's chosen. Without :has() they all show, and the ones that don't apply are ignored. */
-.fd form:has([name=breast]):not(:has([name=breast]:checked)) .if-breast,.fd form:has([name=ebm]):not(:has([name=ebm]:checked)) .if-ebm,.fd form:has([name=formula]):not(:has([name=formula]:checked)) .if-formula,.fd form:has([name=dirty][value="0"]:checked) .if-dirty{display:none}
+.fd form:has([name=breast]):not(:has([name=breast]:checked)) .if-breast,.fd form:has([name=ebm]):not(:has([name=ebm]:checked)) .if-ebm,.fd form:has([name=formula]):not(:has([name=formula]:checked)) .if-formula,.fd form:has([name=other]):not(:has([name=other]:checked)) .if-other,.fd form:has([name=dirty][value="0"]:checked) .if-dirty{display:none}
 /* The timeline. A row's link covers the row. A strip is the whole day across, however narrow: what's too small to press there is in the day's list. */
 .fd .li{position:relative}.fd .over-row{display:block;font-size:17px;text-decoration:none}.fd .over-row::after{content:"";position:absolute;inset:0;border-radius:12px}.fd .li:hover .over-row{text-decoration:underline}.fd [data-entry]>.at{flex:none;width:42px;color:var(--soft);font-weight:560}.fd [data-entry]>svg{flex:none;width:18px;height:18px;color:var(--soft)}.fd [data-entry] small:empty{display:none}@media(max-width:359px){.fd [data-entry]{gap:8px}.fd [data-entry]>svg{display:none}.fd [data-entry]>.pill{max-width:29%}}
 .fd .li.was .grow>strong{text-decoration:line-through}.fd .li form{position:relative}
@@ -190,6 +190,7 @@
 .fd .seg:has(label[hidden]){gap:6px}.fd .seg:has(label[hidden]) span{padding:0 9px}.fd-sheet #log>section{margin:0 0 14px;padding:0;border:0;background:none;box-shadow:none}.fd-sheet #log>.done{margin-top:12px}
 .fd form .btns .btn.p{flex:1 1 100%;min-height:50px;background:var(--t-feeding);border-color:var(--t-feeding);color:var(--on-tile)}.fd form .btns .btn:not(.p):not(.danger){flex:1}
 .fd .seg.even{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.fd .seg.even span{justify-content:center;padding:0 6px}.fd .seg b{font-weight:inherit}
+.fd .seg.had{display:grid;grid-template-columns:1fr 1fr}.fd .seg.had span{justify-content:center;min-height:72px;font-size:19px;font-weight:640}
 .fd .vit{display:grid;justify-items:center;gap:4px;margin:4px 0 16px}.fd .vit label{display:flex;align-items:center;justify-content:center;gap:10px;min-height:52px;padding:0 24px;border:1.5px solid var(--k-dose);border-radius:26px;background:color-mix(in srgb,var(--k-dose) 14%,var(--surface));font-weight:640;cursor:pointer}.fd .vit input{width:22px;height:22px;margin:0;accent-color:var(--ink)}.fd .vit svg{color:var(--k-dose)}.fd .vit label:has(:checked){border-width:3px;padding:0 22.5px}.fd .vit [data-given]{color:var(--amber);font-weight:640}.fd .vit [data-given]::before{content:"";display:inline-block;width:0;height:0;margin-right:6px;border:6px solid transparent;border-top:0;border-bottom:10px solid currentColor}
 .fd .plan-day{padding:8px 0 0;overflow:hidden}.fd .plan-day .sh{margin:0;padding:0 14px 6px}.fd .plan-day .sh small{color:var(--soft)}.fd .served{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line)}.fd .measures{margin-bottom:12px}.fd .serve{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;min-height:62px;padding:7px 6px 8px 10px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}.fd .serve+.serve{border-left:1px solid var(--line)}.fd .serve .over-row,.fd .serve strong{font-size:13.5px;font-weight:640;color:var(--soft)}.fd .serve[data-filled] .over-row,.fd .serve[data-filled] strong{color:var(--k-solids)}.fd .serve small{color:var(--soft)}.fd .serve .item{display:flex;gap:3px}.fd .serve .item svg{width:15px;height:15px;flex:none}.fd .serve:hover{background:var(--sunken)}.fd .serve .state{font-size:12.5px;line-height:1.2;flex-wrap:wrap}
 /* The row over each page, and whose they are at the side. A phone's row is six pictures with their names for a screen reader. */
@@ -264,3 +265,47 @@
 @container app (max-width:799px){#today .sums{gap:5px}#today .sums>div{padding:6px 7px}#today .sums div b{font-size:16px;letter-spacing:-.02em}#today .sums dt,#today .sums small{font-size:13px;line-height:1.2}#today .sums .line{padding:4px 8px}.fd section{padding:13px 14px}}
 /* What's chosen is a tick, a tint and an edge, and not a block of ink. */
 .fd :is(.seg,.chips) :is(a,span){border-width:1px;border-color:var(--edge)}.fd .seg:not(.one) a[aria-current],.fd .seg input:checked+span,.fd .spans .btn[aria-pressed=true]{background:color-mix(in srgb,var(--here) 14%,var(--surface));color:var(--ink);border-color:var(--here)}.fd .seg.one a{border-color:transparent;border-width:3px}.fd .seg :is(a[aria-current],input:checked+span) svg{color:var(--here)}
+.fd .dot.c4{border-radius:0;transform:rotate(45deg)}.fd .chips .dot4{border-radius:0;transform:rotate(45deg)}
+/* Which child (RoundWho, WhosePage). One colour each, never red, amber or violet; FeedingColourTests keeps them readable and apart. */
+[data-colour=blue]{--kid:light-dark(#1271e3,#8eb9fe)}[data-colour=pink]{--kid:light-dark(#cc359b,#fb8bbe)}[data-colour=green]{--kid:light-dark(#128107,#0d9317)}[data-colour=plum]{--kid:light-dark(#86248f,#c74dce)}
+[data-colour=teal]{--kid:light-dark(#004c57,#62fae1)}[data-colour=olive]{--kid:light-dark(#4d4300,#a9b42a)}[data-colour=navy]{--kid:light-dark(#0f3cc6,#048cff)}[data-colour=slate]{--kid:light-dark(#626970,#7e8288)}
+[data-colour]{--on-kid:light-dark(#fff,#101318)}
+/* The wash: the page a little, the bars more, cards hardly. */
+.app:has(>header>.kid-who[data-colour=blue]){--kid:light-dark(#1271e3,#8eb9fe)}.app:has(>header>.kid-who[data-colour=pink]){--kid:light-dark(#cc359b,#fb8bbe)}.app:has(>header>.kid-who[data-colour=green]){--kid:light-dark(#128107,#0d9317)}.app:has(>header>.kid-who[data-colour=plum]){--kid:light-dark(#86248f,#c74dce)}
+.app:has(>header>.kid-who[data-colour=teal]){--kid:light-dark(#004c57,#62fae1)}.app:has(>header>.kid-who[data-colour=olive]){--kid:light-dark(#4d4300,#a9b42a)}.app:has(>header>.kid-who[data-colour=navy]){--kid:light-dark(#0f3cc6,#048cff)}.app:has(>header>.kid-who[data-colour=slate]){--kid:light-dark(#626970,#7e8288)}
+.app:has(>header>.kid-who[data-colour]){--ground:color-mix(in srgb,var(--kid) 12%,light-dark(#efeae0,#0e1115));--surface:color-mix(in srgb,var(--kid) 4%,light-dark(#faf6ec,#181c23));--kid-bar:color-mix(in srgb,var(--kid) 22%,light-dark(#efeae0,#0e1115))}
+/* On a wash the amber is a shade deeper, to stand out as it does without one. */
+.app:has(>header>.kid-who[data-colour]) .fd{--amber:light-dark(#744000,#ffb770);--k-dose:light-dark(#744000,#ffb770)}
+.app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
+.app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
+/* The name stands where the part's did; its picture still opens the other parts. */
+.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>svg,.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
+.app:has(>header>.kid-who) header .sw{padding-right:6px}
+header>.kid-who{grid-area:1/1;justify-self:start;align-self:center;margin-left:66px;max-width:calc(100% - 66px);z-index:4;display:flex}
+header>.kid-who .kid-menu{position:static;min-width:0;margin:0}
+.kid-now{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;min-height:48px;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
+.kid-now>svg.i{flex:none;width:18px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
+.kid-av{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink));font-weight:750;font-size:15px}
+.kid-menu .row strong{overflow-wrap:anywhere}
+@container app (max-width:379px){header>.kid-who .kid-now>.kid-av{display:none}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}header>.kid-who{margin-left:62px;max-width:calc(100% - 62px)}}
+/* A phone with Ask Lumen in the bar has four tools there: they close up, or a name of four letters is cut. */
+@container app (max-width:439px){.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) .tools{gap:0;padding-right:4px}.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) header .tools>*{min-width:44px;width:44px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now{gap:4px;padding:2px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now>svg.i{width:14px}}
+/* Every child a tab: two from a small tablet, three from a larger one, four or more stay a list. Names are cut at about eight letters; all of one is still there to be read out. */
+.kid-tabs{display:none;gap:4px}.kid-tabs a{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px 0 6px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
+.kid-tabs .kid-av{width:28px;height:28px}.kid-tabs b{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
+@container app (min-width:768px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}}
+/* Where the pages' links share the top bar: they, and the tools, close up. What still doesn't fit is under More, which lists it: the camera first, then the charts.
+   The widths are by the letters' own, at the sizes here (two tabs of the longest names and six links need 931). */
+@container app (min-width:800px){header>.kid-who{margin-left:74px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
+@container app (min-width:800px) and (max-width:839px){.app:has(>header>.kid-who .kid-now) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:800px) and (max-width:859px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .gives-way{display:none}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .stands-in{display:flex}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:860px) and (max-width:939px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:1000px){header>.kid-who[data-kids="3"]{max-width:none}header>.kid-who[data-kids="3"] .kid-menu{display:none}header>.kid-who[data-kids="3"] .kid-tabs{display:flex}}
+@container app (min-width:1000px) and (max-width:1059px){.app:has(>header>.kid-who[data-kids="3"]) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+/* The page's own row of children is in the top bar now. It stays for the swipe between them (children.js). */
+.app:has(>header>.kid-who .kid-go) .fd nav.kids{display:none}
+/* A form's or sheet's heading, and its button. */
+.fd .kid-band,p.kid-band{display:flex;align-items:center;gap:10px;font-weight:720}
+p.kid-band[data-colour]{padding:8px 12px;border-radius:14px;background:color-mix(in srgb,var(--kid) 22%,light-dark(#faf6ec,#181c23));color:var(--ink)}
+.fd form[data-colour] .btn.p.saves{background:var(--kid);border-color:var(--kid);color:var(--on-kid)}
+.fd .kid-colours{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}.fd .kid-colours label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 8px;border-radius:12px;border:1.5px solid var(--line)}.fd .kid-colours label:has(:checked){border-color:var(--ink)}.fd .kid-colours .kid-av{width:22px;height:22px}

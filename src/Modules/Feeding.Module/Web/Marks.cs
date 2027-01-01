@@ -47,20 +47,33 @@ internal static class Marks
     /// <summary>What its tag doesn't say already.</summary>
     public static string Detail(TimelineEntry e) => e.UnderWay ? "Still asleep" : e.Kind == EntryKind.Feed || e.Kind == EntryKind.Measurement && e.MeasurementKind != MeasurementKind.WeightAndLength ? "" : e.Detail;
 
+    /// <summary>A feed's minutes and millilitres, without the names of milks its title has said already.</summary>
+    private static string Amounts(TimelineEntry e) => string.Join(", ", e.Detail.Split(" · ").Where(p => p.Length > 0 && p is not ("0m" or "+Vit D"))
+        // Of more than one, which is which is said too.
+        .Select(p => e.Title.Contains(" + ", StringComparison.Ordinal) ? p : System.Text.RegularExpressions.Regex.Match(p, @"^[\d.,]+(m\b| mL)").Value));
+
     private static bool Eaten(TimelineEntry e) => e.Kind is EntryKind.Solids or EntryKind.Meal;
 
     /// <summary>What was eaten at once is one, a meal before the foods beside it. Anything else is by itself.</summary>
-    public static IEnumerable<IReadOnlyList<TimelineEntry>> Together(IEnumerable<TimelineEntry> entries) =>
-        entries.GroupBy(e => Eaten(e) ? (e.Time.ToDateTime(), e.MealOfDay, EntryKind.Solids, 0) : (default, default, e.Kind, e.Id)).Select(g => (IReadOnlyList<TimelineEntry>)[.. g.OrderBy(e => e.Kind != EntryKind.Meal)]);
+    public static IEnumerable<IReadOnlyList<TimelineEntry>> Together(IEnumerable<TimelineEntry> entries)
+    {
+        var all = entries.ToList();
+        // A feed saved with the food, at the very same time, is one line with it, after the food.
+        var meals = all.Where(Eaten).GroupBy(e => (e.Time.ToDateTime(), e.Deleted)).ToDictionary(g => g.Key, g => g.First().MealOfDay);
+        return all.GroupBy(e => Eaten(e) ? (e.Time.ToDateTime(), e.MealOfDay, EntryKind.Solids, 0)
+                : e.Kind == EntryKind.Feed && meals.TryGetValue((e.Time.ToDateTime(), e.Deleted), out var meal) ? (e.Time.ToDateTime(), meal, EntryKind.Solids, 0) : (default, default, e.Kind, e.Id))
+            .Select(g => (IReadOnlyList<TimelineEntry>)[.. g.OrderBy(e => e.Kind switch { EntryKind.Meal => 0, EntryKind.Solids => 1, _ => 2 })]);
+    }
 
-    /// <summary>What one is called, or all that was eaten at once: "Lunch · Egg, Pear".</summary>
+    /// <summary>What one is called, or all that was eaten at once: "Lunch · Egg, Pear, Formula 60 mL". In a line of several a feed says how much itself, as the line has no room of its own for that.</summary>
     public static string Title(params IReadOnlyList<TimelineEntry> together)
     {
         var first = together[0];
         if (!Eaten(first)) return first.Title;
         // A food's own title says the meal already; a meal's is only its name.
         var before = first.MealOfDay == MealOfDay.Unspecified ? "" : $"{first.MealOfDay} · ";
-        return before + string.Join(", ", together.Select(e => before.Length > 0 && e.Title.StartsWith(before, StringComparison.Ordinal) ? e.Title[before.Length..] : e.Title));
+        return before + string.Join(", ", together.Select(e => e.Kind == EntryKind.Feed && together.Count > 1 ? $"{e.Title} {Amounts(e)}".TrimEnd()
+            : before.Length > 0 && e.Title.StartsWith(before, StringComparison.Ordinal) ? e.Title[before.Length..] : e.Title));
     }
 
     /// <summary>What can be logged, in today's app's order: the tiles on Today and behind the plus.</summary>

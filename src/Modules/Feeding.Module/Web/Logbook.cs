@@ -54,9 +54,13 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms, Ways
         return new(new Dictionary<string, string>
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
-            ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = $"{ways.Of(FeedingSettings.ExpressedStarts, baby)}", ["formula_ml"] = $"{ways.Of(FeedingSettings.FormulaStarts, baby)}",
+            ["category"] = "1", ["meal_of_day"] = "0",
+            // An amount is only filled in for someone who's asked for one: the short forms never make one up.
+            ["ebm_ml"] = Starts(FeedingSettings.ExpressedStarts), ["formula_ml"] = Starts(FeedingSettings.FormulaStarts),
             ["clothing_grams"] = "0", ["temperature_site"] = "1", ["scale"] = "0", ["length_method"] = "0", ["length_posture"] = "0", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
+
+        string Starts(Foyer.Setting<int> from) => ways.Of(FeedingSettings.FeedsLogged, baby) == Ways.Full ? $"{ways.Of(from, baby)}" : "";
     }
 
     public async Task<Outcome> SaveAsync(Posted p, CancellationToken ct)
@@ -227,7 +231,22 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms, Ways
             FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") }, NewFoods = { p.NewFoods() },
             AlsoFor = { p.Ids(Partials.AlsoFor.Field) }, AlsoIfReacted = { Partials.AlsoFor.Yes(p) },
         };
+        // The milk line under the foods: a feed at the same time, saved with them or not at all. Milk by itself is a feed like any other.
+        Feed? milk = null;
+        if (Milks.All.Any(m => p.Ticked(m.Milk)))
+        {
+            milk = new Feed { ClientId = p["client_id"] };
+            forms.Fill(milk, p.With("basic", "1").With("notes", sitting.FoodIds.Count + sitting.MealIds.Count + sitting.NewFoods.Count == 0 ? p["notes"] : ""), errors);
+        }
+
         if (errors.Count > 0) return null;
+        if (milk is not null && sitting.FoodIds.Count + sitting.MealIds.Count + sitting.NewFoods.Count == 0)
+        {
+            var fed = await api.AddAsync(milk, ct);
+            return $"{Words.Of(fed)} recorded, {home.When(fed.Time)}";
+        }
+
+        sitting.Milk = milk;
         try
         {
             var made = await api.AddAsync(sitting, ct);
