@@ -371,4 +371,40 @@ public sealed class ServiceReviewTests(Services services)
         var old = after.ServiceProvider.GetRequiredService<HomeDbContext>().Set<SettingEntity>();
         Assert.Equal("false", await old.Where(s => s.Id == LumenSettings.On.Id).Select(s => s.Value).SingleOrDefaultAsync(Ct));
     }
+
+    /// <summary>The gateway changes in the moment between the yes being checked and the question being sent: it goes where the yes was for.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_question_goes_to_the_gateway_its_yes_was_checked_for(bool chat)
+    {
+        var database = await services.NewDatabaseAsync();
+        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
+        using var there = await other.ApiAsync("parent");
+        await SaveAsync(there, At, MockGateway.Key);
+        (await there.PutAsJsonAsync("/v1/models/choices/home", new { model = "mock" }, Ct)).EnsureSuccessStatusCode();
+        (await AgreeAsync(there)).EnsureSuccessStatusCode();
+        var (household, gateway) = (one.Front.Services.GetRequiredService<HouseholdSettings>(), one.Front.Services.GetRequiredService<Gateway>());
+        await household.TakeUpAsync(Ct);
+        using var api = await one.ApiAsync("parent");
+        await SaveAsync(there, Elsewhere, "another-made-up-word");
+
+        var changed = 0;
+        gateway.Checked = async () =>
+        {
+            if (Interlocked.Exchange(ref changed, 1) == 0) await household.TakeUpAsync(Ct);
+        };
+        if (chat)
+        {
+            (await api.PostAsJsonAsync("/v1/lumen/questions", new { text = "Hello", part = "alpha" }, Ct)).EnsureSuccessStatusCode();
+            for (var i = 0; i < 200 && one.Gateway.Asked.IsEmpty; i++) await Task.Delay(50, Ct);
+        }
+        else await api.GetStringAsync("/alpha/v1/tidied", Ct);
+
+        Assert.Equal(1, changed);
+        // The stand-in is at the first address alone, and turns away any other.
+        Assert.NotEmpty(one.Gateway.Asked);
+        Assert.Equal(MockGateway.Key, one.Gateway.Keys.First());
+    }
 }
