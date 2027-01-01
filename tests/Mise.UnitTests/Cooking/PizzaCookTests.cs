@@ -50,6 +50,59 @@ public class PizzaCookTests
         Assert.Equal((1.5, 1), (CookText.ScaleOf(plan, 1), CookText.ScaleOf(plan, 4)));
     }
 
+    private static Ingredient For(string text, MealPartKind part, bool made = false, bool table = false)
+    {
+        var line = IngredientParser.Parse(text);
+        line.Meal = new MealLine { Part = part, AtTable = table, Make = made, RecipeId = made ? Guid.NewGuid().ToString() : "" };
+        return line;
+    }
+
+    /// <summary>What goes on last isn't got out with the rest or baked: it has a step of its own after the last bake. What's made for it is said, and isn't got out.</summary>
+    [Fact]
+    public void A_garnish_goes_on_once_its_out_of_the_oven()
+    {
+        PizzaKind[] kinds = [new("House", 2, 300, [For("basil", MealPartKind.Garnish), For("70 g mozzarella", MealPartKind.Topping)]), new("Green", 1, 300, [For("30 g pesto", MealPartKind.Sauce, made: true), For("2 tbsp parmesan", MealPartKind.Garnish)]), new("Plain", 1, 300, [])];
+        var dough = Dough(Step("Mix.", 10), Step("Top them.", 5), Step("Bake.", 10, 250), Step("Slice."));
+        dough.Photos.Add([.. Enumerable.Range(1, 4).Select(n => new RecipePhoto { Id = $"p{n}", StepNumber = n })]);
+        var plan = CookPlanner.Plan(PizzaCook.Of(new CookPlanInput(dough, null, 0, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-1)), 300, kinds));
+        Assert.Equal(["Mix.", "Get the toppings ready.", "Top them.", "Bake.", "Out of the oven, put on what goes on last.", "Slice."], plan.Steps.Select(s => s.Text));
+        Assert.Equal([PizzaStep.Unspecified, PizzaStep.GetReady, PizzaStep.Top, PizzaStep.Unspecified, PizzaStep.Garnish, PizzaStep.Unspecified], plan.Steps.Select(s => s.PizzaStep));
+        Assert.Equal(["p1", "", "p2", "p3", "", "p4"], plan.Steps.Select(s => string.Join(",", s.Photos.Select(p => p.Id))));
+        string On(int step) => string.Join(", ", plan.Steps[step].IngredientIndexes.Select(i => plan.Ingredients[i].Name));
+        Assert.Equal(("mozzarella", "basil, parmesan"), (On(1), On(4)));
+        Assert.Equal(["mozzarella/basil", "pesto/parmesan", "/"], plan.Pizzas.Select(p => $"{string.Join(",", p.Each.Select(e => e.Name))}/{string.Join(",", p.Garnish.Select(e => e.Name))}"));
+        Assert.DoesNotContain(plan.Ingredients, i => i.Name == "pesto");
+    }
+
+    /// <summary>An ordinary meal's own lines are for who's eating: got ready before its last step, or put out for everyone to help themselves.</summary>
+    [Fact]
+    public void A_meals_own_lines_are_got_ready_and_set_out()
+    {
+        var mince = new Recipe { Id = "m", Title = "Taco mince", Servings = 4, Ingredients = { IngredientParser.Parse("500 g mince") }, Method = { Step("Fry the mince.", 10), Step("Season it.", 5) } };
+        var input = new CookPlanInput(mince, null, 6, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-1));
+        Assert.Same(input, PizzaCook.Of(input, new MealToCook(null, [], [], "Tacos", "", true)));
+        var plan = CookPlanner.Plan(PizzaCook.Of(input, new MealToCook(null, [], [For("2 tortillas", MealPartKind.Bread), For("30 g cheese", MealPartKind.Topping, table: true)], "Tacos", "", true)));
+        Assert.Equal(["Fry the mince.", "Get the rest ready.", "Season it.", "Put everything on the table, and everyone makes their own."], plan.Steps.Select(s => s.Text));
+        Assert.Equal(["mince 750", "tortillas 12", "cheese 180"], plan.Ingredients.Select(i => $"{i.Name} {i.Quantity}"));
+        Assert.Equal([1], plan.Steps[1].IngredientIndexes);
+        Assert.Equal([2], plan.Steps[3].IngredientIndexes);
+        Assert.Equal((1, 2), (plan.MealLinesFirst, plan.MealLinesCount));
+        Assert.Equal((1.5, 1), (CookText.ScaleOf(plan, 0), CookText.ScaleOf(plan, 2)));
+    }
+
+    /// <summary>Burgers have no size: buns from a recipe are made one each, and each kind is put together at the end.</summary>
+    [Fact]
+    public void Several_with_no_size_are_put_together_last()
+    {
+        var buns = new Recipe { Id = "b", Title = "Buns", Servings = 8, Ingredients = { IngredientParser.Parse("500 g flour") }, Method = { Step("Knead.", 10), Step("Bake.", 20, 200) } };
+        var plan = CookPlanner.Plan(PizzaCook.Of(new CookPlanInput(buns, null, 0, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-1)),
+            new MealToCook(0, [new("Cheese", 4, 0, [For("1 slice cheese", MealPartKind.Topping), For("parsley", MealPartKind.Garnish)])], [], "Burgers", "burger", true)));
+        Assert.Equal(["Knead.", "Get the rest ready.", "Bake.", "Put each burger together."], plan.Steps.Select(s => s.Text));
+        Assert.Equal((0.5, "burgers", "", 0), (plan.Scale, plan.PizzaWord, plan.PizzaSize, plan.PizzaMm));
+        Assert.Equal(["cheese", "parsley"], plan.Pizzas[0].Each.Select(e => e.Name));
+        Assert.Equal(4, plan.Ingredients[1].Quantity);
+    }
+
     /// <summary>The added step isn't the recipe's: a photo of the bake stays with the bake, and none can be put on the toppings' step.</summary>
     [Fact]
     public void Each_steps_photos_are_the_recipes_own_for_it()

@@ -47,15 +47,15 @@ public static class CookPlanSource
     /// The other recipes served with a planned meal, still to cook, in course order, with the servings typed for each (null: the meal's).
     /// One needing a weight of its own shares the meal's sheet only when its planned meal keeps one (<c>MealEntry.weight_grams</c>),
     /// cooked with that weight, its doneness and its guide; the rest come back as <c>LeftOut</c> (their titles). Each dish's picks
-    /// are its own, unless <paramref name="overrides"/> names it (<c>dish_picks</c>: one naming no dish of the meal is ignored).
+    /// are its own, unless <paramref name="overrides"/> names it, and the one cooked as the main is left out (<paramref name="but"/>). In <c>dish_picks</c>, one naming no dish of the meal is ignored.
     /// </summary>
     public static async Task<(IReadOnlyList<PlanDish> Dishes, IReadOnlyList<string> LeftOut)> DishesAsync(MiseDbContext db, MealServings servings, Guid mealEntryId, Doneness liked, CancellationToken ct,
-        IEnumerable<DishPicks>? overrides = null)
+        IEnumerable<DishPicks>? overrides = null, Guid? but = null)
     {
         var given = new Dictionary<Guid, IngredientPicks?>();
         foreach (var o in overrides ?? []) if (Guid.TryParse(o.MealEntryId, out var dishId)) given[dishId] = o.Picks;
         var rows = await db.MealEntries.AsNoTracking()
-            .Where(m => m.WithEntryId == mealEntryId && m.RecipeId != null && !m.Cooked && m.Kind == (short)MealKind.Recipe && m.Status == (short)MealEntryStatus.Planned)
+            .Where(m => m.WithEntryId == mealEntryId && m.Id != but && m.RecipeId != null && !m.Cooked && m.Kind == (short)MealKind.Recipe && m.Status == (short)MealEntryStatus.Planned)
             .OrderBy(m => m.Course).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .Select(m => new { m.Id, m.RecipeId, m.ServingsOverride, m.Picks, m.WeightGrams, m.Doneness, m.ExtraToFreeze }).ToListAsync(ct);
         var later = await servings.LaterAsync([.. rows.Select(r => r.Id)], ct);
@@ -75,6 +75,21 @@ public static class CookPlanSource
 
         return (dishes, leftOut);
     }
+
+    /// <summary>
+    /// The planned meal whose own recipe is cooked: <paramref name="entry"/> itself, or for one that's only a name ("Burgers") the first of its dishes still to cook
+    /// (<see cref="MealCooking.CookFromAsync"/>). Null when it has nothing to cook.
+    /// </summary>
+    public static async Task<MealEntryEntity?> OwnAsync(MiseDbContext db, MealCooking cooking, MealEntryEntity entry, CancellationToken ct)
+    {
+        if (entry.Kind != (short)MealKind.Note) return entry;
+        if ((await cooking.CookFromAsync([entry.Id], ct)).GetValueOrDefault(entry.Id) is not { } recipe) return null;
+        return await db.MealEntries.AsNoTracking().Where(m => m.WithEntryId == entry.Id && m.RecipeId == recipe && !m.Cooked).OrderBy(m => m.PlacedAt).ThenBy(m => m.Id).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>What a dish cooked as the main is cooked for, with <paramref name="eating"/> at the meal: what it was planned for, its extra to freeze and its later leftovers.</summary>
+    public static async Task<int> DishServingsAsync(MealServings servings, MealEntryEntity dish, int eating, CancellationToken ct) =>
+        Math.Clamp((dish.ServingsOverride ?? eating) + dish.ExtraToFreeze + (await servings.LaterAsync([dish.Id], ct))[dish.Id].Sum(m => m.Servings), 1, 100);
 
     /// <summary>A dish's input to <see cref="CookPlanner.Together"/>: the main's clock, its own recipe, servings (else
     /// <paramref name="each"/>), picks, and (a roast dish) its own guide, weight and doneness.</summary>

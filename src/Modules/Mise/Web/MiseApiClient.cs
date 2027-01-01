@@ -275,8 +275,27 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
-    public async Task<IReadOnlyList<SavedMeal>> ListSavedMealsAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListSavedMealsResponse>(HttpMethod.Get, "mise/v1/saved-meals", null, ct)).SavedMeals;
+    /// <param name="query">Words to find; then the best comes first.</param>
+    /// <param name="recipeId">Only the meals it's a part of.</param>
+    public async Task<IReadOnlyList<SavedMeal>> ListSavedMealsAsync(CancellationToken ct = default, string? query = null, string? recipeId = null) =>
+        (await SendAsync<ListSavedMealsResponse>(HttpMethod.Get, $"mise/v1/saved-meals?query={Uri.EscapeDataString(query ?? "")}&recipeId={Uri.EscapeDataString(recipeId ?? "")}", null, ct)).SavedMeals;
+
+    public Task<SavedMeal> AddSavedMealChoiceAsync(AddSavedMealChoiceRequest request, CancellationToken ct = default) =>
+        SendAsync<SavedMeal>(HttpMethod.Post, $"mise/v1/saved-meals/{Uri.EscapeDataString(request.Id)}:addChoice", request, ct);
+
+    /// <param name="preview">Only what it would be.</param>
+    public Task<SavedMeal> JoinSavedMealsAsync(IEnumerable<string> ids, string name, bool preview, CancellationToken ct = default) =>
+        SendAsync<SavedMeal>(HttpMethod.Post, "mise/v1/saved-meals:join", new JoinSavedMealsRequest { Ids = { ids }, Name = name, Preview = preview }, ct);
+
+    public async Task<IReadOnlyList<StarterSavedMeal>> ListStarterMealsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStarterMealsResponse>(HttpMethod.Get, "mise/v1/starter-meals", null, ct)).Starters;
+
+    public Task<AddStarterMealsResponse> AddStarterMealsAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
+        SendAsync<AddStarterMealsResponse>(HttpMethod.Post, "mise/v1/starter-meals:add", new AddStarterMealsRequest { StarterIds = { ids } }, ct);
+
+    /// <summary>Changes what was chosen for a planned meal with parts.</summary>
+    public Task<SetMealEntryChosenResponse> SetMealEntryChosenAsync(string id, MealChosen chosen, CancellationToken ct = default) =>
+        SendAsync<SetMealEntryChosenResponse>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:chosen", new SetMealEntryChosenRequest { Id = id, Chosen = chosen }, ct);
 
     public Task<SavedMeal> CreateSavedMealAsync(SavedMeal meal, CancellationToken ct = default) =>
         SendAsync<SavedMeal>(HttpMethod.Post, "mise/v1/saved-meals", meal, ct);

@@ -1,4 +1,3 @@
-using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -18,8 +17,9 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
 
     public override async Task<ListSavedPizzasResponse> ListSavedPizzas(ListSavedPizzasRequest request, ServerCallContext context)
     {
-        var pizzas = await Kept().AsNoTracking().Include(p => p.Toppings).ToListAsync(context.CancellationToken);
-        return new ListSavedPizzasResponse { SavedPizzas = { pizzas.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(ToContract) } };
+        Guid? of = request.SavedMealId.Length == 0 ? null : Guid.TryParse(request.SavedMealId, out var meal) ? meal : throw RpcErrors.NotFound("Saved meal");
+        var pizzas = await Kept().Where(p => p.SavedMealId == of).AsNoTracking().Include(p => p.Toppings).ToListAsync(context.CancellationToken);
+        return new ListSavedPizzasResponse { SavedPizzas = { pizzas.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).Select(PizzaRules.ToSaved) } };
     }
 
     [Authorize(Policy = MisePolicies.Plan)]
@@ -30,7 +30,7 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         if (await Kept().CountAsync(ct) >= MostKept) throw RpcErrors.FailedPrecondition($"That's {MostKept} pizzas kept already: remove one first.");
         db.Pizzas.Add(pizza);
         await SaveAsync(pizza.Name, ct);
-        return new CreateSavedPizzaResponse { SavedPizza = ToContract(pizza) };
+        return new CreateSavedPizzaResponse { SavedPizza = PizzaRules.ToSaved(pizza) };
     }
 
     [Authorize(Policy = MisePolicies.Plan)]
@@ -49,7 +49,7 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         db.PizzaToppings.AddRange(changed.Toppings);
         await SaveAsync(pizza.Name, ct);
         await tx.CommitAsync(ct);
-        return new UpdateSavedPizzaResponse { SavedPizza = ToContract(pizza) };
+        return new UpdateSavedPizzaResponse { SavedPizza = PizzaRules.ToSaved(pizza) };
     }
 
     [Authorize(Policy = MisePolicies.Plan)]
@@ -62,7 +62,7 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
 
     public override async Task<ListStarterPizzasResponse> ListStarterPizzas(ListStarterPizzasRequest request, ServerCallContext context)
     {
-        var names = (await Kept().Select(p => p.NameKey).ToListAsync(context.CancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var names = (await Kept().Where(p => p.SavedMealId == null).Select(p => p.NameKey).ToListAsync(context.CancellationToken)).ToHashSet(StringComparer.Ordinal);
         return new ListStarterPizzasResponse
         {
             Starters = { StarterPizzas.All.Select(s => new StarterPizza { StarterId = s.Id, Pizza = s.Pizza.Clone(), Added = names.Contains(PizzaRules.Key(s.Pizza.Name)) }) },
@@ -80,14 +80,14 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // One at a time, so two people pressing at once don't both add the same one.
         await db.TakeTurnAsync("mise.starter-pizzas", ct);
-        var names = (await Kept().Select(p => p.NameKey).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var names = (await Kept().Where(p => p.SavedMealId == null).Select(p => p.NameKey).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var now = clock.GetUtcNow();
         var added = wanted.Where(s => !names.Contains(PizzaRules.Key(s.Pizza.Name)))
             .Select(s => PizzaRules.ToEntity(s.Pizza.Name, 1, s.Pizza.Toppings, s.Pizza.WrittenMm, StarterPizzas.WrittenMm, 0, now)).ToList();
         db.Pizzas.AddRange(added);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        return new AddStarterPizzasResponse { SavedPizzas = { added.Select(ToContract) } };
+        return new AddStarterPizzasResponse { SavedPizzas = { added.Select(PizzaRules.ToSaved) } };
     }
 
     /// <summary>Those that belong to no meal and no cook.</summary>
@@ -99,8 +99,17 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         if (PizzaRules.Problem(input.Name, input.Toppings, input.WrittenMm) is { } problem)
             throw RpcErrors.Invalid(input.Name.Trim().Length is 0 or > PizzaRules.NameMax ? "name" : input.WrittenMm != 0 && !PizzaSize.IsSize(input.WrittenMm) ? "written_mm" : "toppings", problem);
         var key = PizzaRules.Key(input.Name);
-        if (await Kept().AnyAsync(p => p.NameKey == key && p.Id != id, ct)) throw RpcErrors.Invalid("name", Duplicate(input.Name.Trim()));
-        return PizzaRules.ToEntity(input.Name, 1, input.Toppings, input.WrittenMm, settings.Get(MiseSettings.PizzaSize), 0, clock.GetUtcNow());
+        // It stays a kind of what it was made for, whatever the request says.
+        var was = id is null ? null : await Kept().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
+        var of = was is not null ? was.SavedMealId : input.SavedMealId.Length > 0 ? Guid.TryParse(input.SavedMealId, out var meal) ? meal : Guid.Empty : null;
+        var sized = of is null || await db.SavedMeals.AnyAsync(m => m.Id == of && m.Sized, ct);
+        if (of is not null && !await db.SavedMeals.AnyAsync(m => m.Id == of && m.Several, ct)) throw RpcErrors.Invalid("saved_meal_id", "That meal doesn't make several.");
+        if (await Kept().AnyAsync(p => p.NameKey == key && p.SavedMealId == of && p.Id != id, ct)) throw RpcErrors.Invalid("name", Duplicate(input.Name.Trim()));
+        List<Guid> recipes = [.. input.Toppings.Where(t => t.Meal is { RecipeId.Length: > 0 }).Select(t => Guid.Parse(t.Meal.RecipeId)).Distinct()];
+        if (await db.Recipes.CountAsync(r => recipes.Contains(r.Id), ct) < recipes.Count) throw RpcErrors.Invalid("toppings", "One of those recipes doesn't exist.");
+        var pizza = PizzaRules.ToEntity(input.Name, 1, input.Toppings, sized ? input.WrittenMm : 0, sized ? settings.Get(MiseSettings.PizzaSize) : 0, 0, clock.GetUtcNow());
+        pizza.SavedMealId = of;
+        return pizza;
     }
 
     private async Task SaveAsync(string name, CancellationToken ct)
@@ -118,7 +127,4 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
     private static string Duplicate(string name) => $"You already have a pizza called {name}.";
 
     private static Guid ParseId(string? id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Saved pizza");
-
-    private static SavedPizza ToContract(PizzaEntity p) =>
-        new() { Id = p.Id.ToString(), Name = p.Name, WrittenMm = p.WrittenMm, CreateTime = Timestamp.FromDateTimeOffset(p.CreatedAt), Toppings = { PizzaRules.ToToppings(p) } };
 }

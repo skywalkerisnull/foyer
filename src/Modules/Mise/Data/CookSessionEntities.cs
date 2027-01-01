@@ -54,6 +54,18 @@ public sealed class CookSessionEntity
     public int? PizzaMm { get; set; }
     /// <summary>Its pizzas, as the meal had them when it started or was last changed.</summary>
     public List<PizzaEntity> Pizzas { get; set; } = [];
+    /// <summary>For a meal planned with choices (ADR-0017): what it's called, what its several are when they aren't pizzas, and what's for everyone. All as it started, or was last changed.</summary>
+    public string MealName { get; set; } = "";
+    /// <summary>What its recipe is cooked for when the meal is only a name, and that recipe is one of its dishes; null for the meal's own recipe, cooked for <see cref="Servings"/>.</summary>
+    public int? RecipeServings { get; set; }
+
+    /// <summary>What's frozen of it is called: pizza, or what the recipe made.</summary>
+    public string FrozenAs(string recipe) => PizzaMm is null ? recipe : TitleOr(recipe);
+
+    /// <summary>What the cook is called: the meal's name, or for a recipe by itself its title.</summary>
+    public string TitleOr(string recipe) => MealName.Length > 0 ? MealName : PizzaMm is null ? recipe : Plans.PizzaRules.Title;
+    public string Each { get; set; } = "";
+    public List<MealLineEntity> Lines { get; set; } = [];
 }
 
 public sealed class CookSessionDishEntity

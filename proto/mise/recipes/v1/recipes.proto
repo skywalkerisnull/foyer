@@ -104,6 +104,53 @@ enum Course {
   COURSE_DESSERT = 5;
 }
 
+// What a part of a meal is for (SavedMealPart): it says the usual word for it, whether one or several are picked, when it goes
+// on in a cook, and the course its recipes are served as.
+enum MealPartKind {
+  // Nobody has said. On a pizza's line it's a topping.
+  MEAL_PART_KIND_UNSPECIFIED = 0;
+  // What the rest goes on or with: pizza dough, rice, pasta, potatoes, noodles.
+  MEAL_PART_KIND_BASE = 1;
+  // The meat, the fish or the like.
+  MEAL_PART_KIND_MAIN = 2;
+  // Goes inside: sandwiches, sushi, wraps, tacos, omelettes.
+  MEAL_PART_KIND_FILLING = 3;
+  // Goes on top: pizza, loaded potatoes, burgers, nachos.
+  MEAL_PART_KIND_TOPPING = 4;
+  // Served beside it.
+  MEAL_PART_KIND_SIDE = 5;
+  // Also a gravy, dip or dressing.
+  MEAL_PART_KIND_SAUCE = 6;
+  MEAL_PART_KIND_SALAD = 7;
+  // Stirred through: gelato, fried rice, muffins.
+  MEAL_PART_KIND_MIX_IN = 8;
+  // Ramen, hot pot, soup.
+  MEAL_PART_KIND_BROTH = 9;
+  // A bun, a roll, a wrap.
+  MEAL_PART_KIND_BREAD = 10;
+  // A rub or a marinade: done ahead.
+  MEAL_PART_KIND_SEASONING = 11;
+  // To finish, once it's cooked: herbs, sesame, pickles.
+  MEAL_PART_KIND_GARNISH = 12;
+}
+
+// Which part of a meal a line is for, and where it comes from, on a meal's own lines: SavedMealChoice.line, Pizza.toppings and
+// MealEntry.lines. Nothing on a recipe's ingredients.
+message MealLine {
+  // What the part is for. It decides when the line goes on: a garnish once it's out of the oven, anything else before.
+  MealPartKind part = 1;
+  // The household's own word for the part, at most 40 characters. Empty is the kind's usual word.
+  string word = 2;
+  // Set out for everyone to help themselves: nothing is put on for them.
+  bool at_table = 3;
+  // The recipe it can be made from, or is. Empty for a plain ingredient. Once the recipe is deleted it's a plain ingredient.
+  string recipe_id = 4;
+  // With a recipe: cooked with the meal, and the recipe's ingredients bought. Otherwise the one thing itself is bought.
+  bool make = 5;
+  // Comes out of the freezer: this batch, in place of a recipe. Only when planning; refused anywhere else.
+  string freezer_batch_id = 6;
+}
+
 // How much of a recipe can be made.
 enum RecipeAmounts {
   // Nobody has said: whole batches when the recipe says what it makes (makes_quantity), else
@@ -370,6 +417,8 @@ message Ingredient {
   // second_quantity's unit, as unit is written, at most 32 characters. Required with a
   // second_quantity, and empty without one.
   string second_unit = 10;
+  // On a meal's own lines: which part of the meal it's for. Ignored on a recipe's.
+  MealLine meal = 60;
 }
 
 // Which lines of a recipe's pick groups were picked. Absent wherever it's used means the

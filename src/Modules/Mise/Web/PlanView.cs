@@ -317,7 +317,7 @@ public static class AddMealChoices
             var days = date.DayNumber - d.DayNumber;
             var when = $"{MealText.DayAndDate(d)} · ";
             var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
-            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare)} left over" : "";
+            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare, pizza.Each)} left over" : "";
             switch (entry.Kind)
             {
                 case MealKind.Recipe when entry.Pizza is { Spare: 0 }:

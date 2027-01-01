@@ -124,6 +124,9 @@ public static class CookText
     public static CookPlanPizza? PizzaOf(CookPlan plan, int ingredient) =>
         plan.Pizzas.FirstOrDefault(p => ingredient >= p.FirstIngredient && ingredient < p.FirstIngredient + p.IngredientCount);
 
+    /// <summary>Whether an ingredient is one of the meal's own lines for everyone, not of any recipe.</summary>
+    public static bool IsMealLine(CookPlan plan, int ingredient) => ingredient >= plan.MealLinesFirst && ingredient < plan.MealLinesFirst + plan.MealLinesCount;
+
     /// <summary>"Ham × 2", or its name alone when there's one.</summary>
     public static string PizzaTitle(CookPlanPizza pizza) => pizza.Count > 1 ? $"{pizza.Name} × {pizza.Count}" : pizza.Name;
 
@@ -138,7 +141,7 @@ public static class CookText
             .Select(g => (g.Key, (IReadOnlyList<int>)[.. g]))];
 
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>
-    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
+    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null || IsMealLine(plan, ingredient) ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
 
     /// <summary>The progress bar read out: "Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella"; "All 9 steps
     /// done".</summary>
