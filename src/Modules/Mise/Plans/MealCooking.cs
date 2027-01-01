@@ -9,7 +9,7 @@ namespace Mise.Server.Plans;
 /// <c>CookMealEntry</c> and a cook session's finish, so both do exactly the same. Neither method saves nor opens
 /// a transaction: callers own both.
 /// </summary>
-public sealed class MealCooking(MiseDbContext db, TimeProvider clock, MealServings servings)
+public sealed class MealCooking(MiseDbContext db, TimeProvider clock, IZones zones, MealServings servings)
 {
     /// <summary>
     /// Marks the entry cooked and, for a recipe meal with <paramref name="freezePortions"/> above 0, adds a freezer
@@ -45,6 +45,22 @@ public sealed class MealCooking(MiseDbContext db, TimeProvider clock, MealServin
         // Bought for with this meal, as they were while they were its leftovers.
         entry.ExtraToFreeze = Math.Min(100, entry.ExtraToFreeze + later.Sum(m => m.Portions));
         return batch;
+    }
+
+    /// <summary>It's cooked at home: a recipe, one from the freezer, or what's made for a meal that's only a name.</summary>
+    public static bool IsCooked(MealEntryEntity entry) => !entry.FreezerCook && entry.Kind is (short)MealKind.Recipe or (short)MealKind.Freezer or (short)MealKind.Note;
+
+    /// <summary>
+    /// The day it was really cooked, which how long it keeps counts from (ADR-0019): <paramref name="day"/> when that's before it's eaten, else its own. Saved, as <see cref="MarkCookedAsync"/> reads it.
+    /// </summary>
+    public async Task SetCookedOnAsync(MealEntryEntity entry, DateOnly day, CancellationToken ct)
+    {
+        var on = CookAheads.ReallyCooked(entry.Date, day);
+        if (entry.CookAheadOn == on) return;
+        var now = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home);
+        var at = on is null ? (TimeOnly?)null : entry.CookAheadAt ?? new TimeOnly(now.Hour, now.Minute);
+        foreach (var made in (await db.MealEntries.Where(m => m.WithEntryId == entry.Id && !m.Cooked).ToListAsync(ct)).Prepend(entry)) (made.CookAheadOn, made.CookAheadAt) = (on, at);
+        await db.SaveChangesAsync(ct);
     }
 
     // Its toppings go with it, as it isn't that meal's leftovers any more; and it's so many pizzas, however many eat them.

@@ -73,7 +73,12 @@ public static class PlanView
     public static IReadOnlyList<DayPlan> DaysOf(Week week) => Weeks.TryParse(week.WeekStart, out var start) ? Days(week, start) : [];
 
     private static List<DayPlan> Days(Week week, DateOnly start) =>
-        Weeks.Days(start).Select(d => new DayPlan(d, Order(week.Entries.Where(e => e.Date == Weeks.ToText(d)))) { Parts = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(d))] }).ToList();
+        Weeks.Days(start).Select(d => new DayPlan(d, Order(week.Entries.Where(e => e.Date == Weeks.ToText(d)))) 
+        {
+            Parts = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(d))],
+            Preps = [.. week.Preps.Where(p => p.Date == Weeks.ToText(d))],
+            Clashes = [.. week.PrepClashes.Where(c => c.Date == Weeks.ToText(d)).Select(c => c.Message)],
+        }).ToList();
 
     /// <summary>By slot, status and the slot's order (when each was put there, then added), which says whose meal comes first.</summary>
     private static List<MealEntry> Order(IEnumerable<MealEntry> entries) =>
@@ -329,15 +334,16 @@ public static class AddMealChoices
         var earlier = entries
             .Where(e => e.Status == MealEntryStatus.Planned)
             .Select(e => (Entry: e, Date: Weeks.TryParse(e.Date, out var d) ? d : (DateOnly?)null))
-            .Where(x => x.Date is { } d && d < date && date.DayNumber - d.DayNumber <= most)
+            .Where(x => x.Date is { } d && d < date && date.DayNumber - CookedOn(x.Entry, d).DayNumber <= most)
             .OrderByDescending(x => x.Date).ThenBy(x => x.Entry.Slot)
             .ToList();
         foreach (var (entry, day) in earlier)
         {
             var d = day!.Value;
-            var days = date.DayNumber - d.DayNumber;
+            var cooked = CookedOn(entry, d);
+            var days = date.DayNumber - cooked.DayNumber;
             var when = $"{MealText.DayAndDate(d)} · ";
-            var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
+            var ago = cooked < d ? $"cooked {MealText.DayName(cooked)}" : days == 1 ? "1 day earlier" : $"{days} days earlier";
             var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare, pizza.Each)} left over" : "";
             switch (entry.Kind)
             {
@@ -358,6 +364,9 @@ public static class AddMealChoices
 
         return (usable, unusable);
     }
+
+    /// <summary>The day a meal is really cooked, which is what the fridge counts from.</summary>
+    private static DateOnly CookedOn(MealEntry entry, DateOnly date) => Weeks.TryParse(entry.CookAhead?.Date, out var ahead) ? ahead : date;
 
     /// <summary>Saved places, most ordered first, each carrying its usual order.</summary>
     public static IReadOnlyList<AddChoice> Takeaway(IEnumerable<TakeawayPlace> places) =>
@@ -391,6 +400,10 @@ public sealed class AddMealRequest
     public string? BulkWeek { get; set; }
     /// <summary>"once" or "each"; empty follows the recipe's batch cooking flag.</summary>
     public string? Cooking { get; set; }
+    /// <summary>"Cook it all on…" a day before the first ticked (YYYY-MM-DD); empty cooks it on the first day.</summary>
+    public string? AheadOn { get; set; }
+    /// <summary>When to start then, as HH:mm.</summary>
+    public string? AheadAt { get; set; }
     /// <summary>"Just for the freezer": the recipe is cooked for its portions to freeze, and nobody eats it.</summary>
     public bool FreezerCook { get; set; }
     /// <summary>The portions to freeze when cooking just for the freezer.</summary>
@@ -508,6 +521,22 @@ public sealed record AddMealModel(
     /// <summary>"once", "each" or null (follow the picked recipe's batch cooking flag).</summary>
     public string? Cooking { get; init; }
 
+    /// <summary>"Cook it all on…": the day before them all that it's cooked, and when; null to cook it on the first.</summary>
+    public DateOnly? AheadOn { get; init; }
+    public string? AheadAt { get; init; }
+
+    public DateOnly Today { get; init; }
+
+    /// <summary>The days it could all be cooked on ahead of the first ticked.</summary>
+    public IReadOnlyList<DateOnly> AheadDays => PickedRecipe is null || !CookOnce || BulkDaysTicked.Count < 2 || Today == default ? []
+        : CookAheads.Days(BulkDaysTicked.Min(b => b.Date), Today, Ways.FridgeDays, Ways.LeftoversLatest, BulkDaysTicked.Max(b => b.Date));
+
+    public string? AheadWhy => AheadDays.Count == 0 ? null
+        : CookAheads.WhyNotSooner(BulkDaysTicked.Min(b => b.Date), Today, Ways.FridgeDays, Ways.LeftoversLatest, BulkDaysTicked.Max(b => b.Date));
+
+    /// <summary>The day chosen, while the days ticked still allow it.</summary>
+    public DateOnly? Ahead => AheadOn is { } on && AheadDays.Contains(on) ? on : null;
+
     /// <summary>
     /// "Which days?" shows for a recipe or freezer meal once a day is chosen: one meal, many days. While several rows are
     /// ticked it is hidden (panel.js marks the form, CSS hides it) and they all go in the one slot, as before.
@@ -550,10 +579,10 @@ public sealed record AddMealModel(
 
     /// <summary>Cooked once over the ticked days, some leftovers come later than the fridge keeps them.</summary>
     public bool PastFridge => PickedRecipe is not null && CookOnce
-        && MealBatches.Plan(MealKind.Recipe, cookOnce: true, BulkDaysTicked, Ways.FridgeDays).Any(p => p.PastFridge);
+        && MealBatches.Plan(MealKind.Recipe, cookOnce: true, BulkDaysTicked, Ways.FridgeDays, Ahead).Any(p => p.PastFridge);
 
     /// <summary>Why cooking once can't cover the ticked days (null when it can, or when cooking each time).</summary>
-    public string? CookOnceProblem => PickedRecipe is not null && CookOnce ? MealBatches.CookOnceProblem(BulkDaysTicked, Ways.LeftoversLatest) : null;
+    public string? CookOnceProblem => PickedRecipe is not null && CookOnce ? MealBatches.CookOnceProblem(BulkDaysTicked, Ways.LeftoversLatest, Ahead) : null;
 
     /// <summary>The servings each ticked day is reckoned at: typed, else what who's eating on the opened day works out to.</summary>
     public int PerDayServings => Servings ?? BlankServings ?? (Kind == MealKind.Freezer ? Ways.Serves : 1);
@@ -741,6 +770,7 @@ public sealed record AddMealModel(
                 BulkWeek = BulkDays.Clamp(Weeks.TryParse(request.BulkWeek, out var shown) ? shown : openedWeek, openedWeek, ways.WeeksAhead),
                 BulkDaysTicked = request.DaysPosted ? BulkDays.Parse(request.Days) : [new BatchDay(opened, slot)],
                 Cooking = request.Cooking is "once" or "each" ? request.Cooking : null,
+                AheadOn = Weeks.TryParse(request.AheadOn, out var aheadOn) ? aheadOn : null, AheadAt = request.AheadAt, Today = today,
             };
         }
 

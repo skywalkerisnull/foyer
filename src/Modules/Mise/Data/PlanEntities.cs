@@ -24,6 +24,11 @@ public sealed class MealEntryEntity
     public string[]? Picks { get; set; }
     /// <summary>When the meal is served, local time on <see cref="Date"/>; null when nobody has said. Dishes take their meal's.</summary>
     public TimeOnly? ServeTime { get; set; }
+    /// <summary>Cooked ahead (ADR-0019): the day, which is the day it really was once it's cooked, and when it starts. Both or neither. Its dishes have their meal's.</summary>
+    public DateOnly? CookAheadOn { get; set; }
+    public TimeOnly? CookAheadAt { get; set; }
+    /// <summary>The day it's cooked, which how long it keeps counts from.</summary>
+    public DateOnly CookedOn => CookAheadOn ?? Date;
     /// <summary>How heavy the meat is (grams, 100 to 15000) for a recipe that asks for a weight; null when nobody has said. A dish's is its own.</summary>
     public int? WeightGrams { get; set; }
     /// <summary>The <c>Doneness</c> wanted with <see cref="WeightGrams"/>; null or 0 means the guide's default.</summary>

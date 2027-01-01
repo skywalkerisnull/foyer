@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101111555_AllergiesAndMoving")]
-partial class _20270101111555_AllergiesAndMoving
+[Migration("20270101115338_AllergiesAndMoving")]
+partial class _20270101115338_AllergiesAndMoving
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -898,6 +898,14 @@ partial class _20270101111555_AllergiesAndMoving
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<TimeOnly?>("CookAheadAt")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("cook_ahead_at");
+
+                b.Property<DateOnly?>("CookAheadOn")
+                    .HasColumnType("date")
+                    .HasColumnName("cook_ahead_on");
+
                 b.Property<bool>("Cooked")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("boolean")
@@ -1066,6 +1074,9 @@ partial class _20270101111555_AllergiesAndMoving
 
                 b.HasKey("Id");
 
+                b.HasIndex("CookAheadOn")
+                    .HasFilter("cook_ahead_on IS NOT NULL");
+
                 b.HasIndex("FreezerBatchId");
 
                 b.HasIndex("LeftoversOfEntryId");
@@ -1084,6 +1095,8 @@ partial class _20270101111555_AllergiesAndMoving
 
                 b.ToTable("meal_entries", t =>
                     {
+                        t.HasCheckConstraint("ck_meal_entries_cook_ahead", "(cook_ahead_on IS NULL) = (cook_ahead_at IS NULL) AND (cook_ahead_on IS NULL OR cook_ahead_on < date)");
+
                         t.HasCheckConstraint("ck_meal_entries_course", "course BETWEEN 0 AND 5");
 
                         t.HasCheckConstraint("ck_meal_entries_extra_kind", "kind = 1 OR extra_to_freeze = 0");

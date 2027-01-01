@@ -375,6 +375,34 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    /// <summary>Cooked ahead (ADR-0019): which waits are left, and that it's ready, not eaten.</summary>
+    [Fact]
+    public async Task The_phone_folds_the_waits_of_what_is_cooked_ahead_as_the_server_does()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        var random = new Random(19);
+        RecipeStep Any() => random.Next(6) switch
+        {
+            0 => Wait("Leave it.", 1440, 600, 2880, "Part"), 1 => Heat(Step("Bake.", StepTimingKind.Fixed, 30), Appliance.Oven, 200), 2 => Step("Simmer.", StepTimingKind.Fixed, 20),
+            3 => Heat(Step("Warm it."), Appliance.AirFryer, 0), 4 => Step("Roast.", StepTimingKind.RoastGuide, stage: RoastStage.Oven), _ => Step("Stir."),
+        };
+        var recipes = Enumerable.Range(0, 300).Select(_ => Recipe("", 0, 0, [.. Enumerable.Range(0, random.Next(1, 8)).Select(_ => Any())])).ToList();
+        var phone = JsonDocument.Parse(await page.EvaluateAsync<string>("(all) => JSON.stringify(JSON.parse(all).map((r) => window.miseCalc.cookedAhead(r).method.map((s) => s.timing.kind)))",
+            new JsonArray([.. recipes.Select(r => JsonNode.Parse(Json.Format(r)))]).ToJsonString())).RootElement;
+        for (var i = 0; i < recipes.Count; i++)
+        {
+            Assert.Equal(CookedAhead.Of(recipes[i]).Method.Select(s => JsonNode.Parse(Json.Format(s.Timing))!["kind"]!.GetValue<string>()), phone[i].EnumerateArray().Select(k => k.GetString()!));
+        }
+
+        var now = new DateTimeOffset(2026, 12, 20, 4, 0, 0, TimeSpan.Zero);
+        var plan = CookPlanner.Plan(new CookPlanInput(Recipe("", 10, 0, Step("Bake.", StepTimingKind.Fixed, 60)), null, 4, 0, Doneness.Unspecified, now.AddMinutes(30), null, now));
+        var said = await page.EvaluateAsync<string[]>("([plan, now]) => { const c = window.miseCalc, p = JSON.parse(plan); return [c.summary(p, now, true), c.lateWarning(p, now, true), c.rows(p, null, true).pop().title]; }",
+            new object[] { Json.Format(plan), now.ToUnixTimeMilliseconds() });
+        Assert.Equal([CookPlanText.Summary(plan, Zone, new DateOnly(2026, 12, 20), ahead: true), CookPlanText.LateWarning(plan, now, Zone, ahead: true), CookPlanText.Rows(plan, null, Zone, ahead: true)[^1].Title], said);
+        await page.Context.CloseAsync();
+    }
+
     /// <summary>Pizza (ADR-0016): dough by area, the toppings' step where the server puts it, and sizes as the home says them.</summary>
     [Theory, InlineData(false), InlineData(true)]
     public async Task The_phone_cooks_pizza_as_the_server_does(bool inches)
