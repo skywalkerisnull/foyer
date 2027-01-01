@@ -242,8 +242,9 @@ public sealed class ChoreTests(Services services)
         using var api = await foyer.ApiAsync("parent");
         using var child = await foyer.ApiAsync("child");
         var lawn = await LawnAsync(api);
-        var mow = await MowAsync(api, lawn, Garden.Day(0));
-        var other = await MowAsync(api, await LawnAsync(api, "Front lawn"), Garden.Day(0));
+        // Both due today by how often, which nobody chose.
+        var (mow, other) = (await MowAsync(api, lawn), await MowAsync(api, await LawnAsync(api, "Front lawn")));
+        foreach (var one in new[] { mow, other }) await api.AddAsync(At(one, ":finish"), new { doneOn = Garden.Day(-14) });
         Assert.Equal("", (string)(await OneAsync(api, mow))["keepOff"]!);
         var product = (string)(await api.AddAsync(Products, new { name = "Shed weeder", keepOffHours = 30 }))["id"]!;
         await api.AddAsync(Sprays, new { spray = new { productId = product, groundIds = new[] { lawn } } });
