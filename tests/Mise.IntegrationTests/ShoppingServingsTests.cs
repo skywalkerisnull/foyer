@@ -119,7 +119,7 @@ public class ShoppingServingsTests(MiseFixture fixture)
     {
         var api = await fixture.ApiClientAsync("parent");
         var saturday = FreshSaturday();
-        var (entry, mince) = await PlanMinceAsync(api, saturday, servings: 0);
+        var (entry, mince) = await PlanMinceAsync(api, saturday, servings: 4);
         await ReadAsync(await api.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:check", new { key = mince, @checked = true }, Ct));
         var page = await fixture.PageClientAsync($"Shopper{Tag()}");
         var token = await TokenAsync(page, saturday);
@@ -132,9 +132,8 @@ public class ShoppingServingsTests(MiseFixture fixture)
         Assert.Equal(900, Grams(list, mince));
         // What was ticked is got, and only the rest is still to buy.
         Assert.False(Bool(Item(list, mince), "checked"));
-        double Sum(string of) => Item(list, mince)![of]!.AsArray().Sum(a => a!["quantity"]!.GetValue<double>());
-        Assert.True(Sum("got") > 0);
-        Assert.Equal(900, Sum("got") + Sum("toBuy"), 3);
+        double Of(string amounts) => Item(list, mince)![amounts]!.AsArray().Single()!["quantity"]!.GetValue<double>();
+        Assert.Equal((400, 500), (Of("got"), Of("toBuy")));
 
         // Reset: back to following who's eating.
         var reset = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: false);
