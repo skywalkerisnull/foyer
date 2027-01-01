@@ -16,7 +16,7 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // Each test has a far-future fortnight of its own, from a Saturday.
-    private static DateOnly FreshWeek() => new DateOnly(2053, 1, 4).AddDays(14 * Interlocked.Increment(ref weekOffset));
+    private static DateOnly FreshWeek() => new DateOnly(2057, 1, 6).AddDays(14 * Interlocked.Increment(ref weekOffset));
 
     private static string D(DateOnly d) => d.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -218,8 +218,13 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await card.GetByRole(AriaRole.Link, new() { Name = "Start cooking" }).ClickAsync();
         var sheet = page.Locator("dialog#start-panel[open]");
-        await Expect(sheet.Locator("#serve")).ToHaveValueAsync("23:10");
-        await Expect(sheet.Locator(".start-sheet__preview")).ToContainTextAsync("ready 11:10 pm");
+        // Run later in the evening than that, it is late instead.
+        if (PlanUi.Now().TimeOfDay < new TimeSpan(21, 55, 0))
+        {
+            await Expect(sheet.Locator("#serve")).ToHaveValueAsync("23:10");
+            await Expect(sheet.Locator(".start-sheet__preview")).ToContainTextAsync("ready 11:10 pm");
+        }
+
         await ShotsAsync(page, "start");
         await sheet.Locator("label", new() { HasText = "Start now" }).ClickAsync();
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).Last.ClickAsync();
@@ -256,8 +261,13 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(card).ToContainTextAsync("Start at 10:00 pm");
         await ShotsAsync(page, "offline");
         await card.GetByText("Start cooking").ClickAsync();
-        await Expect(page.Locator("#oc-serve")).ToHaveValueAsync("23:10");
-        await Expect(page.Locator("#oc-preview")).ToContainTextAsync("ready 11:10 pm");
+        // Run later in the evening than that, it is late instead.
+        if (PlanUi.Now().TimeOfDay < new TimeSpan(21, 55, 0))
+        {
+            await Expect(page.Locator("#oc-serve")).ToHaveValueAsync("23:10");
+            await Expect(page.Locator("#oc-preview")).ToContainTextAsync("ready 11:10 pm");
+        }
+
         await ShotsAsync(page, "offline-start");
     }
 }

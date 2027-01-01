@@ -20,7 +20,7 @@ public class CookAheadApiTests(MiseFixture fixture)
     private static int weekOffset;
 
     // A Saturday, the first day of a week no other test plans in.
-    private static DateOnly FreshSaturday() => new DateOnly(2071, 1, 3).AddDays(7 * 3 * Interlocked.Increment(ref weekOffset));
+    private static DateOnly FreshSaturday() => new DateOnly(2073, 1, 7).AddDays(7 * 3 * Interlocked.Increment(ref weekOffset));
     private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Brisbane).DateTime);
     private static string D(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static DateTimeOffset Local(DateOnly date, int hour, int minute = 0) => new(date.ToDateTime(new TimeOnly(hour, minute)), TimeSpan.FromHours(10));
