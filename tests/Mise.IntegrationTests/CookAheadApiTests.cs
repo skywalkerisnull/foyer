@@ -238,6 +238,23 @@ public class CookAheadApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task Started_now_with_the_oven_first_it_waits_for_the_oven_as_any_cook_does()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (recipe, _, _) = await RecipeAsync(parent, "Frittata", Fixed("Bake.", 40, 200), Wait("Overnight in the fridge.", 900, "Bake it"), new { text = "Cut it up." });
+        var id = await PlanAsync(parent, Today.AddDays(1), recipe, "MEAL_SLOT_SUPPER");
+        await ReadAsync(await AheadAsync(parent, id, Today, "23:00"));
+
+        var plan = (await PostAsync(parent, "cook-sessions", new { mealEntryId = id, startTime = DateTimeOffset.UtcNow.ToString("O") }))["plan"]!;
+        var (start, oven) = (At(plan["startTime"]), plan["heat"]!.AsArray()[0]!);
+        Assert.Empty(plan["parts"]?.AsArray() ?? []);
+        Assert.Equal(start, At(oven["time"]));
+        Assert.Equal(start.AddMinutes(oven["heatMinutes"]!.GetValue<int>()), At(plan["steps"]![0]!["startTime"]));
+        Assert.Equal(start.AddMinutes(oven["heatMinutes"]!.GetValue<int>() + 40), At(plan["serveTime"]));
+        await ReadAsync(await parent.DeleteAsync($"/mise/v1/meal-entries/{id}", Ct));
+    }
+
+    [Fact]
     public async Task Start_by_is_said_on_the_day_its_cooked_and_not_again_when_its_eaten()
     {
         var cook = await fixture.ApiClientAsync("parent", Unique("Maeve").Replace(' ', '-'));

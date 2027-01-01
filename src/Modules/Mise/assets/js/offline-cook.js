@@ -477,7 +477,7 @@
       if (plan.roast || plan.dishes || (plan.heat && plan.heat.length) || (plan.parts && plan.parts.length)) html += '<div class="card card--plain start-sheet__timeline"><div class="section-head"><h3 class="t-h3">Your timeline</h3>' + (plan.roast ? '<span class="rule">' + icon('Timer', 14) + esc(s.profile.name) + '</span>' : '') + '</div>' + timeline(calc.rows(plan, s.profile, s.ahead)) + '</div>';
     }
     document.getElementById('oc-preview').innerHTML = html;
-    document.getElementById('oc-times').textContent = plan && !(s.when === 'at' && calc.lateWarning(plan, now)) ? calc.summary(plan, now) : '';
+    document.getElementById('oc-times').textContent = plan && !(s.when === 'at' && calc.lateWarning(plan, now, s.ahead)) ? calc.summary(plan, now, s.ahead) : '';
     document.getElementById('oc-start').disabled = !plan;
   }
   // As CookNeeds: everything the plan uses, by dish for a whole meal.

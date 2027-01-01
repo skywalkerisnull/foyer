@@ -223,10 +223,13 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         {
             await Expect(sheet.Locator("#serve")).ToHaveValueAsync("23:10");
             await Expect(sheet.Locator(".start-sheet__preview")).ToContainTextAsync("ready 11:10 pm");
+            await Expect(sheet.Locator(".start-sheet__when")).ToHaveTextAsync("Start 10:00 pm · ready 11:10 pm");
         }
 
+        await Expect(sheet.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).Last).ToBeInViewportAsync(new() { Ratio = 1 });
         await ShotsAsync(page, "start");
         await sheet.Locator("label", new() { HasText = "Start now" }).ClickAsync();
+        await Expect(sheet.Locator(".start-sheet__when")).ToContainTextAsync("· ready ");
         await sheet.GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).Last.ClickAsync();
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/", StringComparison.Ordinal));
         await page.GotoAsync(new Uri(page.Url).GetLeftPart(UriPartial.Path) + "/finish");
@@ -266,6 +269,7 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         {
             await Expect(page.Locator("#oc-serve")).ToHaveValueAsync("23:10");
             await Expect(page.Locator("#oc-preview")).ToContainTextAsync("ready 11:10 pm");
+            await Expect(page.Locator("#oc-times")).ToHaveTextAsync("Start 10:00 pm · ready 11:10 pm");
         }
 
         await ShotsAsync(page, "offline-start");
