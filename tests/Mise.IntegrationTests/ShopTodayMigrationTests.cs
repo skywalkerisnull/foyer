@@ -63,6 +63,14 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
         var shop = DateTimeOffset.UtcNow;
         await PlanAsync(5, curry);
         await PlanAsync(6, tacos);
+        // Next Saturday's, whose dough is made in this week, and next week's list has been sent too: packs of the same mince, for its own meals.
+        static object Fixed(string text) => new { text, timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 30 } };
+        var flatbread = (string)(await PostAsync("recipes", new
+        {
+            title = "Mince flatbread", servings = 4, ingredients = new object[] { new { name = "bakers flour", quantity = 500.0, unit = "g" }, new { name = "beef mince", quantity = 700.0, unit = "g" } },
+            method = new[] { Fixed("Mix the {bakers flour} with water."), new { text = "Leave it in the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } }, Fixed("Top with the {beef mince} and bake.") },
+        }))["id"]!;
+        await PlanAsync(7, flatbread);
         await PostAsync($"meal-entries/{baked}:eaters", new { servings = 8 });
 
         await using var data = Npgsql.NpgsqlDataSource.Create(connection.ConnectionString);
@@ -82,6 +90,7 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
                 await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, $2, $3, $4)", saturday, key, ticked, shop);
             foreach (var (packs, i) in new[] { 2, 2, 1, 1, 1, 1, 1, 1, 1 }.Select((p, i) => (p, i)))
                 await SqlAsync($"INSERT INTO {mise}.coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ($1, $2, $3, $4, 'made up', $5)", saturday, $"900000{i}", "Made up " + products[i], packs, shop);
+            await SqlAsync($"INSERT INTO {mise}.coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ($1, '9000000', 'Made up beef mince 500g', 2, 'made up', $2)", saturday.AddDays(7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'cucumber', true, $2)", saturday.AddDays(-7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ($1, 1, 'made up', $2)", saturday.AddDays(-7), shop);
             await db.Database.MigrateAsync(Ct);
@@ -93,11 +102,12 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
 
         // As the version before worked it out: a tick held for the whole item, and what was sent came off what the week needs.
         var list = await ListAsync($"weeks/{On(0)}/shopping-list");
-        Assert.Equal(["beef mince", "carrot", "chicken thigh", "coconut milk", "olive oil", "pasta sauce", "rice", "spinach", "tortilla", "yoghurt"], Keys(list, false));
+        Assert.Equal(["bakers flour", "beef mince", "carrot", "chicken thigh", "coconut milk", "olive oil", "pasta sauce", "rice", "spinach", "tortilla", "yoghurt"], Keys(list, false));
         Assert.Equal(["coriander", "kidney bean", "onion", "salt"], Keys(list, true));
         string[] toSend = ["beef mince 500g: 1", "chicken thighs 600g: 2", "coconut milk 400ml: 1", "pasta sauce 700g: 1", "spinach 280g: 1", "tortillas 8 pack: 1"];
         Assert.Equal(toSend, Packs(list, "lines"));
         Assert.Equal(9, Packs(list, "sent").Length);
+        Assert.Contains("beef mince 500g: 2", Packs(list, "sent")); // next week's two aren't this week's
         var last = await ListAsync($"weeks/{On(-7)}/shopping-list");
         // Marked done with something unticked: nobody was asked whether they'd got it, so it's still listed, on either list.
         Assert.Equal(["feta"], Keys(last, false));

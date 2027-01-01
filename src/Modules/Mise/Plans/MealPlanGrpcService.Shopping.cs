@@ -201,7 +201,8 @@ public sealed partial class MealPlanGrpcService
 
         // Records from before they were kept by meal: by week, and with no amounts.
         var weekOf = needs.Select(n => n.Key).Zip(needs.Select(list.WeekOf)).ToDictionary(n => n.First, n => n.Second);
-        var weeks = weekOf.Values.Concat(list.Meals.Select(m => m.ShoppingWeek)).Distinct().ToList();
+        // A later meal whose early part is on this list has the rest on its own week's, and what was ticked or sent there is that list's.
+        List<DateOnly> weeks = scope.IsWeek ? [scope.From] : [.. weekOf.Values.Distinct()];
         var ticks = (await db.ShoppingChecks.AsNoTracking().Where(c => weeks.Contains(c.WeekStart)).ToListAsync(ct)).ToDictionary(c => (c.WeekStart, c.ItemKey));
         var plannedAt = list.Meals.ToDictionary(m => m.Id.ToString(), PlannedAt);
         var began = ticks.Count == 0 ? default : await db.ShoppingBegan.Select(b => b.At).SingleAsync(ct);
