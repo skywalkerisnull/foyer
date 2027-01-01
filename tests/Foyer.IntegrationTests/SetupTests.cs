@@ -301,5 +301,18 @@ public sealed class SetupTests(Services services)
         Assert.Equal(("2", "home.place"), (Said(setup, "done"), Said(setup, "next")));
         Assert.NotEqual("True", Said(setup, "isNew"));
         Assert.Contains(" checked", await PageAsync(alex, "/setup/apps"), StringComparison.Ordinal);
+
+        // One line on Home and not the card, until either adult puts it away for both.
+        Assert.Equal("True", Said(setup, "wasInUse"));
+        using var robin = await before.SignInAsync("robin");
+        foreach (var adult in new[] { alex, robin })
+        {
+            var page = await PageAsync(adult, "/");
+            Assert.Contains("still to do in setup", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("id=\"setup-next\"", page, StringComparison.Ordinal);
+        }
+
+        await PostAsync(alex, "/setup/shown", ("on", "false"));
+        foreach (var adult in new[] { alex, robin }) Assert.DoesNotContain("still to do in setup", await PageAsync(adult, "/"), StringComparison.Ordinal);
     }
 }

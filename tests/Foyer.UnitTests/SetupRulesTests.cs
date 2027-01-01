@@ -18,6 +18,17 @@ public sealed class SetupRulesTests
     private static GetSetupResponse Of(Dictionary<string, SetupSaid> said, params Step[] steps) => SetupRules.Of(Home, [new(Mise, [.. steps])], said);
     private static Step Ask(string id, bool done = false, string? must = null, bool offered = false, bool bySaying = false) => new("mise." + id, id, "why", "/mise/" + id, done, must, offered, bySaying);
 
+    [Theory]
+    [InlineData(true, true, true), InlineData(true, false, false), InlineData(false, true, false)]
+    public void What_a_home_has_used_as_it_is_isnt_asked(bool before, bool hasSome, bool settled)
+    {
+        var setup = Of(before ? Basics((SetupRules.Before, SetupState.Done)) : Basics(), Ask("starters", done: hasSome), Ask("dinner", bySaying: true), Ask("allergies", must: "Nobody has said"));
+        Assert.Equal(before, setup.WasInUse);
+        Assert.Equal(settled, setup.Areas.Single(a => a.Id == "mise").Steps.Single(s => s.Id == "mise.dinner").State == SetupState.Done);
+        // Never what matters for safety.
+        Assert.Equal("Nobody has said", setup.Areas.Single(a => a.Id == "mise").About);
+    }
+
     [Fact]
     public void A_new_home_is_asked_first_which_apps_it_wants()
     {

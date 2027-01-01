@@ -40,8 +40,8 @@ public partial class _20270101055502_SetupSteps : Migration
             table: "setup_steps",
             column: "person_id");
 
-        // A home already in use has been using its apps and has its people, so setup doesn't ask it those, nor where it is if it has said. A new one has nobody yet.
-        migrationBuilder.Sql("INSERT INTO home.setup_steps (id, state, at) SELECT said.id, 1, now() FROM (VALUES ('home.apps'), ('home.people')) AS said (id) WHERE EXISTS (SELECT 1 FROM home.people)");
+        // A home already in use has been using its apps and has its people, so setup doesn't ask it those, nor where it is if it has said. A new one has nobody yet. "home.before" is kept so Home only ever mentions setup to it in a line.
+        migrationBuilder.Sql("INSERT INTO home.setup_steps (id, state, at) SELECT said.id, 1, now() FROM (VALUES ('home.before'), ('home.apps'), ('home.people')) AS said (id) WHERE EXISTS (SELECT 1 FROM home.people)");
         migrationBuilder.Sql("INSERT INTO home.setup_steps (id, state, at) SELECT 'home.place', 1, now() WHERE EXISTS (SELECT 1 FROM home.people) AND EXISTS (SELECT 1 FROM home.weather_place)");
     }
 

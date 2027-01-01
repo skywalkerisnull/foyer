@@ -1,5 +1,11 @@
-@* On Home, for adults, while something in setup is still to do and nobody has put it away. *@
-@if (next is not null)
+@* On Home, for adults, while something in setup is still to do and nobody has put it away. One line for a home that was in use before there was setup. *@
+@if (next is not null && Of.WasInUse)
+{
+    <div class="setup"><div class="brief"><a href="@SetupRules.Page">@(Of.Total - Of.Done == 1 ? "1 thing" : $"{Of.Total - Of.Done} things") still to do in setup</a>
+        <form method="post" action="/setup/shown"><AntiforgeryToken /><input type="hidden" name="on" value="false" /><button class="btn">Don’t show this</button></form>
+    </div></div>
+}
+else if (next is not null)
 {
     <div class="setup"><section aria-labelledby="setup-next">
         @if (Of.IsNew)

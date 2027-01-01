@@ -106,6 +106,8 @@ public class NotificationJourneyTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync("theo", width: 390, height: 844);
 
+        // A browser with nobody at it blocks them, and then the page says what to do about that instead.
+        await page.Context.GrantPermissionsAsync(["notifications"]);
         await page.GotoAsync($"{fixture.BaseUrl}/notifications");
 
         var card = page.Locator("#push-here");

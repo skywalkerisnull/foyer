@@ -73,7 +73,7 @@ a{color:var(--ink);font-weight:640;text-decoration:underline;text-underline-offs
 /* links that are controls, not words in a sentence */
 .sw,.row,.ib,.tab,.btn,.link,a.li{text-decoration:none;font-weight:inherit}.sw{font-weight:720}.btn{font-weight:680}.tab{font-weight:560}
 summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}.menu[open]>.sw{background:var(--sunken)}
-.menu .pop.l{top:64px;left:12px}.menu .pop.r{top:64px;right:12px}a.row:hover,button.row:hover{background:var(--sunken)}.row.quiet{color:var(--soft)}.row.quiet .tile{filter:grayscale(1);opacity:.55}
+.menu .pop{max-height:calc(100dvh - 76px);overflow-y:auto;overscroll-behavior:contain}.menu .pop.l{top:64px;left:12px}.menu .pop.r{top:64px;right:12px}a.row:hover,button.row:hover{background:var(--sunken)}.row.quiet{color:var(--soft)}.row.quiet .tile{filter:grayscale(1);opacity:.55}
 .install-steps{margin:0 10px 10px;padding-left:44px;list-style:decimal}.install-steps li{padding:3px 0}.who{padding:8px 10px 6px;font-weight:720;font-size:18px}.themes{display:flex;gap:4px;padding:6px;margin:4px 0;background:var(--sunken);border-radius:13px}.themes button{flex:1;min-height:44px;text-align:center;border-radius:10px}.themes button[aria-pressed=true]{background:var(--raised);font-weight:680}
 .link{color:inherit}.head{grid-column:1/-1}.narrow{max-width:640px}.gone svg{width:18px;height:18px}
 .box{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 14px;font-size:16px;color:var(--ink)}.box[aria-invalid]{border-color:var(--bad)}
@@ -97,6 +97,8 @@ nav.tabs{grid-area:1/1/2/2;align-self:center;margin-left:var(--after-switcher,23
 .tab.plus{gap:6px;background:var(--k);color:var(--on-tile);font-weight:680}.tab.plus>span{display:grid;width:auto;height:auto;margin:0;box-shadow:none;background:none}
  main{padding:12px 24px 48px}.two{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.two>.col{display:grid;gap:16px}section{padding:24px}.head{padding:20px 6px 6px}h1{font-size:34px}
 }
+/* Five tabs with a count on one, and four tools, only just fit beside the switcher. The longest part's name ends at 206px. */
+@container app (min-width:800px) and (max-width:959px){nav.tabs{--after-switcher:212px;gap:2px}.tab{padding:0 8px}.tools{gap:8px;padding-right:16px}}
 @container app (max-width:799px){.col{display:grid;gap:16px}
 nav.tabs:has(>:nth-child(6)) .gives-way{display:none}}
 @container app (min-width:800px){.stands-in{display:none}.above{padding-inline:24px}}
@@ -157,7 +159,7 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 }
 /* Setting Foyer up, and the card on Home that leads to it. */
 @scope (main:not([data-own]) .setup){
-.backto{display:inline-flex;align-items:center;min-height:44px;font-size:15px}p{text-wrap:pretty}
+.backto{display:inline-flex;align-items:center;min-height:44px;font-size:15px}p{text-wrap:pretty}.brief{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 14px;font-size:15px}.brief a{display:inline-flex;align-items:center;min-height:44px}
 .far{display:flex;align-items:center;gap:14px;max-width:420px;margin-top:14px;font-size:15px;font-weight:640}.far .bar{flex:1;max-width:340px;margin:0}.far span{white-space:nowrap}
 .state{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:15px;font-weight:680;white-space:nowrap}.state.ok{color:var(--good);font-weight:640}.state .i{width:18px;height:18px}
 .its{font-weight:400;color:var(--soft)}.must{color:var(--warn);font-weight:640}.next small{font-size:15px}.next h2{font-size:26px;margin:2px 0 6px}.next p{max-width:62ch}

@@ -95,6 +95,8 @@ message GetSetupResponse {
   repeated string unavailable_parts = 5;
   // Nobody has yet said anything in setup: a home that's just starting.
   bool is_new = 6;
+  // The home was in use before Foyer had setup. What's still to do is only mentioned to it, and what it has used as it is isn't asked.
+  bool was_in_use = 7;
 }
 
 message UpdateSetupStepRequest {

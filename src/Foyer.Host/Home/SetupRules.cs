@@ -32,6 +32,8 @@ internal sealed record SetupClosed(ModuleInfo Part, bool NobodyIn, bool MayEnter
 /// <summary>What's done in setup and what's next, worked out from what's there (ADR-0026).</summary>
 internal static class SetupRules
 {
+    /// <summary>Kept by the migration alone, of a home that was in use before there was setup. Nobody is asked it.</summary>
+    public const string Before = "home.before";
     public const string Apps = "home.apps", People = "home.people", Place = "home.place", Phone = "home.phone", Look = "home.look", Backups = "home.backups", Services = "home.services";
     public const string Page = "/setup";
 
@@ -52,7 +54,7 @@ internal static class SetupRules
 
     public static GetSetupResponse Of(SetupFacts home, IReadOnlyList<FromPart<List<Foyer.SetupStep>>> parts, IReadOnlyDictionary<string, SetupSaid> said, SetupMine? mine = null, IReadOnlyList<SetupClosed>? closed = null)
     {
-        var answer = new GetSetupResponse { IsNew = said.Count == 0, UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) } };
+        var answer = new GetSetupResponse { IsNew = said.Count == 0, WasInUse = said.ContainsKey(Before), UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) } };
         answer.Areas.Add(Own(Apps, "What you’ll use", said.ContainsKey(Apps) ? home.Apps.Count == 0 ? "No apps are on" : Sentence(home.Apps) : "Choose what you’d like from Foyer", said));
         answer.Areas.Add(Own(People, "Who lives here", home.People.Count > 0 ? Named(home.People) : "Who uses it, and who it’s about", said));
         answer.Areas.Add(Own(Place, "Your home", said.ContainsKey(Place) ? $"{(home.Town.Length > 0 ? home.Town : "No town yet")}, {home.Zone} time"
@@ -60,7 +62,9 @@ internal static class SetupRules
         foreach (var (part, steps) in parts)
         {
             if (steps is not { Count: > 0 }) continue;
-            var (plain, all) = (Plain(part), steps.Select(s => ToContract(s, said.GetValueOrDefault(s.Id))).ToList());
+            // An app with something in it from before setup came has been used as it is: that's the word that would be asked for.
+            var used = answer.WasInUse && steps.Any(s => s.Done);
+            var (plain, all) = (Plain(part), steps.Select(s => ToContract(used && s.BySaying ? s with { Done = true } : s, said.GetValueOrDefault(s.Id))).ToList());
             var left = all.Where(IsLeft).ToList();
             var first = left.FirstOrDefault(s => s.Must.Length > 0) ?? left.FirstOrDefault();
             answer.Areas.Add(new SetupArea

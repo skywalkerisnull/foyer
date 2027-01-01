@@ -72,6 +72,9 @@ public class PartsSetupTests(Services services, Browser browser)
         await page.Locator("[name='Form.Name']").FillAsync("Fridge");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Fridge", Level = 1 })).ToBeVisibleAsync();
+        await page.GotoAsync(foyer.Address + "setup/part/tablinum");
+        await Asked("Which bins go out, and when").GetByRole(AriaRole.Button, new() { Name = "Not for us" }).ClickAsync();
+        await Expect(Asked("Which bins go out, and when")).ToContainTextAsync("Not for you");
 
         // Foods, as many as they leave ticked, and never a medicine.
         await page.GotoAsync(foyer.Address + "setup/part/feeding");

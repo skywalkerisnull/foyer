@@ -132,6 +132,36 @@ public class SetupJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("This phone says")).ToHaveCountAsync(0);
     }
 
+    /// <summary>A home from before there was setup, as the migration marks it: a line on Home, put away for good with one press.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_home_already_in_use_gets_one_line(bool script)
+    {
+        await using var foyer = await StartAsync(services);
+        await using (var scope = foyer.Front.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
+            foreach (var id in new[] { "home.before", "home.apps", "home.people" }) db.SetupSteps.Add(new() { Id = id, State = 1, At = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (1440, ColorScheme.Dark), (390, ColorScheme.Light) })
+        {
+            var page = await SignedInAsync(foyer, script, scheme: scheme, width: width);
+            await page.GotoAsync(foyer.Address.ToString());
+            await Expect(page.GetByRole(AriaRole.Link, new() { NameRegex = new("still to do in setup$") })).ToBeVisibleAsync();
+            await Expect(page.GetByText("Stop showing this")).ToHaveCountAsync(0);
+            await FitsAsync(page);
+            await ShotAsync(page, $"home-in-use-{width}-{scheme}".ToLowerInvariant());
+            if (width == 390)
+            {
+                await page.GetByRole(AriaRole.Button, new() { Name = "Don’t show this" }).ClickAsync();
+                await Expect(page.GetByText("still to do in setup")).ToHaveCountAsync(0);
+            }
+
+            await page.Context.CloseAsync();
+        }
+    }
+
     [Fact]
     public async Task Every_page_of_it_fits_a_phone_and_a_wide_screen()
     {
