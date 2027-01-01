@@ -61,7 +61,7 @@ public static class ShoppingByMeal
     };
 
     private static string Heading(ShoppingDish dish) =>
-        $"{dish.When} · {dish.Entry.RecipeTitle} · Buying for {dish.ServingsToBuy}";
+        $"{dish.When} · {MealText.Title(dish.Entry)} · Buying for {dish.ServingsToBuy}";
 
     private static string Share(ShoppingItem item, IReadOnlyList<string> entryIds)
     {

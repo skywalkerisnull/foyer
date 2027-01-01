@@ -12,7 +12,7 @@ public sealed record RemoveModel(string WeekStart, MealEntry Entry, IReadOnlyLis
     /// <summary>Said when more was planned from it since the person was asked.</summary>
     public bool Changed { get; init; }
 
-    public string Title => $"Remove {Entry.RecipeTitle}?";
+    public string Title => $"Remove {MealText.Title(Entry)}?";
 
     public string Subtitle => When(Entry);
 
@@ -48,7 +48,7 @@ public sealed record RemoveModel(string WeekStart, MealEntry Entry, IReadOnlyLis
     /// <summary>"Wednesday 23 dinner, with Green beans".</summary>
     public string Line(MealEntry meal)
     {
-        var with = Dishes.Concat(ServedWithThem).Where(d => d.WithEntryId == meal.Id).Select(d => d.RecipeTitle).ToList();
+        var with = Dishes.Concat(ServedWithThem).Where(d => d.WithEntryId == meal.Id).Select(d => MealText.Title(d)).ToList();
         return When(meal) + (with.Count == 0 ? "" : $", with {HomeText.JoinAnd(with)}");
     }
 

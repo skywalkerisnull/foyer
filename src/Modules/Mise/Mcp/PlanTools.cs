@@ -143,6 +143,8 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
         [Description("Who's eating, as person ids. Leave out for everyone home.")] string[]? eaterIds = null,
         string? note = null,
         [Description(McpPicks.Description + " Copied to every day it's cooked.")] string[]? picks = null,
+        [Description("To cook it all on a day before the first of them, YYYY-MM-DD (it's cooked once then).")] string? cookAheadDate = null,
+        [Description("With cookAheadDate: when to start, as HH:mm. Leave out for the home's usual time.")] string? cookAheadTime = null,
         CancellationToken ct = default)
     {
         var request = new PlanMealAcrossDaysRequest
@@ -155,11 +157,20 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
             Note = note ?? "",
             Cooking = cookOnce switch { true => BatchCooking.CookOnce, false => BatchCooking.EachTime, _ => BatchCooking.Unspecified },
         };
+        if (cookAheadDate is { Length: > 0 }) request.CookAhead = new CookAhead { Date = cookAheadDate, StartTime = cookAheadTime ?? "" };
         request.EaterIds.AddRange(eaterIds ?? []);
         var slot = SlotOf(meal);
         request.Days.AddRange(dates.Select(d => new MealDay { Date = d, Slot = slot }));
         return McpJson.Of(await api.PlanMealAcrossDaysAsync(request, ct));
     }
+
+    [Rpc("SetMealEntryCookAhead")]
+    [McpServerTool(Name = "cook_meal_ahead", Title = "Cook a meal ahead", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Meal prep: cooks a planned meal, with its dishes and for its leftovers, on a day before it's eaten (get_week: preps). It stays on its day, takes nobody from the meals on the day it's cooked, and is bought for by then. Leave date out to cook it on its own day after all. Pass on any prepClashes get_week then gives for that day.")]
+    public async Task<string> CookAhead([Description(MealId)] string mealId,
+        [Description("The day to cook it, YYYY-MM-DD: before the meal, and no longer than the fridge keeps food.")] string? date = null,
+        [Description("When to start, as HH:mm (24-hour). Leave out for the home's usual time.")] string? startTime = null, CancellationToken ct = default) =>
+        McpJson.Of(await api.SetMealEntryCookAheadAsync(mealId, date ?? "", startTime ?? "", ct));
 
     [Rpc("MoveMealEntry")]
     [McpServerTool(Name = "move_meal", Title = "Move a meal", Destructive = false, OpenWorld = false)]

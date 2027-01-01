@@ -6,7 +6,7 @@
         <Magnet Kind="MealText.Tone(Entry)" Icon="MealText.Icon(Entry)" Size="UiSize.Sm" />
         @if (Model.CanPlan)
         {
-            <Menu Label="@($"Actions for {Entry.RecipeTitle}")" class="board__menu">
+            <Menu Label="@($"Actions for {MealText.Title(Entry)}")" class="board__menu">
                 <MenuItem Text="Move to…" Href="@PlanLinks.MoveTo(Model.WeekOf(date), Entry.Id)"
                           data-panel hx-get="@PlanLinks.MoveToFragment(Model.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML" />
                 @if (!Entry.Cooked && !Entry.FreezerCook)
@@ -31,6 +31,10 @@
         <span class="board__with">@served</span>
     }
     <span class="board__sub">@MealText.Detail(Entry, Model.People.Count)@(MealText.ServeClock(Entry) is { } serveAt ? " · serve " + serveAt : "")</span>
+    @if (PrepText.Ready(Entry) is { } ahead && (!Entry.Cooked || PrepText.Waiting(Entry, Model.Today)))
+    {
+        <span class="@(Entry.Cooked ? "board__sub board__ready" : "board__sub")"><Icon Name="@(Entry.Cooked ? IconName.Check : IconName.Timer)" Size="14" /> @ahead</span>
+    }
     @if (WaitText.TooLate(Entry) is { } late)
     {
         <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" class="board__late">@late</Chip>
@@ -42,14 +46,14 @@
     }
     @if (Model.CanPlan && inSlot > 1 && Model.People.Count > 0 && Entry.EatingIds.Count == 0)
     {
-        <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(Model.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {Entry.RecipeTitle}?")"
+        <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(Model.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {MealText.Title(Entry)}?")"
            data-panel hx-get="@PlanLinks.EatersFragment(Model.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML">Who's eating?</a>
     }
     @foreach (var (food, group) in WarningText.AllergyGroups([.. Entry.Warnings, .. dishes.SelectMany(d => d.Warnings)]))
     {
         <Chip Variant="ChipVariant.Danger" Icon="IconName.Warning" title="@WarningText.Headline(food, group)">@WarningText.Chip(group[0])</Chip>
     }
-    @if (Entry.Cooked)
+    @if (Entry.Cooked && !PrepText.Waiting(Entry, Model.Today))
     {
         <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip>
     }
@@ -95,6 +99,6 @@
 
     /// <summary>Tonight's first dinner, when it is a recipe and not yet had, offers "Start cooking"; other cards link the recipe.</summary>
     private bool StartCooking =>
-        !Entry.Cooked && date == Model.Today && Entry.Slot == MealSlot.Dinner
+        StartCookingModel.CooksOnItsDay(Entry) && date == Model.Today && Entry.Slot == MealSlot.Dinner
         && Model.Tonight?.Planned(MealSlot.Dinner).FirstOrDefault()?.Id == Entry.Id;
 }

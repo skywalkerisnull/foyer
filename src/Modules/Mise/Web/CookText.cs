@@ -304,12 +304,15 @@ public static class CookText
     /// <summary>The finish screen's heading well before the time to eat.</summary>
     public const string FinishNow = "Finish now?";
 
+    /// <summary>"Eat", or "Ready" for what's cooked ahead of the day it's eaten (ADR-0019): the word before its serve time.</summary>
+    public static string EatWord(CookSession session) => session.CookedAhead ? "Ready" : "Eat";
+
     /// <summary>"It's for 6:30 pm.", or "It's for Saturday 2, 6:30 pm." when it's cooked over days.</summary>
-    public static string EatingAt(CookPlan plan, TimeZoneInfo zone) => $"It's for {WaitText.When(plan.ServeTime.ToDateTimeOffset(), zone, plan)}.";
+    public static string EatingAt(CookPlan plan, TimeZoneInfo zone, bool ahead = false) => $"It's {(ahead ? "ready" : "for")} {WaitText.When(plan.ServeTime.ToDateTimeOffset(), zone, plan)}.";
 
     /// <summary>The finish screen's heading (m-cook-finished): "Dinner's ready" after the meal entry's slot, "Ready to eat"
     /// with no meal (Call 10).</summary>
-    public static string ReadyHeading(MealSlot? slot) => slot switch
+    public static string ReadyHeading(MealSlot? slot, bool ahead = false) => ahead ? "It's cooked" : slot switch
     {
         MealSlot.Breakfast => "Breakfast's ready",
         MealSlot.Lunch => "Lunch's ready",

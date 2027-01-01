@@ -145,6 +145,7 @@
     { url: /^\/mise\/plan\/entries\/[^/]+\/choose$/, label: function (form) { return 'Pick ' + title(form); }, show: function (form) { press(form, 'Picked'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/picks$/, label: function (form) { return title(form) + ': picks'; }, show: function (form) { press(form, 'Saved'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/serve-time$/, label: function (form) { return title(form) + ': serve time'; }, show: function (form) { press(form, 'Saved'); } },
+    { url: /^\/mise\/plan\/entries\/[^/]+\/cook-ahead$/, label: function (form) { return title(form) + (form.querySelector('[name=usual]') ? ': cook it on the day' : ': cook ahead'); }, show: function (form) { press(form, 'Saved'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/parts\/\d+\/move$/, label: function (form) { return title(form) + ': when'; }, show: function (form) { press(form, 'Saved'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/parts\/\d+\/done$/, label: function (form) { return title(form) + (form.querySelector('[name=undo]') ? ': not done' : ': done'); }, show: function (form) { press(form, form.querySelector('[name=undo]') ? 'Not done' : 'Done ✓'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/roast$/, label: function (form) { return title(form) + ': meat weight'; }, show: function (form) { press(form, 'Saved'); } },

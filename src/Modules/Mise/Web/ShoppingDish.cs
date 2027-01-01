@@ -52,7 +52,7 @@ public sealed record ShoppingDish(IReadOnlyList<ShoppingMeal> Meals)
             {
                 var slot = PlanView.SlotName(m.Entry.Slot).ToLowerInvariant();
                 var day = Weeks.TryParse(m.Entry.Date, out var date) ? date.ToString("ddd d", Au) : "";
-                var what = m.Entry.FreezerCook ? " (for the freezer)" : m.Entry.Kind == MealKind.Leftovers ? " (leftovers)" : "";
+                var what = m.Entry.FreezerCook ? " (for the freezer)" : m.Entry.Kind == MealKind.Leftovers && !PrepText.Is(m.Entry) ? " (leftovers)" : "";
                 return (oneSlot ? day : $"{day} {slot}".Trim()) + what;
             }).Distinct().ToList();
             return HomeText.JoinAnd(days) + (oneSlot ? $" · {PlanView.SlotName(Entry.Slot)}" : "");
@@ -64,7 +64,7 @@ public sealed record ShoppingDish(IReadOnlyList<ShoppingMeal> Meals)
     {
         var day = Weeks.TryParse(m.Entry.Date, out var date) ? date.ToString("ddd d", Au) : "";
         var slot = m.Entry.Slot == MealSlot.Dinner ? "" : " " + PlanView.SlotName(m.Entry.Slot).ToLowerInvariant();
-        var what = m.Entry.FreezerCook ? " · for the freezer" : m.Entry.Kind == MealKind.Leftovers && Meals.Count > 1 ? " · leftovers"
+        var what = m.Entry.FreezerCook ? " · for the freezer" : m.Entry.Kind == MealKind.Leftovers && Meals.Count > 1 && !PrepText.Is(m.Entry) ? " · leftovers"
             : m.Entry.WithTitle.Length > 0 ? $" · with {m.Entry.WithTitle}" : "";
         return day + slot + what;
     }).Distinct().ToList();

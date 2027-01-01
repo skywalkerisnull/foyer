@@ -94,6 +94,8 @@ internal static class OfflineEndpoints
                 ["people"] = Array(people),
                 ["profiles"] = Array(profiles),
                 ["entries"] = Array(entries),
+                // What's cooked ahead, and on which day (ADR-0019).
+                ["preps"] = Array(weeks.SelectMany(w => w.Preps)),
                 ["sessions"] = Array(sessions),
                 ["freezer"] = Array(freezer),
                 ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings, ["icon"] = EquipmentText.RecipeIcon(r.ShownEquipment).ToString() })]),

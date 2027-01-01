@@ -205,6 +205,16 @@ public class CookingComponentTests
     }
 
     [Fact]
+    public async Task The_bar_ends_the_sheet_and_says_when()
+    {
+        var root = await Panel(DadModel(new StartCookingQuery { Servings = "5", Extra = "4", When = "at", Serve = "18:30" }));
+        var bar = root.QuerySelector("form.start-sheet")!.Children.Last();
+        Assert.True(bar.ClassList.Contains("actionbar") && bar.ClassList.Contains("panel-actions"), bar.ClassName);
+        Assert.Equal("Start 5:10 pm · eat 6:30 pm", bar.QuerySelector(".start-sheet__when")!.TextContent);
+        Assert.Equal("Update the times", bar.QuerySelector("button.start-sheet__update")!.TextContent.Trim());
+    }
+
+    [Fact]
     public async Task A_running_session_offers_join_instead()
     {
         var model = DadModel(new StartCookingQuery()) with
@@ -215,7 +225,7 @@ public class CookingComponentTests
 
         var form = root.QuerySelector("form.start-sheet")!;
         Assert.Null(form.QuerySelector("button[name=start]"));
-        Assert.Contains("Mum is already cooking this.", form.QuerySelector(".start-sheet__actions .alert")!.TextContent);
+        Assert.Contains("Mum is already cooking this.", form.QuerySelector(".start-sheet__actions")!.TextContent);
         var join = form.QuerySelector("button[form=start-af]")!;
         Assert.Equal("Join Mum", join.TextContent.Trim());
         Assert.Equal("/mise/cook/sessions/s1/join", join.GetAttribute("formaction"));

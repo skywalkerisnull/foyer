@@ -39,7 +39,7 @@
             case CookView.Timeline:
                 @if (Model.Recipe is not null && Model.Session.Plan is not null)
                 {
-                    <CookTimelineView Recipe="Model.Recipe" Profile="Model.Profile" Plan="Model.Session.Plan" BackHref="@Model.StepUrl(Model.Step)"
+                    <CookTimelineView CookedAhead="Model.Session.CookedAhead" Recipe="Model.Recipe" Profile="Model.Profile" Plan="Model.Session.Plan" BackHref="@Model.StepUrl(Model.Step)"
                                       BackLabel="@($"Back to step {Model.Step}")" Now="Model.Now" Zone="Model.Zone" />
                 }
                 else

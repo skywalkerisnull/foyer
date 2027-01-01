@@ -14,15 +14,6 @@
             <button class="@("tx-cat" + (category is null ? " tx-cat--none" : ""))" popovertarget="@Pop" autofocus="@Focus" aria-label="@(category is null ? "Choose category" : null)">
                 <span>@if (category is null) { <text>Choose</text> } else { @Sorted }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }@if (Row.CategorisedByBank) { <span class="visually-hidden"> by the bank’s word</span> }</span>
             </button><div class="pop tx-pop" id="@Pop" popover hx-get="@($"{Panel}/choices{Query}")" hx-trigger="toggle once"><a href="@(Panel + Query)">Choose on its own page</a></div>
-            @if (suggested is not null)
-            {
-                <form class="tx-may" method="post" action="@Accept" hx-post="@Accept" hx-target="@("#tx-" + Row.Id)" hx-select="@("#tx-" + Row.Id)" hx-swap="outerHTML">
-                    <AntiforgeryToken />
-                    <input type="hidden" name="version" value="@Row.Version" />
-                    <span class="small soft">Your bank feed says</span>
-                    <button type="submit" name="category_id" value="@suggested.Id" aria-label="@($"Put {Row.Description} in {suggested.Name}")"><Icon Name="check" />@suggested.Name</button>
-                </form>
-            }
         }
         else if (IsSplit)
         {
@@ -73,7 +64,6 @@
 
     private Category? category;
     /// <summary>What a bank feed calls it, as one of ours. It counts for nothing until it is pressed.</summary>
-    private Category? suggested;
     /// <summary>The budget it is for when nothing says otherwise.</summary>
     private string own = "";
     private string? error;
@@ -89,7 +79,6 @@
     private string Panel => "/prospera/transactions/" + Row.Id;
     /// <summary>The end of the id is the random part, and enough for one page.</summary>
     private string Pop => "cat-" + Row.Id[^12..];
-    private string Accept => $"{Panel}/categorise{Query}";
     private string Query => Filter.Url()["/prospera/transactions".Length..];
 
     private string Part(SplitPart part) => $"{Names.Category(part.CategoryId)?.Name ?? "Unknown category"} {MoneyText.Format(Math.Abs(part.AmountCents))}"
@@ -98,7 +87,6 @@
     protected override void OnParametersSet()
     {
         category = Names.Category(Row.CategoryId);
-        suggested = category is null ? Names.Category(Row.SuggestedCategoryId) : null;
         own = Names.Account(Row.AccountId) is { } account ? SharingText.OwnerOf(account, Names) : "";
         error = State.Refused is { } refused && refused.Action == $"/prospera/transactions/{Row.Id}/categorise" ? refused.Errors.Values.FirstOrDefault() : null;
     }

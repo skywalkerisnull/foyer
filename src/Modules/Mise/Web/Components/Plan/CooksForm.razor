@@ -22,7 +22,7 @@
                     </div>
                 </fieldset>
                 <div class="form-actions">
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save who's cooking {Entry.RecipeTitle}")">Save cooks</Button>
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save who's cooking {MealText.Title(Entry)}")">Save cooks</Button>
                     @if (Entry.CookPersonIds.Count > 0)
                     {
                         <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="clear" value="1">Nobody yet</Button>

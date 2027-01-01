@@ -1,0 +1,63 @@
+@inject ISettings Settings
+@* "Cook ahead" on a planned meal (ADR-0019): which day and when to start, the days being those it would still be good from. Once it's set, the same form changes it and
+   "Cook it on the day" undoes it. Plan actions (PlanForm), for whoever plans. Nothing shows when there's no day before the meal left to cook it on. *@
+@if (days.Count > 0 || On.Length > 0)
+{
+    <div class="cook-ahead" data-cook-ahead="@EntryId">
+        @if (days.Count > 0)
+        {
+            <details class="part__when">
+                <summary aria-label="@(On.Length > 0 ? $"Change when {Title} is cooked" : $"Cook {Title} ahead")">@(On.Length > 0 ? "Change when" : "Cook ahead")</summary>
+                <PlanForm Action="@Action" Date="Date" class="serve-time">
+                    <label class="sr-only" for="@($"ahead-on-{EntryId}")">Day to cook it</label>
+                    <select id="@($"ahead-on-{EntryId}")" class="select part__on" name="on" required>
+                        @foreach (var day in days)
+                        {
+                            <option value="@Weeks.ToText(day)" selected="@(day == chosen)">@(day == Today ? "Today" : MealText.DayAndDate(day))</option>
+                        }
+                    </select>
+                    <label class="sr-only" for="@($"ahead-at-{EntryId}")">Time to start</label>
+                    <input id="@($"ahead-at-{EntryId}")" class="input t-num serve-time__input" type="time" name="at" value="@(At.Length > 0 ? At : usual)" required />
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@(On.Length > 0 ? $"Save when {Title} is cooked" : $"Cook {Title} then")">@(On.Length > 0 ? "Save" : "Cook it then")</Button>
+                </PlanForm>
+                <p class="field__hint">The time is when to start.@(why is null ? "" : " " + why)</p>
+            </details>
+        }
+        @if (On.Length > 0)
+        {
+            <PlanForm Action="@Action" Date="Date"><input type="hidden" name="usual" value="1" /><Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" aria-label="@($"Cook {Title} on the day")">Cook it on the day</Button></PlanForm>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string EntryId { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>The day the meal is eaten.</summary>
+    [Parameter, EditorRequired] public DateOnly Eaten { get; set; }
+    /// <summary>The days its leftovers are eaten.</summary>
+    [Parameter] public IReadOnlyList<DateOnly> Leftovers { get; set; } = [];
+    /// <summary>The day (YYYY-MM-DD) and time (HH:mm) it's cooked ahead now; empty when it's cooked on its day.</summary>
+    [Parameter] public string On { get; set; } = "";
+    [Parameter] public string At { get; set; } = "";
+    /// <summary>The day whose sheet this is on.</summary>
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter, EditorRequired] public PlanWays Ways { get; set; } = null!;
+
+    private IReadOnlyList<DateOnly> days = [];
+    private DateOnly chosen;
+    private string? why;
+    private string usual = "";
+
+    protected override void OnParametersSet()
+    {
+        DateOnly? last = Leftovers.Count > 0 ? Leftovers.Max() : null;
+        days = CookAheads.Days(Eaten, Today, Ways.FridgeDays, Ways.LeftoversLatest, last);
+        why = CookAheads.WhyNotSooner(Eaten, Today, Ways.FridgeDays, Ways.LeftoversLatest, last);
+        chosen = Weeks.TryParse(On, out var on) && days.Contains(on) ? on : Eaten.AddDays(-1);
+        usual = ServeTimes.ToText(Settings.Get(MiseSettings.EarlyStepsAt));
+    }
+
+    private string Action => $"/mise/plan/entries/{Uri.EscapeDataString(EntryId)}/cook-ahead";
+}

@@ -210,6 +210,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.TakeawayPlaceId).HasColumnName("takeaway_place_id");
             e.Property(m => m.Note).HasColumnName("note").HasMaxLength(200).IsRequired().HasDefaultValue("");
             e.Property(m => m.ShoppingWeek).HasColumnName("shopping_week");
+            e.Property(m => m.CookAheadOn).HasColumnName("cook_ahead_on");
+            e.Property(m => m.CookAheadAt).HasColumnName("cook_ahead_at");
+            e.Ignore(m => m.CookedOn);
+            e.HasIndex(m => m.CookAheadOn).HasFilter("cook_ahead_on IS NOT NULL");
             e.Property(m => m.MovedFrom).HasColumnName("moved_from");
             e.Property(m => m.Reason).HasColumnName("reason").HasMaxLength(200).IsRequired().HasDefaultValue("");
             e.Property(m => m.CreatedBy).HasColumnName("created_by").HasMaxLength(200).IsRequired();
@@ -225,6 +229,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 t.HasCheckConstraint("ck_meal_entries_status", "status BETWEEN 1 AND 3");
                 t.HasCheckConstraint("ck_meal_entries_extra_to_freeze", "extra_to_freeze BETWEEN 0 AND 100");
                 t.HasCheckConstraint("ck_meal_entries_kind", "kind BETWEEN 1 AND 5");
+                t.HasCheckConstraint("ck_meal_entries_cook_ahead", "(cook_ahead_on IS NULL) = (cook_ahead_at IS NULL) AND (cook_ahead_on IS NULL OR cook_ahead_on < date)");
                 t.HasCheckConstraint("ck_meal_entries_course", "course BETWEEN 0 AND 5");
                 t.HasCheckConstraint("ck_meal_entries_with", "with_entry_id IS NULL OR with_entry_id <> id");
                 // Only the link matching the kind may be set. It may also be null: a deleted recipe,
