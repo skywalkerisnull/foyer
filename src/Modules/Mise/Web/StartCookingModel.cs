@@ -294,6 +294,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>A meal planned from one with parts goes by its name, and everything else by its recipe's.</summary>
     private static string TitleOf(MealEntry? entry, Recipe recipe) => entry?.Pizza is not null || entry is { MealName.Length: > 0 } ? entry.RecipeTitle : recipe.Title;
 
+    /// <summary>"Start 5:10 pm · eat 6:30 pm"; null with no plan, or when it's too late for that.</summary>
+    public string? WhenText => Plan is null || (Choices.When == "at" && CookPlanText.LateWarning(Plan, Now, Zone) is not null) ? null : CookPlanText.Summary(Plan, Zone, Today);
+
     /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
     public string ServesText => Pizza is { } pizza ? PizzaText.Made(pizza) : CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
 
