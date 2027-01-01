@@ -595,12 +595,12 @@ public sealed record AddMealModel(
     /// </summary>
     public int? TypedServings(int? posted) => posted is { } n && n != PlaceholderServings ? n : null;
 
-    /// <summary>"Leave blank for 4: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4."</summary>
+    /// <summary>"4 unless you change it: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4."</summary>
     public string? ServingsHint(string? otherwise)
     {
         if (!ShowsEaters) return otherwise;
         var eating = Eating;
-        return eating.Count == 0 ? "Tick who's eating." : $"Leave blank for {HomeText.Serves(eating)}: {HomeText.PortionsLine(eating)}";
+        return eating.Count == 0 ? "Tick who's eating." : $"{HomeText.Serves(eating)} unless you change it: {HomeText.PortionsLine(eating)}";
     }
 
     /// <summary>

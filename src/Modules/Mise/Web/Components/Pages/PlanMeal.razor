@@ -488,7 +488,7 @@ else
     private int? SizeMm => Sized ? PizzaSize.Parse(Form!.Size, inches, entry?.Pizza?.SizeMm ?? 0, meal!.Several.SizeMm, usualMm) : 0;
     private int Tonight => PizzaAmounts.Tonight(serves, Form!.Chosen, SizeMm is > 0 and var mm ? mm : usualMm, usualMm);
     private int Spare => Form!.Spare(Tonight) - (entry?.Pizza?.PlannedLater ?? 0);
-    private string TonightSays => $"Leave blank for {Tonight}.";
+    private string TonightSays => $"{Tonight} unless you change it.";
     private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
     private string? SizeSays => SizeMm is not { } mm ? null : $"That's {PizzaSize.Text(mm, !inches)}.{(meal!.Several.WrittenMm > 0 && Math.Abs(meal.Several.WrittenMm - mm) > 5 ? $" The amounts below are for {PizzaSize.Text(meal.Several.WrittenMm, inches)}: yours have {(mm > meal.Several.WrittenMm ? "more" : "less")}, by area." : "")}";
     private string Name => entry?.RecipeTitle ?? meal?.Name ?? "Meal";

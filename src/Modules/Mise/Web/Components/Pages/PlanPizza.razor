@@ -335,7 +335,7 @@ else
     /// <summary>How many are for that night when nobody says.</summary>
     private int Tonight => PizzaAmounts.Tonight(serves, Form!.Chosen, SizeMm ?? usualMm, usualMm);
     private int Spare => Form!.Spare(Tonight) - (entry?.Pizza?.PlannedLater ?? 0);
-    private string TonightSays => $"Leave blank for {Tonight}.";
+    private string TonightSays => $"{Tonight} unless you change it.";
     private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
 
     private Recipe? DoughOf => doughs.FirstOrDefault(d => d.Id == Form!.DoughId);
