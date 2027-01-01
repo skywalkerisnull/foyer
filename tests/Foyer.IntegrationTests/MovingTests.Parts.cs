@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.Tests;
 
@@ -33,6 +34,13 @@ public sealed partial class MovingTests
     {
         var move = (await MovingAsync(api)).GetProperty("move");
         return (move.GetProperty("id").GetString()!, move.GetProperty("to").GetProperty("id").GetString()!);
+    }
+
+    /// <summary>Changes over or back, and waits for an app that took too long to answer: it follows by itself (ADR-0027).</summary>
+    private static async Task PressAsync(HttpClient api, string what, object of)
+    {
+        await SendAsync(api, HttpMethod.Post, "/v1/moving:" + what, of);
+        for (var i = 0; i < 400 && (await MovingAsync(api)).GetProperty("stillChanging").GetArrayLength() > 0; i++) await Task.Delay(150, Ct);
     }
 
     [Theory, InlineData(false), InlineData(true)]
@@ -87,7 +95,7 @@ public sealed partial class MovingTests
         Assert.Equal(["Where you are", "Mise", "Potager", "Tablinum"], look.Order(StringComparer.Ordinal).OrderBy(t => t != "Where you are"));
         Assert.Equal(before, await AllAsync(foyer));
 
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await PressAsync(alex, "switch", new { id, to });
         var after = await MovingAsync(alex);
         Assert.Empty(after.GetProperty("stillChanging").EnumerateArray());
         Assert.Contains("Draw the new garden", after.GetProperty("needs").EnumerateArray().Select(n => n.GetProperty("title").GetString()));
@@ -118,16 +126,16 @@ public sealed partial class MovingTests
         // A name the old bed had can be used again, and both are there once it's taken back.
         var again = await AddAsync(alex, Yard + "beds", new { name = "Long bed", kind = "BED_KIND_POT" });
         await SendAsync(alex, HttpMethod.Delete, Yard + "beds/" + again);
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        await PressAsync(alex, "takeBack", new { id });
         Assert.Equal(before, await AllAsync(foyer));
         Assert.Empty((await MovingAsync(alex)).GetProperty("stillChanging").EnumerateArray());
 
         // And once more, as they said: twice is no different from once.
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await PressAsync(alex, "switch", new { id, to });
         Assert.Equal(["Fridge"], Ids(await SendAsync(alex, HttpMethod.Get, House + "things"), "things").Keys);
         await AddAsync(alex, Yard + "beds", new { name = "Long bed", kind = "BED_KIND_POT" });
         await AddAsync(alex, House + "things", new { name = "Gate", place = "Outside", kind = "THING_KIND_BUILDING" });
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        await PressAsync(alex, "takeBack", new { id });
         Assert.Equal(["Box", "Long bed", "Long bed (Mallee Hollow)"], Ids(await SendAsync(alex, HttpMethod.Get, Yard + "garden"), "beds").Keys.Order(StringComparer.Ordinal));
         Assert.Equal(["Dishwasher", "Fridge", "Gate", "Gutters"], Ids(await SendAsync(alex, HttpMethod.Get, House + "things"), "things").Keys.Order(StringComparer.Ordinal));
     }
@@ -170,9 +178,9 @@ public sealed partial class MovingTests
         foreach (var table in tables[..6]) Assert.NotEqual("0", await AskAsync(foyer, $"SELECT count(*) FROM mise.{table}"));
         await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
         var (id, to) = await ComingAsync(alex);
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await PressAsync(alex, "switch", new { id, to });
         Assert.Equal(before, await KeptAsync());
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        await PressAsync(alex, "takeBack", new { id });
         Assert.Equal(before, await KeptAsync());
     }
 
@@ -205,7 +213,7 @@ public sealed partial class MovingTests
         var look = (await SendAsync(alex, HttpMethod.Get, "/v1/moving/preview")).GetProperty("groups").EnumerateArray().SelectMany(g => g.GetProperty("changes").EnumerateArray()).Select(c => $"{Of(c, "what")}: {Of(c, "after")}").ToList();
         foreach (var said in new[] { "1 bin: Stops", "1 lawn or hedge: Kept under Mallee Hollow", "2 garden chores: Stop", "1 chore on beds that come: Carry on" }) Assert.Contains(said, look);
 
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await PressAsync(alex, "switch", new { id, to });
         Assert.Empty(await BinsAsync());
         Assert.Equal([weed], await ChoresAsync());
         Assert.Empty((await SendAsync(alex, HttpMethod.Get, Yard + "grounds")).GetProperty("grounds").EnumerateArray());
@@ -215,21 +223,57 @@ public sealed partial class MovingTests
         var old = Of(after.GetProperty("homes").EnumerateArray().Single(h => Of(h, "until").Length > 0), "id");
         var left = (await SendAsync(alex, HttpMethod.Get, "/v1/moving/homes/" + old)).GetProperty("left").EnumerateArray().ToDictionary(l => Of(l, "title"), l => l.GetProperty("things").EnumerateArray().Select(t => Of(t, "name")).ToArray());
         Assert.Equal((["Red"], ["Back lawn"], ["Mow Back lawn"]), (left["Bins"], left["Lawns and hedges"], left["Chores done there"]), (a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item2.SequenceEqual(b.Item2) && a.Item3.SequenceEqual(b.Item3));
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        await PressAsync(alex, "takeBack", new { id });
         Assert.Equal(before, await AllAsync(foyer));
 
         // The next council has another day, and a lawn there has the same name. Taken back, the old bins go on their own day.
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await PressAsync(alex, "switch", new { id, to });
         await SendAsync(alex, HttpMethod.Put, "/v1/settings/tablinum.bins_day", new { value = "Thursday" });
         await Arrangement.SettleAsync();
         await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1 } } });
         await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
         after = await MovingAsync(alex);
         Assert.True(Done());
-        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        await PressAsync(alex, "takeBack", new { id });
         Assert.Equal(was, (await BinsAsync()).Where(d => d.EndsWith("Red", StringComparison.Ordinal)));
         Assert.Equal(["Back lawn", "Back lawn (Mallee Hollow)"], Ids(await SendAsync(alex, HttpMethod.Get, Yard + "grounds"), "grounds").Keys.Order(StringComparer.Ordinal));
         Assert.Equal(chores, await ChoresAsync());
+    }
+
+    /// <summary>Takes the move back while it's changing over, as somebody might.</summary>
+    private sealed class Interrupted(Func<Task> meanwhile) : IMovesHome
+    {
+        public bool Moved { get; private set; }
+        public string Module => "made-up";
+        public Task<MovingLook> LookAsync(HomeMove move, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> HasMovedAsync(HomeMove move, CancellationToken ct) => Task.FromResult(Moved);
+
+        public async Task SwitchAsync(HomeMove move, CancellationToken ct)
+        {
+            await meanwhile();
+            Moved = true;
+        }
+
+        public Task TakeBackAsync(HomeMove move, CancellationToken ct)
+        {
+            Moved = false;
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task One_taken_back_while_an_app_was_changing_over_is_put_back_there_too()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.ApiAsync("parent");
+        await HomeAsync(foyer, alex);
+        await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
+        var (id, to) = await ComingAsync(alex);
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var app = new Interrupted(() => SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id }));
+        await new Foyer.Host.Moving.MovedParts(scope.ServiceProvider.GetRequiredService<Foyer.Host.Moving.HomeMover>(), [app]).SettleAsync(app, Ct);
+        Assert.False(app.Moved);
     }
 
     [Fact]

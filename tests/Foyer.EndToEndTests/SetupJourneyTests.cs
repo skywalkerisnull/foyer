@@ -138,6 +138,13 @@ public class SetupJourneyTests(Services services, Browser browser)
         await using var foyer = await StartAsync(services, "alex");
         using var api = await foyer.ApiAsync("parent");
         foreach (var (name, role, never) in new[] { ("Robin", 1, false), ("Juno", 2, false), ("Kit", 2, true) }) (await api.PostAsJsonAsync("/v1/people", new { name, role, neverSignsIn = never }, Ct)).EnsureSuccessStatusCode();
+        // What's left over leads to the services, on the page of whoever runs Foyer.
+        var first = await SignedInAsync(foyer);
+        await first.GotoAsync(foyer.Address + "setup");
+        await first.GetByRole(AriaRole.Link, new() { NameRegex = new("^Extras") }).ClickAsync();
+        await Expect(first).ToHaveURLAsync(foyer.Address + "running#services");
+        await Expect(first.GetByRole(AriaRole.Link, new() { NameRegex = new("^Weather station") })).ToBeInViewportAsync();
+        await first.Context.CloseAsync();
         foreach (var chosen in new[] { false, true })
         {
             if (chosen)

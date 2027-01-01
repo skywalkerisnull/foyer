@@ -27,11 +27,17 @@ internal sealed class MovedParts(HomeMover mover, IEnumerable<IMovesHome> parts)
     /// <summary>Changes one over for every move it hasn't, in turn, and puts back what was taken back.</summary>
     public async Task SettleAsync(IMovesHome part, CancellationToken ct)
     {
-        foreach (var move in await mover.AllAsync(ct))
+        // Looked at again once it's done: somebody may have taken the move back, or made it, while this was changing over.
+        for (var (again, looks) = (true, 0); again && looks < 3; looks++)
         {
-            if (await IsSettledAsync(part, move, ct)) continue;
-            if (move.SwitchedAt is not null) await part.SwitchAsync(move, ct);
-            else await part.TakeBackAsync(move, ct);
+            again = false;
+            foreach (var move in await mover.AllAsync(ct))
+            {
+                if (await IsSettledAsync(part, move, ct)) continue;
+                if (move.SwitchedAt is not null) await part.SwitchAsync(move, ct);
+                else await part.TakeBackAsync(move, ct);
+                again = true;
+            }
         }
     }
 

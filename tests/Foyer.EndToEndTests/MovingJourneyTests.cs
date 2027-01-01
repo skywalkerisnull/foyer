@@ -196,6 +196,15 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         await mail.GetByLabel("Note").FillAsync("At the post office");
         await mail.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.GetByText("At the post office")).ToBeVisibleAsync();
+        // On the calendar the jobs can be off and the day still there.
+        await page.GotoAsync(foyer.Address + "calendar/shows");
+        await Expect(page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Moving home") })).ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Jobs for the move") }).UncheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.GetByText("Saved.")).ToBeVisibleAsync();
+        await page.ReloadAsync();
+        await Expect(page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Jobs for the move") })).Not.ToBeCheckedAsync();
+        await page.GotoAsync(foyer.Address + "moving/jobs");
         await page.Locator("#name-new").FillAsync("The piano teacher");
         await page.GetByLabel("It’s someone to tell you’ve moved").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
@@ -208,10 +217,11 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
     [Fact]
     public async Task Its_pages_fit_a_phone_and_a_computer()
     {
-        await using var foyer = await WithPartsAsync("--Home:FirstIn=test-parent");
+        await using var foyer = await WithPartsAsync("--Home:FirstIn=test-parent", "--Foyer:RunBy=alex,test-parent");
         await HomeAsync(foyer);
         await ThingsAsync(foyer);
         await BillsAsync(foyer);
+        using (var api = await foyer.ApiAsync("parent")) (await api.PutAsJsonAsync("/v1/running/services/station", new { values = new { address = "http://192.168.7.9", channel = "1" } }, Ct)).EnsureSuccessStatusCode();
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (320, ColorScheme.Light), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
             var page = await SetupJourneyTests.SignedInAsync(browser, foyer, scheme: scheme, width: width);
@@ -248,6 +258,9 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await Expect(page.GetByText("1 of 17 done")).ToBeVisibleAsync();
             await page.GetByText("Have the mail sent on").ClickAsync();
             await SeeAsync("jobs2");
+            await page.GotoAsync(foyer.Address + "calendar/shows");
+            await Expect(page.GetByText("Moving home")).ToBeVisibleAsync();
+            await SeeAsync("shows");
             await page.GotoAsync(foyer.Address + "moving/things?room=Kitchen");
             await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Dishwasher") }).GetByLabel("Stays").CheckAsync();
             await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save, then") }).ClickAsync();
