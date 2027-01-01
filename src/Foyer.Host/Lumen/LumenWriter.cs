@@ -45,7 +45,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         var open = going.Parts;
         var usable = calls.In(open);
         var here = open.FirstOrDefault(p => p.Id == talk.Part);
-        var atHand = usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(settings.Get(ServerSettings.LumenTools)).ToDictionary(t => t.ProtocolTool.Name);
+        var atHand = new OrderedDictionary<string, McpServerTool>(usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(settings.Get(ServerSettings.LumenTools)).Select(t => KeyValuePair.Create(t.ProtocolTool.Name, t)));
 
         var before = await HistoryAsync(talk.Id, question, going, ct);
         going.Say("system", Told(open, [.. (await parts.LeftOutAsync(user, to.SentTo, ct)).Select(p => p.Part.Name)], here, await zones.OfAsync(user, ct), before.LeftOut));
@@ -107,7 +107,14 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
                     live.Looked("Found what it can do");
                     if (Word("words") is not { Length: > 0 and <= 100 } wanting) return "Say what it should do in a few words.";
                     var fits = ToolSet.Matching(usable, wanting.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                    foreach (var fit in fits.Where(f => atHand.Count < settings.Get(ServerSettings.LumenTools))) atHand[fit.Name] = usable.First(t => t.ProtocolTool.Name == fit.Name);
+                    // What's found goes first. With no room, those at the end make way: a part can have more than are offered at once.
+                    foreach (var fit in fits)
+                    {
+                        atHand.Remove(fit.Name);
+                        while (atHand.Count > 0 && atHand.Count >= settings.Get(ServerSettings.LumenTools)) atHand.RemoveAt(atHand.Count - 1);
+                        atHand.Insert(0, fit.Name, usable.First(t => t.ProtocolTool.Name == fit.Name));
+                    }
+
                     return fits.Count == 0
                         ? "Nothing fits. There is: " + string.Join("; ", usable.GroupBy(t => tools.Find(t.ProtocolTool.Name)!.Part).Select(g => $"{g.Key}: {string.Join(", ", g.Select(t => t.ProtocolTool.Name))}"))
                         : "You can use these now: " + string.Join("; ", fits.Select(f => $"{f.Name} ({f.Title})"));
