@@ -34,21 +34,21 @@ public static partial class CookPlanText
             ? "Ingredients as written"
             : $"Ingredients scaled ×{plan.Scale.ToString("0.##", CultureInfo.InvariantCulture)}";
 
-    /// <summary>"Start 5:10 pm · eat 6:30 pm"; a serve time on another day adds "tomorrow" (or the day).</summary>
-    public static string Summary(CookPlan plan, TimeZoneInfo zone, DateOnly today)
+    /// <summary>"Start 5:10 pm · eat 6:30 pm"; a serve time on another day adds "tomorrow" (or the day). Cooked <paramref name="ahead"/> of the day it's eaten: "ready 6:30 pm".</summary>
+    public static string Summary(CookPlan plan, TimeZoneInfo zone, DateOnly today, bool ahead = false)
     {
         var serve = plan.ServeTime.ToDateTimeOffset();
         var start = plan.StartTime.ToDateTimeOffset();
-        return $"Start {Clock(start, zone)}{(plan.Parts.Count > 0 ? Day(start, zone, today) : "")} · eat {Clock(serve, zone)}{Day(serve, zone, today)}";
+        return $"Start {Clock(start, zone)}{(plan.Parts.Count > 0 ? Day(start, zone, today) : "")} · {(ahead ? "ready" : "eat")} {Clock(serve, zone)}{Day(serve, zone, today)}";
     }
 
     /// <summary>"Too late to eat at 6:30 pm: it needs 2 h 37 min." when the plan should have started over a minute ago.</summary>
     /// <remarks>Over days it's the waits that make it late, until its last part.</remarks>
-    public static string? LateWarning(CookPlan plan, DateTimeOffset now, TimeZoneInfo zone) =>
+    public static string? LateWarning(CookPlan plan, DateTimeOffset now, TimeZoneInfo zone, bool ahead = false) =>
         plan.ReadyTime is { } ready ? $"Too late for {Dated(plan.ServeTime.ToDateTimeOffset(), zone)}. With its waits, the earliest is {Dated(ready.ToDateTimeOffset(), zone)}."
         : plan.Parts.Count > 1 && plan.StartTime.ToDateTimeOffset() < plan.Parts[^1].StartTime.ToDateTimeOffset() ? null
         : plan.StartTime.ToDateTimeOffset() < now.AddMinutes(-1)
-            ? $"Too late to eat at {Clock(plan.ServeTime.ToDateTimeOffset(), zone)}: it needs {Time.Format(plan.TotalMinutes)}."
+            ? $"Too late to {(ahead ? "be ready" : "eat")} at {Clock(plan.ServeTime.ToDateTimeOffset(), zone)}: it needs {Time.Format(plan.TotalMinutes)}."
             : null;
 
     /// <summary>"Probe 54 °C in the centre for medium rare".</summary>
@@ -72,7 +72,7 @@ public static partial class CookPlanText
     /// The timeline: with a roast, the roast's stages (out of the fridge, oven on, in, turn down, rest, carve) and every
     /// other timed step, in clock order. Without one: "Start", the timed steps and "Serve".
     /// </summary>
-    public static IReadOnlyList<TimelineRow> Rows(CookPlan plan, RoastProfile? profile, TimeZoneInfo zone)
+    public static IReadOnlyList<TimelineRow> Rows(CookPlan plan, RoastProfile? profile, TimeZoneInfo zone, bool ahead = false)
     {
         var rows = new List<TimelineRow>();
         var overDays = plan.Parts.Count > 0;
@@ -123,7 +123,7 @@ public static partial class CookPlanText
             rows.Add(Row(step.StartTime.ToDateTimeOffset(), step.Text, step.Dish.Length > 0 ? $"{step.Dish} · {sub}" : sub, step.Minutes));
         }
 
-        if (!hasGuide) rows.Add(Row(plan.ServeTime.ToDateTimeOffset(), "Serve", "", 0));
+        if (!hasGuide) rows.Add(Row(plan.ServeTime.ToDateTimeOffset(), ahead ? "Ready" : "Serve", "", 0));
 
         // In clock order; on a tie the roast's own stage (or Start) stays first, and Serve stays last.
         return rows.Select((r, i) => (r, i)).OrderBy(x => x.r.Start).ThenBy(x => x.i).Select(x => x.r).ToList();

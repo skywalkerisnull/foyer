@@ -206,6 +206,45 @@ public sealed class RoastChoicesJourneyTests(E2eFixture fixture) : IAsyncDisposa
     }
 
     [Fact]
+    public async Task A_roast_chosen_with_its_sides_is_cooked_ahead()
+    {
+        var (meal, roast) = await RoastAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        var tuesday = Monday.AddDays(1);
+        await page.GotoAsync(Url($"/plan/{PlanUi.WeekOf(D(tuesday))}/meal/{meal}?slot=3&date={D(tuesday)}"));
+        await page.Locator("#meal-do").GetByRole(AriaRole.Button, new() { NameRegex = new("^Plan ") }).ClickAsync();
+        await page.WaitForURLAsync(u => !u.Contains("/meal/", StringComparison.Ordinal));
+        using var api = await fixture.ApiClientAsync("parent");
+        var id = JsonNode.Parse(await api.GetStringAsync($"mise/v1/weeks/{PlanUi.WeekOf(D(tuesday))}", Ct))!["entries"]!.AsArray().First(e => e!["recipeId"]?.GetValue<string>() == roast)!["id"]!.GetValue<string>();
+        made.Add($"meal-entries/{id}");
+
+        await page.GotoAsync(Url($"/plan/{PlanUi.WeekOf(D(tuesday))}/day/{D(tuesday)}"));
+        var ahead = page.Locator($"[data-cook-ahead='{id}']").Locator("visible=true").First;
+        await ahead.Locator("summary").ClickAsync();
+        await ahead.Locator("select[name=on]").SelectOptionAsync(D(Monday));
+        await ahead.GetByRole(AriaRole.Button, new() { NameRegex = new("^Cook .* then$") }).ClickAsync();
+        await Expect(page.Locator($"[data-cook-ahead='{id}'] summary", new() { HasText = "Cook ahead" })).ToHaveCountAsync(0);
+        await page.GotoAsync(Url($"/plan/{PlanUi.WeekOf(D(tuesday))}/day/{D(tuesday)}"));
+        await Expect(ahead.Locator("summary")).ToContainTextAsync("Change when");
+
+        // Weighed at the shop, and changed from the start sheet, it's still cooked on Monday.
+        await page.GotoAsync(Url($"/shopping/{PlanUi.WeekOf(D(tuesday))}"));
+        await page.Locator($"#weight-{id} input[name=kg]").FillAsync("2");
+        await page.Locator($"#weight-{id}").GetByRole(AriaRole.Button).ClickAsync();
+        await Expect(page.Locator($"#weight-{id} summary")).ToContainTextAsync("2 kg");
+        await page.GotoAsync(Url($"/recipes/{roast}/prep?entry={id}&week={PlanUi.WeekOf(D(tuesday))}"));
+        await Expect(page.Locator("#kg")).ToHaveValueAsync("2");
+        await ShotsAsync(page, "30-ahead");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Change what's in it" }).ClickAsync();
+        await page.Locator("#meal-form label.chip", new() { HasText = $"Mash {tag}" }).ClickAsync();
+        await page.Locator("#meal-do").GetByRole(AriaRole.Button, new() { Name = "Save changes" }).ClickAsync();
+        await page.WaitForURLAsync(u => u.Contains("/prep?", StringComparison.Ordinal));
+        await Expect(page.Locator(".start-sheet__in-list")).ToContainTextAsync($"Mash {tag}", new() { IgnoreCase = true });
+        var now = JsonNode.Parse(await api.GetStringAsync($"mise/v1/weeks/{PlanUi.WeekOf(D(tuesday))}", Ct))!["entries"]!.AsArray().First(e => e!["id"]!.GetValue<string>() == id)!;
+        Assert.Equal(D(Monday), now["cookAhead"]!["date"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task A_weight_typed_with_no_connection_is_sent_once_its_back()
     {
         var (meal, roast) = await RoastAsync();

@@ -16,6 +16,7 @@
             <Chip Kind="MealText.Tone(first)" Icon="MealText.Icon(first)">@MealText.Word(first)</Chip>
             <span class="t-small muted">@(first.Note.Length > 0 ? first.Note : MealText.DetailBesideKind(first, Model.People.Count))</span>
         </div>
+        @if (PrepText.Ready(first) is { } ready) { <p class="t-small tonight__ready"><Icon Name="@(first.Cooked ? IconName.Check : IconName.Timer)" Size="16" />@ready</p> }
         <StillNeeds RecipeId="@first.FinishRecipeId" Title="@first.FinishRecipeTitle" />
         <FoodAlerts Warnings="@dinners.SelectMany(d => Day.Dishes(d).Prepend(d)).SelectMany(d => d.Warnings).ToList()" />
         <div class="tonight__actions">
@@ -29,7 +30,7 @@
                 {
                     <CookingNow Session="cooking" />
                 }
-                else
+                else if (first.CookAhead is null)
                 {
                     <Button Href="@StartCookingModel.PrepUrl(first)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(first.Equipment)"
                             data-panel hx-get="@StartCookingModel.PrepUrl(first, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
@@ -44,7 +45,7 @@
                 <Button Href="@Model.AddUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Plus"
                         data-panel hx-get="@Model.AddFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Add another</Button>
             }
-            else if (Model.CanMarkCooked && dinners.Any(d => !d.Cooked))
+            else if (Model.CanMarkCooked && dinners.Any(d => !d.Cooked && d.CookAhead is null))
             {
                 <Button Href="@Model.DayUrl(Day.Date)" Variant="ButtonVariant.Secondary" Icon="IconName.Check"
                         data-panel hx-get="@Model.DayFragmentUrl(Day.Date)" hx-target="#panel-host" hx-swap="innerHTML">Mark cooked</Button>

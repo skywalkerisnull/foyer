@@ -223,6 +223,10 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:serveTime",
             new SetMealEntryServeTimeRequest { ServeTime = serveTime }, ct);
 
+    /// <summary>Cooks a meal ahead of the day it's eaten, on a day at a time (HH:mm; empty for the usual one); an empty day cooks it on its own.</summary>
+    public Task<MealEntry> SetMealEntryCookAheadAsync(string id, string date, string time, CancellationToken ct = default) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:cookAhead", new SetMealEntryCookAheadRequest { Id = id, Date = date, StartTime = time }, ct);
+
     /// <summary>Puts an early part of a meal on a day at a time (HH:mm); an empty day puts it back where the plan would have it.</summary>
     public Task<MealEntry> MoveMealPartAsync(string id, int number, string date, string time, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}/parts/{number}:move", new MoveMealPartRequest { Id = id, Number = number, Date = date, Time = time }, ct);

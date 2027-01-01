@@ -66,7 +66,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     public async Task<CookPlan> PlanAsync(Guid id, CancellationToken ct)
     {
         var session = await db.CookSessions.AsNoTracking().Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings).Include(s => s.Steps).AsSplitQuery().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
-        var sources = await SourcesAsync([session], ct);
+        var sources = For(session, await SourcesAsync([session], ct), await AheadAsync([session], ct));
         return Plan(session, sources, (await DaysAsync([session], sources, ct)).GetValueOrDefault(session.Id), clock.GetUtcNow());
     }
 
@@ -112,9 +112,11 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var frozen = await WithFreezerAsync(sessions, ct);
         var days = await DaysAsync(sessions, sources, ct);
         var freeze = await FreezeNowAsync(sessions, ct);
+        var ahead = await AheadAsync(sessions, ct);
         return sessions.Select(s =>
         {
-            var contract = ToContract(s, sources, days.GetValueOrDefault(s.Id), now);
+            var contract = ToContract(s, For(s, sources, ahead), days.GetValueOrDefault(s.Id), now);
+            contract.CookedAhead = s.MealEntryId is { } meal && ahead.Contains(meal);
             if (s.MealEntryId is { } entryId && frozen.TryGetValue(entryId, out var with) && with.FinishRecipeId == s.RecipeId) contract.WithFreezer = with.Text;
             contract.FreezeNow.AddRange(freeze(s, s.FrozenAs(sources[s.RecipeId].Recipe.Title)));
             return contract;
@@ -172,6 +174,17 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
 
         return sources;
     }
+
+    /// <summary>Which of the sessions' meals are cooked ahead of the day they're eaten.</summary>
+    private async Task<IReadOnlySet<Guid>> AheadAsync(IReadOnlyList<CookSessionEntity> sessions, CancellationToken ct)
+    {
+        List<Guid> meals = [.. sessions.Where(s => s.MealEntryId is not null).Select(s => s.MealEntryId!.Value)];
+        return meals.Count == 0 ? new HashSet<Guid>() : (await db.MealEntries.Where(m => meals.Contains(m.Id) && m.CookAheadOn != null).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
+    }
+
+    /// <summary>The recipes as this session cooks them: a meal cooked ahead has all its cooking done then.</summary>
+    private static IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> For(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, IReadOnlySet<Guid> ahead) =>
+        s.MealEntryId is { } meal && ahead.Contains(meal) ? s.Dishes.Select(d => d.RecipeId).Prepend(s.RecipeId).Distinct().ToDictionary(id => id, id => (CookedAhead.Of(sources[id].Recipe), sources[id].Profile)) : sources;
 
     /// <summary>For the sessions that go over days: whose usual times they go by, and what their planned meals know of each recipe's parts.</summary>
     private async Task<Dictionary<Guid, SessionDays>> DaysAsync(IReadOnlyList<CookSessionEntity> sessions,

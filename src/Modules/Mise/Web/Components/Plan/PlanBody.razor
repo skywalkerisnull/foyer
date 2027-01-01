@@ -12,7 +12,7 @@
         @if (Model.Tonight is { } tonight)
         {
             <TonightCard Model="Model" Day="tonight" />
-            <AheadToday Parts="tonight.Parts" />
+            <AheadToday Parts="tonight.Parts" Preps="tonight.Preps" Skip="[.. Model.Cooking.Keys]" />
         }
         <CookOnceCard Model="Model" />
 

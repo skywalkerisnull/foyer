@@ -72,7 +72,7 @@ public sealed record DidntHappenModel(
     public string Title => MoveText.Title(Entry);
 
     /// <summary>"Rolled rib eye roast · Sunday 20 dinner".</summary>
-    public string Subtitle => $"{Entry.RecipeTitle} · {MealText.DayAndDate(Date)} {PlanView.SlotName(Entry.Slot).ToLowerInvariant()}";
+    public string Subtitle => $"{MealText.Title(Entry)} · {MealText.DayAndDate(Date)} {PlanView.SlotName(Entry.Slot).ToLowerInvariant()}";
 
     /// <summary>Only a recipe meal can be cooked and not eaten.</summary>
     /// <summary>Leftovers mark the meal cooked too, so they need both.</summary>
@@ -104,7 +104,7 @@ public sealed record DidntHappenModel(
     /// <summary>"Move roast to Thursday 24", "Swap roast and bolognese", "Plan leftovers for Monday 21" or "Skip Rolled rib eye roast".</summary>
     public string Action => What switch
     {
-        Skip => Uneaten.Count == 0 ? $"Skip {Entry.RecipeTitle}" : "Skip it and remove its leftovers",
+        Skip => Uneaten.Count == 0 ? $"Skip {MealText.Title(Entry)}" : "Skip it and remove its leftovers",
         TurnIntoLeftovers => To is { } d ? $"Plan leftovers for {MealText.DayAndDate(d)}" : "Plan leftovers",
         _ => To is { } to ? MoveText.MoveButton(Entry, to, SwapWith) : "Move it",
     };
@@ -201,7 +201,7 @@ public sealed record DidntHappenModel(
             .Select(e => new PlanItem(Key(e.Id), Weeks.TryParse(e.Date, out var d) ? d : default, e.Slot, e.Kind, e.Status,
                 string.IsNullOrEmpty(e.LeftoversOfEntryId) ? null : Key(e.LeftoversOfEntryId)))
             .ToList();
-        var titles = days.SelectMany(d => d.Entries).DistinctBy(e => e.Id).ToDictionary(e => Key(e.Id), e => e.RecipeTitle);
+        var titles = days.SelectMany(d => d.Entries).DistinctBy(e => e.Id).ToDictionary(e => Key(e.Id), e => MealText.Title(e));
         try
         {
             return (MovePlanner.Plan(Key(entry.Id), to, entry.Slot, swap, items, today, ways.LeftoversLatest, ways.FreeNightReach, titles), Key, null);
@@ -247,7 +247,7 @@ public sealed record DidntHappenModel(
 /// </summary>
 public sealed record MoveToModel(string WeekStart, MealEntry Entry, DateOnly On, DateOnly? Date, MealSlot Slot, IReadOnlyList<NightOption> Nights, DateOnly Today)
 {
-    public string Title => $"Move {Entry.RecipeTitle}";
+    public string Title => $"Move {MealText.Title(Entry)}";
 
     public string Subtitle => Weeks.TryParse(Entry.Date, out var d)
         ? $"{MealText.DayAndDate(d)} {PlanView.SlotName(Entry.Slot).ToLowerInvariant()}"

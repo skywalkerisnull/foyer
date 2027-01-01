@@ -5,7 +5,7 @@
         <Magnet Icon="MealText.Icon(Entry)" Kind="MealText.Tone(Entry)" Size="UiSize.Lg" />
         <div class="morning__text">
             <span class="tonight__label">Last night · @(Weeks.TryParse(Entry.Date, out var d) ? MealText.DayAndDate(d) : Entry.Date)</span>
-            <h2 id="ask-title" class="t-h3">Did you have @Entry.RecipeTitle?</h2>
+            <h2 id="ask-title" class="t-h3">Did you have @MealText.Title(Entry)?</h2>
         </div>
     </div>
     @foreach (var use in Entry.Leftovers)

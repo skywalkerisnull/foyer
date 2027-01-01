@@ -274,6 +274,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     public string RunningName => People.FirstOrDefault(p => p.Id == Running?.StartedByPersonId)?.Name ?? "Someone";
 
     /// <summary>Whether <see cref="Running"/> was started by the signed-in person.</summary>
+    /// <summary>It's for a planned meal that's cooked ahead of the day it's eaten (ADR-0019): its time is when it's ready.</summary>
+    public bool IsAhead => Entry?.CookAhead is not null;
+
     public bool RunningIsMine => Running is not null && People.Any(p => p.IsMe && p.Id == Running.StartedByPersonId);
 
     /// <summary>The planned meal whose sides can be changed from here: one with choices that isn't a pizza meal (that has its own line), and isn't being cooked yet.</summary>
@@ -288,8 +291,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>A meal planned from one with parts goes by its name, and everything else by its recipe's.</summary>
     private static string TitleOf(MealEntry? entry, Recipe recipe) => entry?.Pizza is not null || entry is { MealName.Length: > 0 } ? entry.RecipeTitle : recipe.Title;
 
-    /// <summary>"Start 5:10 pm · eat 6:30 pm"; null with no plan, or when it's too late for that.</summary>
-    public string? WhenText => Plan is null || (Choices.When == "at" && CookPlanText.LateWarning(Plan, Now, Zone) is not null) ? null : CookPlanText.Summary(Plan, Zone, Today);
+    /// <summary>"Start 5:10 pm · eat 6:30 pm", or "ready" for a meal cooked ahead; null with no plan, or when it's too late for that.</summary>
+    public string? WhenText => Plan is null || (Choices.When == "at" && CookPlanText.LateWarning(Plan, Now, Zone, IsAhead) is not null) ? null : CookPlanText.Summary(Plan, Zone, Today, IsAhead);
 
     /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
     public string ServesText => Pizza is { } pizza ? PizzaText.Made(pizza) : CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
@@ -439,6 +442,10 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     public static string PrepUrl(MealPart part, bool fragment = false) =>
         $"/mise/recipes/{Uri.EscapeDataString(part.RecipeId)}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(part.EntryId)}&week={part.MealDate}&early={part.Number}";
 
+    /// <summary>The start sheet for a meal cooked ahead, on the day it's cooked.</summary>
+    public static string PrepUrl(MealPrep prep, bool fragment = false) =>
+        $"/mise/recipes/{Uri.EscapeDataString(prep.RecipeId)}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(prep.EntryId)}" + (prep.Eaten.Count > 0 ? $"&week={prep.Eaten[0].Date}" : "");
+
     /// <summary>
     /// The recipe cooking a meal cooks (the client side of <c>MealCooking.RecipeToCook</c>): a recipe meal's own, a freezer
     /// meal's finishing recipe; empty when there's nothing to cook.
@@ -455,6 +462,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Whether a meal can be started from the plan or the Cook tab: planned, not yet had, with a recipe to cook.</summary>
     public static bool CanCook(MealEntry entry) =>
         entry.Status is MealEntryStatus.Planned or MealEntryStatus.Unspecified && !entry.Cooked && CookRecipeId(entry).Length > 0;
+
+    /// <summary>Whether its own day is the day to cook it: not one cooked ahead (ADR-0019), which the day it's cooked offers.</summary>
+    public static bool CooksOnItsDay(MealEntry entry) => CanCook(entry) && entry.CookAhead is null;
 
     /// <summary>"Bolognese ragu" (and its part in brackets) when the meal being cooked is finishing a freezer batch; null otherwise.</summary>
     public string? WithFreezer { get; init; }
@@ -555,10 +565,13 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             ? (Date: longDate, Time: ServeTimes.TryParse(entry.ServeTime, out var longTime) && longTime is { } lt ? lt : usual)
             : entry is not null && ServeTimes.TryParse(entry.ServeTime, out var entryTime) && entryTime is { } mealTime
             && Weeks.TryParse(entry.Date, out var entryDate) && entryDate >= localToday ? (Date: entryDate, Time: mealTime) : ((DateOnly Date, TimeOnly Time)?)null;
+        // Cooked ahead (ADR-0019), it's the day it's cooked that counts, and when it's ready.
+        if (entry?.CookAhead?.ReadyTime is { } readyAt && TimeZoneInfo.ConvertTime(readyAt.ToDateTimeOffset(), zone).DateTime is var readyLocal)
+            mealDay = DateOnly.FromDateTime(readyLocal) is var readyDay && readyDay >= localToday ? (readyDay, TimeOnly.FromDateTime(readyLocal)) : null;
         var mealAhead = mealDay is { } m && AtLocal(m.Date, m.Time, zone) > now;
         var when = q.When is "now" or "at" ? q.When
             : mealAhead ? "at"
-            : overDays ? "now"
+            : overDays || entry?.CookAhead is not null ? "now"
             : local.TimeOfDay < ways.EatAt.ToTimeSpan() ? "at" : "now";
         var serveText = !string.IsNullOrWhiteSpace(q.Serve) ? q.Serve.Trim()
             : mealDay is { } md ? ServeTimes.ToText(md.Time)
@@ -783,6 +796,12 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             var chosen = withIds.Append(recipe.Id).ToHashSet(StringComparer.Ordinal);
             sides = [new SelectOption("", "Choose a recipe"), .. (await api.ListRecipesAsync(null, ct)).Recipes.Where(r => !chosen.Contains(r.Id))
                 .OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).Select(r => new SelectOption(r.Id, r.Title))];
+        }
+
+        if (entry?.CookAhead is not null)
+        {
+            recipe = CookedAhead.Of(recipe);
+            dishRecipes = [.. dishRecipes.Select(d => (d.Item1, CookedAhead.Of(d.Item2)))];
         }
 
         var overDays = LongWait.Splits(recipe) || with.Any(d => LongWait.Splits(d.Recipe))

@@ -129,7 +129,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         {
             Servings = eating[e.Id].Servings, ExtraToFreeze = e.ExtraToFreeze, LaterServings = later[e.Id].Sum(m => m.Servings),
             Picks = IngredientPicking.Resolve(recipes[e.RecipeId.Value].Ingredients, IngredientPicking.Load(e.Picks))?.Names.ToList() ?? [],
-            Weighed = e.WeightGrams is not null, FreezerCook = e.FreezerCook, Begun = begun.Contains(e.Id), ShoppingWeek = e.ShoppingWeek, Shopped = shopped.Contains(e.ShoppingWeek),
+            Weighed = e.WeightGrams is not null, FreezerCook = e.FreezerCook, Begun = begun.Contains(e.Id), ShoppingWeek = e.ShoppingWeek, Shopped = shopped.Contains(e.ShoppingWeek), CookedAhead = e.CookAheadOn,
         }), today, settings.Get(MiseSettings.FridgeDays), settings.Get(MiseSettings.LeftoversLatest), declined);
 
         var with = entries.ToDictionary(e => e.Id, e => WithTitle(e));
@@ -160,7 +160,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .Select(l => new CookOncePair
             {
                 RecipeId = l.LeftoversOf!.RecipeId!.Value.ToString(), RecipeTitle = l.LeftoversOf.Recipe!.Title, First = Meal(l.LeftoversOf), Later = Meal(l),
-                Freeze = LeftoversRules.PastFridge(l.LeftoversOf.Date, l.Date, keeps),
+                Freeze = LeftoversRules.PastFridge(l.LeftoversOf.CookedOn, l.Date, keeps),
             })];
     }
 

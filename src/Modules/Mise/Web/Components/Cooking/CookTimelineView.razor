@@ -4,7 +4,7 @@
    and chimes. The session's weight and serve time are fixed once it starts, so there is no "Change weight" here. *@
 @{
     var plan = Plan;
-    var rows = CookPlanText.Rows(plan, Profile, Zone);
+    var rows = CookPlanText.Rows(plan, Profile, Zone, CookedAhead);
     var next = rows.FirstOrDefault(r => r.Start > Now);
     var roast = plan.Roast is not null && Profile is not null;
 }
@@ -44,7 +44,7 @@
     </div>
 
     <section class="cook-view__section" aria-labelledby="timeline-heading">
-        <h2 class="section-title" id="timeline-heading">Timeline · serve @WaitText.When(plan.ServeTime.ToDateTimeOffset(), Zone, plan)</h2>
+        <h2 class="section-title" id="timeline-heading">Timeline · @(CookedAhead ? "ready" : "serve") @WaitText.When(plan.ServeTime.ToDateTimeOffset(), Zone, plan)</h2>
         <CookTimeline Rows="rows" Now="Now" Live="true" />
     </section>
 
@@ -64,6 +64,8 @@
 @code {
     [Parameter, EditorRequired] public Recipe Recipe { get; set; } = default!;
     [Parameter] public RoastProfile? Profile { get; set; }
+    /// <summary>It's for days to come (ADR-0019), so it's ready then, not served.</summary>
+    [Parameter] public bool CookedAhead { get; set; }
     [Parameter, EditorRequired] public CookPlan Plan { get; set; } = default!;
     /// <summary>Where the bottom bar goes back to (the viewer's step), and what it says ("Back to step 4").</summary>
     [Parameter, EditorRequired] public string BackHref { get; set; } = "";
