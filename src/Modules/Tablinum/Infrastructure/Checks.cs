@@ -30,6 +30,15 @@ internal sealed class Checks
         return null;
     }
 
+    /// <summary>A time of day as "09:00".</summary>
+    public TimeOnly? Time(string field, string? said)
+    {
+        if (string.IsNullOrWhiteSpace(said)) return null;
+        if (TimeOnly.TryParseExact(said.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return time;
+        Wrong(field, "Enter a time, such as 09:30.");
+        return null;
+    }
+
     public int Number(string field, int said, int least, int most)
     {
         if (said < least || said > most) Wrong(field, $"Enter a number from {least} to {most}.");
@@ -91,4 +100,5 @@ internal static class Dates
 {
     public static string Iso(this DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     public static string Iso(this DateOnly? date) => date?.Iso() ?? "";
+    public static string Iso(this TimeOnly? time) => time?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? "";
 }

@@ -1,0 +1,25 @@
+@* A paper's file. One too big is said so as it's chosen (js/tablinum.js). *@
+<div class="field">
+    <label for="paper-file">@Label</label>
+    <input class="box" id="paper-file" type="file" name="file" data-most="@Most" data-too-big="@PaperFiles.TooBig(Most)" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
+    <p class="n" id="paper-hint">A PDF or a photo, up to @Text.Size(Most).</p>
+    <p class="wrong" id="paper-error">@Error</p>
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "File";
+    [Parameter, EditorRequired] public int Most { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    public static IEnumerable<(string, string)> Kinds(bool costs) => Enum.GetValues<PaperKind>().Where(k => k != PaperKind.Unspecified && (k != PaperKind.Receipt || costs)).Select(k => (((int)k).ToString(CultureInfo.InvariantCulture), Text.Of(k)));
+
+    /// <summary>What's wrong with a file before it's sent on, or null. None chosen is for whoever asks to say.</summary>
+    public static async Task<string?> WrongAsync(IFormFile file, int most, CancellationToken ct)
+    {
+        if (file.Length > most) return PaperFiles.TooBig(most);
+        var start = new byte[64];
+        await using var from = file.OpenReadStream();
+        var read = await from.ReadAtLeastAsync(start, start.Length, throwOnEndOfStream: false, ct);
+        return PaperFiles.TypeOf(start.AsSpan(0, read)) is null ? "Choose a PDF, or a JPEG, PNG or WebP photo." : null;
+    }
+}

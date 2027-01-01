@@ -7,7 +7,7 @@
         <div class="head"><h1>Papers</h1></div>
         @if (papers.Count == 0)
         {
-            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><h2>No papers yet</h2><p>Manuals, receipts and warranties are kept with the thing they belong to. Open one of your things to add them.</p>
+            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><h2>No papers yet</h2><p>Manuals, receipts and warranties are kept with the thing they belong to, and a certificate or an invoice with the job it was for. Open one of your things to add them.</p>
                 <div class="btns"><a class="btn p" href="/tablinum/things">See things</a></div></section>
         }
         else
@@ -16,10 +16,10 @@
                 @foreach (var of in papers.GroupBy(p => p.ThingId))
                 {
                     <section>
-                        <div class="sh"><h2>@of.First().ThingName</h2><a href="/tablinum/things/@of.Key" aria-label="Open @of.First().ThingName">Open</a></div>
+                        <div class="sh"><h2>@(of.Key.Length == 0 ? "The house" : of.First().ThingName)</h2>@if (of.Key.Length > 0) { <a href="/tablinum/things/@of.Key" aria-label="Open @of.First().ThingName">Open</a> }</div>
                         @foreach (var p in of)
                         {
-                            <a class="li" href="/tablinum/papers/@p.Id/file" target="_blank" rel="noopener"><span class="tile s" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><span class="grow"><strong>@p.Name</strong><small>@(p.Name == Text.Of(p.Kind) ? "" : Text.Of(p.Kind) + ". ")@Text.TypeOf(p)</small></span></a>
+                            <a class="li" href="/tablinum/papers/@p.Id/file" target="_blank" rel="noopener"><span class="tile s" style="--k:var(--t-tablinum)"><Icon Name="book" /></span><span class="grow"><strong>@p.Name</strong><small>@(p.Name == Text.Of(p.Kind) ? "" : Text.Of(p.Kind) + ". ")@(p.WorkWhat.Length > 0 ? p.WorkWhat + ". " : "")@Text.TypeOf(p)</small></span></a>
                         }
                     </section>
                 }

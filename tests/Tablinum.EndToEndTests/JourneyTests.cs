@@ -207,9 +207,24 @@ public class JourneyTests(Services services, Browser browser)
         await Add("jobs", new { thingId = gutters, name = "Clear the gutters", schedule = new { yearly = new { month = 10, day = 1 } }, minutes = 90 });
         await Add("work", new { thingId = dishwasher, what = "Replaced the drain pump", doneOn = In(-40), tradeId = plumber, costCents = 24000, note = "Under the sink for an hour. A year's warranty on the pump." });
 
-        string[] pages = ["", "attention", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}"];
-        string[] names = ["home", "attention", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
-        foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", 1280) })
+        // Not for a thing: booked, to be asked about, and done once. And what's in several rooms.
+        object Once() => new { once = new { } };
+        var pests = await Add("jobs", new { name = "Pest control", schedule = Months(12), nextDue = In(2), booking = new { on = In(5), from = "09:00", until = "11:00", tradeName = "Ant & Co", tradePhone = "07 5550 0199", note = "Clear the kitchen benches. Put the bowls away.", costCents = 18000 } });
+        var termites = await Add("jobs", new { name = "Termite inspection", schedule = Months(12), nextDue = In(2), booking = new { on = In(0), tradeName = "Ant & Co" } });
+        var couch = await Add("jobs", new { name = "Move the couch", place = "Hallway", schedule = Once(), nextDue = In(-1) });
+        using (await api.PostAsJsonAsync($"/tablinum/v1/jobs/{couch}:finish", new { round = "0", doneOn = In(-1) }, Ct)) { }
+        var sensors = await Add("things", new { name = "Sensors", place = "Whole house", kind = "THING_KIND_BUILDING" });
+        await Add($"things/{alarms}/rooms", new { names = new[] { "Hallway", "Main bedroom", "Study" }, batteryId = battery, batteryCount = 1 });
+        await Add($"things/{sensors}/rooms", new { names = new[] { "Laundry", "Study" }, batteryName = "AAA battery", batteryCount = 2 });
+        await Add("jobs", new { thingId = sensors, name = "Wipe the sensors", schedule = new { whenNeeded = new { } } });
+        var round = await Add("jobs", new { thingId = alarms, name = "Check alarms and sensors", schedule = Months(6), nextDue = In(1), also = new { things = new[] { new { thingId = sensors } } } });
+        var rooms = (await api.GetFromJsonAsync<JsonElement>("/tablinum/v1/rooms", Ct)).GetProperty("rooms").EnumerateArray().Select(r => r.GetProperty("id").GetString()!).ToArray();
+        foreach (var (room, result, note) in new[] { (rooms[2], "FINE", ""), (rooms[3], "BATTERY_CHANGED", ""), (rooms[4], "NEEDS_SOMETHING", "New bracket") }) using (var said = await api.PostAsJsonAsync($"/tablinum/v1/jobs/{round}:checkRoom", new { round = "0", roomId = room, result = "ROOM_RESULT_" + result, note }, Ct)) Assert.True(said.IsSuccessStatusCode);
+        using (await api.PostAsJsonAsync($"/tablinum/v1/rooms/{rooms[0]}:lowBattery", new { }, Ct)) { }
+
+        string[] pages = ["", "attention", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}", $"tablinum/upkeep/{pests}", $"tablinum/upkeep/{termites}", $"tablinum/upkeep/{couch}", $"tablinum/upkeep/{round}", $"tablinum/things/{alarms}", "tablinum/low", $"tablinum/rooms/{rooms[0]}", "tablinum/upkeep/done", $"tablinum/upkeep/new?start=alarm-test&on={In(4)}", $"calendar?view=month&day={In(5)}", $"calendar?view=week&first={In(5)}"];
+        string[] names = ["home", "attention", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade", "pests", "termites", "once", "round", "rooms", "low", "room-edit", "done", "start", "month", "week"];
+        foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", 1280), ("wide", 1440) })
         {
             foreach (var theme in string.IsNullOrEmpty(folder) ? [ColorScheme.Light] : new[] { ColorScheme.Light, ColorScheme.Dark })
             {
@@ -222,6 +237,8 @@ public class JourneyTests(Services services, Browser browser)
                     // And with everything on it opened.
                     await page.EvaluateAsync("document.querySelectorAll('#app details').forEach(d => d.open = true)");
                     Assert.True(await WideAsync() <= width, $"{name}, opened, is {await WideAsync()} wide on {size}");
+                    await page.EvaluateAsync("document.querySelectorAll('#app details').forEach(d => d.open = !!d.closest('main'))");
+                    if (!string.IsNullOrEmpty(folder) && (name is "pests" or "start" or "round" or "rooms")) await File.WriteAllBytesAsync(Path.Combine(folder!, $"{size}-{theme.ToString().ToLowerInvariant()}-{name}-open.png"), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
                 }
 
                 await page.Context.CloseAsync();

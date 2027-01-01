@@ -1,5 +1,5 @@
 @* "Done" with nothing more to say. Which round of the job it was goes with it, so a second press or a second person records nothing. *@
-<form method="post" action="/tablinum/upkeep/@Job.Id/done"><AntiforgeryToken /><input type="hidden" name="round" value="@(Round ?? Job.Round)" />@if (OnThing) { <input type="hidden" name="thing" value="@Job.ThingId" /> }<button class="btn @(Main ? "p" : null)" aria-label="@(Main ? null : $"Done: {Job.Name}, {Job.ThingName}")">@if (Main) { <Icon Name="check" /> }Done</button></form>
+<form method="post" action="/tablinum/upkeep/@Job.Id/done"><AntiforgeryToken /><input type="hidden" name="round" value="@(Round ?? Job.Round)" />@if (OnThing) { <input type="hidden" name="thing" value="@Job.ThingId" /> }<button class="btn @(Main ? "p" : null)" aria-label="@(Main ? null : $"Done: {Job.Name}, {Text.For(Job)}")">@if (Main) { <Icon Name="check" /> }Done</button></form>
 
 @code {
     [Parameter, EditorRequired] public Job Job { get; set; } = null!;

@@ -1,0 +1,65 @@
+@page "/tablinum/rooms/{Id:guid}"
+@attribute [Authorize(Policy = TablinumPermissions.Things)]
+@inject TablinumClient Api
+@inject HomeClock Clock
+@inject NavigationManager Nav
+<PageTitle>@(room?.Name)</PageTitle>
+@if (room is not null && Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><p><a href="/tablinum/things/@room.ThingId">@room.ThingName</a></p><h1>@room.Name</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="room" novalidate>
+                <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <Changed Error="@errors.GetValueOrDefault("revision")" />
+                <TextField Label="Room" Name="Form.Name" Value="@Form.Name" Max="60" Error="@errors.GetValueOrDefault("name")" />
+                <TextField Label="Note" Name="Form.Note" Value="@Form.Note" Max="200" Hint="Such as: above the bookcase." Error="@errors.GetValueOrDefault("note")" />
+                <RoomFields Prefix="Form" Said="Form" Errors="errors" Batteries="batteries" />
+                <TextField Label="Battery last changed" Name="Form.Changed" Type="date" Value="@Form.Changed" Most="@Clock.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" Error="@errors.GetValueOrDefault("batteryChanged")" />
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/tablinum/things/@room.ThingId">Cancel</a></div>
+            </form>
+        </section>
+        @if (changes.Count > 0) { <section><h2>Batteries</h2><BatteryHistory Changes="changes" /></section> }
+        <section>
+            <h2>Remove this room</h2>
+            <p class="n">The history of its batteries goes too. What was done there stays.</p>
+            <form method="post" action="/tablinum/rooms/@room.Id/delete"><AntiforgeryToken /><input type="hidden" name="thing" value="@room.ThingId" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromForm(FormName = "room")] private RoomFields.Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Room? room;
+    private IReadOnlyList<BatteryChange> changes = [];
+    private IReadOnlyList<(string, string)> batteries = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        batteries = await RoomFields.BatteriesAsync(Api, ct);
+        changes = await Api.BatteryChangesAsync(ct, room: Id.ToString());
+        var found = (await Api.RoomsAsync(ct)).FirstOrDefault(r => r.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        Form ??= new() { Revision = found.Revision, Name = found.Name, Note = found.Note, Battery = found.BatteryId, Count = found.BatteryCount.ToString(CultureInfo.InvariantCulture), Changed = found.BatteryChanged };
+        room = found;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SaveRoomAsync(new Room { Id = room!.Id, Revision = Form!.Revision ?? "", Name = Form.Name ?? "", Note = Form.Note ?? "", BatteryId = Form.Kept, BatteryName = Form.New ?? "", BatteryCount = Form.Takes, BatteryChanged = Form.Changed ?? "" }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/things/{room.ThingId}#rooms");
+    }
+}

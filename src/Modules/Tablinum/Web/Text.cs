@@ -36,11 +36,34 @@ public static partial class Text
         Schedule.WhenOneofCase.Every when s.Every.Count % 12 == 0 => s.Every.Count == 12 ? "Every year" : $"Every {s.Every.Count / 12} years",
         Schedule.WhenOneofCase.Every => s.Every.Count == 1 ? "Every month" : $"Every {s.Every.Count} months",
         Schedule.WhenOneofCase.Yearly => $"Every {s.Yearly.Day} {Here.DateTimeFormat.GetMonthName(s.Yearly.Month)}",
+        Schedule.WhenOneofCase.Once => "Just once",
+        Schedule.WhenOneofCase.WhenNeeded => "Only when it's needed",
         _ => "",
     };
 
     /// <summary>"Due today", "Was due 20 December", "Due 10 January".</summary>
     public static string Due(string iso, DateOnly today) => Date(iso) is { } d && d < today ? $"Was due {Day(d, today)}" : $"Due {Day(iso, today)}";
+
+    /// <summary>What a job is for, in a few words: "Smoke alarms, Hallway", "Hallway", "The whole house".</summary>
+    public static string For(string? thing, string? place) => (string.IsNullOrEmpty(thing), string.IsNullOrEmpty(place)) switch { (true, true) => WholeHouse, (true, _) => place!, (_, true) => thing!, _ => $"{thing}, {place}" };
+    public const string WholeHouse = "The whole house";
+
+    /// <summary>The same. A thing's own place isn't said: it's known by its name.</summary>
+    public static string For(Job j) => For(j.ThingName, j.RoomId.Length > 0 || j.ThingId.Length == 0 ? j.Place : "");
+    public static string For(Work w) => For(w.ThingName, w.Place);
+
+    /// <summary>"9 am to 11 am", "from 9 am", or nothing when it isn't known.</summary>
+    public static string Times(TimeOnly? from, TimeOnly? until) => from is not { } start ? "" : until is { } end ? $"{Clock(start)} to {Clock(end)}" : $"from {Clock(start)}";
+    public static string Clock(TimeOnly at) => at.ToString(at.Minute == 0 ? Wording.Hour : Wording.Time, Here).ToLowerInvariant();
+    public static string Times(Booking b) => Times(Time(b.From), Time(b.Until));
+    public static TimeOnly? Time(string? said) => TimeOnly.TryParseExact(said, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
+
+    /// <summary>The day a job is on: booked, it's only on that day. Null for one that's over, or waits to be wanted.</summary>
+    public static DateOnly? On(Job j) => Date(j.Booking?.On ?? j.NextDue);
+
+    /// <summary>"Booked for tomorrow, 9 am to 11 am", "Was booked for 3 March", "Due 10 January", "Only when it's needed".</summary>
+    public static string When(Job j, DateOnly today) =>
+        j.Booking is { } b ? $"{(Date(b.On) < today ? "Was booked" : "Booked")} for {Day(b.On, today)}{(Times(b) is { Length: > 0 } times ? $", {times}" : "")}" : j.IsOver ? "Done" : j.NextDue.Length == 0 ? Often(j.Schedule) : Due(j.NextDue, today);
 
     public static string LastDone(string iso, DateOnly today) => iso.Length == 0 ? "Not done yet" : $"Last done {Day(iso, today)}";
 
@@ -51,6 +74,8 @@ public static partial class Text
     /// <summary>What someone typed as an amount, in cents: "240", "$1,149.00". Null when it isn't one: some write "38,50", and that isn't $3,850.</summary>
     public static int? Cents(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0
         : Amount().IsMatch(typed.Trim()) && decimal.TryParse(typed.Trim().TrimStart('$', '£', '€', ' '), NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d) && d is >= 0 and <= 1_000_000 && decimal.Round(d, 2) == d ? (int)(d * 100) : null;
+
+    public const string NoCost = "Enter dollars, with a point before any cents: 240, 38.50 or 1,149.";
 
     // Commas only where they set off thousands.
     [GeneratedRegex(@"^[$£€]?\s*((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$", RegexOptions.CultureInvariant)]
@@ -67,6 +92,14 @@ public static partial class Text
 
     /// <summary>A consumable with its size: "Water filter, WF-200".</summary>
     public static string Sized(string name, string size) => size.Length == 0 ? name : $"{name}, {size}";
+
+    /// <summary>"2 × AA battery".</summary>
+    public static string Battery(Room r) => r.BatteryCount == 0 ? "" : r.BatteryId.Length == 0 ? $"{r.BatteryCount} batter{(r.BatteryCount == 1 ? "y" : "ies")}" : $"{r.BatteryCount} × {Sized(r.BatteryName, r.BatterySize)}";
+    /// <summary>"8 months", "2 years", "3 weeks": near enough to say how long a battery lasted.</summary>
+    public static string Lasted(int days) => days switch { 1 => "1 day", < 21 => $"{days} days", < 75 => $"{(days + 3) / 7} weeks", < 700 => $"{(days + 15) / 30} months", _ => $"{(days / 365.25).ToString("0.#", CultureInfo.InvariantCulture)} years" };
+    public static string Of(RoomCheck c) => c.Result switch { RoomResult.Fine => "Fine", RoomResult.BatteryChanged => "Battery changed", RoomResult.NeedsSomething => $"Needs: {InSentence(c.Note)}", _ => "" };
+    /// <summary>What a round left, in words: "Not looked at: Hallway, Study". Nothing when it was all of them, or wasn't a round.</summary>
+    public static string Left(Work w) => w.RoomsLeft.Count == 0 ? "" : $"Not looked at: {string.Join(", ", w.RoomsLeft)}";
 
     public static string WhoDid(Work w) => w.TradeName.Length > 0 ? w.TradeName : w.PersonName;
     /// <summary>"24 September, Alex, $240".</summary>
