@@ -10,19 +10,19 @@ namespace Mise.Server.Web;
 internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings settings) : ISetup
 {
     public const string Page = "/mise/setup";
-    public const string Eating = "mise.people", Allergies = "mise.allergies", Dinner = "mise.dinner", Shop = "mise.shop", Starters = "mise.starters";
+    public const string Eating = "mise.people", Allergies = "mise.allergies", Dinner = "mise.dinner", Shop = "mise.shop", Starters = "mise.starters", Meals = "mise.meals";
 
     public string Module => MiseModule.Id;
 
     public async Task<IReadOnlyList<SetupStep>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
     {
-        var (asked, recipes) = (api.ListPeopleAsync(ct), api.ListRecipesAsync(null, ct));
+        var (asked, recipes, meals) = (api.ListPeopleAsync(ct), api.ListRecipesAsync(null, ct), api.ListSavedMealsAsync(ct));
         var people = await asked;
-        return Steps(people, NotHere(await home.AllAsync(ct), people), (await recipes).Recipes.Count, settings);
+        return Steps(people, NotHere(await home.AllAsync(ct), people), (await recipes).Recipes.Count, (await meals).Count, settings);
     }
 
     /// <summary>The steps, from what's there. Pure.</summary>
-    public static IReadOnlyList<SetupStep> Steps(IReadOnlyList<Person> people, IReadOnlyList<HomePerson> missing, int recipes, ISettings settings)
+    public static IReadOnlyList<SetupStep> Steps(IReadOnlyList<Person> people, IReadOnlyList<HomePerson> missing, int recipes, int meals, ISettings settings)
     {
         var unsaid = people.Where(p => !p.AllergiesSaid).Select(p => p.Name).ToList();
         return
@@ -33,6 +33,7 @@ internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings se
             new(Dinner, "When’s dinner, usually?", "Used to work out when to start cooking", Page, BySaying: true),
             new(Shop, "Where do you shop?", settings.Get(MiseSettings.Coles) ? "Coles" : "Used to find products and fill your trolley", Page, BySaying: true),
             new(Starters, "Some recipes to start with?", "Only the ones you tick are added", Page, recipes > 0),
+            new(Meals, "Some meals to start with?", "A pizza night, say, with its parts to choose from", Page, meals > 0, IfYouLike: true),
         ];
     }
 

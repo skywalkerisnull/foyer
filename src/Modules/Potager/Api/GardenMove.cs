@@ -49,6 +49,11 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
         if (await db.Beds.CountAsync(b => b.ReservoirLitres != null && ids.Contains(b.Id), ct) is > 0 and var boxes)
             changes.Add(new(boxes == 1 ? "1 wicking box" : $"{boxes} wicking boxes", "What you’ve taught it", "Learns again", "How fast one empties depends on the yard it’s in."));
         if (await db.Areas.AnyAsync(ct)) changes.Add(new("The map", "Your garden", $"Kept under {move.From}", "You draw the new one when you’re there."));
+        if (await db.Grounds.CountAsync(ct) is > 0 and var grounds) changes.Add(new(grounds == 1 ? "1 lawn or hedge" : $"{grounds} lawns and hedges", "Looked after", $"Kept under {move.From}"));
+        var chores = await db.Chores.AsNoTracking().Select(c => c.BedId).ToListAsync(ct);
+        var goOn = chores.Count(b => b is { } bed && ids.Contains(bed));
+        if (chores.Count - goOn is > 0 and var stop) changes.Add(new(stop == 1 ? "1 garden chore" : $"{stop} garden chores", "Going", stop == 1 ? "Stops" : "Stop", "For the lawns, the hedges and the garden as a whole."));
+        if (goOn > 0) changes.Add(new($"{goOn} {(goOn == 1 ? "chore" : "chores")} on beds that come", "Going", "Carry on"));
         var months = await MonthsAsync(move, ct);
         var plants = await db.Plants.AsNoTracking().ToListAsync(ct);
         if (move.ToClimate == Climate.Unknown) changes.Add(new("Planting months", "As they are", "Not known yet", "They change once Foyer knows the climate there."));
@@ -65,7 +70,7 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
 
     public async Task SwitchAsync(HomeMove move, CancellationToken ct)
     {
-        List<Guid> ended = [];
+        List<Guid> ended = [], stopped = [];
         await db.ChangeOverAsync(move, async () =>
         {
             var (id, at) = (move.Id, move.SwitchedAt!.Value);
@@ -113,6 +118,19 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
             }
 
             foreach (var area in areas) area.LeftWith = id;
+            // The lawns and hedges stay, and so does all that's done to them or to the garden as a whole. A chore for a bed goes where the bed does.
+            var grounds = await db.Grounds.Where(g => g.AddedAt <= at).OrderBy(g => g.Id).ForUpdate().ToListAsync(ct);
+            foreach (var ground in grounds) ground.LeftWith = id;
+            Guid[] lawns = [.. grounds.Select(g => g.Id)], stay = [.. beds.Where(b => b.LeftWith == id).Select(b => b.Id)], drawn = [.. old];
+            foreach (var chore in await db.Chores.Where(c => c.StartedOn <= day).OrderBy(c => c.Id).ForUpdate().ToListAsync(ct))
+            {
+                if (!(chore.BedId is { } on ? stay.Contains(on) : chore.GroundId is { } lawn ? lawns.Contains(lawn) : chore.AreaId is not { } part || drawn.Contains(part))) continue;
+                chore.LeftWith = id;
+                stopped.Add(chore.Id);
+            }
+
+            await db.ChoreRecords.Where(r => r.RecordedAt <= at && (r.BedId != null ? stay.Contains(r.BedId.Value) : r.GroundId != null ? lawns.Contains(r.GroundId.Value) : r.AreaId == null || drawn.Contains(r.AreaId.Value)))
+                .ExecuteUpdateAsync(r => r.SetProperty(x => x.LeftWith, id), ct);
             var months = await MonthsAsync(move, ct);
             foreach (var plant in await db.Plants.OrderBy(p => p.Id).ForUpdate().ToListAsync(ct))
             {
@@ -128,6 +146,7 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
         // A box that was low may be in the other garden now, or off the map. Those that are still low say so again.
         await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
         foreach (var planting in ended) await notifier.WithdrawAsync(PotagerModule.Id, ReadyNotices.About(planting.ToString()), ct: CancellationToken.None);
+        foreach (var chore in stopped) await notifier.WithdrawAsync(PotagerModule.Id, Chores.AboutOf(chore), ct: CancellationToken.None);
     }
 
     public Task TakeBackAsync(HomeMove move, CancellationToken ct) => db.PutBackAsync(move, async () =>
@@ -155,6 +174,19 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
             await db.SaveChangesAsync(ct);
         }
 
+        foreach (var ground in await db.Grounds.IgnoreQueryFilters([PotagerDbContext.Here]).Where(g => g.LeftWith == id).OrderBy(g => g.Id).ForUpdate().ToListAsync(ct))
+        {
+            (ground.Name, ground.NameKey) = Problems.Tidy(await MovingParts.NameAgainAsync(ground.Name, move.From, 60, name =>
+            {
+                var key = Problems.Tidy(name).Key;
+                return db.Grounds.AnyAsync(g => g.NameKey == key, ct);
+            }));
+            ground.LeftWith = null;
+            await db.SaveChangesAsync(ct);
+        }
+
+        await db.Chores.IgnoreQueryFilters([PotagerDbContext.Here]).Where(c => c.LeftWith == id).ExecuteUpdateAsync(c => c.SetProperty(x => x.LeftWith, (Guid?)null), ct);
+        await db.ChoreRecords.IgnoreQueryFilters([PotagerDbContext.Here]).Where(r => r.LeftWith == id).ExecuteUpdateAsync(r => r.SetProperty(x => x.LeftWith, (Guid?)null), ct);
         await db.Supports.IgnoreQueryFilters([PotagerDbContext.Here]).Where(s => s.LeftWith == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.LeftWith, (Guid?)null), ct);
         var beds = await db.BedsBeforeMove.Where(b => b.MoveId == id).ToDictionaryAsync(b => b.BedId, ct);
         foreach (var bed in await db.Beds.Where(b => beds.Keys.Contains(b.Id)).OrderBy(b => b.Id).ForUpdate().ToListAsync(ct))
@@ -208,9 +240,14 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
         var beds = await db.Beds.IgnoreQueryFilters([PotagerDbContext.Here]).AsNoTracking().Where(b => b.LeftWith == move.Id).OrderBy(b => b.NameKey).Select(b => new { b.Id, b.Name, b.Size }).ToListAsync(ct);
         var were = await db.PlantingsBeforeMove.AsNoTracking().Where(p => p.MoveId == move.Id && p.BedId != null).Join(db.Plantings, p => p.PlantingId, p => p.Id, (was, p) => new { was.BedId, p.Id, p.Plant.Name, p.StartedOn }).OrderByDescending(p => p.StartedOn).ThenBy(p => p.Name).ToListAsync(ct);
         var names = beds.ToDictionary(b => b.Id, b => b.Name);
+        var lawns = await db.Grounds.IgnoreQueryFilters([PotagerDbContext.Here]).AsNoTracking().Where(g => g.LeftWith == move.Id).OrderBy(g => g.NameKey).Select(g => g.Name).ToListAsync(ct);
+        var done = (await db.ChoreRecords.IgnoreQueryFilters([PotagerDbContext.Here]).AsNoTracking().Where(r => r.LeftWith == move.Id && !r.Skipped).Select(r => new { r.Title, r.DoneOn }).ToListAsync(ct))
+            .GroupBy(r => r.Title).Select(r => (Title: r.Key, Times: r.Count(), Last: r.Max(x => x.DoneOn))).OrderByDescending(r => r.Last).ThenBy(r => r.Title, StringComparer.CurrentCulture);
         return
         [
             new("Beds and pots", [.. beds.Select(b => new LeftThing(b.Name, b.Size))]),
+            new("Lawns and hedges", [.. lawns.Select(l => new LeftThing(l, ""))]),
+            new("Chores done there", [.. done.Select(d => new LeftThing(d.Title, $"{(d.Times == 1 ? "Once" : $"{d.Times} times")}, last on {d.Last.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}"))]),
             new("What you grew there", [.. were.Where(p => names.ContainsKey(p.BedId!.Value)).Select(p => new LeftThing(p.Name, $"{names[p.BedId!.Value]} · {p.StartedOn.ToString("MMMM yyyy", CultureInfo.InvariantCulture)}", $"/potager/plantings/{p.Id}"))]),
         ];
     }

@@ -29,9 +29,9 @@ internal sealed class WebPushTransport(HttpClient http, VapidKeys vapid, ILogger
     /// <summary>A part's logo, or Foyer's. Drawn by <c>scripts/part-logos.py</c>.</summary>
     internal static string Logo(ModuleInfo? from) => $"{Assets.ShellPath}/icons/{(from is null ? "icon-192" : $"part-{from.Id}")}.png";
 
-    /// <summary>Apple shows the Home Screen app's own icon whatever it's sent (WebKit bug 280162), so there the title says which part it's from.</summary>
+    /// <summary>Apple shows the Home Screen app's own icon whatever it's sent (WebKit bug 280162), so there the title says which part it's from, unless it has said so: "A page in Mise".</summary>
     internal static string Title(string endpoint, string title, ModuleInfo? from) =>
-        from is not null && new Uri(endpoint).IdnHost.EndsWith(".push.apple.com", StringComparison.OrdinalIgnoreCase) ? $"{from.Name} · {title}" : title;
+        from is not null && title != PageAddress.Title(from) && new Uri(endpoint).IdnHost.EndsWith(".push.apple.com", StringComparison.OrdinalIgnoreCase) ? $"{from.Name} · {title}" : title;
 
     public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, ModuleInfo? from, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {

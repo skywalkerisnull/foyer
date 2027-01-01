@@ -66,6 +66,47 @@ public sealed class MealEntryEntity
     public int? PizzasTonight { get; set; }
     /// <summary>A pizza meal's pizzas; for its leftovers, which of them they are (a blank name is any).</summary>
     public List<PizzaEntity> Pizzas { get; set; } = [];
+    /// <summary>The saved meal with choices it was planned from (ADR-0017); null once that's gone, and <see cref="MealName"/> still says what it was.</summary>
+    public Guid? SavedMealId { get; set; }
+    public string MealName { get; set; } = "";
+    /// <summary>What its several are called when they aren't pizzas ("burger"): <see cref="PizzaMm"/> is then 0. Empty for any other meal.</summary>
+    public string Each { get; set; } = "";
+    /// <summary>What's for everyone that isn't a recipe, for one person each (for one made, when it makes several).</summary>
+    public List<MealLineEntity> Lines { get; set; } = [];
+    /// <summary>A dish that's here because it was chosen to be made for the meal.</summary>
+    public bool ForChoice { get; set; }
+}
+
+/// <summary>An ingredient line of a meal, and which part of it it's for (<c>MealLine</c>).</summary>
+public abstract class LineOfMeal
+{
+    public int Position { get; set; }
+    public decimal? Quantity { get; set; }
+    public string Unit { get; set; } = "";
+    public required string Name { get; set; }
+    public string Note { get; set; } = "";
+    public string OriginalText { get; set; } = "";
+    public decimal? SecondQuantity { get; set; }
+    public string SecondUnit { get; set; } = "";
+    /// <summary>The <c>MealPartKind</c>; 0 is a topping.</summary>
+    public short Part { get; set; }
+    /// <summary>The household's own word for the part, or empty.</summary>
+    public string Word { get; set; } = "";
+    public bool AtTable { get; set; }
+    /// <summary>The recipe it can be made from; null for a plain ingredient, or once the recipe is deleted.</summary>
+    public Guid? RecipeId { get; set; }
+    public RecipeEntity? Recipe { get; set; }
+    public bool Make { get; set; }
+}
+
+/// <summary>One line for everyone, of a planned meal (<see cref="EntryId"/>) or of a cook as it was started (<see cref="SessionId"/>).</summary>
+public sealed class MealLineEntity : LineOfMeal
+{
+    public Guid Id { get; set; }
+    public Guid? EntryId { get; set; }
+    public Guid? SessionId { get; set; }
+    /// <summary>The freezer batch it comes from, when that was chosen.</summary>
+    public Guid? FreezerBatchId { get; set; }
 }
 
 /// <summary>
@@ -85,21 +126,15 @@ public sealed class PizzaEntity
     /// <summary>The size its toppings are written for, in millimetres; 0 on leftovers, which have none.</summary>
     public int WrittenMm { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>For one kept by name, the saved meal it's a kind of when that isn't pizza.</summary>
+    public Guid? SavedMealId { get; set; }
     public List<PizzaToppingEntity> Toppings { get; set; } = [];
 }
 
 /// <summary>One topping of a pizza, for one of them at the size it's written for.</summary>
-public sealed class PizzaToppingEntity
+public sealed class PizzaToppingEntity : LineOfMeal
 {
     public Guid PizzaId { get; set; }
-    public int Position { get; set; }
-    public decimal? Quantity { get; set; }
-    public string Unit { get; set; } = "";
-    public required string Name { get; set; }
-    public string Note { get; set; } = "";
-    public string OriginalText { get; set; } = "";
-    public decimal? SecondQuantity { get; set; }
-    public string SecondUnit { get; set; } = "";
 }
 
 /// <summary>What somebody said to cooking two meals of one recipe at once (ADR-0013). A pair nobody has answered has no row.</summary>
@@ -117,7 +152,7 @@ public sealed class CookOnceEntity
     public DateTimeOffset SaidAt { get; set; }
 }
 
-/// <summary>A pick-and-mix meal kept to plan again.</summary>
+/// <summary>A meal kept to plan again: fixed dishes, or parts to choose from (ADR-0017).</summary>
 public sealed class SavedMealEntity
 {
     public Guid Id { get; set; }
@@ -126,7 +161,44 @@ public sealed class SavedMealEntity
     public required string NameKey { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+    /// <summary>What's always in it; for one with <see cref="Parts"/>, the recipes among its usual choices, so what only knows dishes can still plan it.</summary>
     public List<SavedMealDishEntity> Dishes { get; set; } = [];
+    /// <summary>None for a meal of fixed dishes: each is then a part with one thing in it.</summary>
+    public List<SavedMealPartEntity> Parts { get; set; } = [];
+    public string[] OtherNames { get; set; } = [];
+    /// <summary>It makes several, each with its own.</summary>
+    public bool Several { get; set; }
+    public int SeveralCount { get; set; }
+    public bool Sized { get; set; }
+    public int SizeMm { get; set; }
+    /// <summary>The size its choices are written for, so the home changing its usual size changes no amount.</summary>
+    public int WrittenMm { get; set; }
+    public string Each { get; set; } = "";
+}
+
+public sealed class SavedMealPartEntity
+{
+    public Guid Id { get; set; }
+    public Guid SavedMealId { get; set; }
+    public short Position { get; set; }
+    /// <summary>The <c>MealPartKind</c>.</summary>
+    public short Kind { get; set; }
+    public string Word { get; set; } = "";
+    public bool PickMany { get; set; }
+    public int AtLeast { get; set; }
+    public int AtMost { get; set; }
+    public bool Required { get; set; }
+    public bool AtTable { get; set; }
+    public bool Shared { get; set; }
+    public List<SavedMealChoiceEntity> Choices { get; set; } = [];
+}
+
+/// <summary>One thing a part can be, for one of them.</summary>
+public sealed class SavedMealChoiceEntity : LineOfMeal
+{
+    public Guid PartId { get; set; }
+    public bool Usual { get; set; }
+    public bool CanBuy { get; set; }
 }
 
 public sealed class SavedMealDishEntity

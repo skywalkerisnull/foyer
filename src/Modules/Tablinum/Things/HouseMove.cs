@@ -1,17 +1,19 @@
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Tablinum.Bins;
 using Tablinum.Contracts.Things.V1;
 using Tablinum.Data;
+using Tablinum.Infrastructure;
 using Tablinum.Upkeep;
 
 namespace Tablinum.Things;
 
 /// <summary>
 /// The house when the household moves (Foyer's ADR-0027). Things that stay or are sold keep their papers and history with the old home, and their jobs stop. So do jobs that are for no thing, as they
-/// were the old house's. Everything that comes goes on as it was.
+/// were the old house's, and its bins, which are its council's. Everything that comes goes on as it was.
 /// </summary>
-internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMovesHome
+internal sealed class HouseMove(TablinumDbContext db, INotifier notifier, ISettings settings, HomeClock clock) : IMovesHome
 {
     public string Module => TablinumModule.Id;
 
@@ -54,6 +56,7 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
         if (stop.Count > 0) changes.Add(new($"{Count(stop.Count, "job")}", "Going", $"{(stop.Count == 1 ? "Stops" : "Stop")}", Some(stop)));
         if (jobs.Count - stop.Count is > 0 and var on) changes.Add(new($"{Count(on, "job")} on what you’re taking", "Going", "Carry on"));
         if (all.Where(t => t.Kept && Leaves(t)).Select(t => t.Name).ToList() is { Count: > 0 } trades) changes.Add(new(trades.Count == 1 ? "1 person you call" : $"{trades.Count} people you call", "In your list", $"Kept under {move.From}", Some(trades)));
+        if (await db.Bins.CountAsync(ct) is > 0 and var bins) changes.Add(new(Count(bins, "bin"), "On your calendar", $"{(bins == 1 ? "Stops" : "Stop")}", "Another council has its own days. You say them when you know them."));
         return new(changes, ["Every paper and photo", "What you have left of filters, batteries and the like"]);
     }
 
@@ -71,6 +74,7 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
     public async Task SwitchAsync(HomeMove move, CancellationToken ct)
     {
         List<Guid> stopped = [];
+        var bins = 0;
         await db.ChangeOverAsync(move, async () =>
         {
             var (id, at) = (move.Id, move.SwitchedAt!.Value);
@@ -97,9 +101,17 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
             await db.Work.Where(w => w.ThingId == null ? w.RecordedAt <= at : left.Contains(w.ThingId.Value)).ExecuteUpdateAsync(w => w.SetProperty(x => x.LeftWith, id), ct);
             var trades = all.Where(t => t.Kept && Leaves(t)).Select(t => Guid.Parse(t.Id)).ToList();
             await db.Trades.Where(t => trades.Contains(t.Id)).ExecuteUpdateAsync(t => t.SetProperty(x => x.LeftWith, id), ct);
+            var day = (short)settings.Get(BinSettings.Day);
+            bins = await db.Bins.Where(b => b.CreatedAt <= at).ExecuteUpdateAsync(b => b.SetProperty(x => x.LeftWith, id).SetProperty(x => x.LeftDay, day), ct);
             await db.Things.Where(t => left.Contains(t.Id)).ExecuteUpdateAsync(t => t.SetProperty(x => x.LeftWith, id), ct);
         }, ct);
         foreach (var job in stopped) await notifier.WithdrawAsync(TablinumModule.Id, Reminders.About(job.ToString()), ct: CancellationToken.None);
+        if (bins == 0) return;
+        foreach (var on in new[] { clock.Today, clock.Today.AddDays(1) })
+        {
+            await notifier.WithdrawAsync(TablinumModule.Id, BinWords.About(on), ct: CancellationToken.None);
+            await notifier.WithdrawAsync(TablinumModule.Id, BinWords.AboutIn(on), ct: CancellationToken.None);
+        }
     }
 
     public Task TakeBackAsync(HomeMove move, CancellationToken ct) => db.PutBackAsync(move, async () =>
@@ -111,6 +123,12 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
         await BackAsync<PaperEntity>();
         await BackAsync<WorkEntity>();
         await BackAsync<TradeEntity>();
+        // One that went by the home's usual day goes by the day that was, if it's been changed since.
+        var day = (short)settings.Get(BinSettings.Day);
+        var old = db.Bins.IgnoreQueryFilters([TablinumDbContext.Here]).Where(b => b.LeftWith == id);
+        await old.Where(b => b.EveryWeeks != null && b.OnDay == null && b.LeftDay != day).ExecuteUpdateAsync(b => b.SetProperty(x => x.OnDay, x => x.LeftDay), ct);
+        await old.ExecuteUpdateAsync(b => b.SetProperty(x => x.LeftDay, (short?)null), ct);
+        await BackAsync<BinEntity>();
         foreach (var was in await db.RoundsBeforeMove.Where(r => r.MoveId == id).ToListAsync(ct))
         {
             db.RoundsBeforeMove.Remove(was);
@@ -129,6 +147,7 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
     public async Task<IReadOnlyList<MovingNeed>> NeedsAsync(HomeMove move, CancellationToken ct) => move.SwitchedAt is not { } at ? [] :
     [
         new("Smoke alarms, by room", "So you’re reminded to test them", "/tablinum/things/new", await db.Things.AnyAsync(t => t.CreatedAt > at && t.Rooms.Any(), ct)),
+        .. await db.Bins.IgnoreQueryFilters([TablinumDbContext.Here]).AnyAsync(b => b.LeftWith == move.Id, ct) ? [new MovingNeed("Which bins go out, and when", "So they’re on the calendar", "/tablinum/bins/setup", await db.Bins.AnyAsync(ct))] : Array.Empty<MovingNeed>(),
     ];
 
     public async Task<IReadOnlyList<LeftBehind>> LeftAsync(HomeMove move, ClaimsPrincipal user, CancellationToken ct)
@@ -146,6 +165,7 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier) : IMov
             new("Things", [.. things.Select(t => new LeftThing(t.Name, Joined(t.Place, said.GetValueOrDefault(t.Id) == MovingWay.Gone ? "Sold or gone" : "", $"{t.Make} {t.Model}".Trim())))]),
             new("Papers", [.. papers.Select(p => new LeftThing(p.Name, Of(p.ThingId, "The house"), $"/tablinum/papers/{p.Id}/file"))]),
             new("Work done", [.. work.Select(w => new LeftThing(w.What, Joined(w.DoneOn.ToString("d MMMM yyyy", CultureInfo.InvariantCulture), Of(w.ThingId, w.Place), w.TradeName)))]),
+            new("Bins", [.. (await Left<BinEntity>().OrderBy(b => b.CreatedAt).ThenBy(b => b.Id).ToListAsync(ct)).Select(b => new LeftThing(b.Name, b.Holds))]),
             new(TradesRoom, [.. trades.Select(t => new LeftThing(t.Name, Joined(t.Does, t.Phone)))]),
         ];
 

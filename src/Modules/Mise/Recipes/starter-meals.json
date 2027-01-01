@@ -1,0 +1,185 @@
+{
+  "meals": [
+    {
+      "id": "pizza", "name": "Pizza", "otherNames": ["Pizza night"],
+      "shows": "Six small pizzas, each with its own sauce and toppings. The dough is started days ahead, and the basil goes on once they're out.",
+      "several": { "count": 6, "sizeMm": 229 },
+      "parts": [
+        { "kind": "base", "required": true, "shared": true, "choices": [{ "recipe": "slow-ferment-pizza-dough", "usual": true }, { "recipe": "same-day-pizza-dough" }] },
+        { "kind": "sauce", "choices": [{ "line": "60 g tomato pizza sauce", "usual": true }, { "line": "30 g basil pesto", "recipe": "basil-pesto", "canBuy": true }, { "line": "40 g BBQ sauce" }, { "line": "1 tbsp garlic oil" }] },
+        {
+          "kind": "topping", "many": true,
+          "choices": [
+            { "line": "70 g grated mozzarella", "usual": true }, { "line": "50 g baby bocconcini, drained, patted dry and torn", "usual": true }, { "line": "30 g pepperoni", "usual": true },
+            { "line": "40 g ham, torn", "usual": true }, { "line": "40 g zucchini, shaved very thin", "usual": true },
+            { "line": "40 g mushrooms, thinly sliced" }, { "line": "30 g red capsicum, thinly sliced" }, { "line": "20 g red onion, thinly sliced" }, { "line": "40 g pineapple pieces, drained" },
+            { "line": "5 olives, halved" }, { "line": "40 g cooked chicken, shredded" }, { "line": "30 g feta, crumbled" }, { "line": "20 g sun-dried tomatoes, sliced" }
+          ]
+        },
+        { "kind": "garnish", "many": true, "choices": [{ "line": "4 basil leaves", "usual": true }, { "line": "10 g basil pesto", "recipe": "basil-pesto", "canBuy": true }, { "line": "10 g rocket" }, { "line": "10 g parmesan, shaved" }, { "line": "1 pinch chilli flakes" }] }
+      ],
+      "kinds": [
+        { "name": "House pizza", "sauce": ["60 g tomato pizza sauce"], "topping": ["70 g grated mozzarella", "50 g baby bocconcini, drained, patted dry and torn", "30 g pepperoni", "40 g ham, torn", "40 g zucchini, shaved very thin"], "garnish": ["4 basil leaves"] },
+        { "name": "Margherita", "sauce": ["60 g tomato pizza sauce"], "topping": ["70 g baby bocconcini, drained, patted dry and torn", "1 tsp olive oil"], "garnish": ["6 basil leaves"] },
+        { "name": "Pepperoni", "sauce": ["60 g tomato pizza sauce"], "topping": ["80 g grated mozzarella", "40 g pepperoni"] },
+        { "name": "Ham and zucchini", "sauce": ["60 g tomato pizza sauce"], "topping": ["70 g grated mozzarella", "50 g ham, torn", "50 g zucchini, shaved very thin"], "garnish": ["10 g parmesan, shaved"] },
+        { "name": "Pesto and bocconcini", "sauce": ["30 g basil pesto"], "topping": ["50 g grated mozzarella", "60 g baby bocconcini, drained, patted dry and torn"], "garnish": ["4 basil leaves"] }
+      ]
+    },
+    {
+      "id": "roast", "name": "Roast", "otherNames": ["Roast dinner", "Sunday roast"],
+      "shows": "The meat, a few vegetables and a sauce, all ready at once. Pick other sides and the shopping follows.",
+      "parts": [
+        { "kind": "main", "required": true, "choices": [{ "recipe": "rib-eye-roast", "usual": true }] },
+        { "kind": "side", "many": true, "choices": [{ "recipe": "roast-vegetables", "usual": true }, { "recipe": "mashed-potatoes", "usual": true }, { "recipe": "air-fryer-zucchini" }, { "recipe": "roasted-bread" }, { "line": "60 g peas" }, { "line": "80 g green beans" }] },
+        { "kind": "sauce", "many": true, "choices": [{ "recipe": "peppercorn-sauce", "usual": true }, { "line": "50 ml gravy" }, { "line": "1 tsp mustard" }, { "line": "1 tbsp mint sauce" }] }
+      ]
+    },
+    {
+      "id": "steak", "name": "Steak", "otherNames": ["Steak night"],
+      "shows": "A piece each, and whatever you like beside it.",
+      "parts": [
+        { "kind": "main", "required": true, "choices": [{ "line": "1 sirloin steak", "usual": true }, { "line": "1 scotch fillet steak" }, { "line": "1 rump steak" }] },
+        { "kind": "side", "many": true, "choices": [{ "recipe": "mashed-potatoes", "usual": true }, { "recipe": "roast-vegetables" }, { "recipe": "air-fryer-zucchini" }, { "line": "150 g oven chips" }, { "line": "1 corn cob" }] },
+        { "kind": "salad", "many": true, "choices": [{ "line": "40 g salad leaves", "usual": true }, { "line": "1 tomato, sliced" }, { "line": "80 g coleslaw" }] },
+        { "kind": "sauce", "many": true, "choices": [{ "recipe": "peppercorn-sauce", "usual": true }, { "line": "1 tsp mustard" }, { "line": "10 g garlic butter" }] }
+      ]
+    },
+    {
+      "id": "sushi", "name": "Sushi", "otherNames": ["Sushi rolls", "Hand rolls"],
+      "shows": "Everything set out in the middle, and everyone rolls their own.",
+      "parts": [
+        { "kind": "base", "required": true, "choices": [{ "line": "75 g sushi rice", "usual": true }] },
+        { "kind": "bread", "word": "Wrap", "choices": [{ "line": "2 nori sheets", "usual": true }] },
+        {
+          "kind": "filling", "many": true, "atLeast": 1, "required": true, "atTable": true,
+          "choices": [{ "line": "40 g cucumber, in sticks", "usual": true }, { "line": "0.25 avocado, sliced", "usual": true }, { "line": "40 g canned tuna, drained", "usual": true }, { "line": "40 g smoked salmon" }, { "line": "40 g cooked prawns" }, { "line": "40 g cooked chicken, in strips" }, { "line": "30 g carrot, in matchsticks" }, { "line": "0.5 egg, as an omelette in strips" }]
+        },
+        { "kind": "sauce", "many": true, "atTable": true, "choices": [{ "line": "1 tbsp soy sauce", "usual": true }, { "line": "1 tbsp mayonnaise" }, { "line": "1 tsp wasabi" }] },
+        { "kind": "garnish", "many": true, "atTable": true, "choices": [{ "line": "1 tsp sesame seeds", "usual": true }, { "line": "10 g pickled ginger" }] }
+      ]
+    },
+    {
+      "id": "tacos", "name": "Tacos", "otherNames": ["Taco night"],
+      "shows": "A filling to cook and bowls of things to put on it. Everyone makes their own.",
+      "parts": [
+        { "kind": "bread", "required": true, "choices": [{ "line": "2 soft tortillas", "usual": true }, { "line": "3 crunchy taco shells" }, { "line": "3 lettuce cups" }] },
+        { "kind": "main", "word": "Filling", "many": true, "choices": [{ "line": "125 g beef mince", "usual": true }, { "line": "125 g chicken thighs" }, { "line": "125 g white fish" }, { "line": "100 g canned black beans, drained" }] },
+        { "kind": "seasoning", "many": true, "choices": [{ "line": "2 tsp taco seasoning", "usual": true }] },
+        { "kind": "topping", "many": true, "atTable": true, "choices": [{ "line": "30 g grated tasty cheese", "usual": true }, { "line": "20 g lettuce, shredded", "usual": true }, { "line": "0.5 tomato, diced", "usual": true }, { "line": "0.25 avocado, sliced" }, { "line": "30 g corn kernels" }, { "line": "15 g red onion, finely diced" }] },
+        { "kind": "sauce", "many": true, "atTable": true, "choices": [{ "line": "30 g tomato salsa", "usual": true }, { "line": "20 g sour cream", "usual": true }, { "line": "1 tsp hot sauce" }] },
+        { "kind": "garnish", "many": true, "atTable": true, "choices": [{ "line": "0.25 lime, in wedges" }, { "line": "3 g coriander" }] }
+      ]
+    },
+    {
+      "id": "burgers", "name": "Burgers", "otherNames": ["Burger night"],
+      "shows": "Count the burgers and say what goes on each. Spares are leftovers to plan.",
+      "several": { "count": 4, "each": "burger" },
+      "parts": [
+        { "kind": "bread", "word": "Bun", "required": true, "shared": true, "choices": [{ "line": "1 burger bun", "usual": true }, { "line": "1 brioche bun" }, { "line": "1 wholemeal bun" }] },
+        { "kind": "main", "word": "Patty", "required": true, "choices": [{ "line": "1 beef burger patty", "usual": true }, { "line": "1 chicken breast fillet, halved through" }, { "line": "1 veggie burger patty" }, { "line": "1 fish fillet, crumbed" }] },
+        { "kind": "topping", "many": true, "choices": [{ "line": "1 slice tasty cheese", "usual": true }, { "line": "1 lettuce leaf", "usual": true }, { "line": "2 slices tomato", "usual": true }, { "line": "1 rasher bacon" }, { "line": "1 egg" }, { "line": "2 slices beetroot" }, { "line": "15 g red onion, sliced" }, { "line": "3 slices pickle" }] },
+        { "kind": "sauce", "many": true, "choices": [{ "line": "1 tbsp tomato sauce", "usual": true }, { "line": "1 tbsp mayonnaise" }, { "line": "1 tbsp BBQ sauce" }, { "line": "1 tsp mustard" }] },
+        { "kind": "side", "many": true, "choices": [{ "line": "150 g oven chips" }, { "line": "80 g coleslaw" }] }
+      ]
+    },
+    {
+      "id": "sandwiches", "name": "Sandwiches and wraps", "otherNames": ["Sandwich", "Wraps", "Toasties"],
+      "shows": "Nothing to cook: pick the bread and what goes in, and it's on the list.",
+      "several": { "count": 4, "each": "sandwich" },
+      "parts": [
+        { "kind": "bread", "required": true, "choices": [{ "line": "2 slices sandwich bread", "usual": true }, { "line": "1 wrap" }, { "line": "1 bread roll" }] },
+        { "kind": "filling", "many": true, "required": true, "choices": [{ "line": "40 g ham", "usual": true }, { "line": "1 slice tasty cheese", "usual": true }, { "line": "50 g cooked chicken, sliced" }, { "line": "50 g canned tuna, drained" }, { "line": "1 egg, boiled" }, { "line": "40 g hummus" }] },
+        { "kind": "salad", "many": true, "shared": false, "choices": [{ "line": "1 lettuce leaf", "usual": true }, { "line": "2 slices tomato" }, { "line": "4 slices cucumber" }, { "line": "20 g carrot, grated" }] },
+        { "kind": "sauce", "many": true, "choices": [{ "line": "1 tbsp mayonnaise" }, { "line": "1 tsp mustard" }, { "line": "10 g butter", "usual": true }] }
+      ]
+    },
+    {
+      "id": "loaded-potatoes", "name": "Loaded potatoes", "otherNames": ["Baked potatoes", "Jacket potatoes"],
+      "shows": "A potato each, and something different on every one.",
+      "several": { "count": 4, "each": "potato" },
+      "parts": [
+        { "kind": "base", "required": true, "shared": true, "choices": [{ "line": "1 large baking potato", "usual": true }, { "line": "1 large sweet potato" }] },
+        { "kind": "main", "word": "Hot filling", "many": true, "choices": [{ "recipe": "slow-cooker-ragu" }, { "line": "80 g baked beans", "usual": true }, { "line": "60 g cooked chicken, shredded" }, { "line": "1 rasher bacon" }] },
+        { "kind": "topping", "many": true, "choices": [{ "line": "30 g grated tasty cheese", "usual": true }, { "line": "40 g corn kernels" }, { "line": "60 g coleslaw" }, { "line": "40 g mushrooms, fried" }] },
+        { "kind": "sauce", "many": true, "choices": [{ "line": "20 g sour cream", "usual": true }, { "line": "10 g butter" }] },
+        { "kind": "garnish", "many": true, "choices": [{ "line": "3 g chives, snipped", "usual": true }] }
+      ]
+    },
+    {
+      "id": "rice-paper-rolls", "name": "Rice paper rolls", "otherNames": ["Summer rolls"],
+      "shows": "Nothing to cook but the noodles. Everyone dips and rolls their own.",
+      "parts": [
+        { "kind": "bread", "word": "Wrap", "required": true, "choices": [{ "line": "4 rice paper sheets", "usual": true }] },
+        { "kind": "filling", "many": true, "required": true, "atTable": true, "choices": [{ "line": "60 g cooked prawns", "usual": true }, { "line": "30 g rice vermicelli, soaked", "usual": true }, { "line": "30 g carrot, in matchsticks", "usual": true }, { "line": "30 g cucumber, in matchsticks", "usual": true }, { "line": "60 g cooked chicken, shredded" }, { "line": "60 g firm tofu, in strips" }, { "line": "20 g bean sprouts" }, { "line": "1 lettuce leaf" }] },
+        { "kind": "garnish", "many": true, "atTable": true, "choices": [{ "line": "4 mint leaves", "usual": true }, { "line": "3 g coriander" }, { "line": "10 g peanuts, crushed" }] },
+        { "kind": "sauce", "many": true, "atTable": true, "choices": [{ "line": "1 tbsp hoisin sauce", "usual": true }, { "line": "1 tbsp sweet chilli sauce" }, { "line": "1 tbsp peanut sauce" }] }
+      ]
+    },
+    {
+      "id": "pasta", "name": "Pasta", "otherNames": ["Pasta night"],
+      "shows": "Pasta, a sauce you make or buy, and a salad if you like.",
+      "parts": [
+        { "kind": "base", "word": "Pasta", "required": true, "choices": [{ "line": "100 g spaghetti", "usual": true }, { "line": "100 g penne" }, { "line": "100 g fettuccine" }, { "line": "125 g fresh gnocchi" }] },
+        { "kind": "sauce", "required": true, "choices": [{ "recipe": "slow-cooker-ragu", "usual": true }, { "line": "30 g basil pesto", "recipe": "basil-pesto", "canBuy": true }, { "line": "125 g tomato pasta sauce" }] },
+        { "kind": "topping", "many": true, "choices": [{ "line": "15 g parmesan, grated", "usual": true }, { "line": "40 g mushrooms, fried" }, { "line": "60 g cooked chicken, sliced" }] },
+        { "kind": "salad", "many": true, "choices": [{ "line": "40 g salad leaves" }] },
+        { "kind": "side", "many": true, "choices": [{ "line": "2 slices garlic bread" }, { "recipe": "roasted-bread" }] }
+      ]
+    },
+    {
+      "id": "curry", "name": "Curry and rice", "otherNames": ["Curry night"],
+      "shows": "One curry, rice and the bits on the side. Match your own curry recipe to it.",
+      "parts": [
+        { "kind": "main", "word": "Meat or vegetables", "many": true, "required": true, "choices": [{ "line": "150 g chicken thighs", "usual": true }, { "line": "150 g lamb, diced" }, { "line": "150 g pumpkin, diced" }, { "line": "80 g canned chickpeas, drained" }] },
+        { "kind": "sauce", "word": "Curry sauce", "choices": [{ "line": "125 g butter chicken sauce", "usual": true }, { "line": "125 g tikka masala sauce" }, { "line": "125 g korma sauce" }] },
+        { "kind": "base", "word": "Rice", "choices": [{ "line": "75 g basmati rice", "usual": true }, { "line": "75 g brown rice" }] },
+        { "kind": "bread", "choices": [{ "line": "1 naan", "usual": true }, { "line": "1 roti" }] },
+        { "kind": "side", "many": true, "choices": [{ "line": "2 pappadums" }, { "line": "60 g green beans" }] },
+        { "kind": "garnish", "many": true, "atTable": true, "choices": [{ "line": "30 g natural yoghurt", "usual": true }, { "line": "1 tbsp mango chutney" }, { "line": "3 g coriander" }] }
+      ]
+    },
+    {
+      "id": "ramen", "name": "Ramen or noodle soup", "otherNames": ["Ramen", "Noodle soup"],
+      "shows": "One broth for everyone, and toppings laid on each bowl.",
+      "parts": [
+        { "kind": "broth", "required": true, "choices": [{ "line": "400 ml chicken stock", "usual": true }, { "line": "400 ml miso broth" }, { "line": "400 ml vegetable stock" }] },
+        { "kind": "base", "word": "Noodles", "required": true, "choices": [{ "line": "90 g ramen noodles", "usual": true }, { "line": "90 g udon noodles" }, { "line": "75 g rice noodles" }] },
+        { "kind": "topping", "many": true, "choices": [{ "line": "1 egg, soft boiled", "usual": true }, { "line": "60 g cooked chicken, sliced", "usual": true }, { "line": "60 g pork belly, sliced" }, { "line": "30 g corn kernels", "usual": true }, { "line": "40 g bok choy" }, { "line": "60 g firm tofu, cubed" }, { "line": "30 g mushrooms, sliced" }] },
+        { "kind": "seasoning", "many": true, "choices": [{ "line": "1 tbsp soy sauce", "usual": true }, { "line": "1 tsp sesame oil" }] },
+        { "kind": "garnish", "many": true, "choices": [{ "line": "1 spring onion, sliced", "usual": true }, { "line": "1 nori sheet, cut up" }, { "line": "1 tsp chilli oil" }] }
+      ]
+    },
+    {
+      "id": "nachos", "name": "Nachos", "otherNames": [],
+      "shows": "Chips, something hot, cheese, and the cold things once it's out.",
+      "parts": [
+        { "kind": "base", "required": true, "choices": [{ "line": "60 g corn chips", "usual": true }] },
+        { "kind": "main", "word": "Hot topping", "many": true, "choices": [{ "line": "100 g beef mince", "usual": true }, { "line": "80 g canned black beans, drained" }, { "line": "80 g cooked chicken, shredded" }] },
+        { "kind": "topping", "many": true, "choices": [{ "line": "40 g grated tasty cheese", "usual": true }, { "line": "30 g corn kernels" }, { "line": "10 g jalapeños, sliced" }] },
+        { "kind": "garnish", "many": true, "choices": [{ "line": "40 g tomato salsa", "usual": true }, { "line": "30 g guacamole", "usual": true }, { "line": "20 g sour cream", "usual": true }, { "line": "3 g coriander" }] }
+      ]
+    },
+    {
+      "id": "omelettes", "name": "Omelettes", "otherNames": ["Omelette"],
+      "shows": "One each, filled the way each of you likes it.",
+      "several": { "count": 4, "each": "omelette" },
+      "parts": [
+        { "kind": "base", "required": true, "shared": true, "choices": [{ "line": "2 eggs", "usual": true }, { "line": "3 eggs" }] },
+        { "kind": "filling", "many": true, "choices": [{ "line": "30 g grated tasty cheese", "usual": true }, { "line": "30 g ham, diced", "usual": true }, { "line": "40 g mushrooms, sliced" }, { "line": "20 g baby spinach" }, { "line": "0.5 tomato, diced" }, { "line": "30 g feta, crumbled" }, { "line": "40 g smoked salmon" }] },
+        { "kind": "garnish", "many": true, "choices": [{ "line": "3 g chives, snipped" }, { "line": "3 g parsley, chopped" }] },
+        { "kind": "side", "many": true, "choices": [{ "line": "2 slices sandwich bread, toasted", "usual": true }, { "line": "40 g salad leaves" }] }
+      ]
+    },
+    {
+      "id": "gelato", "name": "Gelato with mix-ins", "otherNames": ["Ice cream", "Sundaes"],
+      "shows": "A tub you've churned, and what gets stirred through it.",
+      "parts": [
+        { "kind": "base", "word": "Gelato", "required": true, "choices": [{ "recipe": "chocolate-gelato", "usual": true }, { "recipe": "salted-caramel-gelato" }, { "recipe": "strawberry-sorbet" }] },
+        { "kind": "mix-in", "many": true, "choices": [{ "line": "15 g dark chocolate, chopped", "usual": true }, { "line": "2 chocolate biscuits, crushed" }, { "line": "10 g peanut butter" }, { "line": "10 g hazelnuts, toasted" }, { "line": "30 g strawberries, chopped" }] },
+        { "kind": "sauce", "many": true, "atTable": true, "choices": [{ "line": "1 tbsp chocolate sauce" }, { "line": "1 tbsp caramel sauce" }] },
+        { "kind": "garnish", "many": true, "atTable": true, "choices": [{ "line": "2 wafers" }, { "line": "1 tsp sprinkles", "usual": true }] }
+      ]
+    }
+  ]
+}

@@ -72,6 +72,7 @@ internal static class HomeSettings
         Assistants,
         .. Lumen.LumenSettings.Ours,
         .. Infrastructure.RequestLimits.All,
+        Notifications.PagesSent.AnHour,
         .. ServerSettings.All,
     ];
 }

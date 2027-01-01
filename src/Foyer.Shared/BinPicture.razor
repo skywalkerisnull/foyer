@@ -1,0 +1,29 @@
+@namespace Foyer
+@* A bin: its lid's colour, and the rest of it its own. An outline does the contrast, in light and dark. Its name is always with it, as colour says nothing to some. *@
+@if (Whole)
+{
+    @* So small that an outline and a wheel only blur it: two plain shapes, with a gap for the lid's edge. *@
+    <svg class="bin" viewBox="0 0 24 28" role="@(Silent ? null : "img")" aria-hidden="@(Silent ? "true" : null)">@if (!Silent) { <title>@Said</title> }<path class="@(Deep(Of.Lid).Trim() is { Length: > 0 } deep ? deep : null)" d="M4 12.4h16l-1.4 12.5a2.2 2.2 0 0 1-2.2 2H7.6a2.2 2.2 0 0 1-2.2-2zM1.5 9.6V7C1.5 4.6 3 3.3 5.3 3L19.2 1.6c2-.2 3.3 1 3.3 3v5z" fill="@Of.Lid" /></svg>
+}
+else
+{
+    <svg class="bin" viewBox="0 0 24 28" role="@(Silent ? null : "img")" aria-hidden="@(Silent ? "true" : null)">@if (!Silent) { <title>@Said</title> }<circle class="wheel" cx="18" cy="24.4" r="2.9" /><path class="edge@(Of.Body is { Length: > 0 } ? Deep(Of.Body) : " usual")" d="M4.4 11h15.2l-1.3 13.3a1.8 1.8 0 0 1-1.8 1.6H7.5a1.8 1.8 0 0 1-1.8-1.6z" fill="@Of.Body" /><path class="edge@(Deep(Of.Lid))" d="M1.6 8.6C1.6 4.6 5.4 1.8 12 1.8h7.4c2 0 3 1.1 3 2.9v3.9c0 .9-.6 1.5-1.5 1.5H3.1c-.9 0-1.5-.6-1.5-1.5z" fill="@Of.Lid" /></svg>
+}
+
+@code {
+    [Parameter, EditorRequired] public HomeBin Of { get; set; } = null!;
+    /// <summary>All in its lid's colour, for where a lid would be too small to make out.</summary>
+    [Parameter] public bool Whole { get; set; }
+    /// <summary>Its name is in the words beside it.</summary>
+    [Parameter] public bool Silent { get; set; }
+
+    private string Said => Of.Name.EndsWith("bin", StringComparison.OrdinalIgnoreCase) ? Of.Name : Of.Name + " bin";
+
+    /// <summary>Too dark to be seen on a dark page without a light outline: twice as light as the page or less, by how light it looks. Red isn't.</summary>
+    private static string Deep(string? colour)
+    {
+        if (colour is not { Length: 7 } || !int.TryParse(colour.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var c)) return "";
+        static double Light(int part) => part / 255d is var of && of <= 0.04045 ? of / 12.92 : Math.Pow((of + 0.055) / 1.055, 2.4);
+        return 0.2126 * Light(c >> 16) + 0.7152 * Light(c >> 8 & 255) + 0.0722 * Light(c & 255) < 0.1 ? " deep" : "";
+    }
+}

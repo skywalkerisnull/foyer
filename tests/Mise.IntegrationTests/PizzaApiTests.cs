@@ -137,7 +137,7 @@ public class PizzaApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var (saturday, dough) = (FreshSaturday(), await DoughAsync(parent, waits: false));
         var id = Str(await NightAsync(parent, saturday, dough, new { pizzas = new[] { Kind("Ham", 6) } }), "id");
-        await MadeAsync(parent, Planned, new { date = D(saturday.AddDays(3)), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = id });
+        await MadeAsync(parent, Planned, new { date = D(saturday.AddDays(3)), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = id, leftoverPizzas = new[] { new { count = 2 } } });
 
         var pizza = (await MadeAsync(parent, $"{Planned}/{id}:pizza", new { pizza = new { sizeMm = 300, pizzas = new[] { Kind("Ham", 4) } } }))["pizza"]!;
         Assert.Equal((4, 4, 2, 0, 2), (Int(pizza, "made"), Int(pizza, "eatenTonight"), Int(pizza, "plannedLater"), Int(pizza, "spare"), Int(pizza, "short")));

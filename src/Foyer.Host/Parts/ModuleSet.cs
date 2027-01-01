@@ -9,7 +9,7 @@ public sealed class ModuleSet
     /// <summary>The name in <c>Modules</c> for the front: sign-in, Home, people and settings, and passing requests on.</summary>
     public const string Front = "foyer";
 
-    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "running", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar", "lumen", "weather"];
+    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "running", "search", "attention", "theme", "health", "home", "mcp", "send", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar", "lumen", "weather"];
 
     /// <summary>"Foyer itself", where something belongs to no part.</summary>
     public const string Home = "home";
@@ -92,7 +92,7 @@ public sealed class ModuleSet
         var features = Known.SelectMany(m => (m.Switches ?? []).Select(f => (Part: m.Id, Feature: f))).ToList();
         if (features.FirstOrDefault(f => !f.Feature.Id.StartsWith(f.Part + ".", StringComparison.Ordinal) || f.Feature.Id.Length > 80 || !f.Feature.Id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_')) is { Feature: { } odd }) throw new InvalidOperationException($"A feature can't be called '{odd.Id}': it starts with its part's id and a dot, in lower case.");
         Settings = [.. Settings, .. features.Select(f => (f.Part, (Setting)Foyer.Host.Home.HouseholdFeatures.SettingOf(f.Feature))),
-            .. Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: Home, Kind: Assistants.AssistantStore.Asking)).SelectMany(k => Notifications.NotificationSettings.Of(Notifications.Notifier.Key(k.Part, k.Kind), k.Kind).Select(s => (k.Part, s)))];
+            .. Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: Home, Kind: Assistants.AssistantStore.Asking)).Append((Part: Home, Kind: Notifications.PagesSent.Kind)).SelectMany(k => Notifications.NotificationSettings.Of(Notifications.Notifier.Key(k.Part, k.Kind), k.Kind).Select(s => (k.Part, s)))];
         if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.Where(s => s.Setting.Key is not null).CountBy(s => s.Setting.Key!.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
 
         foreach (var (_, s) in Settings)

@@ -26,7 +26,7 @@ public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Ser
     public string? Size => (Pizza?.SizeMm ?? Recipe.BaseMm) is > 0 and var mm ? Plans.PizzaSize.Text(mm, Inches) : null;
 
     /// <summary>For a dough, how many bases are made: the night's pizzas, or by itself what it makes at <paramref name="scale"/>. 0 for any other recipe.</summary>
-    public int Bases(double scale) => Pizza?.Made ?? Plans.PizzaAmounts.Bases(Recipe.Bases, scale);
+    public int Bases(double scale) => Pizza is { SizeMm: not null, Meal.Own: true } pizza ? pizza.Made : Plans.PizzaAmounts.Bases(Recipe.Bases, scale);
     /// <summary>For a pizza meal, its pizzas (<see cref="PizzaCook.Of"/> puts them here, and their step in <see cref="Recipe"/>); null for the recipe by itself.</summary>
     public PizzaCook? Pizza { get; init; }
 }
@@ -83,7 +83,7 @@ public static partial class CookPlanner
     {
         var recipe = input.Recipe;
         var servings = input.Servings > 0 ? input.Servings : recipe.Servings;
-        var scale = input.Pizza is { } pizza ? Plans.PizzaAmounts.DoughScale(pizza.Made, pizza.SizeMm, recipe.Bases, recipe.BaseMm)
+        var scale = input.Pizza is { SizeMm: { } size, Meal.Own: true } pizza ? Plans.PizzaAmounts.DoughScale(pizza.Made, size, recipe.Bases, recipe.BaseMm, recipe.Servings)
             : recipe.Servings > 0 && servings > 0 ? (double)servings / recipe.Servings : 1;
         var grams = NeedsWeight(recipe) ? input.WeightGrams : 0;
         input = WeighedMeat.In(input, scale, grams);
@@ -366,7 +366,7 @@ public static partial class CookPlanner
         plan.Ingredients.AddRange(lines.Select(i => AmountText.Scaled(i, scale)));
         if (input.Weighed is not null && lines.FindIndex(l => ReferenceEquals(l, input.Weighed)) is >= 0 and var weighed) plan.WeighedIngredients.Add(weighed);
         // By the words written: an amount's "2 cloves" isn't the spice.
-        var ingredientsByStep = StepIngredients.Assign(lines, recipe.Method.Select((s, i) => i == input.Pizza?.ReadyStep ? "" : StepText.Plain(s.Text)).ToList());
+        var ingredientsByStep = StepIngredients.Assign(lines, recipe.Method.Select((s, i) => input.Pizza?.Added.Contains(i) == true ? "" : StepText.Plain(s.Text)).ToList());
         for (var i = 0; i < steps.Count; i++)
         {
             steps[i].Step.StartTime = Timestamp.FromDateTimeOffset(starts[i]);
@@ -374,7 +374,7 @@ public static partial class CookPlanner
             plan.Steps.Add(steps[i].Step);
         }
 
-        input.Pizza?.AddTo(plan, input.Inches);
+        input.Pizza?.AddTo(plan, input.Inches, servings);
         return plan;
     }
 
@@ -382,8 +382,8 @@ public static partial class CookPlanner
 
     private static Timed Time(int number, RecipeStep source, string text, CookPlanInput input, RoastProfile? profile, RoastPlan? roast, int grams)
     {
-        // The recipe's own number for it, which its photos go by: none for the step a pizza meal puts in, and one less after that.
-        var own = input.Pizza is not { } pizza || number <= pizza.ReadyStep ? number : number == pizza.ReadyStep + 1 ? 0 : number - 1;
+        // The recipe's own number for it, which its photos go by: none for a step its meal puts in.
+        var own = input.Pizza?.Own(number) ?? number;
         var timing = source.Timing ?? new StepTiming { Kind = StepTimingKind.None };
         var step = new CookStep
         {

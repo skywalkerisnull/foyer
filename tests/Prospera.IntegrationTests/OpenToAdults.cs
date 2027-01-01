@@ -22,7 +22,15 @@ internal static class ProsperaOpen
             {
                 await using (var open = data.CreateCommand("UPDATE home.parts SET let_in_only = false WHERE id = 'prospera'")) await open.ExecuteNonQueryAsync(cancellationToken);
                 parts.Forget();
-                if ((await parts.AllAsync(cancellationToken)).GetValueOrDefault("prospera") is { LetInOnly: false }) return;
+                try
+                {
+                    if ((await parts.AllAsync(cancellationToken)).GetValueOrDefault("prospera") is { LetInOnly: false }) return;
+                }
+                catch (PartsUnknownException)
+                {
+                    // On a busy machine the database can take longer than a page would wait. It's asked again.
+                }
+
                 await Task.Delay(50, cancellationToken);
             }
         }

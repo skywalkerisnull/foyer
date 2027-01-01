@@ -1,0 +1,54 @@
+@page "/mise/meals/starters"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+
+<PageTitle>Meals to start with · Mise</PageTitle>
+<PageHeader Title="Meals to start with" BackHref="@Leave" BackLabel="@(Setup ? "Back to setup" : "Back to meals")" />
+
+@if (starters is null)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else
+{
+    <p class="muted">A meal is made of parts, each with things to choose from. Tick the ones you have at home: they become your own, to change however you like.</p>
+    <form method="post" action="/mise/meals/starters" class="form-stack starters">
+        <AntiforgeryToken /><input type="hidden" name="setup" value="@(Setup ? "true" : "false")" />
+        <ul class="list list--divided">
+            @foreach (var s in starters)
+            {
+                <li>
+                    <label class="row check-line" for="starter-@s.StarterId">
+                        <input type="checkbox" id="starter-@s.StarterId" name="starter" value="@s.StarterId" disabled="@s.Added" />
+                        <span class="row__body">
+                            <span class="row__title">@s.Meal.Name</span>
+                            <span class="row__sub">@s.Shows</span>
+                            <span class="t-small muted">@MealChoiceText.Capital(MealChoiceText.Words([.. s.Meal.Parts.Select(p => p.ShownWord.ToLowerInvariant())]))</span>
+                            @if (s.Added) { <span class="meta"><span><Icon Name="IconName.Check" Size="14" />You have this one</span></span> }
+                            else if (s.RecipeTitles.Count > 0 && canAdd) { <span class="t-small muted">Comes with @MealChoiceText.Words([.. s.RecipeTitles])</span> }
+                        </span>
+                    </label>
+                </li>
+            }
+        </ul>
+        @if (starters.Any(s => !s.Added))
+        {
+            <div class="form-actions"><Button>Add to our meals</Button><Button Href="@Leave" Variant="ButtonVariant.Secondary">Cancel</Button></div>
+        }
+    </form>
+}
+
+@code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    /// <summary>Opened while Mise is being set up, which it then goes back to.</summary>
+    [SupplyParameterFromQuery] public bool Setup { get; set; }
+    private string Leave => Setup ? KitchenSetup.Page : "/mise/meals";
+    private IReadOnlyList<StarterSavedMeal>? starters;
+    private bool canAdd;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canAdd = HttpContext.User.May(MisePolicies.Recipes);
+        starters = await Api.ListStarterMealsAsync();
+    }
+}

@@ -52,16 +52,22 @@ public class KitchenSetupTests(Services services, Browser browser)
         await Expect(page.GetByLabel("Your Coles store’s number")).ToBeHiddenAsync();
         await page.Locator("#shop").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("saved=mise.shop"));
-        Assert.Equal(["mise.starters"], (await StepsAsync()).Where(s => s.Value != "SETUP_STATE_DONE").Select(s => s.Key));
+        Assert.Equal(["mise.starters", "mise.meals"], (await StepsAsync()).Where(s => s.Value != "SETUP_STATE_DONE").Select(s => s.Key));
         var settings = (await api.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().ToDictionary(s => s.GetProperty("id").GetString()!, s => s.TryGetProperty("value", out var v) ? v.GetString() : "");
         Assert.Equal(("18:00", "false"), (settings["mise.eat_at"], settings["mise.coles"]));
 
         // Back to setup by way of the recipes.
-        await page.GetByRole(AriaRole.Link, new() { Name = "Choose some" }).ClickAsync();
+        await page.Locator("#starters").GetByRole(AriaRole.Link, new() { Name = "Choose some" }).ClickAsync();
         await page.GetByRole(AriaRole.Checkbox).First.CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Add to our recipes" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Meals", Level = 1 })).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Choose some" })).ToHaveCountAsync(0);
+        await Expect(page.Locator("#starters")).ToHaveCountAsync(0);
+        // And by way of a ready-made meal.
+        await page.Locator("#meals").GetByRole(AriaRole.Link, new() { Name = "Choose some" }).ClickAsync();
+        await page.GetByRole(AriaRole.Checkbox).First.CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add to our meals" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Meals", Level = 1 })).ToBeVisibleAsync();
+        await Expect(page.Locator("#meals")).ToHaveCountAsync(0);
         Assert.All((await StepsAsync()).Values, v => Assert.Equal("SETUP_STATE_DONE", v));
     }
 }

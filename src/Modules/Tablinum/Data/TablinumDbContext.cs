@@ -161,6 +161,7 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.Property(t => t.Phone).HasMaxLength(30);
             e.Property(t => t.Note).HasMaxLength(1000);
         });
+        AddBins(model);
         model.Entity<RoundBeforeMoveEntity>(e =>
         {
             e.ToTable("rounds_before_move");
@@ -175,10 +176,12 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
         MayBeLeft<RoomEntity>();
         MayBeLeft<WorkEntity>();
         MayBeLeft<TradeEntity>();
+        MayBeLeft<BinEntity>();
         // What belongs to one of those goes with it.
         model.Entity<JobUseEntity>().HasQueryFilter(Here, u => u.Job.LeftWith == null);
         model.Entity<BookingEntity>().HasQueryFilter(Here, b => b.Job.LeftWith == null);
         model.Entity<JobThingEntity>().HasQueryFilter(Here, a => a.Job.LeftWith == null && a.Thing.LeftWith == null);
+        model.Entity<BinChangeEntity>().HasQueryFilter(Here, c => Bins.Any(b => b.Id == c.BinId));
         model.Entity<BatteryChangeEntity>().HasQueryFilter(Here, c => c.Room.LeftWith == null);
 
         void MayBeLeft<T>() where T : class, IMayBeLeft => model.Entity<T>(e =>

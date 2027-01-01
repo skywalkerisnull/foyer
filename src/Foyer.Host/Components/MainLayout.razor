@@ -58,6 +58,11 @@
                     <p class="who">@me.Name</p>
                     @if (Context.User.IsMember())
                     {
+                    @if (Sends is { } page)
+                    {
+                        @* js/foyer.js keeps it to the page's address as that changes. *@
+                        <a class="row" id="send-this" href="/send?page=@Uri.EscapeDataString(page)"><Icon Name="phone" /><span>Send to my phone</span></a>
+                    }
                     <a class="row" href="/people"><Icon Name="people" /><span>People</span></a>
                     <a class="row" href="/notifications"><Icon Name="bell" /><span>Notifications</span></a>
                     <a class="row" href="/weather"><Icon Name="sun" /><span>Weather</span></a>
@@ -166,6 +171,9 @@
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
+
+    /// <summary>This page's address, where it's one that can be sent to a phone. A form that came back has its page's, but only a page that was asked for opens again.</summary>
+    private string? Sends => Failed is null && HttpMethods.IsGet(Context.Request.Method) ? Notifications.PageAddress.Of(Context.Request.PathBase + Context.Request.Path + Context.Request.QueryString) : null;
 
     private RenderFragment Picture(Tab tab) => tab.Turning?.Shape(Reader, Whom.Asking(Context), Time.GetUtcNow()) is { } shape
         ? b => b.AddMarkupContent(0, $"<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">{shape}</svg>")

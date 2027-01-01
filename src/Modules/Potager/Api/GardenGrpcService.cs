@@ -124,6 +124,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
             Problems.Throw(outside.Across ? "width_cm" : "length_cm", $"{outside.Name} would be outside it. Move that first.");
         if (await db.Supports.AsNoTracking().Where(s => s.AreaId == area.Id && (s.X1Cm > said.WidthCm || s.X2Cm > said.WidthCm || s.Y1Cm > said.LengthCm || s.Y2Cm > said.LengthCm)).OrderBy(s => s.AddedAt).FirstOrDefaultAsync(ct) is { } past)
             Problems.Throw(past.X1Cm > said.WidthCm || past.X2Cm > said.WidthCm ? "width_cm" : "length_cm", $"{SupportText.The(past, new([area]), start: true)} would be outside it. Move that first.");
+        if (await db.Grounds.AsNoTracking().Where(g => g.AreaId == area.Id && (g.X1Cm > said.WidthCm || g.X2Cm > said.WidthCm || g.Y1Cm > said.LengthCm || g.Y2Cm > said.LengthCm)).OrderBy(g => g.NameKey).FirstOrDefaultAsync(ct) is { } ground)
+            Problems.Throw(ground.X1Cm > said.WidthCm || ground.X2Cm > said.WidthCm ? "width_cm" : "length_cm", $"{ground.Name} would be outside it. Move that first.");
         await db.SaveNamedAsync("Area", area.Name, ct);
         await held.CommitAsync(ct);
         return new() { Area = ToContract(area) };
@@ -139,6 +141,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var area = await HeldAreaAsync(request.Id, ct);
         if (await db.Beds.CountAsync(b => b.AreaId == area.Id, ct) is > 0 and var there) Problems.Throw("id", $"There {(there == 1 ? "is a bed" : $"are {there} beds")} on its map. Move {(there == 1 ? "it" : "them")} to another area, or take {(there == 1 ? "it" : "them")} off the map, first.");
         if (await db.Supports.AnyAsync(s => s.AreaId == area.Id, ct)) Problems.Throw("id", "There's something to climb standing in it. Move or remove that first.");
+        if (await db.Grounds.Where(g => g.AreaId == area.Id).Select(g => g.Name).FirstOrDefaultAsync(ct) is { } ground) Problems.Throw("id", $"{ground} is on its map. Move or remove that first.");
         db.Areas.Remove(area);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);

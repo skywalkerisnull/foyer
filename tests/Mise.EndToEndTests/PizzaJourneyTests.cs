@@ -98,6 +98,33 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
             """));
     }
 
+    /// <summary>Two numbers changed one after the other, with the first answer slow to come: it doesn't undo the second.</summary>
+    [Fact]
+    public async Task A_slow_answer_doesnt_undo_a_later_one()
+    {
+        var (slow, _, kept) = await HomeAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        await page.GotoAsync(Url($"/plan/{D(Saturday)}/add?date={D(Saturday)}&slot=3"));
+        await PlanUi.Panel(page).Locator("#meal-choices a.add-choice--opens", new() { HasText = "Your dough, and the pizzas" }).ClickAsync();
+        await page.SelectOptionAsync("#pizza-dough", slow.Id);
+        await page.GetByRole(AriaRole.Button, new() { Name = $"Add {kept}" }).ClickAsync();
+        await Expect(page.Locator("#pizza-0-name")).ToHaveValueAsync(kept);
+        await page.WaitForFunctionAsync("() => !document.querySelector('.htmx-request')");
+
+        var asked = 0;
+        await page.RouteAsync("**/plan/**", async route =>
+        {
+            if (route.Request.Method == "POST" && Interlocked.Increment(ref asked) == 1) await Task.Delay(1500);
+            await route.ContinueAsync();
+        });
+        await page.FillAsync("#pizza-0-count", "6");
+        await page.FillAsync("#pizza-tonight", "4");
+        await page.Locator("#pizza-tonight").BlurAsync();
+        await page.WaitForTimeoutAsync(4000);
+        Assert.Equal(2, asked);
+        await Expect(page.Locator("#pizza-left")).ToContainTextAsync("2 pizzas left over");
+    }
+
     [Theory]
     [InlineData(390, 844)]
     [InlineData(1440, 900)]
@@ -106,9 +133,9 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var (slow, _, kept) = await HomeAsync();
         var page = await fixture.SignInAsync("aubrey", width: width, height: height);
 
-        // Beside the other kinds in the add sheet.
+        // Before the home keeps a Pizza meal, the add sheet's own row leads to it.
         await page.GotoAsync(Url($"/plan/{D(Saturday)}/add?date={D(Saturday)}&slot=3"));
-        var pizza = PlanUi.Panel(page).Locator(".kind-picker a", new() { HasText = "Pizza" });
+        var pizza = PlanUi.Panel(page).Locator("#meal-choices a.add-choice--opens", new() { HasText = "Your dough, and the pizzas" });
         await Expect(pizza).ToBeVisibleAsync();
         await ShotsAsync(page, "add");
         await pizza.ClickAsync();
@@ -219,7 +246,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var (slow, _, kept) = await HomeAsync();
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         await page.GotoAsync(Url($"/plan/{D(Saturday)}/add?date={D(Saturday)}&slot=3"));
-        await page.Locator(".kind-picker a", new() { HasText = "Pizza" }).ClickAsync();
+        await page.Locator("#meal-choices a.add-choice--opens", new() { HasText = "Your dough, and the pizzas" }).ClickAsync();
         await page.SelectOptionAsync("#pizza-dough", slow.Id);
         await page.FillAsync("#pizza-total", "3");
         await page.FillAsync("#pizza-tonight", "2");

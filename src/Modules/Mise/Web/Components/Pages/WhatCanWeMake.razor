@@ -47,7 +47,35 @@
     @if (chosen.Count > 0)
     {
         <h2 class="t-h2">Using @string.Join(", ", chosen)</h2>
-        @if (matches.Count == 0)
+        @if (meals.Count > 0)
+        {
+            <h3 class="section-title">Meals</h3>
+            <ul class="card-list">
+                @foreach (var m in meals)
+                {
+                    <Card Tag="li" Variant="CardVariant.Plain" class="match">
+                        <div class="card__head">
+                            <div class="card__head-text">
+                                <h4 class="t-h3">@m.Name</h4>
+                                <p class="t-small"><strong>Uses:</strong> @string.Join(", ", m.Used)</p>
+                                @if (m.Have.Count > 0) { <p class="t-small muted">You have @MealChoiceText.Words([.. m.Have])</p> }
+                            </div>
+                            @if (canPlan) { <Button Href="@($"{MealChoiceText.PlanUrl(Weeks.ToText(today), m.SavedMealId, today, MealSlot.Dinner)}")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Calendar">Choose and plan</Button> }
+                        </div>
+                        @if (m.MissingParts.Count == 0)
+                        {
+                            <Chip Variant="ChipVariant.Success" Icon="IconName.Check">We can make it</Chip>
+                        }
+                        else
+                        {
+                            <div class="tags"><span class="t-small muted">Nothing here for</span>@foreach (var part in m.MissingParts) { <Chip Variant="ChipVariant.Outline">@part</Chip> }</div>
+                        }
+                    </Card>
+                }
+            </ul>
+            @if (matches.Count > 0) { <h3 class="section-title">Recipes</h3> }
+        }
+        @if (matches.Count == 0 && meals.Count == 0)
         {
             <EmptyState Title="No matches" Icon="IconName.Search">No recipes use @(chosen.Count == 1 ? "that" : "any of those") yet.</EmptyState>
         }
@@ -98,6 +126,7 @@
     private List<string> chosen = [];
     private string extra = "";
     private IReadOnlyList<RecipeMatch> matches = [];
+    private IReadOnlyList<MealMatch> meals = [];
     private bool canPlan;
     private DateOnly today;
 
@@ -117,7 +146,7 @@
         }
 
         extra = chosen.FirstOrDefault(c => !items.Any(i => i.Name.Equals(c, StringComparison.OrdinalIgnoreCase))) ?? "";
-        if (chosen.Count > 0) matches = await Api.MatchRecipesAsync(chosen);
+        if (chosen.Count > 0 && await Api.MatchRecipesAsync(chosen) is var found) (matches, meals) = (found.Matches, found.Meals);
         pantry = items;
     }
 }

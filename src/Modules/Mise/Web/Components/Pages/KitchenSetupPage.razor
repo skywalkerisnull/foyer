@@ -84,6 +84,17 @@
                 </div>
             </Card>
         }
+        @if (meals == 0)
+        {
+            <Card id="meals">
+                <h2 class="t-h3">Some meals to start with?</h2>
+                <p class="muted">Ready-made ones, each with its parts to choose from. They bring any recipes they need, and they’re yours to change.</p>
+                <div class="form-actions">
+                    @if (Context.User.May(MisePolicies.Plan)) { <Button Href="/mise/meals/starters?setup=true" Variant="ButtonVariant.Secondary">Choose some</Button> }
+                    @Say(KitchenSetup.Meals, "Not for us", "NotForUs")
+                </div>
+            </Card>
+        }
         </div>
         </div>
         <div class="form-actions"><Button Href="/setup">Done</Button></div>
@@ -97,7 +108,7 @@
 
     private IReadOnlyList<Person>? people;
     private IReadOnlyList<HomePerson> missing = [];
-    private int recipes;
+    private int recipes, meals;
     private bool kitchen, coles;
     private string? first;
 
@@ -113,6 +124,7 @@
         var here = await Api.ListPeopleAsync(ct);
         missing = KitchenSetup.NotHere(await Home.AllAsync(ct), here);
         recipes = (await asked).Recipes.Count;
+        meals = (await Api.ListSavedMealsAsync(ct)).Count;
         first = here.FirstOrDefault(p => !p.AllergiesSaid)?.Id;
         people = here;
     }

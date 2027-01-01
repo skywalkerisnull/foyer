@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101082753_LeftWithAHome";
+    public override string LastMigrationId => "20270101092421_LeftWithAHome";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -300,6 +300,310 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.ChoreEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
+                b.Property<Guid?>("BedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bed_id");
+
+                b.Property<DateTimeOffset?>("BookedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("booked_at");
+
+                b.Property<TimeOnly?>("BookedFrom")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("booked_from");
+
+                b.Property<string>("BookedNote")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("booked_note");
+
+                b.Property<DateOnly?>("BookedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("booked_on");
+
+                b.Property<string>("BookedPhone")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("booked_phone");
+
+                b.Property<TimeOnly?>("BookedTo")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("booked_to");
+
+                b.Property<string>("BookedWho")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("booked_who");
+
+                b.Property<short?>("EveryCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("every_count");
+
+                b.Property<short?>("EveryUnit")
+                    .HasColumnType("smallint")
+                    .HasColumnName("every_unit");
+
+                b.Property<Guid?>("GroundId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("ground_id");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
+                b.Property<bool>("MakesWaste")
+                    .HasColumnType("boolean")
+                    .HasColumnName("makes_waste");
+
+                b.Property<short>("Months")
+                    .HasColumnType("smallint")
+                    .HasColumnName("months");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<DateOnly?>("Once")
+                    .HasColumnType("date")
+                    .HasColumnName("once");
+
+                b.Property<short?>("OtherCount")
+                    .HasColumnType("smallint")
+                    .HasColumnName("other_count");
+
+                b.Property<short?>("OtherUnit")
+                    .HasColumnType("smallint")
+                    .HasColumnName("other_unit");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("product");
+
+                b.Property<DateTimeOffset?>("PutOffAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("put_off_at");
+
+                b.Property<DateOnly?>("PutOffTo")
+                    .HasColumnType("date")
+                    .HasColumnName("put_off_to");
+
+                b.Property<Guid?>("SprayProductId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("spray_product_id");
+
+                b.Property<DateOnly>("StartedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("started_on");
+
+                b.Property<string[]>("Steps")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("steps");
+
+                b.Property<string>("Tools")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("tools");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<short>("Wants")
+                    .HasColumnType("smallint")
+                    .HasColumnName("wants");
+
+                b.Property<bool>("WaterIn")
+                    .HasColumnType("boolean")
+                    .HasColumnName("water_in");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AreaId");
+
+                b.HasIndex("BedId");
+
+                b.HasIndex("GroundId");
+
+                b.HasIndex("LeftWith");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("SprayProductId");
+
+                b.ToTable("chores", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_chores_about", "num_nonnulls(ground_id, bed_id, area_id) <= 1");
+
+                        t.HasCheckConstraint("ck_chores_booked", "(booked_on IS NULL) = (booked_at IS NULL) AND (booked_on IS NOT NULL OR booked_from IS NULL) AND (booked_to IS NULL OR booked_from < booked_to)");
+
+                        t.HasCheckConstraint("ck_chores_every", "(every_count IS NULL) = (every_unit IS NULL) AND (every_count IS NULL OR once IS NULL) AND every_count BETWEEN 1 AND 365 AND every_unit BETWEEN 1 AND 3");
+
+                        t.HasCheckConstraint("ck_chores_kind", "kind BETWEEN 1 AND 8");
+
+                        t.HasCheckConstraint("ck_chores_months", "months BETWEEN 0 AND 4095 AND (months = 0 OR every_count IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_chores_other", "(other_count IS NULL) = (other_unit IS NULL) AND (other_count IS NULL OR months > 0) AND other_count BETWEEN 1 AND 365 AND other_unit BETWEEN 1 AND 3");
+
+                        t.HasCheckConstraint("ck_chores_put_off", "(put_off_to IS NULL) = (put_off_at IS NULL)");
+
+                        t.HasCheckConstraint("ck_chores_wants", "wants BETWEEN 0 AND 15");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.ChoreRecordEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Amount")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("amount");
+
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
+                b.Property<Guid?>("BedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bed_id");
+
+                b.Property<Guid?>("ChoreId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("chore_id");
+
+                b.Property<DateOnly>("CountsFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("counts_from");
+
+                b.Property<DateOnly>("DoneOn")
+                    .HasColumnType("date")
+                    .HasColumnName("done_on");
+
+                b.Property<Guid?>("GroundId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("ground_id");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Product")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("product");
+
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at");
+
+                b.Property<Guid?>("RecordedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recorded_by");
+
+                b.Property<bool>("Skipped")
+                    .HasColumnType("boolean")
+                    .HasColumnName("skipped");
+
+                b.Property<Guid?>("SprayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("spray_id");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("character varying(160)")
+                    .HasColumnName("title");
+
+                b.Property<bool>("WaterIn")
+                    .HasColumnType("boolean")
+                    .HasColumnName("water_in");
+
+                b.Property<DateOnly?>("WateredOn")
+                    .HasColumnType("date")
+                    .HasColumnName("watered_on");
+
+                b.Property<string>("Who")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("who");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AreaId");
+
+                b.HasIndex("BedId");
+
+                b.HasIndex("GroundId");
+
+                b.HasIndex("LeftWith");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("RecordedBy");
+
+                b.HasIndex("SprayId");
+
+                b.HasIndex("ChoreId", "DoneOn");
+
+                b.ToTable("chore_records", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_chore_records_watered", "watered_on IS NULL OR water_in");
+                    });
+            });
+
         modelBuilder.Entity("Potager.Data.FillEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -409,6 +713,101 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Night", "Subject");
 
                 b.ToTable("frost_nights", "potager");
+            });
+
+        modelBuilder.Entity("Potager.Data.GroundEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at")
+                    .HasDefaultValueSql("now()");
+
+                b.Property<Guid?>("AreaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("area_id");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
+                b.Property<int?>("LengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("length_cm");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name_key");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<bool>("Round")
+                    .HasColumnType("boolean")
+                    .HasColumnName("round");
+
+                b.Property<int?>("SquareMetres")
+                    .HasColumnType("integer")
+                    .HasColumnName("square_metres");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<int?>("X1Cm")
+                    .HasColumnType("integer")
+                    .HasColumnName("x1_cm");
+
+                b.Property<int?>("X2Cm")
+                    .HasColumnType("integer")
+                    .HasColumnName("x2_cm");
+
+                b.Property<int?>("Y1Cm")
+                    .HasColumnType("integer")
+                    .HasColumnName("y1_cm");
+
+                b.Property<int?>("Y2Cm")
+                    .HasColumnType("integer")
+                    .HasColumnName("y2_cm");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AreaId");
+
+                b.HasIndex("LeftWith");
+
+                b.HasIndex("NameKey")
+                    .IsUnique()
+                    .HasFilter("left_with IS NULL");
+
+                b.ToTable("grounds", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_grounds_kind", "kind BETWEEN 1 AND 2 AND (kind = 1 OR NOT round)");
+
+                        t.HasCheckConstraint("ck_grounds_measured", "(square_metres IS NULL OR (kind = 1 AND square_metres BETWEEN 1 AND 100000)) AND (length_cm IS NULL OR (kind = 2 AND length_cm BETWEEN 10 AND 100000))");
+
+                        t.HasCheckConstraint("ck_grounds_place", "num_nulls(area_id, x1_cm, y1_cm, x2_cm, y2_cm) IN (0, 5)");
+                    });
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
@@ -1234,6 +1633,14 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("asked_to_check");
 
+                b.Property<short?>("KeepOffHours")
+                    .HasColumnType("smallint")
+                    .HasColumnName("keep_off_hours");
+
+                b.Property<bool>("KeepOffUntilDry")
+                    .HasColumnType("boolean")
+                    .HasColumnName("keep_off_until_dry");
+
                 b.Property<string>("Note")
                     .IsRequired()
                     .HasMaxLength(500)
@@ -1278,6 +1685,23 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.SprayGroundEntity", b =>
+            {
+                b.Property<Guid>("SprayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("spray_id");
+
+                b.Property<Guid>("GroundId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("ground_id");
+
+                b.HasKey("SprayId", "GroundId");
+
+                b.HasIndex("GroundId");
+
+                b.ToTable("spray_grounds", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.SprayPlantingEntity", b =>
             {
                 b.Property<Guid>("SprayId")
@@ -1304,6 +1728,14 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("BeeWarning")
                     .HasColumnType("boolean")
                     .HasColumnName("bee_warning");
+
+                b.Property<short?>("KeepOffHours")
+                    .HasColumnType("smallint")
+                    .HasColumnName("keep_off_hours");
+
+                b.Property<bool>("KeepOffUntilDry")
+                    .HasColumnType("boolean")
+                    .HasColumnName("keep_off_until_dry");
 
                 b.Property<short?>("MaxC")
                     .HasColumnType("smallint")
@@ -1362,6 +1794,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("spray_products", "potager", t =>
                     {
+                        t.HasCheckConstraint("ck_spray_products_keep_off", "keep_off_hours BETWEEN 1 AND 336");
+
                         t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
 
                         t.HasCheckConstraint("ck_spray_products_rain_free", "rain_free_hours BETWEEN 1 AND 72");
@@ -1509,6 +1943,80 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("Potager.Data.ChoreEntity", b =>
+            {
+                b.HasOne("Potager.Data.AreaEntity", "Area")
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.BedEntity", "Bed")
+                    .WithMany()
+                    .HasForeignKey("BedId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.GroundEntity", "Ground")
+                    .WithMany()
+                    .HasForeignKey("GroundId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Potager.Data.SprayProductEntity", "SprayProduct")
+                    .WithMany()
+                    .HasForeignKey("SprayProductId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Area");
+
+                b.Navigation("Bed");
+
+                b.Navigation("Ground");
+
+                b.Navigation("SprayProduct");
+            });
+
+        modelBuilder.Entity("Potager.Data.ChoreRecordEntity", b =>
+            {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.BedEntity", null)
+                    .WithMany()
+                    .HasForeignKey("BedId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.ChoreEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChoreId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Potager.Data.GroundEntity", null)
+                    .WithMany()
+                    .HasForeignKey("GroundId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("RecordedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Potager.Data.SprayEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SprayId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
         modelBuilder.Entity("Potager.Data.FillEntity", b =>
             {
                 b.HasOne("Potager.Data.BedEntity", "Bed")
@@ -1532,6 +2040,14 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("FillId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Potager.Data.GroundEntity", b =>
+            {
+                b.HasOne("Potager.Data.AreaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AreaId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
@@ -1718,6 +2234,25 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Product");
             });
 
+        modelBuilder.Entity("Potager.Data.SprayGroundEntity", b =>
+            {
+                b.HasOne("Potager.Data.GroundEntity", "Ground")
+                    .WithMany()
+                    .HasForeignKey("GroundId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.SprayEntity", "Spray")
+                    .WithMany("Grounds")
+                    .HasForeignKey("SprayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Ground");
+
+                b.Navigation("Spray");
+            });
+
         modelBuilder.Entity("Potager.Data.SprayPlantingEntity", b =>
             {
                 b.HasOne("Potager.Data.PlantingEntity", "Planting")
@@ -1770,6 +2305,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Potager.Data.SprayEntity", b =>
             {
                 b.Navigation("Beds");
+
+                b.Navigation("Grounds");
 
                 b.Navigation("Plantings");
             });

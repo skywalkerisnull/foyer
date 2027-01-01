@@ -221,9 +221,6 @@ button.row, .check-row { border: 0; font: inherit; text-align: left; width: 100%
 .switch { margin: 6px 0; }
 .switch-tap { display: inline-flex; align-items: center; min-height: 44px; }
 .kind-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
-/* With pizza there are six: one row where they fit, and two of three on a phone. */
-.kind-picker:has(> :nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-@media (max-width: 479px) { .kind-picker:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kind-picker:has(> :nth-child(6)) a { min-height: 64px; } }
 .kind-picker button { height: 84px; border-radius: var(--r-lg); border: 2px solid transparent; background: var(--surface); color: var(--ink);
   font: inherit; font-size: 14px; font-weight: 680; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .kind-picker button[aria-checked="true"] { background: var(--card); border-color: var(--outline); }
@@ -526,6 +523,9 @@ dialog.panel-dialog { overflow: hidden; }
 .recipe-row { align-items: flex-start; padding: 12px 14px; }
 .recipe-row .row__body { gap: 6px; } .recipe-row .row__title { font-size: 17px; } .recipe-row .meta { font-size: 14px; gap: 12px; }
 .recipe__facts { display: flex; flex-direction: column; gap: 10px; }
+.recipe-meals { display: flex; flex-direction: column; gap: 10px; }
+.recipe-meals p { margin: 0; }
+.recipe-meals__offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .recipe__body { display: flex; flex-direction: column; gap: var(--s6); }
 .recipe__body > section { display: flex; flex-direction: column; gap: var(--s3); }
 .ingredient-list, .method { list-style: none; margin: 0; padding: 0; }
@@ -1210,14 +1210,44 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .start-sheet__with-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .start-sheet__with-add { display: flex; align-items: flex-end; gap: var(--s3); flex-wrap: wrap; }
 .start-sheet__with-add > .field { flex: 1 1 220px; }
+/* A meal with parts (ADR-0017): its chips, what's said of each, and its row in the add sheet. The rest is the pizza page's. */
+.meal-parts, .meal-how { display: flex; flex-direction: column; gap: var(--s4); } .meal-how { gap: var(--s2); } .meal-how:empty { display: none; }
+.meal-part { min-width: 0; } .meal-part__rule { margin-left: 8px; font-weight: 500; color: var(--muted); font-size: 14px; }
+.meal-chips { gap: 8px; } .meal-chips .chip { min-height: 44px; max-width: 100%; white-space: normal; }
+.meal-chip__much, .meal-chip__have { font-size: 13px; font-weight: 500; color: var(--muted); }
+.meal-chips .chip:not(:has(input:checked)) .meal-chip__much { display: none; }
+.meal-how__row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px var(--s3); } .meal-how__what { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.meal-how__row .chip { min-height: 44px; }
+.meal-amounts > summary, .pizza-card__on > summary { list-style: none; width: fit-content; min-height: 44px; }
+.meal-amounts > summary::-webkit-details-marker, .pizza-card__on > summary::-webkit-details-marker { display: none; } .meal-amounts[open] > summary { margin-bottom: var(--s2); }
+/* A press that sends the whole form: nothing else is pressed until it's back. */
+:is(.meal-form, .parts-form).htmx-request :is(button, label, summary) { pointer-events: none; }
+.meal-amounts > .meal-how__row + .meal-how__row { margin-top: var(--s2); }
+.meal-else { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; } .meal-else > .field:first-child { grid-column: 1 / -1; }
+.meal-else > .btn { white-space: nowrap; } .meal-else > .btn:nth-child(2) { grid-column: 1 / -1; } .meal-start { margin: 0; }
+.add-choice--opens { text-decoration: none; color: inherit; } .add-choice__go { margin-left: auto; color: var(--muted); } .add-starters { margin: 0; }
+
+/* Putting a meal's parts together. */
+.parts-form { max-width: 44rem; } .parts-card > summary { min-height: 44px; cursor: pointer; } .parts-card[open] > summary { margin-bottom: var(--s3); } .parts-card > summary .row__sub { overflow-wrap: anywhere; }
+.parts-rules { display: flex; flex-wrap: wrap; gap: 4px var(--s4); } .parts-makes { display: flex; flex-direction: column; gap: var(--s2); }
+.parts-more > summary { min-height: 44px; cursor: pointer; font-weight: 680; }
+/* Opens: an arrow, down to open and up to close, as a recipe's Advanced has. */
+.parts-opens { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); } .parts-opens::-webkit-details-marker { display: none; }
+.parts-opens::after { content: ""; width: 10px; height: 10px; margin-right: 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); } [open] > .parts-opens::after { transform: translateY(3px) rotate(225deg); }
+.parts-choice + .parts-choice { margin-top: calc(-1 * var(--s3)); } .parts-rules:not(:has(.parts-many input:checked)) + .parts-limits { display: none; }
+.parts-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--s2); align-items: center; padding-block: var(--s2); border-top: 1px solid var(--border); } .parts-choice > .parts-rules { grid-column: 1 / -1; grid-row: 2; }
+@media (min-width: 62.5rem) { .parts-choice { grid-template-columns: minmax(0, 1fr) auto auto; } .parts-choice > .parts-rules { grid-column: auto; grid-row: auto; } }
+.parts-choice__what { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .parts-add { display: flex; flex-direction: column; gap: var(--s3); align-items: stretch; } .parts-add > .btn { align-self: flex-start; }
+.parts-new { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s3); align-items: end; } .parts-form:has(#mp-makes-all:checked) .parts-several { display: none; } .parts-form:has(#mp-makes-each:checked) .field:has(#mp-size) { display: none; }
+
 /* A pizza night (ADR-0016): its page, its part of the day sheet, and its toppings while cooking. */
 .pizza-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .pizza-list li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; } .pizza-list .muted { font-size: 14px; }
 .pizza-section { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; } .pizza-section > * { margin: 0; }
 .pizza-section > :is(.alert, .pizza-more, .pizza-list) { align-self: stretch; }
-.pizza-more > summary, .pizza-card__on > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.pizza-more > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
 .pizza-more > summary { font-weight: 680; } .pizza-more > .plan-form { padding-top: var(--s2); }
-.pizza-card__on > summary span { text-decoration: underline; text-underline-offset: 3px; min-width: 0; overflow-wrap: anywhere; }
+.pizza-card__line { margin: 0; overflow-wrap: anywhere; }
 .pizza-form { max-width: 44rem; }
 .pizza-make, .pizza-give, .pizza-first, .pizza-shares { display: flex; flex-direction: column; gap: var(--s4); }
 .pizza-dough { margin: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -1230,7 +1260,6 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .pizza-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
 .pizza-later { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); align-items: end; }
 .pizza-later > .field--stepper { grid-column: 1; flex-direction: column; align-items: flex-start; gap: 6px; } .pizza-later > .btn-icon { justify-self: end; }
-.kind-picker__pizza { margin: 0; }
 .cook-pizza__title { margin: var(--s2) 0 0; font-size: 15px; font-weight: 680; }
 .cook-pizzas { display: flex; flex-direction: column; gap: var(--s2); }
 .cook-pizzas__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s2); }

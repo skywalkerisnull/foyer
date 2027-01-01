@@ -17,8 +17,8 @@ public sealed class KitchenSetupTests
         return person;
     }
 
-    private static SetupStep Step(string id, IReadOnlyList<Person> people, IReadOnlyList<HomePerson>? missing = null, int recipes = 0) =>
-        KitchenSetup.Steps(people, missing ?? [], recipes, new Chosen()).Single(s => s.Id == id);
+    private static SetupStep Step(string id, IReadOnlyList<Person> people, IReadOnlyList<HomePerson>? missing = null, int recipes = 0, int meals = 0) =>
+        KitchenSetup.Steps(people, missing ?? [], recipes, meals, new Chosen()).Single(s => s.Id == id);
 
     [Fact]
     public void None_and_nobody_has_asked_are_different()
@@ -43,6 +43,10 @@ public sealed class KitchenSetupTests
     [Fact]
     public void Starters_are_asked_only_where_there_are_no_recipes() =>
         Assert.Equal((false, true), (Step(KitchenSetup.Starters, []).Done, Step(KitchenSetup.Starters, [], recipes: 1).Done));
+
+    [Fact]
+    public void Ready_made_meals_are_asked_only_where_there_are_none() =>
+        Assert.Equal((false, true), (Step(KitchenSetup.Meals, []).Done, Step(KitchenSetup.Meals, [], meals: 1).Done));
 
     [Theory]
     [InlineData("None", 0), InlineData("nil.", 0), InlineData("peanuts, sesame", 2), InlineData("none, peanuts", 2)]

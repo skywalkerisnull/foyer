@@ -66,7 +66,8 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
     }
 
     /// <param name="Item">Null when it was only ever for their phone.</param>
-    internal sealed record Held(string Kind, string? Item);
+    /// <param name="Part">Whose it is: its kind's, or for a page somebody sent, the one the page is in.</param>
+    internal sealed record Held(string Kind, string? Item, string Part = "");
 
     internal static async Task RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken ct)
     {
@@ -77,7 +78,7 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
         // As they stand now: moved or turned off a moment ago, on whichever container.
         await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         var parts = await services.GetRequiredService<PartsStore>().AllAsync(ct);
-        var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
+        var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: ModuleSet.Home, Kind: PagesSent.Kind)).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
         foreach (var person in people)
         {
             if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
@@ -87,16 +88,17 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
             // Off these and no others: one that's held meanwhile hasn't been counted.
             foreach (var n in marked) n.Held = false;
             await db.SaveChangesAsync(ct);
-            var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => n.Item).ToListAsync(ct);
+            var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => new { n.Item, n.Part }).ToListAsync(ct);
             var letIn = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
             // What they opened or cleared, and what was withdrawn or replaced, had its mark taken off then. So one that's no longer listed only ran out of time, and is named as one that never was.
-            var held = marked.Select(n => new Held(n.Kind, n.Item)).Where(h => kinds.TryGetValue(h.Kind, out var of)
-                    && parts.GetValueOrDefault(of.Part) is { On: true } part && Notifier.MayOpen(part, person.SignedInAsAdult, letIn.TryGetValue(part.Id, out var allowed) ? allowed : null)
+            // A page somebody sent goes by the part it's in, which only the list still says.
+            var held = marked.Select(n => new Held(n.Kind, n.Item, kinds.TryGetValue(n.Kind, out var its) ? its.Part != ModuleSet.Home ? its.Part : listed.FirstOrDefault(l => l.Item == n.Item)?.Part ?? "" : "")).Where(h => kinds.TryGetValue(h.Kind, out var of)
+                    && (h.Part == ModuleSet.Home || parts.GetValueOrDefault(h.Part) is { On: true } part && Notifier.MayOpen(part, person.SignedInAsAdult, letIn.TryGetValue(part.Id, out var allowed) ? allowed : null))
                     && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
-                .Select(h => h.Item is { } item && listed.Contains(item) ? h : h with { Item = null }).ToList();
+                .Select(h => h.Item is { } item && listed.Any(l => l.Item == item) ? h : h with { Item = null }).ToList();
             await transaction.CommitAsync(ct);
             if (held.Count == 0) continue;
-            bool AdultsOnly(Held h) => parts[kinds[h.Kind].Part] is { } part && (part.NoChildren || part.AdultsOnly && !letIn.ContainsKey(part.Id));
+            bool AdultsOnly(Held h) => parts.GetValueOrDefault(h.Part) is { } part && (part.NoChildren || part.AdultsOnly && !letIn.ContainsKey(part.Id));
             // A kind that's named says what its part does, so it goes to no phone that part's kept from.
             await notifier.SendAsync(person.Id, ModuleSet.Home, QuietHours.Over, Says(held, k => (kinds[k].Part, kinds[k].Kind.Title)), null, held.All(AdultsOnly) || held.Any(h => h.Item is null && AdultsOnly(h)), ct);
         }

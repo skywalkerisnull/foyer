@@ -87,6 +87,8 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         }
 
         await AddAsync("/tablinum/v1/trades", new { name = "Pip's Plumbing", does = "Plumber" });
+        await AddAsync("/tablinum/v1/bins", new { name = "Red", lid = "#d5224f", count = 1, holds = "Rubbish", schedule = new { every = new { weeks = 1 } } });
+        await AddAsync("/potager/v1/chores", new { kind = "CHORE_KIND_MOW", about = new { groundId = await AddAsync("/potager/v1/grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" }) }, when = new { repeat = new { every = new { count = 7, unit = "EVERY_UNIT_DAYS" } } } });
         await AddAsync("/mise/v1/takeaway-places", new { name = "Noodle Hut" });
         var area = await AddAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 600 });
         foreach (var (name, kind, x) in new[] { ("Long bed", "BED_KIND_BED", 200), ("Herb box", "BED_KIND_RAISED", 600) })

@@ -28,6 +28,10 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<SprayPlantingEntity> SprayPlantings => Set<SprayPlantingEntity>();
     public DbSet<PlantingMoveEntity> PlantingMoves => Set<PlantingMoveEntity>();
     public DbSet<SprayWaitEntity> SprayWaits => Set<SprayWaitEntity>();
+    public DbSet<SprayGroundEntity> SprayGrounds => Set<SprayGroundEntity>();
+    public DbSet<GroundEntity> Grounds => Set<GroundEntity>();
+    public DbSet<ChoreEntity> Chores => Set<ChoreEntity>();
+    public DbSet<ChoreRecordEntity> ChoreRecords => Set<ChoreRecordEntity>();
 
     public DbSet<BedBeforeMoveEntity> BedsBeforeMove => Set<BedBeforeMoveEntity>();
     public DbSet<PlantingBeforeMoveEntity> PlantingsBeforeMove => Set<PlantingBeforeMoveEntity>();
@@ -43,10 +47,14 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         MayBeLeft<BedEntity>();
         MayBeLeft<AreaEntity>();
         MayBeLeft<SupportEntity>();
+        MayBeLeft<GroundEntity>();
+        MayBeLeft<ChoreEntity>();
+        MayBeLeft<ChoreRecordEntity>();
         // What belongs to a bed goes with it.
         model.Entity<FillEntity>().HasQueryFilter(Here, f => f.Bed!.LeftWith == null);
         model.Entity<MapMoveEntity>().HasQueryFilter(Here, m => m.Bed!.LeftWith == null);
         model.Entity<SprayBedEntity>().HasQueryFilter(Here, b => b.Bed.LeftWith == null);
+        model.Entity<SprayGroundEntity>().HasQueryFilter(Here, g => g.Ground.LeftWith == null);
         model.Entity<BedBeforeMoveEntity>(e =>
         {
             e.ToTable("beds_before_move");
@@ -242,6 +250,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
                 t.HasCheckConstraint("ck_spray_products_withholding", "withholding_days BETWEEN 0 AND 365");
                 t.HasCheckConstraint("ck_spray_products_reapply", "reapply_days BETWEEN 1 AND 365");
+                t.HasCheckConstraint("ck_spray_products_keep_off", "keep_off_hours BETWEEN 1 AND 336");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.Name).HasColumnName("name").HasMaxLength(60);
@@ -252,6 +261,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.BeeWarning).HasColumnName("bee_warning");
             e.Property(p => p.WithholdingDays).HasColumnName("withholding_days");
             e.Property(p => p.ReapplyDays).HasColumnName("reapply_days");
+            e.Property(p => p.KeepOffHours).HasColumnName("keep_off_hours");
+            e.Property(p => p.KeepOffUntilDry).HasColumnName("keep_off_until_dry");
             e.Property(p => p.PutAway).HasColumnName("put_away");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
@@ -272,6 +283,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(s => s.WithholdingDays).HasColumnName("withholding_days");
             e.Property(s => s.AskedDays).HasColumnName("asked_days");
             e.Property(s => s.AskedToCheck).HasColumnName("asked_to_check");
+            e.Property(s => s.KeepOffHours).HasColumnName("keep_off_hours");
+            e.Property(s => s.KeepOffUntilDry).HasColumnName("keep_off_until_dry");
             e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(s => s.SprayedBy).HasColumnName("sprayed_by");
             e.Property(s => s.RecordedAt).HasColumnName("recorded_at");
@@ -288,6 +301,125 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.Tree).HasColumnName("tree");
             e.HasOne<SprayEntity>().WithMany(s => s.Beds).HasForeignKey(b => b.SprayId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(b => b.Bed).WithMany().HasForeignKey(b => b.BedId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SprayGroundEntity>(e =>
+        {
+            e.ToTable("spray_grounds");
+            e.HasKey(g => new { g.SprayId, g.GroundId });
+            e.Property(g => g.SprayId).HasColumnName("spray_id");
+            e.Property(g => g.GroundId).HasColumnName("ground_id");
+            e.HasOne(g => g.Spray).WithMany(s => s.Grounds).HasForeignKey(g => g.SprayId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(g => g.Ground).WithMany().HasForeignKey(g => g.GroundId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<GroundEntity>(e =>
+        {
+            e.ToTable("grounds", t =>
+            {
+                t.HasCheckConstraint("ck_grounds_kind", "kind BETWEEN 1 AND 2 AND (kind = 1 OR NOT round)");
+                t.HasCheckConstraint("ck_grounds_place", "num_nulls(area_id, x1_cm, y1_cm, x2_cm, y2_cm) IN (0, 5)");
+                t.HasCheckConstraint("ck_grounds_measured", "(square_metres IS NULL OR (kind = 1 AND square_metres BETWEEN 1 AND 100000)) AND (length_cm IS NULL OR (kind = 2 AND length_cm BETWEEN 10 AND 100000))");
+            });
+            e.Property(g => g.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(g => g.Kind).HasColumnName("kind");
+            e.Property(g => g.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(g => g.NameKey).HasColumnName("name_key").HasMaxLength(60);
+            e.Property(g => g.AreaId).HasColumnName("area_id");
+            e.Property(g => g.X1Cm).HasColumnName("x1_cm");
+            e.Property(g => g.Y1Cm).HasColumnName("y1_cm");
+            e.Property(g => g.X2Cm).HasColumnName("x2_cm");
+            e.Property(g => g.Y2Cm).HasColumnName("y2_cm");
+            e.Property(g => g.Round).HasColumnName("round");
+            e.Property(g => g.SquareMetres).HasColumnName("square_metres");
+            e.Property(g => g.LengthCm).HasColumnName("length_cm");
+            e.Property(g => g.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(g => g.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.Property(g => g.AddedAt).HasColumnName("added_at").HasDefaultValueSql("now()");
+            e.Ignore(g => g.Line);
+            e.HasIndex(g => g.NameKey).IsUnique().HasFilter("left_with IS NULL");
+            e.HasOne<AreaEntity>().WithMany().HasForeignKey(g => g.AreaId).OnDelete(DeleteBehavior.Restrict);
+        });
+        model.Entity<ChoreEntity>(e =>
+        {
+            e.ToTable("chores", t =>
+            {
+                t.HasCheckConstraint("ck_chores_kind", "kind BETWEEN 1 AND 8");
+                t.HasCheckConstraint("ck_chores_about", "num_nonnulls(ground_id, bed_id, area_id) <= 1");
+                t.HasCheckConstraint("ck_chores_every", "(every_count IS NULL) = (every_unit IS NULL) AND (every_count IS NULL OR once IS NULL) AND every_count BETWEEN 1 AND 365 AND every_unit BETWEEN 1 AND 3");
+                t.HasCheckConstraint("ck_chores_months", "months BETWEEN 0 AND 4095 AND (months = 0 OR every_count IS NOT NULL)");
+                t.HasCheckConstraint("ck_chores_other", "(other_count IS NULL) = (other_unit IS NULL) AND (other_count IS NULL OR months > 0) AND other_count BETWEEN 1 AND 365 AND other_unit BETWEEN 1 AND 3");
+                t.HasCheckConstraint("ck_chores_put_off", "(put_off_to IS NULL) = (put_off_at IS NULL)");
+                t.HasCheckConstraint("ck_chores_wants", "wants BETWEEN 0 AND 15");
+                t.HasCheckConstraint("ck_chores_booked", "(booked_on IS NULL) = (booked_at IS NULL) AND (booked_on IS NOT NULL OR booked_from IS NULL) AND (booked_to IS NULL OR booked_from < booked_to)");
+            });
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.Kind).HasColumnName("kind");
+            e.Property(c => c.Name).HasColumnName("name").HasMaxLength(80);
+            e.Property(c => c.GroundId).HasColumnName("ground_id");
+            e.Property(c => c.BedId).HasColumnName("bed_id");
+            e.Property(c => c.AreaId).HasColumnName("area_id");
+            e.Property(c => c.EveryCount).HasColumnName("every_count");
+            e.Property(c => c.EveryUnit).HasColumnName("every_unit");
+            e.Property(c => c.Months).HasColumnName("months");
+            e.Property(c => c.OtherCount).HasColumnName("other_count");
+            e.Property(c => c.OtherUnit).HasColumnName("other_unit");
+            e.Property(c => c.Once).HasColumnName("once");
+            e.Property(c => c.StartedOn).HasColumnName("started_on");
+            e.Property(c => c.PutOffTo).HasColumnName("put_off_to");
+            e.Property(c => c.PutOffAt).HasColumnName("put_off_at");
+            e.Property(c => c.Wants).HasColumnName("wants");
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Steps).HasColumnName("steps");
+            e.Property(c => c.Tools).HasColumnName("tools").HasMaxLength(300);
+            e.Property(c => c.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(c => c.MakesWaste).HasColumnName("makes_waste");
+            e.Property(c => c.Product).HasColumnName("product").HasMaxLength(80);
+            e.Property(c => c.WaterIn).HasColumnName("water_in");
+            e.Property(c => c.SprayProductId).HasColumnName("spray_product_id");
+            e.Property(c => c.BookedOn).HasColumnName("booked_on");
+            e.Property(c => c.BookedAt).HasColumnName("booked_at");
+            e.Property(c => c.BookedFrom).HasColumnName("booked_from");
+            e.Property(c => c.BookedTo).HasColumnName("booked_to");
+            e.Property(c => c.BookedWho).HasColumnName("booked_who").HasMaxLength(80);
+            e.Property(c => c.BookedPhone).HasColumnName("booked_phone").HasMaxLength(40);
+            e.Property(c => c.BookedNote).HasColumnName("booked_note").HasMaxLength(300);
+            e.Property(c => c.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.HasOne(c => c.Ground).WithMany().HasForeignKey(c => c.GroundId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Bed).WithMany().HasForeignKey(c => c.BedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.Area).WithMany().HasForeignKey(c => c.AreaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(c => c.SprayProduct).WithMany().HasForeignKey(c => c.SprayProductId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<ChoreRecordEntity>(e =>
+        {
+            e.ToTable("chore_records", t => t.HasCheckConstraint("ck_chore_records_watered", "watered_on IS NULL OR water_in"));
+            e.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(r => r.ChoreId).HasColumnName("chore_id");
+            e.Property(r => r.GroundId).HasColumnName("ground_id");
+            e.Property(r => r.BedId).HasColumnName("bed_id");
+            e.Property(r => r.AreaId).HasColumnName("area_id");
+            e.Property(r => r.Kind).HasColumnName("kind");
+            e.Property(r => r.Title).HasColumnName("title").HasMaxLength(160);
+            e.Property(r => r.DoneOn).HasColumnName("done_on");
+            e.Property(r => r.CountsFrom).HasColumnName("counts_from");
+            e.Property(r => r.Skipped).HasColumnName("skipped");
+            e.Property(r => r.PersonId).HasColumnName("person_id");
+            e.Property(r => r.Who).HasColumnName("who").HasMaxLength(80);
+            e.Property(r => r.RecordedBy).HasColumnName("recorded_by");
+            e.Property(r => r.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(r => r.Product).HasColumnName("product").HasMaxLength(80);
+            e.Property(r => r.Amount).HasColumnName("amount").HasMaxLength(60);
+            e.Property(r => r.WaterIn).HasColumnName("water_in");
+            e.Property(r => r.WateredOn).HasColumnName("watered_on");
+            e.Property(r => r.SprayId).HasColumnName("spray_id");
+            e.Property(r => r.RecordedAt).HasColumnName("recorded_at");
+            e.HasIndex(r => new { r.ChoreId, r.DoneOn });
+            e.HasOne<ChoreEntity>().WithMany().HasForeignKey(r => r.ChoreId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<GroundEntity>().WithMany().HasForeignKey(r => r.GroundId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<BedEntity>().WithMany().HasForeignKey(r => r.BedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AreaEntity>().WithMany().HasForeignKey(r => r.AreaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SprayEntity>().WithMany().HasForeignKey(r => r.SprayId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(r => r.PersonId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(r => r.RecordedBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SprayPlantingEntity>(e =>
         {

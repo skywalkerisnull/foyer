@@ -8,8 +8,10 @@ namespace Mise.Server.Web;
 /// <summary>What the pages say of a pizza meal and its leftovers (ADR-0016). Pure.</summary>
 public static class PizzaText
 {
-    /// <summary>"6 pizzas, 30 cm (12")".</summary>
-    public static string Made(MealPizza meal) => $"{PizzaRules.Pizzas(meal.Made)}, {meal.SizeShown}";
+    /// <summary>"6 pizzas, 30 cm (12")"; "4 burgers", which have no size.</summary>
+    public static string Made(MealPizza meal) => Sized(PizzaRules.Pizzas(meal.Made, meal.Each), meal.SizeShown);
+
+    private static string Sized(string made, string size) => size.Length > 0 ? $"{made}, {size}" : made;
 
     /// <summary>"Makes 4 pizza bases of 30 cm (12")", at the amounts shown; null for a recipe that isn't a dough.</summary>
     public static string? Bases(Recipe recipe, double factor, bool inches)
@@ -38,7 +40,7 @@ public static class PizzaText
 
     /// <summary>"2 pizzas, reheated"; null when it isn't leftovers of pizza.</summary>
     public static string? Reheated(MealEntry entry) => entry.LeftoverPizzas.Count == 0 ? null
-        : $"{PizzaRules.Pizzas(entry.LeftoverPizzas.Sum(p => p.Count))}, {(entry.Kind == MealKind.Freezer ? "from the freezer" : "reheated")}";
+        : $"{PizzaRules.Pizzas(entry.LeftoverPizzas.Sum(p => p.Count), entry.LeftoverPizzas[0].Each)}, {(entry.Kind == MealKind.Freezer ? "from the freezer" : "reheated")}";
 
     /// <summary>"Ham, Margherita × 2"; empty when any of them will do.</summary>
     public static string Which(IEnumerable<LeftoverPizza> pizzas) =>

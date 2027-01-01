@@ -52,7 +52,7 @@ public class StarterRecipesTests
         });
         // Water comes from the tap, and the rest aren't in the search Mise uses (the joint is one for the butcher).
         var covered = All.Products.Select(p => IngredientNames.Plain(p.Ingredient)).ToHashSet();
-        Assert.Equal(["dry red wine", "green peppercorn in brine", "rolled rib eye roast", "water"], names.Except(covered).Order());
+        Assert.Equal(["basil leave", "dry red wine", "green peppercorn in brine", "pine nut", "rolled rib eye roast", "water"], names.Except(covered).Order());
     }
 
     [Fact]

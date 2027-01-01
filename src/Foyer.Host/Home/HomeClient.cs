@@ -121,6 +121,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task FinishGoogleAsync(string handshake, string state, string code, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, "v1/connections/google/finish", new FinishGoogleRequest { Handshake = handshake, State = state, Code = code }, ct);
 
+    /// <summary>Work about the home from every part. No days said is a week.</summary>
+    public Task<ListAroundHouseResponse> AroundAsync(CancellationToken ct = default, int days = 0, bool mine = false) => SendAsync<ListAroundHouseResponse>(HttpMethod.Get, $"v1/around?days={days}&mine={(mine ? "true" : "false")}", null, ct);
     public Task<ListCalendarEntriesResponse> CalendarEntriesAsync(string first, string last, CancellationToken ct = default) =>
         SendAsync<ListCalendarEntriesResponse>(HttpMethod.Get, $"v1/calendar?first_day={Uri.EscapeDataString(first)}&last_day={Uri.EscapeDataString(last)}", null, ct);
     public Task<ListCalendarsResponse> CalendarsAsync(CancellationToken ct = default) => SendAsync<ListCalendarsResponse>(HttpMethod.Get, "v1/calendars", null, ct);
@@ -181,6 +183,12 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
 
     public Task RemoveDeviceAsync(string id, CancellationToken ct = default) => SendAsync<DeletePushDeviceResponse>(HttpMethod.Delete, "v1/push-devices/" + Uri.EscapeDataString(id), null, ct);
     public Task<SendTestNotificationResponse> TestAsync(CancellationToken ct = default) => SendAsync<SendTestNotificationResponse>(HttpMethod.Post, "v1/push-devices:test", new SendTestNotificationRequest(), ct);
+    public Task<ListPageRecipientsResponse> PageRecipientsAsync(string path, CancellationToken ct = default) =>
+        SendAsync<ListPageRecipientsResponse>(HttpMethod.Get, "v1/page-recipients?path=" + Uri.EscapeDataString(path), null, ct);
+    /// <param name="devices">Which of their own; none for all that are on.</param>
+    /// <param name="person">Another adult, or null for themselves.</param>
+    public Task<SendPageResponse> SendPageAsync(string path, IEnumerable<string> devices, string? person, CancellationToken ct = default) =>
+        SendAsync<SendPageResponse>(HttpMethod.Post, "v1/pages:send", new SendPageRequest { Path = path, DeviceIds = { devices }, PersonId = person ?? "" }, ct);
     public async Task<IReadOnlyList<NotificationKindSetting>> KindsAsync(CancellationToken ct = default) =>
         (await SendAsync<NotificationPreferences>(HttpMethod.Get, "v1/notification-preferences", null, ct)).Kinds;
     public Task ChooseAsync(IEnumerable<NotificationKindSetting> kinds, CancellationToken ct = default) =>

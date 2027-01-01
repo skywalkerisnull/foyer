@@ -34,12 +34,14 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 
 | App | Ends or is put away | Goes on |
 |---|---|---|
-| Tablinum | Things that stay or are gone, with their papers, rooms and jobs. Jobs, work and papers of no thing, as they were the house's. People they won't call any more | Everything else. A round of several things goes on for those that come |
-| Potager | The map. Beds that stay, and what's growing in them ends that day. Standing supports | Beds that come, off the map until they're placed. Harvests, seeds, sprays. A wicking box learns its water again. Months change for another climate, but not those somebody typed |
+| Tablinum | Things that stay or are gone, with their papers, rooms and jobs. Jobs, work and papers of no thing, as they were the house's. The bins, as they're the council's. People they won't call any more | Everything else. A round of several things goes on for those that come |
+| Potager | The map. Beds that stay, and what's growing in them ends that day. Standing supports. Lawns and hedges, with the chores and records of those, of a bed that stays or of the garden as a whole | Beds that come, off the map until they're placed. Harvests, seeds, sprays. A wicking box learns its water again. Chores for a bed that comes. Months change for another climate, but not those somebody typed |
 | Mise | Takeaway places that don't deliver there | Everything else. Which Coles is asked, never guessed |
 | Feeding, Prospera | Nothing | Everything. What's the old home's in Prospera is for the person to close |
 
 **Home first, then each app.** Each has its own data and may run in its own container, so it can't be one transaction. Pressing changes home, then asks each app. One that's off, closed to whoever pressed, or not running does it by itself within a minute of running, and the page says which haven't. Each does it once however often it's told, and reads which move it is from home's tables, never from whoever asks. A move that was taken back is put back everywhere before it can be made again or called off.
+
+**A bin that goes by the home's usual day** keeps that day when it's left, so that taking the move back is right after the next home has said another.
 
 **What was added since is the new home's.** Only what was there at the moment of the move is left with the old one, and taking back touches nothing else: a bed placed again, a job changed by hand or months typed since stay as they are.
 

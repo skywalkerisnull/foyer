@@ -27,7 +27,7 @@ internal static class WebEndpoints
     {
         // htmx: live search results.
         app.MapGet("/recipes/_results", async (string? q, MiseApiClient api, CancellationToken ct) =>
-            new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q }));
+            new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q, Saved = await api.ListSavedMealsAsync(ct) }));
 
         // htmx: ingredients rescaled to a different number of servings.
         app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, string? makes, string? batches, MiseApiClient api, ISettings settings, CancellationToken ct) =>
@@ -190,11 +190,11 @@ internal static class WebEndpoints
                 return await AddPanelAgainAsync(http, api, week, form with { Days = days, DaysPosted = true, BulkWeek = Weeks.ToText(stepped) }, null, ct);
             }
 
-            if (form.Pick?.FirstOrDefault(p => p.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal)) is { } savedPick)
+            if ((form.Pick is { Length: > 0 } ? form.Pick : form.Meal is { } dropped ? [dropped] : []).FirstOrDefault(p => p.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal)) is { } savedPick)
             {
                 // A saved meal: all its dishes in one go, on the one day ticked.
                 var on = form.DaysPosted ? BulkDays.Parse(form.Days) : [new BatchDay(opened, openedSlot)];
-                var savedError = form.Pick.Length > 1 ? "Plan a saved meal by itself, then add other dishes to it."
+                var savedError = form.Pick is { Length: > 1 } ? "Plan a saved meal by itself, then add other dishes to it."
                     : form.FreezerCook ? "Tick one recipe to cook for the freezer."
                     : form.Mode == "vote" ? "A saved meal is planned, not voted on."
                     : on.Count == 0 ? "Tick at least one day."
@@ -792,6 +792,7 @@ internal static class WebEndpoints
         app.MapPost("/meals/save", async Task<IResult> ([FromForm] SavedMealPost form, MiseApiClient api, CancellationToken ct) =>
         {
             var meal = SavedMealForm.Read(form.Id, form.Name, form.Dish, form.Course, form.Remove, form.AddRecipe, form.AddNote, form.AddCourse);
+            meal.Revision = form.Revision ?? "";
             IReadOnlyDictionary<string, string> fields = new Dictionary<string, string>();
             string? error = null;
             if (form.Mode != "add")
@@ -805,7 +806,7 @@ internal static class WebEndpoints
                 catch (ApiValidationException e)
                 {
                     fields = e.Fields;
-                    if (!fields.Keys.Any(k => k is "name" or "dishes")) error = e.Message;
+                    if (!fields.Keys.Any(k => k is "name" or "dishes")) error = fields.GetValueOrDefault("revision") ?? e.Message;
                 }
                 catch (ApiNotFoundException)
                 {
@@ -814,11 +815,37 @@ internal static class WebEndpoints
             }
 
             var query = new List<string> { "name=" + Uri.EscapeDataString(meal.Name) };
+            // Refused for being changed meanwhile, it opens as what's there now, to look at and change again.
+            if (fields.ContainsKey("revision")) return Results.Redirect($"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit?error={Uri.EscapeDataString(error!)}");
+            if (meal.Revision.Length > 0) query.Add("revision=" + Uri.EscapeDataString(meal.Revision));
             query.AddRange(meal.Dishes.Select(d => "d=" + Uri.EscapeDataString(SavedMealForm.ToQuery(d))));
             if (fields.GetValueOrDefault("name") is { } nameError) query.Add("nameError=" + Uri.EscapeDataString(nameError));
             if (fields.GetValueOrDefault("dishes") is { } dishesError) query.Add("dishesError=" + Uri.EscapeDataString(dishesError));
             if (error is not null) query.Add("error=" + Uri.EscapeDataString(error));
             return Results.Redirect((meal.Id.Length == 0 ? "/mise/meals/new" : $"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit") + "?" + string.Join('&', query));
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        app.MapPost("/meals/starters", async Task<IResult> ([FromForm] string[]? starter, [FromForm] bool? setup, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/meals/starters" + (setup == true ? "?setup=true" : ""));
+            var error = await TryAsync(() => api.AddStarterMealsAsync(starter, ct));
+            return Results.Redirect((setup == true ? KitchenSetup.Page : "/mise/meals") + (error is null ? "" : ErrorQuery(error)));
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        app.MapPost("/meals/join", async Task<IResult> ([FromForm] string[]? id, [FromForm] string? name, MiseApiClient api, CancellationToken ct) =>
+        {
+            var error = await TryAsync(() => api.JoinSavedMealsAsync(id ?? [], name ?? "", preview: false, ct));
+            return Results.Redirect(error is null ? "/mise/meals" : $"/mise/meals/join{ErrorQuery(error)}&{string.Join('&', (id ?? []).Select(i => "id=" + Uri.EscapeDataString(i)))}");
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        // From a recipe's page: it goes in as a choice for a part of a meal.
+        app.MapPost("/recipes/{id}/part-of", async Task<IResult> (string id, [FromForm] string? meal, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (await api.GetRecipeAsync(id, ct) is not { } recipe) return Results.NotFound();
+            string? error = "That meal has changed. Add it there.";
+            if (PartOfMeals.Likely(await api.ListSavedMealsAsync(ct), recipe, 50).FirstOrDefault(o => o.Meal.Id == meal) is { } offer)
+                error = await TryAsync(() => api.AddSavedMealChoiceAsync(new AddSavedMealChoiceRequest { Id = offer.Meal.Id, Kind = offer.Part.Kind, Word = offer.Part.Word, Choice = PartOfMeals.Choice(offer, recipe) }, ct));
+            return Results.Redirect($"/mise/recipes/{Uri.EscapeDataString(id)}{(error is null ? "" : ErrorQuery(error))}#part-of");
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/meals/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>
@@ -1533,6 +1560,7 @@ internal static class WebEndpoints
         public string? Id { get; set; }
         public string? Name { get; set; }
         public string? Mode { get; set; }
+        public string? Revision { get; set; }
         public string[]? Dish { get; set; }
         public string[]? Course { get; set; }
         public string[]? Remove { get; set; }

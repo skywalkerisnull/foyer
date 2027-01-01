@@ -22,7 +22,7 @@ public sealed partial class MovingTests
     {
         List<string> all = [];
         foreach (var (table, key) in new[] { ("tablinum.things", "id"), ("tablinum.jobs", "id"), ("tablinum.job_things", "thing_id"), ("tablinum.papers", "id"), ("tablinum.work", "id"), ("tablinum.trades", "id"), ("tablinum.rooms", "id"),
-            ("potager.beds", "id"), ("potager.areas", "id"), ("potager.supports", "id"), ("potager.plantings", "id"), ("potager.plants", "id"), ("mise.takeaway_places", "id") })
+            ("potager.beds", "id"), ("potager.areas", "id"), ("potager.supports", "id"), ("potager.plantings", "id"), ("potager.plants", "id"), ("potager.grounds", "id"), ("potager.chores", "id"), ("potager.chore_records", "id"), ("tablinum.bins", "id"), ("mise.takeaway_places", "id") })
             all.Add($"{table} {await AskAsync(foyer, $"SELECT string_agg((to_jsonb(t) - 'updated_at' - 'revision')::text, ',' ORDER BY {key}) FROM {table} t")}");
         return string.Join('\n', all);
     }
@@ -130,6 +130,62 @@ public sealed partial class MovingTests
         await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
         Assert.Equal(["Box", "Long bed", "Long bed (Mallee Hollow)"], Ids(await SendAsync(alex, HttpMethod.Get, Yard + "garden"), "beds").Keys.Order(StringComparer.Ordinal));
         Assert.Equal(["Dishwasher", "Fridge", "Gate", "Gutters"], Ids(await SendAsync(alex, HttpMethod.Get, House + "things"), "things").Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task The_bins_the_lawn_and_their_chores_stop_and_go_on_again(bool split)
+    {
+        await using var foyer = await WithPartsAsync(split);
+        using var alex = await foyer.ApiAsync("parent");
+        await HomeAsync(foyer, alex);
+        const string House = "/tablinum/v1/", Yard = "/potager/v1/";
+        string days = $"{House}bin-days?firstDay={Day(1)}&lastDay={Day(21)}";
+        async Task<string[]> BinsAsync() => [.. (await SendAsync(alex, HttpMethod.Get, days)).GetProperty("days").EnumerateArray().Select(d => $"{Of(d, "day")} {Of(d, "names")}")];
+        async Task<string[]> ChoresAsync() => [.. (await SendAsync(alex, HttpMethod.Get, Yard + "chores")).GetProperty("chores").EnumerateArray().Select(c => Of(c.TryGetProperty("chore", out var its) ? its : c, "id")).Order(StringComparer.Ordinal)];
+        var red = await AddAsync(alex, House + "bins", new { name = "Red", lid = "#d5224f", count = 1, holds = "Rubbish", schedule = new { every = new { weeks = 1 } } });
+        var lawn = await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
+        var box = await AddAsync(alex, Yard + "beds", new { name = "Box", kind = "BED_KIND_RAISED", widthCm = 180, lengthCm = 90 });
+        object weekly = new { repeat = new { every = new { count = 7, unit = "EVERY_UNIT_DAYS" } } };
+        var mow = await AddAsync(alex, Yard + "chores", new { kind = "CHORE_KIND_MOW", about = new { groundId = lawn }, when = weekly });
+        var tidy = await AddAsync(alex, Yard + "chores", new { kind = "CHORE_KIND_OWN", name = "Tidy the shed", when = weekly });
+        var weed = await AddAsync(alex, Yard + "chores", new { kind = "CHORE_KIND_WEED", about = new { bedId = box }, when = weekly });
+        foreach (var chore in new[] { mow, weed }) await SendAsync(alex, HttpMethod.Post, $"{Yard}chores/{chore}:finish", new { doneOn = Day(-1) });
+        var (was, chores) = (await BinsAsync(), await ChoresAsync());
+        Assert.Equal(3, was.Length);
+        Assert.Equal(new[] { mow, tidy, weed }.Order(StringComparer.Ordinal), chores);
+
+        await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
+        var (id, to) = await ComingAsync(alex);
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving/things", new { said = new object[] { new { part = "potager", id = box, way = "MOVING_WAY_COMES" } } });
+        var before = await AllAsync(foyer);
+        var look = (await SendAsync(alex, HttpMethod.Get, "/v1/moving/preview")).GetProperty("groups").EnumerateArray().SelectMany(g => g.GetProperty("changes").EnumerateArray()).Select(c => $"{Of(c, "what")}: {Of(c, "after")}").ToList();
+        foreach (var said in new[] { "1 bin: Stops", "1 lawn or hedge: Kept under Mallee Hollow", "2 garden chores: Stop", "1 chore on beds that come: Carry on" }) Assert.Contains(said, look);
+
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        Assert.Empty(await BinsAsync());
+        Assert.Equal([weed], await ChoresAsync());
+        Assert.Empty((await SendAsync(alex, HttpMethod.Get, Yard + "grounds")).GetProperty("grounds").EnumerateArray());
+        var after = await MovingAsync(alex);
+        bool Done() => after.GetProperty("needs").EnumerateArray().Single(n => Of(n, "path") == "/tablinum/bins/setup").GetProperty("done").GetBoolean();
+        Assert.False(Done());
+        var old = Of(after.GetProperty("homes").EnumerateArray().Single(h => Of(h, "until").Length > 0), "id");
+        var left = (await SendAsync(alex, HttpMethod.Get, "/v1/moving/homes/" + old)).GetProperty("left").EnumerateArray().ToDictionary(l => Of(l, "title"), l => l.GetProperty("things").EnumerateArray().Select(t => Of(t, "name")).ToArray());
+        Assert.Equal((["Red"], ["Back lawn"], ["Mow Back lawn"]), (left["Bins"], left["Lawns and hedges"], left["Chores done there"]), (a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item2.SequenceEqual(b.Item2) && a.Item3.SequenceEqual(b.Item3));
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        Assert.Equal(before, await AllAsync(foyer));
+
+        // The next council has another day, and a lawn there has the same name. Taken back, the old bins go on their own day.
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        await SendAsync(alex, HttpMethod.Put, "/v1/settings/tablinum.bins_day", new { value = "Thursday" });
+        await Arrangement.SettleAsync();
+        await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1 } } });
+        await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
+        after = await MovingAsync(alex);
+        Assert.True(Done());
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        Assert.Equal(was, (await BinsAsync()).Where(d => d.EndsWith("Red", StringComparison.Ordinal)));
+        Assert.Equal(["Back lawn", "Back lawn (Mallee Hollow)"], Ids(await SendAsync(alex, HttpMethod.Get, Yard + "grounds"), "grounds").Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(chores, await ChoresAsync());
     }
 
     [Fact]

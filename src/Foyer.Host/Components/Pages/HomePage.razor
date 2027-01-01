@@ -19,6 +19,8 @@
             {
                 <AttentionList Found="attention" OnHome="true" Kept="kept" Zone="zone" Asked="asks.Count > 0" />
             }
+
+            <AroundLine Of="around" />
         </div>
         <div class="col">
             @Cards(false)
@@ -33,6 +35,7 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<FromPart<string>>? cards;
+    private ListAroundHouseResponse around = new();
     private ListAttentionResponse attention = new();
     private IReadOnlyList<AssistantAsk> asks = [];
     private string today = "";
@@ -50,12 +53,16 @@
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
         kept = Context.Request.Headers.ContainsKey(Kept);
         var toSettle = !kept && Context.User.IsAdult() && Settings.Get(HomeSettings.SetupShown) ? Api.SetupAsync(Context.RequestAborted) : null;
+        var work = Api.AroundAsync(Context.RequestAborted);
         attention = await Api.AttentionAsync(Context.RequestAborted);
         if (kept)
         {
             var left = attention.Items.Where(i => Modules.Known.FirstOrDefault(p => p.Id == i.Part) is { KeepsNothing: false }).ToList();
             attention = new() { Items = { left } };
         }
+
+        around = await work;
+        if (kept) around = AroundLine.ToKeep(around, Modules.Known);
 
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         if (toSettle is not null) setup = await toSettle;
