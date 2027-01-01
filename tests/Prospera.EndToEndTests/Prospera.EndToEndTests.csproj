@@ -35,4 +35,8 @@
     <None Include="../Prospera.UnitTests/Holdings/Samples/*" LinkBase="Holdings/Samples" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
