@@ -14,7 +14,8 @@ public enum ShoppingView
 /// <summary>One item under a meal in "By meal".</summary>
 /// <param name="Amount">The meal's share: "400 g", "some".</param>
 /// <param name="AlsoIn">"also in Mon dinner" when other meals use it too; else empty.</param>
-public sealed record ShoppingMealRow(ShoppingItem Item, string Amount, string AlsoIn);
+/// <param name="Got">It's still to buy for another meal, but not for this one.</param>
+public sealed record ShoppingMealRow(ShoppingItem Item, string Amount, string AlsoIn, bool Got = false);
 
 /// <summary>A dish's group in "By meal": its heading and its items, the ones to buy first.</summary>
 public sealed record ShoppingMealGroup(ShoppingDish Dish, string Heading, IReadOnlyList<ShoppingMealRow> Rows);
@@ -38,9 +39,9 @@ public static class ShoppingByMeal
             .Where(d => d.Buys)
             .Select(d => new ShoppingMealGroup(d, Heading(d), [
                 .. items
-                    .Where(i => !ShoppingCheckText.Asks(i) && i.EntryIds.Any(d.EntryIds.Contains))
+                    .Where(i => !ShoppingCheckText.Asks(i) && !i.LeftOff && i.EntryIds.Any(d.EntryIds.Contains))
                     .OrderBy(i => i.Checked)
-                    .Select(i => new ShoppingMealRow(i, Share(i, d.EntryIds), AlsoIn(i, d.EntryIds, meals))),
+                    .Select(i => new ShoppingMealRow(i, Share(i, d.EntryIds), AlsoIn(i, d.EntryIds, meals), !i.Checked && Covered(i, d.EntryIds))),
             ]))
             .Where(g => g.Rows.Count > 0),
     ];
@@ -70,6 +71,9 @@ public static class ShoppingByMeal
         amounts.Amounts.AddRange(ShoppingListBuilder.Sum(shares.SelectMany(s => s.Amounts)));
         return PlanView.FormatAmounts(amounts);
     }
+
+    /// <summary>Whether all these meals use of it is got or at home already.</summary>
+    public static bool Covered(ShoppingItem item, IReadOnlyCollection<string> entryIds) => item.Shares.Where(s => entryIds.Contains(s.EntryId)).ToList() is { Count: > 0 } mine && mine.TrueForAll(s => s.Covered);
 
     private static string AlsoIn(ShoppingItem item, IReadOnlyList<string> entryIds, IReadOnlyList<ShoppingMeal> meals)
     {

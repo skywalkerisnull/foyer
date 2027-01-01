@@ -1,0 +1,135 @@
+syntax = "proto3";
+
+package mise.plans.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "mise/plans/v1/plans.proto";
+
+option csharp_namespace = "Mise.Contracts.Plans.V1";
+
+// Shopping for some days from today, across weeks, and starting a list again. What's ticked is kept for each meal, so these lists and a
+// week's (MealPlanService.GetShoppingList) always agree. Any member may read and tick; the rest needs shopping's permission.
+service ShoppingService {
+  // What to buy for the planned meals of some days: none that are cooked; what an early part of a later meal needs in those days,
+  // unless it's done; and enough for the leftovers a coming cook makes, whenever they're eaten.
+  rpc GetShoppingDays(GetShoppingDaysRequest) returns (GetShoppingDaysResponse) {
+    option (google.api.http) = {
+      get: "/v1/shopping-days"
+      response_body: "shopping_list"
+    };
+  }
+
+  // Ticks items of such a list off, or unticks them.
+  rpc CheckShoppingDays(CheckShoppingDaysRequest) returns (CheckShoppingDaysResponse) {
+    option (google.api.http) = {
+      post: "/v1/shopping-days:check"
+      body: "*"
+    };
+  }
+
+  // Says the shopping for those days is done. What wasn't ticked counts as got, unless only_ticked. Can be undone for 24 hours.
+  rpc FinishShoppingDays(FinishShoppingDaysRequest) returns (FinishShoppingDaysResponse) {
+    option (google.api.http) = {
+      post: "/v1/shopping-days:finish"
+      body: "*"
+    };
+  }
+
+  // As MealPlanService.SendToColes, for those days: only what hasn't been sent for the same meals, whichever list it was sent from.
+  rpc SendShoppingDaysToColes(SendShoppingDaysToColesRequest) returns (SendShoppingDaysToColesResponse) {
+    option (google.api.http) = {
+      post: "/v1/shopping-days:sendToColes"
+      body: "*"
+    };
+  }
+
+  // Unticks everything on a list, or begins a fresh shop. Never changes the plan, nor what was sent to Coles. FAILED_PRECONDITION when
+  // there's nothing to change.
+  rpc StartShoppingAgain(StartShoppingAgainRequest) returns (StartShoppingAgainResponse) {
+    option (google.api.http) = {
+      post: "/v1/shopping-starts"
+      body: "*"
+    };
+  }
+
+  // Puts back exactly what was there before the list was started again or finished, and keeps what was ticked since.
+  // FAILED_PRECONDITION after 24 hours. Safe to repeat.
+  rpc UndoStartShoppingAgain(UndoStartShoppingAgainRequest) returns (UndoStartShoppingAgainResponse) {
+    option (google.api.http) = {
+      post: "/v1/shopping-starts/{number}:undo"
+      body: "*"
+    };
+  }
+}
+
+// The days a list is for, as YYYY-MM-DD: at most 28.
+message ShoppingDays {
+  // The first. Empty is today.
+  string from_date = 1;
+  // The last. Empty is as far as the home looks (mise.shop_ahead).
+  string until_date = 2;
+}
+
+message GetShoppingDaysRequest {
+  ShoppingDays days = 1;
+}
+
+message GetShoppingDaysResponse {
+  ShoppingList shopping_list = 1;
+}
+
+message CheckShoppingDaysRequest {
+  ShoppingDays days = 1;
+  // The items' keys, at most 500.
+  repeated string keys = 2;
+  // True when they've been got, or are at home.
+  bool checked = 3;
+  // As SetShoppingItemCheckedRequest.seen and made_time.
+  repeated string seen = 4;
+  google.protobuf.Timestamp made_time = 5;
+}
+
+message CheckShoppingDaysResponse {}
+
+message FinishShoppingDaysRequest {
+  ShoppingDays days = 1;
+  // Only what's ticked was got; the rest is still to buy.
+  bool only_ticked = 2;
+}
+
+message FinishShoppingDaysResponse {
+  ShoppingStart start = 1;
+}
+
+message SendShoppingDaysToColesRequest {
+  ShoppingDays days = 1;
+  // As SendToColesRequest.again.
+  bool again = 2;
+}
+
+message SendShoppingDaysToColesResponse {
+  // The address that adds the lines to the trolley.
+  string url = 1;
+  repeated ColesTrolleyLine lines = 2;
+}
+
+message StartShoppingAgainRequest {
+  // Which list: any date in a week, as YYYY-MM-DD, or some days.
+  oneof list {
+    string week_start = 1;
+    ShoppingDays days = 2;
+  }
+  // UNTICKED or FRESH.
+  ShoppingStartKind kind = 3;
+}
+
+message StartShoppingAgainResponse {
+  ShoppingStart start = 1;
+}
+
+message UndoStartShoppingAgainRequest {
+  int32 number = 1;
+}
+
+message UndoStartShoppingAgainResponse {}

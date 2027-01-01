@@ -255,7 +255,7 @@ public class McpTests(MiseFixture fixture)
     public async Task Every_look_only_tool_answers()
     {
         await using var client = await ConnectAsync("parent");
-        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas", "list_saved_meals", "list_starter_meals" })
+        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "get_shop_today", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas", "list_saved_meals", "list_starter_meals" })
         {
             await ReadAsync(client, tool);
         }

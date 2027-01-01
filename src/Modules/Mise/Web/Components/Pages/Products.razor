@@ -115,10 +115,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        if (Weeks.TryParse(Week, out var date))
+        if (ShopList.TryParse(Week, out var of))
         {
-            Week = Weeks.ToText(date);
-            unlinked = [.. (await Api.GetShoppingListAsync(Week)).Items.Where(i => i.Product is null).Select(i => i.Name)];
+            Week = of.Text;
+            unlinked = [.. (await Api.GetShoppingListAsync(of)).Items.Where(i => i.Product is null).Select(i => i.Name)];
         }
         else
         {

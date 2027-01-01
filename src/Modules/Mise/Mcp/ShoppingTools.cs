@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.ComponentModel;
+using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Products.V1;
 using Mise.Server.Plans;
 using Mise.Server.Web;
@@ -9,7 +10,7 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's shopping list, and the shop products things are bought as.</summary>
 [McpServerToolType]
-internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IZones zones)
+internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IZones zones, ISettings settings, WeekRule rule)
 {
     private const string AnyDate = "Any date in the week, YYYY-MM-DD. Leave out for this week.";
 
@@ -53,6 +54,67 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IZone
     public async Task<string> SendToColes([Description(AnyDate)] string? date = null,
         [Description("True sends everything again, for when it never arrived. It doubles what did.")] bool again = false, CancellationToken ct = default) =>
         McpJson.Of(await api.SendToColesAsync(Start(date), again, ct));
+
+    private const string LastDay = "The last day it's for, YYYY-MM-DD; the first is today. Leave out for as far as the home looks.";
+
+    private ShopList Until(string? until)
+    {
+        var today = Weeks.Today(clock, zones);
+        return string.IsNullOrEmpty(until) ? new ShopList(today, ShoppingScope.Ahead(today, settings.Get(MiseSettings.ShopAhead), rule.Starts))
+            : Weeks.TryParse(until, out var last) && last >= today ? new ShopList(today, last)
+            : throw new ModelContextProtocol.McpException("Give the last day as YYYY-MM-DD, today or later.");
+    }
+
+    [Rpc("GetShoppingDays")]
+    [McpServerTool(Name = "get_shop_today", Title = "What to buy today", ReadOnly = true, OpenWorld = false)]
+    [Description("What to buy going shopping now: for the meals from today that aren't cooked, across weeks. toBuy is what's still to get; leftOff was got on an earlier shop. Ticks are shared with get_shopping_list.")]
+    public async Task<string> Today([Description(LastDay)] string? until = null, CancellationToken ct = default)
+    {
+        var list = await api.GetShoppingListAsync(Until(until), ct);
+        list.Meals.Clear(); // get_week has them
+        foreach (var item in list.Items) item.Shares.Clear();
+        return McpJson.Of(list);
+    }
+
+    [Rpc("CheckShoppingDays")]
+    [McpServerTool(Name = "check_shop_today", Title = "Tick today's shopping", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Ticks items off get_shop_today's list, or unticks them. Give its seen for each ticked, so a tick is for what it said.")]
+    public async Task<string> CheckToday([Description("The items' keys.")] string[] keys, bool isChecked = true, [Description("The items' seen.")] string[]? seen = null, [Description(LastDay)] string? until = null, CancellationToken ct = default)
+    {
+        await api.CheckShoppingAsync(Until(until), keys, isChecked, isChecked ? seen : null, ct: ct);
+        return isChecked ? "Ticked." : "Unticked.";
+    }
+
+    [Rpc("FinishShoppingDays")]
+    [McpServerTool(Name = "finish_shop_today", Title = "Today's shopping is done", Destructive = false, OpenWorld = false)]
+    [Description("Says today's shopping is done. Ask whether they got everything that isn't ticked. undo_start_again undoes it for a day. Not everyone may.")]
+    public async Task<string> FinishToday([Description("True when only what's ticked was got; false when everything was.")] bool onlyTicked, [Description(LastDay)] string? until = null, CancellationToken ct = default)
+    {
+        await api.FinishShoppingAsync(Until(until), onlyTicked, ct);
+        return "Done.";
+    }
+
+    [Rpc("SendShoppingDaysToColes")]
+    [AsksFirst(Says = nameof(SaysSendToday)), ForItsAnswer]
+    [McpServerTool(Name = "send_today_to_coles", Title = "Send today's shopping to Coles", Destructive = false, OpenWorld = false)]
+    [Description("As send_to_coles, for get_shop_today's list. What was sent for the same meals isn't sent again, whichever list it went from.")]
+    public async Task<string> SendToday([Description(LastDay)] string? until = null, [Description("True sends everything again, for when it never arrived. It doubles what did.")] bool again = false, CancellationToken ct = default) =>
+        McpJson.Of(("url", await api.SendToColesAsync(Until(until), again, ct)));
+
+    [Rpc("StartShoppingAgain")]
+    [McpServerTool(Name = "start_shopping_again", Title = "Start the list again", Destructive = false, OpenWorld = false)]
+    [Description("Starts a shopping list again. fresh false unticks everything ticked on this shop; true begins a fresh shop: what's been got is cleared off the list and still counts for its meals. Plans and what went to Coles don't change. Say how many things it changed, and that it can be undone for a day. Not everyone may.")]
+    public async Task<string> Again(bool fresh, [Description("Any date in a week, YYYY-MM-DD, for that week's list. Leave out for today's.")] string? week = null, [Description(LastDay)] string? until = null, CancellationToken ct = default) =>
+        McpJson.Of(await api.StartShoppingAgainAsync(string.IsNullOrEmpty(week) ? Until(until) : new ShopList(Weeks.TryParse(Start(week), out var day) ? day : default, null), fresh ? ShoppingStartKind.Fresh : ShoppingStartKind.Unticked, ct));
+
+    [Rpc("UndoStartShoppingAgain")]
+    [McpServerTool(Name = "undo_start_again", Title = "Undo starting again", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Puts back what was ticked before start_shopping_again or finish_shop_today. What was ticked since stays.")]
+    public async Task<string> Undo([Description("Its number, from the list's start.")] int number, CancellationToken ct = default)
+    {
+        await api.UndoStartShoppingAgainAsync(number, ct);
+        return "Undone.";
+    }
 
     [Rpc("ListProductLinks")]
     [McpServerTool(Name = "list_products", Title = "Shop products", ReadOnly = true, OpenWorld = false)]
@@ -143,11 +205,22 @@ internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IZone
     private async Task<string> SaysSend(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         var start = Start(call.TryGetValue("date", out var date) ? date.ToString() : null);
-        var trolley = (await api.GetShoppingListAsync(start, ct)).ColesTrolley;
+        var week = Weeks.TryParse(start, out var day) ? day.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) : start;
+        return Says((await api.GetShoppingListAsync(start, ct)).ColesTrolley, $"the week of {week}", call);
+    }
+
+    [Rpc("GetShoppingDays")]
+    private async Task<string> SaysSendToday(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var list = Until(call.TryGetValue("until", out var until) ? until.ToString() : null);
+        return Says((await api.GetShoppingListAsync(list, ct)).ColesTrolley, ShopText.Days(list.From, list.Until!.Value), call);
+    }
+
+    private static string Says(ColesTrolley? trolley, string days, IReadOnlyDictionary<string, JsonElement> call)
+    {
         var again = call.TryGetValue("again", out var a) && a.ValueKind == JsonValueKind.True;
         var (products, packs) = (trolley?.Lines ?? []).Concat(again ? trolley?.Sent ?? [] : []) is var lines ? (lines.Select(l => l.Stockcode).Distinct().Count(), lines.Sum(l => l.Quantity)) : default;
-        var week = Weeks.TryParse(start, out var day) ? day.ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) : start;
-        return $"Make a link that adds {(products == 1 ? "1 product" : $"{products} products")} ({(packs == 1 ? "1 pack" : $"{packs} packs")}) from the shopping list for the week of {week} to the Coles trolley, and count them as sent."
+        return $"Make a link that adds {(products == 1 ? "1 product" : $"{products} products")} ({(packs == 1 ? "1 pack" : $"{packs} packs")}) from the shopping list for {days} to the Coles trolley, and count them as sent."
             + (again ? " This includes what was sent before, so anything already there doubles." : "");
     }
 }

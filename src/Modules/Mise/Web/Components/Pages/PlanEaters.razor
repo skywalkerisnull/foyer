@@ -26,7 +26,7 @@
     {
         var today = Weeks.Today(Clock, Zones);
         model = await EatersModel.LoadAsync(Api, Id ?? "", Week, today, null, null, Error, default) is { } loaded
-            ? loaded with { FromShopping = From == "shopping" }
+            ? loaded.From(From)
             : null;
         if (model is null) Nav.NavigateTo(PlanPanels.Gone(Week, today));
     }

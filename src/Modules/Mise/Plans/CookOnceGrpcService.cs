@@ -86,7 +86,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         (entry.Kind, entry.RecipeId, entry.Picks, entry.LeftoversOfEntryId) = (RecipeKind, first.RecipeId, said.Picks, null);
         entry.Title = await db.Recipes.Where(r => r.Id == first.RecipeId).Select(r => r.Title).FirstAsync(ct);
         // Once either list is done, this meal's food is on the first one's: bought there, or still to be.
-        if (first.ShoppingWeek != entry.ShoppingWeek && await db.ShoppedWeeks.AnyAsync(w => w.WeekStart == first.ShoppingWeek || w.WeekStart == entry.ShoppingWeek, ct)) entry.ShoppingWeek = first.ShoppingWeek;
+        if (first.ShoppingWeek != entry.ShoppingWeek && (await ShoppedMarks.ReadAsync(db, [first.ShoppingWeek, entry.ShoppingWeek], ct)).Count > 0) entry.ShoppingWeek = first.ShoppingWeek;
         db.CookOnce.Remove(said);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -120,7 +120,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var later = await servings.LaterAsync([.. entries.Select(e => e.Id)], ct);
         var begun = await BegunAsync(entries, ct);
         var weeks = entries.Select(e => e.ShoppingWeek).Distinct().ToList();
-        var shopped = await db.ShoppedWeeks.Where(w => weeks.Contains(w.WeekStart)).Select(w => w.WeekStart).ToListAsync(ct);
+        var shopped = (await ShoppedMarks.ReadAsync(db, weeks, ct)).Keys.ToList();
         var entryIds = entries.Select(e => e.Id).ToList();
         var declined = (await db.CookOnce.AsNoTracking().Where(c => c.State == CookOnceEntity.Declined && entryIds.Contains(c.LaterEntryId)).Select(c => new { c.FirstEntryId, c.LaterEntryId }).ToListAsync(ct))
             .Select(c => (c.FirstEntryId, c.LaterEntryId)).ToHashSet();
