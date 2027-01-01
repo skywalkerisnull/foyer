@@ -103,6 +103,21 @@ public sealed class SetupRulesTests
     [InlineData("mise.shop", "/mise/shop", true), InlineData("misery.shop", "/mise/shop", false), InlineData("home.apps", "/mise/shop", false), InlineData("mise.shop", "/miser/shop", false), InlineData("mise.shop", "//mise/x", false)]
     public void A_parts_steps_are_its_own(string id, string path, bool its) => Assert.Equal(its, SetupRules.IsPartsOwn(new(id, "", "", path), "mise"));
 
+    [Theory]
+    // Nobody has said anything: the phone's the best guess.
+    [InlineData("Australia/Brisbane", false, false, "Australia/Perth", "Australia/Perth")]
+    // The home has said its town or its zone, and the phone is somewhere else.
+    [InlineData("Australia/Brisbane", false, true, "Australia/Perth", "Australia/Brisbane"), InlineData("Australia/Brisbane", true, false, "Australia/Perth", "Australia/Brisbane")]
+    // A phone that hasn't said, or says something nobody knows.
+    [InlineData("Australia/Brisbane", false, false, "", "Australia/Brisbane"), InlineData("Australia/Brisbane", false, false, "Nowhere/Else", "Australia/Brisbane")]
+    public void A_phone_says_the_zone_only_where_nobody_has(string home, bool zoneSaid, bool townSaid, string device, string shown) => Assert.Equal(shown, SetupRules.ZoneToShow(home, zoneSaid, townSaid, device));
+
+    [Theory]
+    [InlineData("Australia/Perth", "Australia/Brisbane", true), InlineData("Australia/Brisbane", "Australia/Brisbane", false), InlineData("", "Australia/Brisbane", false)]
+    // The same clock just now, but not in summer.
+    [InlineData("Australia/Sydney", "Australia/Brisbane", true)]
+    public void Another_zone_is_offered_and_another_name_isnt(string device, string shown, bool offered) => Assert.Equal(offered, SetupRules.IsAnother(device, shown));
+
     /// <summary>Every app there is says what it is to someone who doesn't know its name.</summary>
     [Fact]
     public void Every_app_has_plain_words()

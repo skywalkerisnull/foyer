@@ -83,6 +83,28 @@ public class SetupJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("Stop showing this")).ToHaveCountAsync(0);
     }
 
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Away_from_home_the_phones_time_is_a_press_of_its_own(bool script)
+    {
+        await using var foyer = await StartAsync(services);
+        using var api = await foyer.ApiAsync("parent");
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -28.0, longitude = 153.0, town = "Gullhaven" }, Ct)).EnsureSuccessStatusCode();
+        // Without script the phone can't say, so it's one that said so before.
+        var page = await SignedInAsync(foyer, script: true);
+        await Expect(page.Locator("body")).ToContainTextAsync("Set up Foyer");
+        for (var i = 0; i < 40 && !await page.EvaluateAsync<bool>("async () => (await (await fetch('/time-zone')).text()).includes('(Perth)')"); i++) await Task.Delay(150, Ct);
+        if (!script) page = await SignedInAsync(foyer, script: false);
+
+        await page.GotoAsync(foyer.Address + "setup/place");
+        var zone = page.GetByLabel("What time is it there?");
+        await Expect(zone).ToHaveValueAsync("Australia/Brisbane");
+        await Expect(page.GetByText("This phone says Perth")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Use that instead" }).ClickAsync();
+        await Expect(page.GetByText("Saved. Your home goes by Perth")).ToBeVisibleAsync();
+        await Expect(zone).ToHaveValueAsync("Australia/Perth");
+        await Expect(page.GetByText("This phone says")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task Every_page_of_it_fits_a_phone_and_a_wide_screen()
     {

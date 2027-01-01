@@ -22,6 +22,15 @@ internal static class SetupRules
     public const string Apps = "home.apps", People = "home.people", Place = "home.place";
     public const string Page = "/setup";
 
+    /// <summary>
+    /// The zone that's chosen as the page opens: the home's. Only a home nobody has said anything of, neither its town nor its zone, starts from the phone's, as the phone may be anywhere.
+    /// </summary>
+    public static string ZoneToShow(string home, bool zoneSaid, bool townSaid, string device) => !zoneSaid && !townSaid && Foyer.Setting.TimeZones.Contains(device) ? device : home;
+
+    /// <summary>Whether the phone is somewhere with a clock of its own, and not only another name for the same one.</summary>
+    public static bool IsAnother(string device, string shown) =>
+        Foyer.Setting.TimeZones.Contains(device) && Zones.Find(device) is { } there && !(Zones.Find(shown) is { } here && there.HasSameRules(here));
+
     /// <summary>Whether a part's step has an id and a page of its own.</summary>
     public static bool IsPartsOwn(Foyer.SetupStep step, string part) => step.Id.Length <= 80 && step.Id.StartsWith(part + ".", StringComparison.Ordinal) && step.Path.StartsWith($"/{part}/", StringComparison.Ordinal);
 

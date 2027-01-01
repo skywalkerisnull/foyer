@@ -83,6 +83,41 @@ public sealed class SetupTests(Services services)
         Assert.Equal("1", Said(Area(await SetupAsync(api), "home.place"), "toGo"));
     }
 
+    /// <summary>Somebody away from home agrees with the page. What's true of their phone isn't true of the home.</summary>
+    [Fact]
+    public async Task Doing_setup_away_from_home_doesnt_move_the_homes_clock()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var api = await foyer.ApiAsync("parent");
+        static string Picked(string page) => System.Text.RegularExpressions.Regex.Match(page, "<option value=\"([^\"]+/[^\"]+)\" selected").Groups[1].Value;
+        async Task<string> HomesAsync() => (await api.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "home.time_zone").GetProperty("value").GetString()!;
+        await PostAsync(alex, "/time-zone/device", ("zone", "Australia/Perth"));
+
+        // Nobody has said a thing: the phone's the best guess, and there's nothing else to offer.
+        var page = await PageAsync(alex, "/setup/place");
+        Assert.Equal("Australia/Perth", Picked(page));
+        Assert.DoesNotContain("This phone says", page, StringComparison.Ordinal);
+
+        // With its town said, it's the home's that's chosen and saved, as it is everywhere else in Foyer.
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -28.0, longitude = 153.0, town = "Gullhaven" }, Ct)).EnsureSuccessStatusCode();
+        page = await PageAsync(alex, "/setup/place");
+        Assert.Equal("Australia/Brisbane", Picked(page));
+        Assert.Contains("This phone says Perth, ", page, StringComparison.Ordinal);
+        await PostAsync(alex, "/setup/place", ("zone", Picked(page)), ("zoneWas", "Australia/Brisbane"), ("emergency", "000"), ("emergencyWas", "000"));
+        Assert.Equal("Australia/Brisbane", await HomesAsync());
+
+        // Said by a press of its own, it's the phone's, and there's nothing left to offer.
+        Assert.Contains("/setup/place?saved=zone", (await PostAsync(alex, "/setup/place/zone", ("zone", "Australia/Perth"))).Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.Equal("Australia/Perth", await HomesAsync());
+        Assert.DoesNotContain("This phone says", await PageAsync(alex, "/setup/place"), StringComparison.Ordinal);
+
+        // The zone alone said, and the phone somewhere else again.
+        (await api.DeleteAsync("/v1/weather/place", Ct)).EnsureSuccessStatusCode();
+        await PostAsync(alex, "/time-zone/device", ("zone", "Australia/Sydney"));
+        Assert.Equal("Australia/Perth", Picked(await PageAsync(alex, "/setup/place")));
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task A_part_asks_what_it_needs_while_its_on(bool split)
     {
@@ -137,8 +172,8 @@ public sealed class SetupTests(Services services)
 
         // No form goes through without its token.
         using var alex = await foyer.SignInAsync("alex");
-        foreach (var to in new[] { "/setup/apps", "/setup/people", "/setup/place", "/setup/step", "/setup/shown" })
-            Assert.Equal(HttpStatusCode.BadRequest, (await alex.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("on", "true"), KeyValuePair.Create("id", "home.apps"), KeyValuePair.Create("state", "Done")]), Ct)).StatusCode);
+        foreach (var to in new[] { "/setup/apps", "/setup/people", "/setup/place", "/setup/place/zone", "/setup/step", "/setup/shown", "/weather/place/house", "/weather/place/stop", "/weather/place/town" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await alex.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("on", "true"), KeyValuePair.Create("id", "home.apps"), KeyValuePair.Create("state", "Done"), KeyValuePair.Create("zone", "UTC")]), Ct)).StatusCode);
     }
 
     [Fact]

@@ -8,6 +8,7 @@
 {
     <div class="wrap narrow setup">
         <div class="head"><a class="backto" href="/setup">All of setup</a><h1>Your home</h1><p class="lead">You can change any of it later.</p></div>
+        @if (Saved is not null) { <p class="note" role="status">Saved. Your home goes by @Says(zone.Value).</p> }
         @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
         <section>
             <h2>Where is it?</h2>
@@ -30,6 +31,11 @@
                         <optgroup label="Likely">@foreach (var id in likely) { @Option(id, id == picked) }</optgroup>
                         <optgroup label="All of them">@foreach (var id in Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Except(likely)) { @Option(id, false) }</optgroup>
                     </select>
+                    @if (phone is not null)
+                    {
+                        @* Its own press, and its own form: agreeing with the rest of the page never moves the home's clock to where somebody happens to be. *@
+                        <div class="instead"><p>This phone says @Says(phone).</p><button class="btn" form="from-phone">Use that instead</button></div>
+                    }
                 }
                 else { <p>@Says(zone.Value), set by whoever runs Foyer.</p> }
                 <p class="use" id="zone-use"><b>Used for</b> when a day starts, and when reminders come.</p>
@@ -49,16 +55,23 @@
             </section>
             <div class="btns end"><button class="btn p">Save</button></div>
         </form>
+        @if (phone is not null)
+        {
+            <form id="from-phone" method="post" action="/setup/place/zone"><AntiforgeryToken /><input type="hidden" name="zone" value="@phone" /></form>
+        }
     </div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
     private Contracts.Home.V1.Setting? zone, emergency;
     private WeatherPlace? place;
     private bool answered;
     private string picked = "";
+    /// <summary>Where this phone says it is, when the home isn't said to be there.</summary>
+    private string? phone;
     private IReadOnlyList<string> likely = [];
 
     private string Weather => place?.Source.Kind switch { WeatherSourceKind.HomeAssistant => "Weather from Home Assistant", WeatherSourceKind.OpenMeteo => "Weather from Open-Meteo", null => "So there’s no weather yet", _ => "Choose where the weather comes from" };
@@ -72,9 +85,9 @@
         answered = (await Api.SetupAsync(ct)).Areas.First(a => a.Id == SetupRules.Place).ToGo == 0;
         place = await Api.WeatherPlaceAsync(ct);
         var all = (await Api.SettingsAsync(ct)).Settings;
-        // Until they've said, this phone's own is the best guess.
         var (now, device) = (all.First(s => s.Id == HomeSettings.TimeZone.Id), (await Api.TimeZoneAsync(ct)).Device);
-        picked = !answered && !now.HasChosen && Foyer.Setting.TimeZones.Contains(device) ? device : now.Value;
+        picked = SetupRules.ZoneToShow(now.Value, now.Source is not (SettingSource.Usual or SettingSource.Unspecified) || answered, place is not null, device);
+        phone = now.YoursToChange && SetupRules.IsAnother(device, picked) ? device : null;
         likely = [.. new[] { picked, now.Value, device }.Where(Foyer.Setting.TimeZones.Contains).Distinct(StringComparer.Ordinal)];
         emergency = all.First(s => s.Id == HouseSettings.Emergency.Id);
         zone = now;

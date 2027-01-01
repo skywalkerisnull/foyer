@@ -25,6 +25,20 @@ internal static class SetupEndpoints
             if (emergency is not null && emergency != emergencyWas) await api.ChooseSettingAsync(HouseSettings.Emergency.Id, emergency, null, ct);
         }, ct)).RequireAuthorization(Policies.Adult);
 
+        // The phone's zone in place of the home's, by a press that says so. The rest of the page is still to be answered.
+        app.MapPost("/setup/place/zone", async ([FromForm] string zone, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ChooseSettingAsync(HomeSettings.TimeZone.Id, zone, null, ct);
+                return Results.LocalRedirect("/setup/place?saved=zone");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/setup/place?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/setup/step", async ([FromForm] string id, [FromForm] SetupState state, HomeClient api, CancellationToken ct) =>
         {
             try
