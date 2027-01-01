@@ -107,7 +107,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
     private async Task<Working> WorkAsync(WeekRule.InForce now, DayOfWeek to, CancellationToken ct)
     {
         var planned = (short)MealEntryStatus.Planned;
-        var meals = await db.MealEntries.Select(m => new WeekChange.Meal(m.Id, m.Date, m.ShoppingWeek, m.Status == planned && m.WithEntryId == null)).ToListAsync(ct);
+        var meals = await db.MealEntries.Select(m => new WeekChange.Meal(m.Id, m.CookAheadOn ?? m.Date, m.ShoppingWeek, m.Status == planned && m.WithEntryId == null)).ToListAsync(ct);
         var used = await db.ShoppingChecks.Select(c => new { c.WeekStart, At = c.CheckedAt }).Concat(db.ShoppedWeeks.Select(w => new { w.WeekStart, At = w.ShoppedAt })).Concat(db.ColesSends.Select(s => new { s.WeekStart, At = s.SentAt }))
             .Concat(db.ShoppingStarts.Where(s => s.WeekStart != null && s.Kind == ShoppingStartEntity.Done && s.UndoneAt == null).Select(s => new { WeekStart = s.WeekStart!.Value, s.At }))
             .GroupBy(u => u.WeekStart).Select(g => new { g.Key, First = g.Min(u => u.At), Last = g.Max(u => u.At) }).ToListAsync(ct);

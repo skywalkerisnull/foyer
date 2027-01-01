@@ -193,5 +193,8 @@ public class NotificationRulesTests
     [InlineData("Lasagne", "lasagne")]
     [InlineData("BBQ ribs", "BBQ ribs")]
     [InlineData("beef stew", "beef stew")]
+    [InlineData("Sam's Zucchini Slice", "Sam's Zucchini Slice")]
+    [InlineData("Sam’s Zucchini Slice", "Sam’s Zucchini Slice")]
+    [InlineData("Grandparents' Stew", "Grandparents' Stew")]
     public void A_name_reads_in_the_middle_of_a_sentence(string name, string said) => Assert.Equal(said, NotificationRules.InSentence(name));
 }

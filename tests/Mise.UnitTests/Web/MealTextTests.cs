@@ -26,7 +26,10 @@ public class MealTextTests
         var both = new MealEntry { Kind = MealKind.Recipe, Servings = 6, ExtraToFreeze = 2 };
         both.Leftovers.Add(new LeftoversUse { EntryId = "l2", Date = "2026-12-22", Servings = 2 });
         both.Leftovers.Add(new LeftoversUse { EntryId = "l1", Date = "2026-12-21", Servings = 3 });
-        Assert.Equal("Recipe · serves 6 + 5 for Monday, 2 extra to freeze", MealText.Detail(both));
+        Assert.Equal("Recipe · serves 6 + 5 for Monday and Tuesday, 2 extra to freeze", MealText.Detail(both));
+        both.Leftovers[0].Date = "2026-12-23";
+        both.Leftovers.Add(new LeftoversUse { EntryId = "l3", Date = "2026-12-22", Servings = 1 });
+        Assert.Equal("Recipe · serves 6 + 6 for Monday to Wednesday, 2 extra to freeze", MealText.Detail(both));
     }
 
     [Fact]

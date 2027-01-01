@@ -14,7 +14,7 @@
                 <span class="tile__title">@EatersText.Title(dinner, dinners.Count, Model.People)</span>
                 @if (DishText.Line(Day.Dishes(dinner)) is { } served) { <span class="tile__with">@served</span> }
             }
-            <span class="tile__sub">@MealText.Detail(first, Model.People.Count)@(MealText.ServeClock(first) is { } serveAt ? " · serve " + serveAt : "")@(past && first.Cooked ? " · had it" : "")@(homeLine is null ? "" : " · " + homeCount)</span>
+            <span class="tile__sub">@MealText.Detail(first, Model.People.Count)@(MealText.ServeClock(first) is { } serveAt ? " · serve " + serveAt : "")@(past && first.Cooked ? " · had it" : !past && PrepText.Ready(first) is { } ready ? " · " + char.ToLowerInvariant(ready[0]) + ready[1..] : "")@(homeLine is null ? "" : " · " + homeCount)</span>
             @if (first.FinishRecipeTitle.Length > 0) { <span class="tile__sub still-needs">Still needs: @first.FinishRecipeTitle</span> }
             @if (dinners.Any(d => d.LeftoversPastFridge))
             {
@@ -49,7 +49,7 @@
 }
 else if (dinners.Count == 0 && options.Count == 0)
 {
-    var hasOthers = homeLine is not null || Day.Parts.Count > 0 || Day.Entries.Any(e => e.Status != MealEntryStatus.Candidate);
+    var hasOthers = homeLine is not null || Day.HasAhead || Day.Entries.Any(e => e.Status != MealEntryStatus.Candidate);
     if (Model.CanPlan)
     {
         var href = hasOthers ? Model.DayUrl(Day.Date) : Model.AddUrl(Day.Date);
@@ -112,6 +112,10 @@ else if (dinners.Count == 0 && options.Count == 0)
         {
             <span class="@(part.DoneTime is null ? "t-small tile__ahead" : "t-small tile__ahead muted")"><Icon Name="@(part.DoneTime is null ? IconName.Timer : IconName.Check)" Size="16" /><span>@part.Title@(part.DoneTime is null ? "" : " · done")</span></span>
         }
+        foreach (var prep in Day.Preps)
+        {
+            <span class="@(prep.Cooked ? "t-small tile__ahead muted" : "t-small tile__ahead")"><Icon Name="@(prep.Cooked ? IconName.Check : IconName.Timer)" Size="16" /><span>Meal prep: @prep.Title@(prep.Cooked ? " · cooked" : "")</span></span>
+        }
         foreach (var late in dinners.Select(WaitText.TooLate).OfType<string>())
         {
             <span class="t-small tile__ahead tile__ahead--late"><Icon Name="IconName.Warning" Size="16" /><span>@late</span></span>
@@ -120,14 +124,14 @@ else if (dinners.Count == 0 && options.Count == 0)
         {
             foreach (var e in Day.Planned(slot))
             {
-                <span class="t-small muted">@name: @e.RecipeTitle</span>
+                <span class="t-small muted">@name: @MealText.Title(e)</span>
             }
         }
         foreach (var (slot, _) in PlanView.Slots)
         {
             foreach (var e in Day.Skipped(slot))
             {
-                <span class="t-small muted">Skipped: @e.RecipeTitle</span>
+                <span class="t-small muted">Skipped: @MealText.Title(e)</span>
             }
         }
     };

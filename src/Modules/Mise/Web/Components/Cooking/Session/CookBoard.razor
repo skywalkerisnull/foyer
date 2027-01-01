@@ -12,7 +12,7 @@
         <Button Href="/mise/cook" Variant="ButtonVariant.Secondary" Icon="IconName.ChevronLeft" id="d-leave"><span>Leave<span class="cook-toolbar__words"> cook mode</span></span></Button>
         <div class="cook-toolbar__title">
             <h1 class="t-h1">@Model.Session.Title</h1>
-            <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>Eat @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</span>}</span>
+            <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>@CookText.EatWord(Model.Session) @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</span>}</span>
         </div>
         <LiveChip Cooks="Model.Cooks" />
         <CookScreen Id="d-screen-on" />
@@ -79,7 +79,7 @@
                 {
                     <a href="@Model.TimelineUrl" class="row" id="d-roast-timeline">
                         <span class="mag mag--sm k-recipe"><Icon Name="IconName.Timer" Size="18" /></span>
-                        <span class="row__body"><span class="row__title">Roast timeline</span><span class="row__sub">Serve @CookPlanText.Clock(Model.Plan.ServeTime.ToDateTimeOffset(), Model.Zone)</span></span>
+                        <span class="row__body"><span class="row__title">Roast timeline</span><span class="row__sub">@(Model.Session.CookedAhead ? "Ready" : "Serve") @CookPlanText.Clock(Model.Plan.ServeTime.ToDateTimeOffset(), Model.Zone)</span></span>
                         <span class="row__chev"><Icon Name="IconName.ChevronRight" /></span>
                     </a>
                 }

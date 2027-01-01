@@ -6,10 +6,10 @@
     <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/serve-time")" Date="Date" class="serve-time" data-serve-time="@Entry.Id">
         <label for="@InputId" class="t-small muted">Serve at</label>
         <input id="@InputId" class="input t-num serve-time__input" type="time" name="serve" value="@Entry.ServeTime" />
-        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save serve time for {Entry.RecipeTitle}")">Save</Button>
+        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save serve time for {MealText.Title(Entry)}")">Save</Button>
         @if (Entry.ServeTime.Length > 0)
         {
-            <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="clear" value="1" aria-label="@($"Clear serve time for {Entry.RecipeTitle}")">Clear</Button>
+            <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="clear" value="1" aria-label="@($"Clear serve time for {MealText.Title(Entry)}")">Clear</Button>
         }
     </PlanForm>
 }

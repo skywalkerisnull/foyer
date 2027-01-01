@@ -111,6 +111,10 @@ public static class NotificationRules
         return $"{meal} on {date.ToString("ddd d MMM", Au)}";
     }
 
+    /// <summary>"today", "tomorrow", "on Sunday" or "on Tue 5 Jan".</summary>
+    public static string DayWord(DateOnly date, DateOnly today) => date == today ? "today" : date == today.AddDays(1) ? "tomorrow"
+        : date > today && date <= today.AddDays(6) ? $"on {date.ToString("dddd", Au)}" : $"on {date.ToString("ddd d MMM", Au)}";
+
     public static string SlotWord(MealSlot slot) => slot switch
     {
         MealSlot.Breakfast => "breakfast",
@@ -120,9 +124,11 @@ public static class NotificationRules
         _ => "dinner",
     };
 
-    /// <summary>"lasagne" from "Lasagne", for the middle of a sentence; an acronym ("BBQ ribs") is left alone.</summary>
+    /// <summary>"lasagne" from "Lasagne", for the middle of a sentence; an acronym ("BBQ ribs") and somebody's ("Sam's lasagne") are left alone.</summary>
     public static string InSentence(string name) =>
-        name.Length >= 2 && char.IsUpper(name[0]) && !char.IsUpper(name[1]) ? char.ToLower(name[0], Au) + name[1..] : name;
+        name.Length >= 2 && char.IsUpper(name[0]) && !char.IsUpper(name[1]) && !Somebodys(name) ? char.ToLower(name[0], Au) + name[1..] : name;
+
+    private static bool Somebodys(string name) => name.Split(' ', 2)[0] is var first && (first.EndsWith("'s", StringComparison.Ordinal) || first.EndsWith("\u2019s", StringComparison.Ordinal) || first.EndsWith("s'", StringComparison.Ordinal));
 
     /// <summary>A step's words with a full stop, so more can follow: most recipes leave it off.</summary>
     public static string Sentence(string text) => text.TrimEnd() is { Length: > 0 } said && !".!?".Contains(said[^1], StringComparison.Ordinal) ? said + "." : text.TrimEnd();

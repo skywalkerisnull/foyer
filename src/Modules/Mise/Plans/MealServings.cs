@@ -100,7 +100,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
             .ToListAsync(ct);
         var eating = await ResolveAsync(rows, ct);
         var keeps = settings.Get(MiseSettings.FridgeDays);
-        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LaterMeal(r.Id, r.Date, eating[r.Id].Servings, LeftoversRules.PastFridge(r.LeftoversOf!.Date, r.Date, keeps), r.Cooked)
+        return rows.ToLookup(r => r.LeftoversOfEntryId!.Value, r => new LaterMeal(r.Id, r.Date, eating[r.Id].Servings, LeftoversRules.PastFridge(r.LeftoversOf!.CookedOn, r.Date, keeps), r.Cooked)
         {
             Pizzas = r.LeftoversOf.PizzaMm is null ? null : [.. PizzaRules.Leftovers(r)],
         });

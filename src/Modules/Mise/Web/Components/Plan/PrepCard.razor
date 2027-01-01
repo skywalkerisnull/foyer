@@ -1,0 +1,60 @@
+@inject IZones Zones
+@* A meal cooked ahead of the day it's eaten (ADR-0019), on the sheet of the day it's cooked: what it is and who for, "Start cooking" (or back to the cook that's
+   under way), "Cooked", and (whoever plans) another time for it. It takes nobody from the day's own meals. *@
+<div class="@Css.Join("card card--plain entry part prep", Prep.Cooked ? "part--done" : null)" data-prep="@Prep.EntryId">
+    <div class="entry__head">
+        <Magnet Icon="@(Prep.Cooked ? IconName.Check : EquipmentText.Icon(Prep.Equipment))" Kind="KindTone.Recipe" Size="UiSize.Lg" />
+        <div class="entry__title">
+            <h3 class="t-h3">Meal prep: @if (Prep.RecipeId.Length > 0) { <a href="/mise/recipes/@Prep.RecipeId">@Prep.Title</a> } else { @Prep.Title }</h3>
+            <span>@PrepText.Line(Prep)</span>
+            @if (PrepText.With(Prep) is { } with) { <span class="t-small muted">@with</span> }
+            @if (!Prep.Cooked) { <span class="t-small muted">@PrepText.When(Prep, Zones.Home)</span> }
+        </div>
+    </div>
+    @if (Prep.Cooked)
+    {
+        <div class="form-actions"><Chip Variant="ChipVariant.Success" Icon="IconName.Check">Cooked</Chip></div>
+    }
+    else
+    {
+        <div class="form-actions">
+            @if (Cooking is not null)
+            {
+                <CookingNow Session="Cooking" />
+            }
+            else
+            {
+                @if (Prep.RecipeId.Length > 0)
+                {
+                    <Button Href="@StartCookingModel.PrepUrl(Prep)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(Prep.Equipment)" aria-label="@($"Start cooking: {Prep.Title}")"
+                            data-panel hx-get="@StartCookingModel.PrepUrl(Prep, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                }
+                @if (CanMarkCooked)
+                {
+                    <PlanForm Action="@($"/mise/plan/entries/{Uri.EscapeDataString(Prep.EntryId)}/cook")" Date="Date"><Button Variant="ButtonVariant.Secondary" Icon="IconName.Check" aria-label="@($"Cooked: {Prep.Title}")">@(Prep.ExtraToFreeze > 0 ? "Cooked & froze" : "Cooked")</Button></PlanForm>
+                }
+            }
+        </div>
+        @if (CanPlan && Cooking is null && Eaten.Count > 0)
+        {
+            <CookAheadForm EntryId="@Prep.EntryId" Title="@Prep.Title" Eaten="Eaten[0]" Leftovers="[.. Eaten.Skip(1)]" On="@Prep.Date" At="@At" Date="Date" Today="Today" Ways="Ways" />
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MealPrep Prep { get; set; } = null!;
+    /// <summary>The day whose sheet this is on: its week is what a change comes back to.</summary>
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter, EditorRequired] public PlanWays Ways { get; set; } = null!;
+    /// <summary>The meal's cook, when there's one under way or resting.</summary>
+    [Parameter] public CookSession? Cooking { get; set; }
+    [Parameter] public bool CanPlan { get; set; }
+    [Parameter] public bool CanMarkCooked { get; set; }
+
+    // Its own day first, then its leftovers'.
+    private IReadOnlyList<DateOnly> Eaten => [.. Prep.Eaten.Select(e => Weeks.TryParse(e.Date, out var day) ? day : default).Where(d => d != default)];
+
+    private string At => TimeZoneInfo.ConvertTime(Prep.StartTime.ToDateTimeOffset(), Zones.Home).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+}

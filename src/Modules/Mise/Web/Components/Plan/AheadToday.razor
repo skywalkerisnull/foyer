@@ -8,9 +8,19 @@
                 data-panel hx-get="@StartCookingModel.PrepUrl(part, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
     </section>
 }
+@foreach (var prep in Preps.Where(p => !p.Cooked && p.RecipeId.Length > 0 && !Skip.Contains(p.EntryId)))
+{
+    <section class="ahead" aria-label="Meal prep: @prep.Title">
+        <span class="ahead__what"><span class="t-h3">Meal prep: @prep.Title</span><span>@PrepText.Line(prep)</span><span class="t-small muted">@PrepText.When(prep, Zones.Home)</span></span>
+        <Button Href="@StartCookingModel.PrepUrl(prep)" Icon="EquipmentText.Icon(prep.Equipment)" Variant="ButtonVariant.Start" aria-label="@($"Start cooking: {prep.Title}")"
+                data-panel hx-get="@StartCookingModel.PrepUrl(prep, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+    </section>
+}
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<MealPart> Parts { get; set; } = [];
+    /// <summary>What's cooked today for meals on later days (ADR-0019).</summary>
+    [Parameter] public IReadOnlyList<MealPrep> Preps { get; set; } = [];
     /// <summary>Meals being cooked already, whose card says so.</summary>
     [Parameter] public IReadOnlyCollection<string> Skip { get; set; } = [];
 }

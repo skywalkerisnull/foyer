@@ -230,23 +230,21 @@ public static partial class CookPlanner
         }
     }
 
+    /// <summary>An appliance at a heat (0: as it is) while something's in it.</summary>
+    public sealed record ApplianceUse(Appliance Appliance, int Celsius, DateTimeOffset From, DateTimeOffset To, string Dish);
+
+    /// <summary>When a plan has each appliance at what heat. <paramref name="profile"/>: its own roast's guide.</summary>
+    public static IReadOnlyList<ApplianceUse> InUse(CookPlan plan, RoastProfile? profile, string title) =>
+        [.. Uses(plan, plan.Roast is { } roast && profile is not null ? [new Roasting(roast, profile, title, true)] : [], title).Select(u => new ApplianceUse(u.Appliance, u.Celsius, u.From, u.To, u.Dish))];
+
     private sealed record Use(Appliance Appliance, int Celsius, DateTimeOffset From, DateTimeOffset To, string Dish, bool Announced);
 
     /// <summary>A roast in the plan: its guide's timeline, for <paramref name="Dish"/>. <paramref name="Announced"/>: the plan's own
     /// roast, whose timeline already says when the oven goes on and down.</summary>
     private sealed record Roasting(RoastPlan Roast, RoastProfile Profile, string Dish, bool Announced);
 
-    /// <summary>
-    /// The plan's <see cref="CookPlan.Heat"/> and <see cref="CookPlan.Clashes"/>, from every step that names an appliance and the
-    /// roast's time in the oven. Each appliance is followed through the steps in clock order: a step at a new temperature changes it
-    /// (turning it on early enough to heat when it was off), unless another step still in there wants a different one, which is a
-    /// clash and changes nothing; a step at 0 takes it as it is. It goes off when its last step ends. The roast's own steps already
-    /// say when the oven goes on and down, so those changes are followed but not repeated, and a roast alone gets no "off".
-    /// </summary>
-    private static void Heat(CookPlan plan, IReadOnlyList<Roasting> roasts, string title, HeatingUp heats)
+    private static List<Use> Uses(CookPlan plan, IReadOnlyList<Roasting> roasts, string title)
     {
-        plan.Heat.Clear();
-        plan.Clashes.Clear();
         var uses = new List<Use>();
         foreach (var (roast, profile, dish, announced) in roasts)
         {
@@ -266,6 +264,21 @@ public static partial class CookPlanner
             uses.Add(new Use(s.Appliance, s.Celsius, from, from.AddMinutes(s.Minutes), stepDish, false));
         }
 
+        return uses;
+    }
+
+    /// <summary>
+    /// The plan's <see cref="CookPlan.Heat"/> and <see cref="CookPlan.Clashes"/>, from every step that names an appliance and the
+    /// roast's time in the oven. Each appliance is followed through the steps in clock order: a step at a new temperature changes it
+    /// (turning it on early enough to heat when it was off), unless another step still in there wants a different one, which is a
+    /// clash and changes nothing; a step at 0 takes it as it is. It goes off when its last step ends. The roast's own steps already
+    /// say when the oven goes on and down, so those changes are followed but not repeated, and a roast alone gets no "off".
+    /// </summary>
+    private static void Heat(CookPlan plan, IReadOnlyList<Roasting> roasts, string title, HeatingUp heats)
+    {
+        plan.Heat.Clear();
+        plan.Clashes.Clear();
+        var uses = Uses(plan, roasts, title);
         // Between one day's cooking and the next the oven is off; other plans are one stretch. Stable: the plan's order on a tie.
         foreach (var (appliance, mine) in uses.Select(u => u.Appliance).Distinct().Order()
             .SelectMany(a => Stretches([.. uses.Where(u => u.Appliance == a).OrderBy(u => u.From)], plan.Parts.Count > 0).Select(m => (a, m))))
