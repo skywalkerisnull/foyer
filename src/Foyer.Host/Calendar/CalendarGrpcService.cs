@@ -26,7 +26,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         var (home, zone) = (zones.Home, await zones.OfAsync(context.GetHttpContext().User, ct));
         // Parts go by the house's clock: away from it, something late or early is on another day.
         var away = !home.HasSameRules(zone);
-        var asked = gateway.DatesAsync(first.AddDays(away ? -1 : 0), last.AddDays(away ? 1 : 0), context.GetHttpContext().User, ct);
+        var asked = gateway.CalendarAsync(first.AddDays(away ? -1 : 0), last.AddDays(away ? 1 : 0), context.GetHttpContext().User, ct);
         // A day wider at each end than any zone needs; which day each is on is settled below.
         var (from, to) = (Midnight(first).AddDays(-1), Midnight(last).AddDays(2));
         var kept = await (from e in db.CalendarEvents.AsNoTracking()
@@ -80,8 +80,12 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
 
         // The move and its jobs: Foyer's own, and never a child's or an assistant's to know (ADR-0027).
         var caller = context.GetHttpContext();
-        if (caller.User.IsAdult() && !caller.User.IsAssistant() && !caller.Request.Headers.ContainsKey(AssistantCall.Header))
-            entries.AddRange((await moving.OnAsync(first, last, caller.User, ct)).Select(m => (2, TimeOnly.MinValue, new CalendarEntry { FirstDay = Say(m.Day), LastDay = Say(m.Day), Title = m.Title, Detail = m.Detail, Part = ShellData.HomeArea.Id, Path = m.Path })));
+        if (caller.User.IsAdult() && !caller.User.IsAssistant() && !caller.Request.Headers.ContainsKey(AssistantCall.Header) && CalendarShown.Shows(CalendarShown.Moving, settings, caller.User))
+        {
+            var without = CalendarShown.Without(CalendarShown.Moving, settings, caller.User).ToHashSet(StringComparer.Ordinal);
+            entries.AddRange((await moving.OnAsync(first, last, caller.User, ct)).Where(m => m.Kinds?.Any(without.Contains) != true)
+                .Select(m => (2, TimeOnly.MinValue, new CalendarEntry { FirstDay = Say(m.Day), LastDay = Say(m.Day), Title = m.Title, Detail = m.Detail, Part = CalendarShown.Moving.Id, Path = m.Path })));
+        }
 
         var before = clock.GetUtcNow() - ServerSettings.LateOf(settings);
         var behind = await (from c in db.Reachable().AsNoTracking()

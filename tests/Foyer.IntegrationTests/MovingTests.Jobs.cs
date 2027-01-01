@@ -9,7 +9,9 @@ public sealed partial class MovingTests
     private static async Task<List<JsonElement>> JobsAsync(HttpClient api, string of = "jobs") => [.. (await SendAsync(api, HttpMethod.Get, "/v1/moving/jobs")).GetProperty(of).EnumerateArray()];
     private static string Of(JsonElement of, string field) => of.GetProperty(field).GetString()!;
 
-    [Fact]
+    private static Task ChooseAsync(HttpClient api, string id, bool on) => SendAsync(api, HttpMethod.Put, "/v1/people/me/settings/" + id, new { value = on ? "true" : "false" });
+
+    [Fact, Setting("home.calendar_moving_jobs")]
     public async Task Jobs_follow_the_day_and_are_on_the_grown_ups_calendar()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
@@ -53,6 +55,21 @@ public sealed partial class MovingTests
         async Task<string[]> OnAsync(HttpClient api) => [.. (await SendAsync(api, HttpMethod.Get, calendar)).GetProperty("entries").EnumerateArray().Where(e => Of(e, "path").StartsWith("/moving", StringComparison.Ordinal)).Select(e => $"{Of(e, "firstDay")} {Of(e, "title")} {Of(e, "path")}")];
         Assert.Equal([$"{Day(30)} Wash the curtains /moving/jobs", $"{Day(33)} Have the mail sent on /moving/jobs", $"{Day(47)} Moving to Otter Bay /moving"], await OnAsync(alex));
         Assert.Empty(await OnAsync(kit));
+
+        // Each grown-up's own to turn off: the jobs alone, or the move and all.
+        var page = await foyer.SignInAsync("alex");
+        foreach (var shown in (string[])["home.on_calendar", "home.calendar_moving_jobs"]) Assert.Matches($"name=\"on\" value=\"{shown}\" checked", await page.GetStringAsync("/calendar/shows", Ct));
+        await ChooseAsync(alex, "home.calendar_moving_jobs", false);
+        Assert.Equal([$"{Day(47)} Moving to Otter Bay /moving"], await OnAsync(alex));
+        await ChooseAsync(alex, "home.on_calendar", false);
+        Assert.Empty(await OnAsync(alex));
+        Assert.NotEmpty(await JobsAsync(alex));
+        await ChooseAsync(alex, "home.calendar_moving_jobs", true);
+        Assert.Empty(await OnAsync(alex));
+        await ChooseAsync(alex, "home.on_calendar", true);
+        Assert.Equal(3, (await OnAsync(alex)).Length);
+        // A child isn't told there's anything to turn off.
+        Assert.DoesNotContain("Moving home", await (await foyer.SignInAsync("child-kit")).GetStringAsync("/calendar/shows", Ct));
 
         await SendAsync(alex, HttpMethod.Post, $"/v1/moving/jobs/{mail}:finish", new { done = true });
         var done = (await JobsAsync(alex)).Single(j => Of(j, "id") == mail);

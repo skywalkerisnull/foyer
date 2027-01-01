@@ -48,7 +48,7 @@
                         @if (!HasWeather) { <a class="li" href="/weather/place"><Icon Name="sun" /><span class="grow"><strong>Its weather</strong><small>Choose where it comes from</small></span><Icon Name="right" /></a> }
                         @foreach (var need in moving.Needs.OrderBy(n => n.Done))
                         {
-                            <a class="li" href="@need.Path"><AreaTile Of="Modules.Known.First(m => m.Id == need.Part)" Small="true" /><span class="grow"><strong>@need.Title</strong><small>@need.Detail</small></span>@if (need.Done) { <span class="state ok"><Icon Name="check" />Done</span> } else { <Icon Name="right" /> }</a>
+                            <a class="li" href="@need.Path"><AreaTile Of="Modules.Known.FirstOrDefault(m => m.Id == need.Part) ?? ShellData.HomeArea" Small="true" /><span class="grow"><strong>@need.Title</strong><small>@need.Detail</small></span>@if (need.Done) { <span class="state ok"><Icon Name="check" />Done</span> } else { <Icon Name="right" /> }</a>
                         }
                     </section>
                 }

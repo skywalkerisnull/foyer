@@ -1,0 +1,38 @@
+@page "/prospera/recurring/calendar"
+@inject ProsperaApiClient Api
+@* The rest of Foyer's "What shows on your calendar": which bills, by category. *@
+@if (categories is null) { return; } @* still loading *@
+<PageHead Title="Bills on your calendar" Tabs="false" />
+<p><a class="tap" href="/calendar/shows">Back to what shows on your calendar</a></p>
+@if (Saved) { <Notice Icon="check"><p>Saved. <a href="/calendar">See your calendar</a></p></Notice> }
+<section class="sheet" aria-label="Bills by category">
+    @if (categories.Count == 0)
+    {
+        <p>You have no regular bills yet. <a href="@RecurringForms.Page">Bills and income</a> is where they're added.</p>
+    }
+    else
+    {
+        <PostForm Action="@(RecurringForms.CalendarPage + "/choose")" Submit="Save" Asks="true">
+            <p>Untick what you don't need to see. Only your calendar changes: reminders and what needs a look stay as they are. A new category shows until you untick it.</p>
+            @foreach (var group in categories.GroupBy(c => c.Group))
+            {
+                <fieldset class="checks">
+                    <legend>@group.Key</legend>
+                    @foreach (var category in group)
+                    {
+                        <input type="hidden" name="listed" value="@category.CategoryId" />
+                        <label class="check"><input type="checkbox" name="category" value="@category.CategoryId" checked="@(!category.Hidden)" /> <span>@category.Name</span></label>
+                    }
+                </fieldset>
+            }
+        </PostForm>
+    }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public bool Saved { get; set; }
+    private IReadOnlyList<CalendarCategory>? categories;
+
+    protected override async Task OnInitializedAsync() => categories = await Api.ListCalendarCategoriesAsync(Context.RequestAborted);
+}

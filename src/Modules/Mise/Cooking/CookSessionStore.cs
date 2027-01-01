@@ -385,6 +385,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             FrozenBatchId = s.FrozenBatchId?.ToString() ?? "",
             Note = s.Note,
             Resting = s.State == CookSessionEntity.Active && CookOverDays.Resting(plan),
+            ShownEquipment = s.Pizzas.Count > 0 && s.Each.Length == 0 ? Contracts.Recipes.V1.Equipment.PizzaOven : recipe.ShownEquipment,
         };
         contract.Cooks.AddRange(s.Cooks.OrderBy(c => c.JoinedAt).ThenBy(c => c.PersonId)
             .Select(c => new SessionCook { PersonId = c.PersonId.ToString(), JoinTime = Timestamp.FromDateTimeOffset(c.JoinedAt) }));

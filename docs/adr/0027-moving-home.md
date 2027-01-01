@@ -20,6 +20,8 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 
 **Home Assistant goes quiet at a move.** Its sensors are the other house's until someone says what it has in the new one. A home that asked Open-Meteo goes on asking, of the new place. One with no weather isn't given any.
 
+**The services Foyer uses stay as they are.** They belong to the Foyer that's running (ADR-0019), which goes where the household goes, so a move changes and forgets none of them: not the keys, the camera's address nor the name Coles' search is asked under. The camera and the weather station stand in the house and may have another address in the next, so whoever runs Foyer is told to look at each, after the move. Nobody else can open those pages, so nobody else is told.
+
 **What it's usually like there is learned before the day,** so that the planting months and frosts can be looked at. It's asked of Open-Meteo only by a home that asks it already, and sent only the place, to about 10 km. The page says so.
 
 **Assistants can't read or do any of this.** It tells where a family will be and when the house is empty.
@@ -36,7 +38,7 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 |---|---|---|
 | Tablinum | Things that stay or are gone, with their papers, rooms and jobs. Jobs, work and papers of no thing, as they were the house's. The bins, as they're the council's. People they won't call any more | Everything else. A round of several things goes on for those that come |
 | Potager | The map. Beds that stay, and what's growing in them ends that day. Standing supports. Lawns and hedges, with the chores and records of those, of a bed that stays or of the garden as a whole | Beds that come, off the map until they're placed. Harvests, seeds, sprays. A wicking box learns its water again. Chores for a bed that comes. Months change for another climate, but not those somebody typed |
-| Mise | Takeaway places that don't deliver there | Everything else. Which Coles is asked, never guessed |
+| Mise | Takeaway places that don't deliver there | Everything else. The shopping list with all that's kept of it: what was got, what's at home, where a list began again, what went to Coles. It's the family's food and not the house's. Which Coles is asked, never guessed |
 | Feeding, Prospera | Nothing | Everything. What's the old home's in Prospera is for the person to close |
 
 **Home first, then each app.** Each has its own data and may run in its own container, so it can't be one transaction. Pressing changes home, then asks each app. One that's off, closed to whoever pressed, or not running does it by itself within a minute of running, and the page says which haven't. Each does it once however often it's told, and reads which move it is from home's tables, never from whoever asks. A move that was taken back is put back everywhere before it can be made again or called off.
@@ -49,7 +51,7 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 
 `home.moving_jobs` has the jobs of a move and who to tell, on `/moving/jobs`. Foyer writes to nobody: it keeps the list. Some to start with are offered as boxes to tick and added by their key, once each. One of those follows the day of the move until somebody gives it its own. They stay through changing over and taking it back, and go when the move is called off.
 
-Jobs with a day, and the day itself, are on the calendar for adults. An assistant isn't told, as with the rest of moving.
+Jobs with a day, and the day itself, are on the calendar for adults. Each adult can turn off the jobs or all of it for themselves (`home.on_calendar`, `home.calendar_moving_jobs`; ADR-0010): it's Foyer's own, so it has a switch as an app has. The switches are shown once there's a move. An assistant isn't told, as with the rest of moving.
 
 **Who sends the bills** is offered from Prospera (`IMovesHome.TellAsync`): a name, never an amount. It's only offered to someone who may open Prospera, and a job that came from there keeps saying so, so that it's hidden from everyone else in the list and on the calendar, even when it was added by someone who could. What somebody types themselves is for every adult.
 

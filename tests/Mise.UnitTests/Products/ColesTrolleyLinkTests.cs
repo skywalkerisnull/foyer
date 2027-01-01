@@ -1,17 +1,19 @@
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Products.V1;
 using Mise.Server.Coles;
+using Mise.Server.Plans;
 
 namespace Mise.UnitTests.Products;
 
 public class ColesTrolleyLinkTests
 {
-    private static ShoppingItem Item(string name, string code = "", int packs = 0, Store store = Store.Coles, bool ticked = false,
+    private static CoveredItem Item(string name, string code = "", int packs = 0, Store store = Store.Coles, bool ticked = false,
         ShoppingItemCheck check = ShoppingItemCheck.Unspecified, bool answered = false)
     {
         var item = new ShoppingItem { Key = name + "#" + code, Name = name, Checked = ticked, Check = check, Answered = answered };
         if (code.Length > 0) item.Product = new ShoppingProduct { Store = store, Stockcode = code, Name = $"Coles {name}", Packs = packs };
-        return item;
+        var need = new ShoppingNeed(Guid.NewGuid().ToString(), name, false, "", 1, default);
+        return new CoveredItem(new BuiltItem(item, [need], _ => packs), [new MetNeed(need, ticked, 0, null, HomeAnswer.Ask)]);
     }
 
     [Fact]
@@ -47,22 +49,23 @@ public class ColesTrolleyLinkTests
     }
 
     [Fact]
-    public void Whats_been_sent_isnt_sent_again_only_what_was_added_since()
-    {
-        ColesTrolleyLine[] sent = [new() { Stockcode = "1", Name = "Rice", Quantity = 2 }, new() { Stockcode = "2", Name = "Mince", Quantity = 1 }, new() { Stockcode = "9", Name = "Gone", Quantity = 1 }];
-
-        var trolley = ColesTrolleyLink.Build([Item("rice", "1", 2), Item("mince", "2", 3), Item("ham", "8", 1)], sent, 99);
-
-        Assert.Equal([("2", 2), ("8", 1)], trolley.Lines.Select(l => (l.Stockcode, l.Quantity)));
-        Assert.Equal(3, trolley.Sent.Count);
-        // Needing fewer than were sent sends nothing.
-        Assert.Empty(ColesTrolleyLink.Build([Item("rice", "1", 1)], sent, 99).Lines);
-    }
-
-    [Fact]
     public void Nothing_can_break_out_of_the_link()
     {
         Assert.StartsWith("https://coles.com.au/ext-cart?cid=a%26b%3Dc:referral", ColesTrolleyLink.Url([], "a&b=c"));
         Assert.Equal(["odd"], ColesTrolleyLink.Build([Item("odd", "1_9,2", 1)], [], 99).LeftOut);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_was_sent_for_a_week_comes_off_what_it_needs_now(bool freshSince)
+    {
+        var mince = Item("mince", "7", 3);
+        var at = new DateTimeOffset(2031, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var sent = new SentPacks("7", "Coles mince", 1, at, mince.Built.Needs.ToDictionary(n => n.Key, n => n.Quantity), ByWeek: true);
+
+        // More people since: the rest is offered, and a fresh shop doesn't lose it.
+        Assert.Equal(2, Assert.Single(ColesTrolleyLink.Build([mince], [sent], 99, freshSince ? at.AddDays(1) : null).Lines).Quantity);
+        Assert.Empty(ColesTrolleyLink.Build([mince], [sent with { Quantity = 3 }], 99, freshSince ? at.AddDays(1) : null).Lines);
     }
 }

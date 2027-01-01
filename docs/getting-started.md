@@ -222,7 +222,7 @@ Open `/srv/foyer/.env`. It says what each line is. For this guide:
 | `FOYER_FIRST_IN` | The name you sign in with, such as `alex@home.example`. You need it to open Prospera |
 | `FOYER_RUN_BY` | The same, if you want to change the server's own limits from its pages |
 
-Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
+Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed with you. Another household's name isn't yours to use, so nothing here gives you one. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
 
 Photos go in a Docker volume unless you say otherwise: [where files go](#where-files-go) has the other ways. It's easiest to choose now.
 
@@ -301,6 +301,12 @@ If you add these later, each has its own page:
 - An AI assistant of your own, such as Claude: [assistants.md](assistants.md). It gets only what each person allows. Not yet tried with a real Entra ID
 - Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide
 - Google Calendar: below
+
+### Services given on pages
+
+Whoever `FOYER_RUN_BY` names can give these under **Running Foyer**, with nothing to restart: the [AI gateway](../deploy/lumen.md) and its models, the [nursery camera and weather station](../deploy/feeding/README.md), the Coles search's partner name and Google Calendar (below). Secrets are kept encrypted and never shown.
+
+A line for one of them in the server's files still works, wins, and locks its page. **Keep these here instead** on that page copies what the files say into Foyer, secrets included; then take the lines it names out of the files and `docker compose up -d`. An address that is this server itself or one of Foyer's own containers can't be copied. If the files are changed after copying, the page says the two differ. What was agreed to for AI holds for one gateway address: change it, here or in the files, and every app has to be agreed to again. Back up Foyer's keys with its database: without them the secrets can't be read and have to be given again.
 
 ### Google Calendar
 

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101092423_AllergiesAndMoving")]
-partial class _20270101092423_AllergiesAndMoving
+[Migration("20270101085658_ShopToday")]
+partial class _20270101085658_ShopToday
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -41,43 +41,6 @@ partial class _20270101092423_AllergiesAndMoving
                 b.HasIndex("Since");
 
                 b.ToTable("files_to_remove");
-            });
-
-        modelBuilder.Entity("Foyer.MovedEntity", b =>
-            {
-                b.Property<Guid>("MoveId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("move_id");
-
-                b.Property<DateTimeOffset>("At")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("at");
-
-                b.HasKey("MoveId");
-
-                b.ToTable("moved");
-            });
-
-        modelBuilder.Entity("Foyer.MovingAnswerEntity", b =>
-            {
-                b.Property<Guid>("MoveId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("move_id");
-
-                b.Property<Guid>("ThingId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("thing_id");
-
-                b.Property<short>("Way")
-                    .HasColumnType("smallint")
-                    .HasColumnName("way");
-
-                b.HasKey("MoveId", "ThingId");
-
-                b.ToTable("moving_answers", t =>
-                    {
-                        t.HasCheckConstraint("ck_moving_answers_way", "way BETWEEN 1 AND 3");
-                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
@@ -1344,12 +1307,6 @@ partial class _20270101092423_AllergiesAndMoving
                     .HasColumnType("text[]")
                     .HasColumnName("allergies");
 
-                b.Property<bool>("AllergiesSaid")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("boolean")
-                    .HasDefaultValue(false)
-                    .HasColumnName("allergies_said");
-
                 b.Property<short>("AvatarColour")
                     .HasColumnType("smallint")
                     .HasColumnName("avatar_colour");
@@ -2569,6 +2526,23 @@ partial class _20270101092423_AllergiesAndMoving
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.ShoppingBeganEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at")
+                    .HasDefaultValueSql("now()");
+
+                b.HasKey("Id");
+
+                b.ToTable("shopping_began");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.ShoppingCheckEntity", b =>
             {
                 b.Property<DateOnly>("WeekStart")
@@ -2595,6 +2569,277 @@ partial class _20270101092423_AllergiesAndMoving
                 b.ToTable("shopping_checks");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.ShoppingGotEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int?>("ClearedBy")
+                    .HasColumnType("integer")
+                    .HasColumnName("cleared_by");
+
+                b.Property<bool>("Early")
+                    .HasColumnType("boolean")
+                    .HasColumnName("early");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<int?>("FromStart")
+                    .HasColumnType("integer")
+                    .HasColumnName("from_start");
+
+                b.Property<string>("Ingredient")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<bool>("Needed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("needed");
+
+                b.Property<Guid>("Press")
+                    .HasColumnType("uuid")
+                    .HasColumnName("press");
+
+                b.Property<decimal>("Quantity")
+                    .HasColumnType("numeric")
+                    .HasColumnName("quantity");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("unit");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Press");
+
+                b.HasIndex("EntryId", "Ingredient");
+
+                b.ToTable("shopping_got", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_got_quantity", "quantity >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingHomeEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<short>("Answer")
+                    .HasColumnType("smallint")
+                    .HasColumnName("answer");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int?>("ClearedBy")
+                    .HasColumnType("integer")
+                    .HasColumnName("cleared_by");
+
+                b.Property<DateOnly>("FromDate")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<int?>("FromStart")
+                    .HasColumnType("integer")
+                    .HasColumnName("from_start");
+
+                b.Property<string>("Ingredient")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<DateOnly>("UntilDate")
+                    .HasColumnType("date")
+                    .HasColumnName("until_date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UntilDate");
+
+                b.ToTable("shopping_home", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_home_answer", "answer BETWEEN 0 AND 2 AND from_date <= until_date");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Again")
+                    .HasColumnType("boolean")
+                    .HasColumnName("again");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<Guid>("Press")
+                    .HasColumnType("uuid")
+                    .HasColumnName("press");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("integer")
+                    .HasColumnName("quantity");
+
+                b.Property<short>("SentTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sent_to");
+
+                b.Property<string>("Stockcode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("stockcode");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Press");
+
+                b.ToTable("shopping_sends", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_sends_quantity", "quantity > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendShareEntity", b =>
+            {
+                b.Property<long>("SendId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("send_id");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<string>("Ingredient")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<bool>("Early")
+                    .HasColumnType("boolean")
+                    .HasColumnName("early");
+
+                b.Property<string>("Unit")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("unit");
+
+                b.Property<decimal>("Quantity")
+                    .HasColumnType("numeric")
+                    .HasColumnName("quantity");
+
+                b.HasKey("SendId", "EntryId", "Ingredient", "Early", "Unit");
+
+                b.HasIndex("EntryId");
+
+                b.ToTable("shopping_send_shares");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingStartEntity", b =>
+            {
+                var number = b.Property<int>("Number")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasColumnName("number");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(number);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset?>("UndoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("undone_at");
+
+                b.Property<string>("UndoneBy")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("undone_by");
+
+                b.Property<short?>("Via")
+                    .HasColumnType("smallint")
+                    .HasColumnName("via");
+
+                b.Property<DateOnly?>("WeekStart")
+                    .HasColumnType("date")
+                    .HasColumnName("week_start");
+
+                b.HasKey("Number");
+
+                b.ToTable("shopping_starts", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_starts_kind", "kind BETWEEN 1 AND 4 AND (via IS NULL OR via BETWEEN 1 AND 2)");
+                    });
+            });
+
         modelBuilder.Entity("Mise.Server.Data.TakeawayPlaceEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -2605,10 +2850,6 @@ partial class _20270101092423_AllergiesAndMoving
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
-
-                b.Property<Guid?>("LeftWith")
-                    .HasColumnType("uuid")
-                    .HasColumnName("left_with");
 
                 b.Property<string>("MenuUrl")
                     .IsRequired()
@@ -2641,8 +2882,7 @@ partial class _20270101092423_AllergiesAndMoving
                 b.HasKey("Id");
 
                 b.HasIndex("NameKey")
-                    .IsUnique()
-                    .HasFilter("left_with IS NULL");
+                    .IsUnique();
 
                 b.ToTable("takeaway_places");
             });
@@ -3188,6 +3428,26 @@ partial class _20270101092423_AllergiesAndMoving
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Mise.Server.Data.ShoppingGotEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", "Entry")
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Entry");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendShareEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.ShoppingSendEntity", null)
+                    .WithMany("Shares")
+                    .HasForeignKey("SendId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.WeekChangeMealEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.MealEntryEntity", null)
@@ -3268,6 +3528,11 @@ partial class _20270101092423_AllergiesAndMoving
         modelBuilder.Entity("Mise.Server.Data.SavedMealPartEntity", b =>
             {
                 b.Navigation("Choices");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendEntity", b =>
+            {
+                b.Navigation("Shares");
             });
 #pragma warning restore 612, 618
     }

@@ -92,6 +92,14 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task SaveGoogleClientAsync(string id, string secret, CancellationToken ct = default) =>
         SendAsync<GoogleClient>(HttpMethod.Put, "v1/running/google-client", new UpdateGoogleClientRequest { ClientId = id, ClientSecret = secret }, ct);
     public Task RemoveGoogleClientAsync(CancellationToken ct = default) => SendAsync<DeleteGoogleClientResponse>(HttpMethod.Delete, "v1/running/google-client", null, ct);
+    public async Task<IReadOnlyList<OutsideService>> ServicesAsync(CancellationToken ct = default) => (await SendAsync<ListServicesResponse>(HttpMethod.Get, "v1/running/services", null, ct)).Services;
+    public Task<OutsideService> ServiceAsync(string id, CancellationToken ct = default) => SendAsync<OutsideService>(HttpMethod.Get, ServicePath(id), null, ct);
+    public Task SaveServiceAsync(UpdateServiceRequest given, CancellationToken ct = default) => SendAsync<OutsideService>(HttpMethod.Put, ServicePath(given.Id), given, ct);
+    public Task RemoveServiceAsync(string id, CancellationToken ct = default) => SendAsync<DeleteServiceResponse>(HttpMethod.Delete, ServicePath(id), null, ct);
+    public Task KeepServiceAsync(string id, CancellationToken ct = default) => SendAsync<OutsideService>(HttpMethod.Post, ServicePath(id) + ":keep", new KeepServiceFromFilesRequest(), ct);
+    public Task<TryServiceResponse> TryServiceAsync(string id, CancellationToken ct = default) => SendAsync<TryServiceResponse>(HttpMethod.Post, ServicePath(id) + ":try", new TryServiceRequest(), ct);
+    private static string ServicePath(string id) => "v1/running/services/" + Uri.EscapeDataString(id);
+
     public async Task<IReadOnlyList<Contracts.Home.V1.PastChange>> RunningChangesAsync(string id, CancellationToken ct = default) =>
         (await SendAsync<ListRunningChangesResponse>(HttpMethod.Get, "v1/running/changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;
 

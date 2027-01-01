@@ -56,6 +56,58 @@ public sealed class CalendarTests(Services services)
         Assert.Equal(HttpStatusCode.Redirect, (await ConnectionTests.PostAsync(browser, "/calendar/sharing", ("id", id), ("sharing", $"{sharing}"))).StatusCode);
     }
 
+    private static async Task ChooseAsync(HttpClient http, string id, bool on) => (await http.PutAsJsonAsync("/v1/people/me/settings/" + id, new { value = on ? "true" : "false" }, Ct)).EnsureSuccessStatusCode();
+
+    /// <summary>A kind, or the whole part, is off one person's calendar at once. A part that's off isn't asked, so a stopped one isn't said to be missing either.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Each_person_chooses_what_shows_on_theirs(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        await ChooseAsync(child, "alpha.calendar_leftovers", false);
+        Assert.Equal(["0:Roast chicken"], Titles(await OnAsync(child)));
+        Assert.Equal(["0:Roast chicken", "1:Leftovers"], Titles(await OnAsync(parent)));
+        await ChooseAsync(child, "alpha.on_calendar", false);
+        Assert.Empty(Titles(await OnAsync(child)));
+        await ChooseAsync(child, "alpha.on_calendar", true);
+        Assert.Equal(["0:Roast chicken"], Titles(await OnAsync(child)));
+        // Nobody sets it for the home, which has none.
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync("/v1/settings/alpha.on_calendar", new { value = "false" }, Ct)).StatusCode);
+        if (!split) return;
+        await ChooseAsync(child, "alpha.on_calendar", false);
+        await foyer.StopOneAsync("alpha");
+        Assert.DoesNotContain("alpha", (await OnAsync(child)).GetRawText(), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("alpha", (await OnAsync(parent)).GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The page has a switch for each, in their own names, and a plain form saves them.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_shows_is_chosen_on_a_page_of_its_own(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        var robin = await foyer.SignInAsync("child-robin");
+        Assert.Contains("href=\"/calendar/shows\"", await robin.GetStringAsync("/calendar", Ct));
+        var page = await robin.GetStringAsync("/calendar/shows", Ct);
+        foreach (var id in (string[])["alpha.on_calendar", "alpha.calendar_leftovers"]) Assert.Matches($"name=\"on\" value=\"{id}\" checked", page);
+        Assert.Contains("Choose which leftovers</a><small>1 leftover hidden</small>", page);
+        // Beta puts nothing on it.
+        Assert.DoesNotContain("beta.", page);
+
+        var saved = await ConnectionTests.PostAsync(robin, "/calendar/shows", ("listed", "alpha.on_calendar"), ("listed", "alpha.calendar_leftovers"), ("listed", "home.week_starts"), ("on", "alpha.on_calendar"));
+        Assert.Equal("/calendar/shows?saved=true", saved.Headers.Location?.OriginalString);
+        page = await robin.GetStringAsync("/calendar/shows?saved=true", Ct);
+        Assert.Contains("Saved.", page);
+        Assert.Matches("value=\"alpha.on_calendar\" checked", page);
+        Assert.DoesNotMatch("name=\"on\" value=\"alpha.calendar_leftovers\" checked", page);
+        Assert.Contains("Roast chicken", await robin.GetStringAsync("/calendar?from=" + Day(0), Ct));
+        Assert.DoesNotContain("Leftovers", await robin.GetStringAsync("/calendar?from=" + Day(0), Ct));
+        // Not without the form's token, and not of a part that's off.
+        Assert.Equal(HttpStatusCode.BadRequest, (await robin.PostAsync("/calendar/shows", new FormUrlEncodedContent([new("listed", "alpha.on_calendar")]), Ct)).StatusCode);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Matches("name=\"on\" value=\"alpha.calendar_leftovers\" checked", await alex.GetStringAsync("/calendar/shows", Ct));
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task What_the_parts_have_shows_without_any_calendars(bool split)
     {

@@ -88,7 +88,7 @@ internal static class SetupRules
                 var kept = said.GetValueOrDefault(Backups) is { } word && word.At > mine.Now - mine.AskAgain ? word : null;
                 answer.Areas.Add(Area(SetupGroup.Running, new(Backups, "Backups", kept is null ? "Nobody has said there are any" : $"{(kept.By.Length > 0 ? kept.By : "Somebody")} says there are some", "/setup/backups", Must: said.ContainsKey(Backups) ? "It’s a while since anyone said there are any" : "Without one, a lost disk loses everything", BySaying: true),
                     kept is null ? new Dictionary<string, SetupSaid>() : said));
-                answer.Areas.Add(Area(SetupGroup.Running, new(Services, "Extras", "Calendars, sign-in, Lumen and the rest of the server’s", RunningLook.Page, IfYouLike: true), said));
+                answer.Areas.Add(Area(SetupGroup.Running, new(Services, "Extras", "Google Calendar, Lumen’s models, the nursery camera, the weather station and Coles", RunningLook.ServicesAt, IfYouLike: true), said));
             }
         }
 

@@ -193,7 +193,7 @@ public class DidntHappenPanelTests
         var form = open.QuerySelector($"form[action='/mise/shopping/{Weeks.ToText(Weeks.Middle(DateOnly.Parse(WeekStart, null)))}/shopped'][hx-target='#shopping-list']")!;
         Assert.Equal("true", form.QuerySelector("input[name=shopped]")!.GetAttribute("value"));
         Assert.Equal("Done shopping", form.QuerySelector("button.btn--secondary.btn--block")!.TextContent.Trim());
-        Assert.Contains("Meals moved to another week after this stay on this list.", form.TextContent);
+        Assert.Contains("Meals moved to another week after this stay on this list.", open.QuerySelector(".shopped")!.TextContent);
 
         var done = await Render(true, new DateOnly(2026, 12, 19));
         Assert.Equal("Shopped Saturday 19 December.", done.QuerySelector(".alert--success")!.TextContent.Trim());

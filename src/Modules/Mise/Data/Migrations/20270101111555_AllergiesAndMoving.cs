@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Mise.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101092423_AllergiesAndMoving : Migration
+public partial class _20270101111555_AllergiesAndMoving : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -14,6 +14,12 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<ShopProductEntity> ShopProducts => Set<ShopProductEntity>();
     public DbSet<ProductSearchEntity> ProductSearches => Set<ProductSearchEntity>();
     public DbSet<ColesSendEntity> ColesSends => Set<ColesSendEntity>();
+    public DbSet<ShoppingGotEntity> ShoppingGot => Set<ShoppingGotEntity>();
+    public DbSet<ShoppingHomeEntity> ShoppingHome => Set<ShoppingHomeEntity>();
+    public DbSet<ShoppingBeganEntity> ShoppingBegan => Set<ShoppingBeganEntity>();
+    public DbSet<ShoppingStartEntity> ShoppingStarts => Set<ShoppingStartEntity>();
+    public DbSet<ShoppingSendEntity> ShoppingSends => Set<ShoppingSendEntity>();
+    public DbSet<ShoppingSendShareEntity> ShoppingSendShares => Set<ShoppingSendShareEntity>();
     public DbSet<FreezerBatchEntity> FreezerBatches => Set<FreezerBatchEntity>();
     public DbSet<TakeawayPlaceEntity> TakeawayPlaces => Set<TakeawayPlaceEntity>();
     public DbSet<SavedMealEntity> SavedMeals => Set<SavedMealEntity>();
@@ -601,6 +607,97 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.Store).HasColumnName("store");
             e.Property(r => r.Stockcode).HasColumnName("stockcode").HasMaxLength(20);
             e.HasOne(r => r.Product).WithMany().HasForeignKey(r => new { r.Store, r.Stockcode }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ShoppingBeganEntity>(e =>
+        {
+            e.ToTable("shopping_began");
+            e.HasKey(b => b.Id);
+            e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(b => b.At).HasColumnName("at").HasDefaultValueSql("now()");
+        });
+
+        model.Entity<ShoppingStartEntity>(e =>
+        {
+            e.ToTable("shopping_starts", t => t.HasCheckConstraint("ck_shopping_starts_kind", "kind BETWEEN 1 AND 4 AND (via IS NULL OR via BETWEEN 1 AND 2)"));
+            e.HasKey(s => s.Number);
+            e.Property(s => s.Number).HasColumnName("number").UseIdentityByDefaultColumn();
+            e.Property(s => s.Kind).HasColumnName("kind");
+            e.Property(s => s.WeekStart).HasColumnName("week_start");
+            e.Property(s => s.Via).HasColumnName("via");
+            e.Property(s => s.Count).HasColumnName("count");
+            e.Property(s => s.At).HasColumnName("at");
+            e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.UndoneAt).HasColumnName("undone_at");
+            e.Property(s => s.UndoneBy).HasColumnName("undone_by").HasMaxLength(200).IsRequired();
+        });
+
+        model.Entity<ShoppingGotEntity>(e =>
+        {
+            e.ToTable("shopping_got", t => t.HasCheckConstraint("ck_shopping_got_quantity", "quantity >= 0"));
+            e.HasKey(g => g.Id);
+            e.Property(g => g.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(g => g.Press).HasColumnName("press");
+            e.Property(g => g.EntryId).HasColumnName("entry_id");
+            e.Property(g => g.Ingredient).HasColumnName("ingredient").HasMaxLength(200).IsRequired();
+            e.Property(g => g.Early).HasColumnName("early");
+            e.Property(g => g.Unit).HasColumnName("unit").HasMaxLength(50).IsRequired();
+            e.Property(g => g.Quantity).HasColumnName("quantity");
+            e.Property(g => g.Needed).HasColumnName("needed");
+            e.Property(g => g.At).HasColumnName("at");
+            e.Property(g => g.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(g => g.FromStart).HasColumnName("from_start");
+            e.Property(g => g.ClearedBy).HasColumnName("cleared_by");
+            e.HasOne(g => g.Entry).WithMany().HasForeignKey(g => g.EntryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(g => new { g.EntryId, g.Ingredient });
+            e.HasIndex(g => g.Press);
+        });
+
+        model.Entity<ShoppingHomeEntity>(e =>
+        {
+            e.ToTable("shopping_home", t => t.HasCheckConstraint("ck_shopping_home_answer", "answer BETWEEN 0 AND 2 AND from_date <= until_date"));
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(h => h.Ingredient).HasColumnName("ingredient").HasMaxLength(200).IsRequired();
+            e.Property(h => h.FromDate).HasColumnName("from_date");
+            e.Property(h => h.UntilDate).HasColumnName("until_date");
+            e.Property(h => h.Answer).HasColumnName("answer");
+            e.Property(h => h.At).HasColumnName("at");
+            e.Property(h => h.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(h => h.FromStart).HasColumnName("from_start");
+            e.Property(h => h.ClearedBy).HasColumnName("cleared_by");
+            e.HasIndex(h => h.UntilDate);
+        });
+
+        model.Entity<ShoppingSendEntity>(e =>
+        {
+            e.ToTable("shopping_sends", t => t.HasCheckConstraint("ck_shopping_sends_quantity", "quantity > 0"));
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(s => s.Press).HasColumnName("press");
+            e.Property(s => s.SentTo).HasColumnName("sent_to");
+            e.Property(s => s.Again).HasColumnName("again");
+            e.Property(s => s.Stockcode).HasColumnName("stockcode").HasMaxLength(20).IsRequired();
+            e.Property(s => s.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            e.Property(s => s.Quantity).HasColumnName("quantity");
+            e.Property(s => s.At).HasColumnName("at");
+            e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.HasMany(s => s.Shares).WithOne().HasForeignKey(s => s.SendId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => s.Press);
+        });
+
+        // No key to the meal: one sent for and then taken off the plan was still sent for.
+        model.Entity<ShoppingSendShareEntity>(e =>
+        {
+            e.ToTable("shopping_send_shares");
+            e.HasKey(s => new { s.SendId, s.EntryId, s.Ingredient, s.Early, s.Unit });
+            e.Property(s => s.SendId).HasColumnName("send_id");
+            e.Property(s => s.EntryId).HasColumnName("entry_id");
+            e.Property(s => s.Ingredient).HasColumnName("ingredient").HasMaxLength(200);
+            e.Property(s => s.Early).HasColumnName("early");
+            e.Property(s => s.Unit).HasColumnName("unit").HasMaxLength(50);
+            e.Property(s => s.Quantity).HasColumnName("quantity");
+            e.HasIndex(s => s.EntryId);
         });
 
         model.Entity<ColesSendEntity>(e =>

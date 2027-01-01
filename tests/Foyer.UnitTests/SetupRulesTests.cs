@@ -153,6 +153,7 @@ public sealed class SetupRulesTests
         var said = (SetupRules.Backups, SetupState.Done);
         Assert.Equal((0, "Alex says there are some"), (Yours(runs, SetupRules.Backups, said).ToGo, Yours(runs, SetupRules.Backups, said).About));
         Assert.Equal(1, Yours(runs with { AskAgain = TimeSpan.FromDays(99) }, SetupRules.Backups, said).ToGo);
+        Assert.Equal("/running#services", Yours(runs, SetupRules.Services).Steps[0].Path);
         Assert.NotNull(SetupRules.Refuses(new() { Id = SetupRules.Backups, Must = "x", BySaying = true }, SetupState.NotForUs));
     }
 

@@ -29,6 +29,7 @@ public class PermissionTests(Services services)
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
         ListFeedProviders ListBankFeeds GetBankFeedAccount ListPendingPayments
+        ListCalendarCategories SetCalendarCategories
         LinkMe AllowAssistant StopAssistant RecordAssistantCall
         """;
 
@@ -47,7 +48,7 @@ public class PermissionTests(Services services)
 
     private static readonly string[] FreeForms =
     [
-        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/flow/ways", "/prospera/forecast/people", "/prospera/forecast/range", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
+        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/flow/ways", "/prospera/forecast/people", "/prospera/forecast/range", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/recurring/calendar/choose", "/prospera/search/show",
         "/prospera/transfers/tick-all",
     ];
 

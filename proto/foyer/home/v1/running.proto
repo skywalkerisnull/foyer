@@ -41,6 +41,53 @@ service RunningService {
     option (google.api.http) = {get: "/v1/running/changes"};
   }
 
+  // Lists the services outside Foyer that it can be given, and how each is. No secret is ever among what's said.
+  rpc ListServices(ListServicesRequest) returns (ListServicesResponse) {
+    option (google.api.http) = {get: "/v1/running/services"};
+  }
+
+  // Says how one is. NOT_FOUND for one there isn't.
+  rpc GetService(GetServiceRequest) returns (GetServiceResponse) {
+    option (google.api.http) = {
+      get: "/v1/running/services/{id}"
+      response_body: "service"
+    };
+  }
+
+  // Keeps what's given in place of what there was, in use within seconds everywhere. A secret left out stays, for the address it was given with and no other.
+  // Another gateway asks every app to be agreed to again, and a model that sends elsewhere has to be chosen again.
+  // INVALID_ARGUMENT when it can't be that; FAILED_PRECONDITION when the server's files give it.
+  rpc UpdateService(UpdateServiceRequest) returns (UpdateServiceResponse) {
+    option (google.api.http) = {
+      put: "/v1/running/services/{id}"
+      body: "*"
+      response_body: "service"
+    };
+  }
+
+  // Removes what's kept here. FAILED_PRECONDITION when the server's files give it.
+  rpc DeleteService(DeleteServiceRequest) returns (DeleteServiceResponse) {
+    option (google.api.http) = {delete: "/v1/running/services/{id}"};
+  }
+
+  // Copies what the server's files say into Foyer's own keeping, secrets and all, without showing any. The files still win until the lines are taken out of them.
+  // INVALID_ARGUMENT when the files don't give it, or not in a way that can be kept.
+  rpc KeepServiceFromFiles(KeepServiceFromFilesRequest) returns (KeepServiceFromFilesResponse) {
+    option (google.api.http) = {
+      post: "/v1/running/services/{id}:keep"
+      body: "*"
+      response_body: "service"
+    };
+  }
+
+  // Calls the service with what's in use and says in plain words whether it answered. Nothing of anyone's is sent. INVALID_ARGUMENT for one that can't be tried.
+  rpc TryService(TryServiceRequest) returns (TryServiceResponse) {
+    option (google.api.http) = {
+      post: "/v1/running/services/{id}:try"
+      body: "*"
+    };
+  }
+
   // Says how Foyer's own client at Google is, which each person's Google Calendar is connected through.
   rpc GetGoogleClient(GetGoogleClientRequest) returns (GetGoogleClientResponse) {
     option (google.api.http) = {
@@ -249,3 +296,89 @@ message UpdateGoogleClientResponse {
 message DeleteGoogleClientRequest {}
 
 message DeleteGoogleClientResponse {}
+
+message OutsideService {
+  // "google", "gateway", "camera", "station" or "coles".
+  string id = 1;
+  string title = 2;
+  // Whether there's enough of it to be used.
+  bool set = 3;
+  // The server's files give it, or part of it, so nothing can be changed here.
+  bool in_files = 4;
+  // There are values kept here, used or not.
+  bool kept = 5;
+  // What's kept can't be read any more, as Foyer's keys have changed. It has to be given again.
+  bool unreadable = 6;
+  // What's in use that's no secret, by field.
+  map<string, string> values = 7;
+  // The secrets there are, by field. Never what they are.
+  repeated string secrets_set = 8;
+  // The gateway's.
+  repeated ServiceModel models = 9;
+  // While the files give it: the names it goes by there.
+  repeated string file_lines = 10;
+  // Who last changed it here and when. Left out when nobody has.
+  string changed_by = 11;
+  google.protobuf.Timestamp changed_at = 12;
+  // The server's files give it, and the copy kept here says something else.
+  bool differs_from_files = 13;
+}
+
+message ServiceModel {
+  // Its name at the gateway.
+  string alias = 1;
+  // What Settings calls it. Empty for the company's name.
+  string title = 2;
+  // Who receives what's sent to it, as adults are asked to agree to it. "A company, in a country".
+  string sent_to = 3;
+}
+
+message ListServicesRequest {}
+
+message ListServicesResponse {
+  repeated OutsideService services = 1;
+}
+
+message GetServiceRequest {
+  string id = 1;
+}
+
+message GetServiceResponse {
+  OutsideService service = 1;
+}
+
+message UpdateServiceRequest {
+  string id = 1;
+  // Every value, by field. A secret left out or empty stays as it is.
+  map<string, string> values = 2;
+  // The gateway's, all of them.
+  repeated ServiceModel models = 3;
+}
+
+message UpdateServiceResponse {
+  OutsideService service = 1;
+}
+
+message DeleteServiceRequest {
+  string id = 1;
+}
+
+message DeleteServiceResponse {}
+
+message KeepServiceFromFilesRequest {
+  string id = 1;
+}
+
+message KeepServiceFromFilesResponse {
+  OutsideService service = 1;
+}
+
+message TryServiceRequest {
+  string id = 1;
+}
+
+message TryServiceResponse {
+  bool answered = 1;
+  // In plain words, for a person.
+  string says = 2;
+}

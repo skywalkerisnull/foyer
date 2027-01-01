@@ -29,10 +29,18 @@ public sealed record EatersModel(
 
     public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/eaters";
 
-    public string PlanUrl => FromShopping ? $"/mise/shopping/{WeekStart}" : $"/mise/plan/{WeekStart}";
+    public string PlanUrl => FromShopping ? ListDays?.Url ?? $"/mise/shopping/{WeekStart}" : $"/mise/plan/{WeekStart}";
 
     /// <summary>Opened from the shopping list: the form swaps the list back in (or redirects there) and Cancel goes there.</summary>
     public bool FromShopping { get; init; }
+
+    /// <summary>The list it was opened from, when that's some days' and not a week's.</summary>
+    public ShopList? ListDays { get; init; }
+
+    /// <summary>What its form says it was opened from: "shopping" for the week's list, or the days' own address.</summary>
+    public string Opener => ListDays?.Text ?? "shopping";
+
+    public EatersModel From(string? from) => ShopList.TryParse(from, out var list) && !list.IsWeek ? this with { FromShopping = true, ListDays = list } : this with { FromShopping = from == "shopping" };
 
     /// <summary>What the saved form replaces under htmx: the plan, or the shopping list.</summary>
     public string Target => FromShopping ? "#shopping-list" : "#plan";

@@ -10,15 +10,20 @@
 
   var foyer = window.foyer;
   var QUEUE = 'mise-ticks';
-  var CHECK = /^\/mise\/shopping\/(\d{4}-\d\d-\d\d)\/check$/;
+  // A week's list by its middle day, or some days' by the first and the last.
+  var CHECK = /^\/mise\/shopping\/(\d{4}-\d\d-\d\d(?:_\d{4}-\d\d-\d\d)?)\/check$/;
 
-  // ---- The ticks waiting to be sent: { "week key": { week, key, checked, at, user } } ----
+  // ---- The ticks waiting to be sent: { "list key": { week, key, checked, seen, at, user } } ----
+  // seen is what the item showed, so a tick is for no more than that however late it's sent.
 
   function read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || {}; } catch (e) { return {}; } }
   function write(queue) { try { localStorage.setItem(QUEUE, JSON.stringify(queue)); return true; } catch (e) { return false; } }
   function waiting() { var q = read(); return Object.keys(q).map(function (id) { return q[id]; }).filter(mine); }
   // Someone else's, made on this phone, wait for them.
   function mine(tick) { return !tick.user || tick.user === foyer.user; }
+
+  // As ShoppingSeen writes a key.
+  function escaped(key) { return encodeURIComponent(key).replace(/[!'()*~]/g, function (c) { return '%' + c.charCodeAt(0).toString(16).toUpperCase(); }); }
 
   function weekOf(form) {
     var match = form instanceof HTMLFormElement && CHECK.exec(form.getAttribute('action') || '');
@@ -30,8 +35,10 @@
     var week = weekOf(form);
     var queue = read();
     var checked = data.get('checked') === 'true';
+    var seen = {};
+    form.closest('#shopping-list').querySelectorAll('form[action$="/check"] input[name=seen]').forEach(function (input) { seen[input.value.split('~')[0]] = input.value; });
     data.getAll('key').concat(data.getAll('keys')).forEach(function (key) {
-      queue[week + ' ' + key] = { week: week, key: key, checked: checked, at: Date.now() + Math.random(), user: foyer.user };
+      queue[week + ' ' + key] = { week: week, key: key, checked: checked, seen: seen[escaped(key)], at: Date.now() + Math.random(), user: foyer.user };
     });
     if (!write(queue)) return false;
     showTicks();
@@ -76,6 +83,17 @@
     });
   }
 
+  // Everything answered: one line, as Mise draws it.
+  function fold(check) {
+    var done = document.createElement('details');
+    done.id = check.id;
+    done.className = 'shopping-check shopping-check--done';
+    done.innerHTML = '<summary class="shopping-check__head"><span class="section-title shopping-check__done">All checked ✓</span><span class="shopping-check__edit">Edit</span></summary>';
+    check.querySelector('.shopping-check__head').remove();
+    done.append(...check.childNodes);
+    check.replaceWith(done);
+  }
+
   function count() {
     var list = document.getElementById('shopping-list');
     if (!list || (!foyer.saved && waiting().length === 0)) return;
@@ -86,7 +104,8 @@
     var chip = list.querySelector('.shopping-check__count');
     if (chip) {
       var open = list.querySelectorAll('.shopping-check__item:not(.shopping-check__item--answered)').length;
-      chip.textContent = open === 0 ? 'All checked ✓' : open + ' to check';
+      chip.textContent = open + ' to check';
+      if (open === 0) fold(chip.closest('.shopping-check'));
     }
   }
 
@@ -211,7 +230,7 @@
   // False when they were refused. One refused by itself is dropped, and the bar says why.
   async function sendTicks(week, some, checked, session) {
     var body = new URLSearchParams({ __RequestVerificationToken: session.token, checked: String(checked) });
-    some.forEach(function (tick) { body.append('keys', tick.key); });
+    some.forEach(function (tick) { body.append('keys', tick.key); if (checked && tick.seen) body.append('seen', tick.seen); });
     var sent = await foyer.live('/mise/shopping/' + week + '/check', { method: 'POST', body: body, headers: { 'HX-Request': 'true', 'X-Foyer-Made': String(Math.floor(Math.min.apply(null, some.map(function (tick) { return tick.at; })))) } });
     var why = sent.response.redirected && new URL(sent.response.url).searchParams.get('error');
     if (why && some.length > 1) return false;

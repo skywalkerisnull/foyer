@@ -240,6 +240,24 @@ public class BinTests(Services services)
         Assert.Contains("const PAGES = ['/tablinum/upkeep', '/tablinum/bins']", await alex.GetStringAsync("/tablinum/_assets/js/worker.js", Ct));
     }
 
+    /// <summary>Each person's own calendar, and nothing else of theirs or anybody's.</summary>
+    [Theory, MemberData(nameof(Both))]
+    [Setting("tablinum.calendar_bins")]
+    public async Task Someone_can_leave_the_bins_off_their_calendar(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        await BinAsync(adult, "Red", "#d5224f");
+        await adult.PostItAsync("jobs", new { name = "Clean the gutters", schedule = new { every = new { count = 12, unit = "UNIT_MONTHS" } }, nextDue = House.In(3) });
+        (await child.PutAsJsonAsync("/v1/people/me/settings/tablinum.calendar_bins", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
+
+        async Task<string[]> OnAsync(HttpClient http) => [.. (await http.GetFromJsonAsync<JsonElement>($"/v1/calendar?first_day={House.In(0)}&last_day={House.In(5)}", Ct)).All("entries").Select(e => e.Say("title")).Order(StringComparer.Ordinal)];
+        Assert.Equal(["Clean the gutters"], await OnAsync(child));
+        Assert.Equal(["Bins collected", "Clean the gutters"], await OnAsync(adult));
+        Assert.Contains("Bins collected", (await child.GetFromJsonAsync<JsonElement>("/v1/around", Ct)).All("entries").Select(e => e.Say("title")));
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Around_the_house_has_a_booked_visit_with_its_time_and_who_is_coming(bool split)
     {

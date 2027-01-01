@@ -7,6 +7,7 @@ using Mise.Contracts.Recipes.V1;
 using Mise.Server.Auth;
 using Mise.Server.Data;
 using Mise.Server.Infrastructure;
+using Mise.Server.Recipes;
 using Npgsql;
 
 namespace Mise.Server.Plans;
@@ -92,6 +93,17 @@ public static class SavedMealRules
 
     /// <summary>A meal's parts as dishes, when <see cref="HasChoices"/> finds nothing to choose.</summary>
     public static IEnumerable<SavedDish> DishesOf(IEnumerable<SavedMealPart> parts) => parts.SelectMany(p => p.Choices.Select(c => new SavedDish { RecipeId = c.Line.Meal?.RecipeId ?? "", Title = c.Line.Name.Trim(), Course = PartKinds.Of(p.Kind).Course }));
+
+    /// <summary>What the meal is shown as made with: the pizza oven for several with a size, else its first main's, else the first dish's that's known.</summary>
+    /// <param name="madeWith">By recipe id.</param>
+    public static Equipment ShownEquipment(SavedMeal meal, IReadOnlyDictionary<string, Equipment> madeWith)
+    {
+        if (meal.Several is { Sized: true }) return Equipment.PizzaOven;
+        // A main nobody knows it for stays unknown: a roast isn't shown as its gravy.
+        return meal.Dishes.FirstOrDefault(d => d.Course == Course.Main) is { } main ? Of(main) : meal.Dishes.Select(Of).FirstOrDefault(e => e != Equipment.Unspecified);
+
+        Equipment Of(SavedDish dish) => madeWith.GetValueOrDefault(dish.RecipeId);
+    }
 
     /// <summary>The dishes with the one the rest are served with first: the first main, else the first dish.</summary>
     public static IReadOnlyList<T> MainFirst<T>(IReadOnlyList<T> dishes, Func<T, Course> course)
@@ -338,6 +350,8 @@ public static class SavedMealReader
             .Select(b => new { b.Id, Recipe = b.RecipeId!.Value, b.Name, b.Portions }).ToListAsync(ct)).ToLookup(b => b.Recipe, b => new FrozenChoice { FreezerBatchId = b.Id.ToString(), Name = b.Name, Portions = b.Portions });
         var kept = rows.Any(m => m.Several) ? await db.Pizzas.AsNoTracking().Where(p => p.EntryId == null && p.SessionId == null).Include(p => p.Toppings).ToListAsync(ct) : [];
         var words = PartKinds.Words(settings.Get(MiseSettings.PartWords));
+        var madeWith = rows.SelectMany(m => m.Dishes.Select(d => d.Recipe).Concat(m.Parts.SelectMany(p => p.Choices).Select(c => c.Recipe))).OfType<RecipeEntity>()
+            .DistinctBy(r => r.Id).ToDictionary(r => r.Id.ToString(), RecipeEquipment.Shown, StringComparer.Ordinal);
         return [.. rows.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Select(m =>
         {
             var meal = new SavedMeal { Id = m.Id.ToString(), Name = m.Name, CreateTime = Timestamp.FromDateTimeOffset(m.CreatedAt), Revision = Revision(m.UpdatedAt), OtherNames = { m.OtherNames } };
@@ -357,7 +371,8 @@ public static class SavedMealReader
                 }) },
             }));
             if (m.Several) meal.Kinds.AddRange(kept.Where(k => k.SavedMealId == m.Id || (m.Sized && k.SavedMealId is null)).OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase).Select(PizzaRules.ToSaved));
-            return Finish(meal, words);
+            Finish(meal, words).ShownEquipment = SavedMealRules.ShownEquipment(meal, madeWith);
+            return meal;
         })];
     }
 

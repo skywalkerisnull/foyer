@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
@@ -155,7 +156,7 @@ internal sealed class MovingJobs(HomeDbContext db, PartsGateway gateway, PartsSt
     }
 
     /// <summary>The move that's coming and the jobs with a day, for the calendar of someone who may see them.</summary>
-    public async Task<IReadOnlyList<(DateOnly Day, string Title, string Detail, string Path)>> OnAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+    public async Task<IReadOnlyList<DatedItem>> OnAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
     {
         var moves = await db.Moves.AsNoTracking().ToListAsync(ct);
         if (moves.Count == 0) return [];
@@ -163,11 +164,11 @@ internal sealed class MovingJobs(HomeDbContext db, PartsGateway gateway, PartsSt
         var move = moves.OrderBy(m => m.SwitchedAt is not null).ThenByDescending(m => m.SwitchedAt).First();
         var homes = await db.Homes.AsNoTracking().Where(h => h.Id == move.FromHome || h.Id == move.ToHome).ToDictionaryAsync(h => h.Id, ct);
         var there = new MoveThere(move, homes[move.FromHome], homes[move.ToHome]);
-        List<(DateOnly, string, string, string)> on = [];
-        if (move.SwitchedAt is null && move.Day >= first && move.Day <= last) on.Add((move.Day, $"Moving to {there.To.Name}", "", MovingEndpoints.Page));
+        List<DatedItem> on = [];
+        if (move.SwitchedAt is null && move.Day >= first && move.Day <= last) on.Add(new(move.Day, null, $"Moving to {there.To.Name}", "", MovingEndpoints.Page));
         foreach (var job in await ToContractAsync(there, await SeenAsync(there, user, ct), ct))
             if (job.Day.Length > 0 && DateOnly.ParseExact(job.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture) is var day && day >= first && day <= last)
-                on.Add((day, job.Name, string.Join(" · ", new[] { "Moving", job.Done ? "Done" : job.PersonName }.Where(s => s.Length > 0)), Page));
+                on.Add(new(day, null, job.Name, string.Join(" · ", new[] { "Moving", job.Done ? "Done" : job.PersonName }.Where(s => s.Length > 0)), Page, Kinds: [HomeSettings.MovingJobsOnCalendar.Id]));
         return on;
     }
 }

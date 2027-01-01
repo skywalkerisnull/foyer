@@ -30,12 +30,12 @@ internal static class PartRoutes
                 LetRead(http, id, attention, nameof(IAttention.GetAsync));
                 return await attention.GetAsync(http.User, ct);
             });
-            routes.MapGet("/_parts/dates", async Task<IResult> (DateOnly first, DateOnly last, HttpContext http, IEnumerable<IDates> all, IFeatures features, CancellationToken ct) =>
+            routes.MapGet("/_parts/dates", async Task<IResult> (DateOnly first, DateOnly last, string[]? without, HttpContext http, IEnumerable<IDates> all, IFeatures features, CancellationToken ct) =>
             {
                 if (last < first || last.DayNumber - first.DayNumber >= IDates.MostDays) return Results.BadRequest();
                 if (all.FirstOrDefault(d => d.Module == id) is not { } dates) return Results.Ok(Array.Empty<DatedItem>());
                 LetRead(http, id, dates, nameof(IDates.GetAsync));
-                return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => d.Feature is null || features.On(d.Feature)).ToList());
+                return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => (d.Feature is null || features.On(d.Feature)) && d.Kinds?.Any(k => without?.Contains(k) == true) != true).ToList());
             });
             // An adult's alone, and never an assistant's: none of Foyer's tools asks for it.
             routes.MapGet("/_parts/setup", async (HttpContext http, IEnumerable<ISetup> all, IFeatures features, CancellationToken ct) =>
@@ -45,6 +45,9 @@ internal static class PartRoutes
                 // Kept by its id, and its link is pressed from Foyer's own page.
                 return steps.FirstOrDefault(s => !SetupRules.IsPartsOwn(s, id)) is null ? steps : throw new InvalidOperationException($"Each of {id}'s setup steps has to have an id and a page that start with the part's.");
             }).RequireAuthorization(Policies.Adult);
+            // Beside the switches on "What shows on your calendar", which is a person's own page.
+            routes.MapGet("/_parts/dates/chosen", async (HttpContext http, IEnumerable<IDates> all, CancellationToken ct) =>
+                http.User.IsAssistant() || all.FirstOrDefault(d => d.Module == id) is not { } dates ? new Dictionary<string, string>() : await dates.ChosenAsync(http.User, ct));
             // The settings page's alone, so an adult's. The names go no further than that.
             routes.MapGet("/_parts/feature-subjects", async (HttpContext http, IEnumerable<IFeatureSubjects> all, CancellationToken ct) =>
             {

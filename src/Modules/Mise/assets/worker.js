@@ -29,9 +29,11 @@
       if (SAVED.test(url.pathname)) return url.pathname;
       const day = new RegExp(`^/mise/plan/${DAY}/day/(${DAY})$`).exec(url.pathname);
       if (day) return `/mise/plan/${weekOf(on(day[1]))}/day/${day[1]}`;
+      // Shop today is kept once, whichever days it was last opened for.
+      if (new RegExp(`^/mise/shopping/(today|${DAY}_${DAY})$`).test(url.pathname)) return '/mise/shopping/today';
       const match = new RegExp(`^/mise(?:/(plan|shopping)(?:/(${DAY}))?)?/?$`).exec(url.pathname);
       return match && `/mise/${match[1] ?? 'plan'}/` + weekOf(match[2] ? on(match[2]) : new Date());
     },
-    always: (now) => [`/mise/shopping/${weekOf(now)}`, `/mise/plan/${weekOf(now)}`],
+    always: (now) => ['/mise/shopping/today', `/mise/shopping/${weekOf(now)}`, `/mise/plan/${weekOf(now)}`],
   });
 })();

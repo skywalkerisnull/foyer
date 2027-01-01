@@ -111,7 +111,9 @@ public static class FoyerApp
             .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
         services.AddHostedService<WeatherWorker>();
         services.AddScoped<Microsoft365Link>();
-        services.AddScoped<GoogleClients>();
+        services.AddSingleton<Services.ServiceStore>();
+        services.AddScoped<Services.ServiceChanges>();
+        Services.ServiceTriesSetup.AddServiceTries(services);
         services.AddScoped<GoogleLink>();
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<Microsoft365Link>());
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<GoogleLink>());
@@ -245,13 +247,20 @@ public static class FoyerApp
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
         app.CheckFeatures();
+        // Made before the tables are, which containers take turns at: the one that made them is then first to write what its files say, where the others read it.
+        var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();
-        await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
+        await household.BeginAsync(ct);
+        if (app.Services.GetRequiredService<ModuleSet>().IsFront)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<Services.ServiceChanges>().NoteGatewayAsync(ct);
+        }
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
         var parts = app.Services.GetRequiredService<PartsStore>();

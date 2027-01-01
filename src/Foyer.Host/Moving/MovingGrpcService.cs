@@ -4,6 +4,7 @@ using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
+using Foyer.Host.Services;
 using Foyer.Host.Weather;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -14,7 +15,7 @@ namespace Foyer.Host.Moving;
 
 /// <summary>Moving home (ADR-0027). Either adult may plan it, change it all over and take that back.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock, PartsGateway parts, MovingJobs jobs) : MovingService.MovingServiceBase
+internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock, PartsGateway parts, MovingJobs jobs, ServiceStore services, ModuleSet modules, IConfiguration configuration) : MovingService.MovingServiceBase
 {
     private const int LongestName = 80, MostSaid = 1000, MostStarters = 200;
 
@@ -35,7 +36,29 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
             if (there.Move.SwitchedAt is not null) answer.Needs.Add((part.Answer?.Needs ?? []).Select(n => new Contracts.Home.V1.MovingNeed { Part = part.Part.Id, Title = n.Title, Detail = n.Detail, Path = n.Path, Done = n.Done }));
         }
 
+        if (there.Move.SwitchedAt is { } at && ServersOwn.Names(configuration, RunsFoyer.Key, context.GetHttpContext().User)) answer.Needs.Add(await ServicesAsync(at, ct));
         return answer;
+    }
+
+    /// <summary>
+    /// The services are of the Foyer that's running and go where it goes, so a move changes none. Two are things standing in the house, and only whoever runs Foyer can say where they are now.
+    /// </summary>
+    private async Task<IReadOnlyList<Contracts.Home.V1.MovingNeed>> ServicesAsync(DateTimeOffset moved, CancellationToken ct)
+    {
+        var needs = new List<Contracts.Home.V1.MovingNeed>();
+        foreach (var (kind, name) in new[] { (ServiceKind.Camera, "The nursery camera"), (ServiceKind.Station, "The weather station") })
+        {
+            // One the server's files turned off isn't in use.
+            if (!modules.IsInstalled(kind.Part) || await services.StateAsync(kind, ct) is not { Set: true } state || state.Values["off"].Length > 0) continue;
+            var history = ServiceStore.History(kind);
+            needs.Add(new()
+            {
+                Part = ModuleSet.Home, Title = name, Detail = "It may have another address on the new home’s network", Path = $"/running/services/{kind.Id}",
+                Done = await db.Set<SettingChangeEntity>().AnyAsync(c => c.Setting == history && c.At > moved, ct),
+            });
+        }
+
+        return needs;
     }
 
     public override async Task<PlanMoveResponse> PlanMove(PlanMoveRequest request, ServerCallContext context)
@@ -95,7 +118,7 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
         var answer = new PreviewMoveResponse
         {
             Move = await ToContractAsync(there, ct), Groups = { MoveRules.Place(await mover.AsItIsAsync(there.From, ct), there.To, zones.Home) },
-            Same = { "People, their phones and what each may see", "Calendars and settings" },
+            Same = { "People, their phones and what each may see", "Calendars, settings, and the services Foyer uses" },
         };
         foreach (var part in await parts.MovingAsync<PartLook>(context.GetHttpContext().User, "look", ct))
         {

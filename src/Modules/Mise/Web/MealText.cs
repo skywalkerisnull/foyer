@@ -30,13 +30,14 @@ public static class MealText
         _ => KindTone.Recipe,
     };
 
-    public static IconName Icon(MealKind kind) => kind switch
+    /// <summary>The kind's icon; a recipe's is what it's made with, when that's known.</summary>
+    public static IconName Icon(MealKind kind, Contracts.Recipes.V1.Equipment equipment = Contracts.Recipes.V1.Equipment.Unspecified) => kind switch
     {
         MealKind.Freezer => IconName.Freezer,
         MealKind.Leftovers => IconName.Leftovers,
         MealKind.Takeaway => IconName.Takeaway,
         MealKind.Note => IconName.Leaf,
-        _ => IconName.Recipe,
+        _ => EquipmentText.RecipeIcon(equipment),
     };
 
     /// <summary>"Recipe", "Freezer", "Leftovers", "Takeaway" or "Quick" (no recipe).</summary>
@@ -52,7 +53,10 @@ public static class MealText
     /// <summary>The meal's colour: a meal cooked just for the freezer takes the freezer's.</summary>
     public static KindTone Tone(MealEntry entry) => entry.FreezerCook ? KindTone.Freezer : Tone(entry.Kind);
 
-    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(entry.Kind);
+    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(entry.Kind, entry.Equipment);
+
+    /// <summary>For a meal listed as something to cook: what its recipe is made with, whatever kind of meal it is.</summary>
+    public static IconName CookIcon(MealEntry entry) => entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : EquipmentText.RecipeIcon(entry.Equipment);
 
     /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, or "Pizza".</summary>
     public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? StartCookingModel.CookRecipeId(entry).Length > 0 ? "Cook" : "No recipe" : Word(entry.Kind);

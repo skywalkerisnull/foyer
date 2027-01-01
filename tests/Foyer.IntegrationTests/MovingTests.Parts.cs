@@ -132,6 +132,50 @@ public sealed partial class MovingTests
         Assert.Equal(["Dishwasher", "Fridge", "Gate", "Gutters"], Ids(await SendAsync(alex, HttpMethod.Get, House + "things"), "things").Keys.Order(StringComparer.Ordinal));
     }
 
+    /// <summary>The list is the family's and not the house's: what's ticked, what's at home, what went to Coles and where a list began again are the same the minute after as the minute before.</summary>
+    [Fact]
+    public async Task The_shopping_goes_on_as_it_was()
+    {
+        await using var foyer = await WithPartsAsync(split: false);
+        using var alex = await foyer.ApiAsync("parent");
+        await HomeAsync(foyer, alex);
+        const string Kitchen = "/mise/v1/";
+        var recipe = await AddAsync(alex, Kitchen + "recipes", new { title = "Noodles", servings = 4, ingredients = new object[] { new { name = "leek", quantity = 2 }, new { name = "noodles", quantity = 400, unit = "g" }, new { name = "chilli", quantity = 1 } } });
+        await AddAsync(alex, Kitchen + "meal-entries", new { date = Day(3), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 });
+        object days = new { fromDate = Day(1), untilDate = Day(7) };
+        Task<JsonElement> ListAsync() => SendAsync(alex, HttpMethod.Get, $"{Kitchen}shopping-days?days.fromDate={Day(1)}&days.untilDate={Day(7)}");
+        async Task TickAsync(string name)
+        {
+            var item = (await ListAsync()).GetProperty("items").EnumerateArray().Single(i => Of(i, "name") == name);
+            await SendAsync(alex, HttpMethod.Post, Kitchen + "shopping-days:check", new { days, keys = new[] { Of(item, "key") }, @checked = true, seen = new[] { Of(item, "seen") } });
+        }
+
+        await TickAsync("leek");
+        await SendAsync(alex, HttpMethod.Post, Kitchen + "shopping-starts", new { days, kind = "SHOPPING_START_KIND_FRESH" });
+        await TickAsync("noodles");
+        await DoAsync(foyer, $"""
+            INSERT INTO mise.shopping_home (ingredient, from_date, until_date, answer, at, by) VALUES ('chilli', '{Day(1)}', '{Day(7)}', 1, now(), 'Alex');
+            WITH sent AS (INSERT INTO mise.shopping_sends (press, sent_to, again, stockcode, name, quantity, at, by) VALUES (gen_random_uuid(), 1, false, '123', 'Leeks', 2, now(), 'Alex') RETURNING id)
+            INSERT INTO mise.shopping_send_shares (send_id, entry_id, ingredient, early, unit, quantity) SELECT sent.id, e.id, 'leek', false, '?', 2 FROM sent, mise.meal_entries e;
+            """);
+        string[] tables = ["shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts", "shopping_checks", "shopped_weeks", "coles_sends"];
+        async Task<string> KeptAsync()
+        {
+            List<string> all = [(await ListAsync()).GetRawText()];
+            foreach (var table in tables) all.Add(await AskAsync(foyer, $"SELECT count(*) || ' ' || coalesce(string_agg(t::text, ',' ORDER BY t::text), '') FROM mise.{table} t"));
+            return string.Join('\n', all);
+        }
+
+        var before = await KeptAsync();
+        foreach (var table in tables[..6]) Assert.NotEqual("0", await AskAsync(foyer, $"SELECT count(*) FROM mise.{table}"));
+        await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
+        var (id, to) = await ComingAsync(alex);
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:switch", new { id, to });
+        Assert.Equal(before, await KeptAsync());
+        await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
+        Assert.Equal(before, await KeptAsync());
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task The_bins_the_lawn_and_their_chores_stop_and_go_on_again(bool split)
     {
