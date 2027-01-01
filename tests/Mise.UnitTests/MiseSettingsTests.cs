@@ -71,6 +71,8 @@ public class MiseSettingsTests
     [InlineData("mise.measures", "20")]
     [InlineData("mise.shopping_view", "all")]
     [InlineData("mise.products_first", "25")]
+    [InlineData("mise.shop_ahead", "7")]
+    [InlineData("mise.fresh_shop_keeps_home", "true")]
     [InlineData("mise.coles_store", "584")]
     [InlineData("mise.eat_at", "18:30")]
     [InlineData("mise.oven_heats", "20")]
@@ -380,7 +382,9 @@ public class MiseSettingsTests
     public void No_line_sent_to_Coles_has_more_than_the_most()
     {
         var rice = new ShoppingItem { Name = "rice", Product = new ShoppingProduct { Store = Store.Coles, Stockcode = "1", Name = "Rice", Packs = 40 } };
-        Assert.Equal(25, ColesTrolleyLink.Build([rice], [], 25).Lines.Single().Quantity);
+        var need = new Mise.Server.Plans.ShoppingNeed(Guid.NewGuid().ToString(), "rice", false, "", 1, default);
+        var left = new Mise.Server.Plans.CoveredItem(new(rice, [need], _ => 40), [new(need, false, 0, null, Mise.Server.Plans.HomeAnswer.Ask)]);
+        Assert.Equal(25, ColesTrolleyLink.Build([left], [], 25).Lines.Single().Quantity);
     }
 
     [Fact]

@@ -52,7 +52,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         return JsonNode.Parse(text)!;
     }
 
-    /// <summary>Dinner tonight, on a list that has been begun (its onion is ticked).</summary>
+    /// <summary>Dinner tonight, with its onion ticked.</summary>
     private async Task<(string Title, string Mince, string Onion)> PlanTonightAsync(HttpClient api)
     {
         var tag = Guid.NewGuid().ToString("N")[..6];
@@ -63,6 +63,9 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ReadAsync(await api.PostAsJsonAsync(list + ":check", new { key, @checked = true }, Ct));
         return (title, mince, onion);
     }
+
+    private static async Task MarkShoppedAsync(HttpClient api, DateOnly week, bool shopped) =>
+        await ReadAsync(await api.PostAsJsonAsync($"mise/v1/weeks/{Text(week)}/shopping-list:shopped", new { shopped }, Ct));
 
     private async Task PlanAsync(HttpClient api, DateOnly date, string title, params string[] ingredients)
     {
@@ -119,6 +122,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
     {
         using var api = await fixture.ApiClientAsync("parent");
         var (title, _, onion) = await PlanTonightAsync(api);
+        await MarkShoppedAsync(api, Saturday, true); // a mark is the week's, so its list is kept whole
         await PlanAsync(api, Saturday.AddDays(11), title + " again", "rice"); // next Wednesday's list hasn't been begun
         var (monday, thisMonday) = (Saturday.AddDays(2), Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7)));
         var page = await fixture.SignInAsync("aubrey", javaScript, width, 844);
@@ -144,7 +148,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(what.First).ToHaveTextAsync("Your week will be Monday to Sunday.");
         var begun = what.Filter(new() { HasText = "has been begun, so it keeps its meals" });
         await Expect(begun).ToContainTextAsync($"The list for {PlanView.WeekRange(Saturday)} ");
-        await Expect(begun).ToContainTextAsync(new Regex(@", with \d+ ticks?\."));
+        await Expect(begun).ToContainTextAsync(", with its \u201cshopped\u201d mark.");
         await Expect(begun).ToContainTextAsync($"It becomes {PlanView.WeekRange(monday)}.");
         // This home's weeks may have started on Monday in the test before this one, and then it's going back.
         await Expect(what.Filter(new() { HasTextRegex = new(@"1 planned meal goes (to the list for the week|back to the list it was on, or to the week) of its date\.") })).ToHaveCountAsync(1);
@@ -159,7 +163,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await WeekEndsAsync(page, thisMonday);
         await TonightIsAsync(page, title);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(monday)}?view=all");
-        await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked")); // the list moved whole, with its tick
+        await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked")); // the list moved whole, and the tick is its meal's
         await page.GotoAsync(fixture.BaseUrl + "/settings/at/mise.week_starts");
         await Expect(setting).ToContainTextAsync("Monday");
         await Expect(setting).ToBeInViewportAsync();
@@ -174,6 +178,7 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await WeekEndsAsync(page, Saturday);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(Saturday)}?view=all");
         await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked"));
+        await MarkShoppedAsync(api, Saturday, false);
     }
 
     [Fact]

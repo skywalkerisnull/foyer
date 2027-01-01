@@ -222,7 +222,8 @@ public sealed class SettingsApiTests(MiseFixture fixture) : IAsyncDisposable
 
         var (usual, one, four) = (await DataAsync(), await DataAsync(("Mise:KeptOffline", "1")), await DataAsync(("Mise:KeptOffline", "4")));
         // Each week's list and plan, this one's too: which day it starts on is the home's to choose.
-        Assert.Equal((2, 4, 8), (one["always"]!.AsArray().Count, usual["always"]!.AsArray().Count, four["always"]!.AsArray().Count));
+        // Two pages a week, and Shop today.
+        Assert.Equal((3, 5, 9), (one["always"]!.AsArray().Count, usual["always"]!.AsArray().Count, four["always"]!.AsArray().Count));
         Assert.Equal((7, 21), (Days(usual) - Days(one), Days(four) - Days(one)));
         Assert.Equal((20, "18:30"), ((int)usual["ways"]!["ovenHeats"]!, (string)usual["ways"]!["eatAt"]!));
 

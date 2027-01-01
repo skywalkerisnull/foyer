@@ -83,7 +83,7 @@ public static class ShoppingMealText
     /// </summary>
     public static string ToBuy(IReadOnlyCollection<string> entryIds, IEnumerable<ShoppingItem> items)
     {
-        var used = items.Where(i => i.EntryIds.Any(entryIds.Contains)).ToList();
+        var used = items.Where(i => i.EntryIds.Any(entryIds.Contains) && !ShoppingByMeal.Covered(i, entryIds)).ToList();
         return (used.Count(ShoppingCheckText.IsToBuy), used.Count(ShoppingCheckText.Asks)) switch
         {
             (0, 0) => "Nothing left to buy",

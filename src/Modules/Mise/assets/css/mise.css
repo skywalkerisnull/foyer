@@ -272,6 +272,33 @@ label.row--disabled { cursor: not-allowed; }
 /* Done shopping */
 .shopped { margin-top: var(--s4); }
 .shopped .form-stack { align-items: stretch; }
+.shopped__ask > summary { list-style: none; cursor: pointer; }
+.shopped__ask > summary::-webkit-details-marker { display: none; }
+.shopped__ask > .form-stack { margin-top: var(--s3); }
+.shopped__ask p { margin: 0; }
+/* Shop today: which days, and starting the list again. */
+.shop-today { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
+.shop-days > summary { display: inline-flex; align-items: center; list-style: none; cursor: pointer; }
+.shop-days > summary::-webkit-details-marker { display: none; }
+.shop-days__choices { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+:scope .shop-days__choices a { text-decoration: none; }
+.shop-days__choices a[aria-current] { outline: 2px solid var(--ink); outline-offset: -2px; }
+.shop-days__pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0 0; }
+.shop-days__pick label { font-weight: 600; }
+.shop-days__pick .input { width: auto; flex: 0 1 11rem; min-width: 0; }
+.shopping-list { scroll-margin-top: 68px; } /* "Undo" is at its top: shown there once pressed below, clear of a phone's small title bar */
+.shopping-started { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.shopping-started .alert { flex: 1 1 16rem; }
+.shopping-started form { margin: 0; }
+.shopping-got__one { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; color: var(--muted); overflow-wrap: anywhere; }
+.shopping-got__one form { margin: 0; flex: none; }
+.shopping-for > summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; font-weight: 680; }
+.shopping-for > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.shopping-for[open] > summary::before { transform: rotate(45deg); }
+.start-again > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.start-again__choices { display: flex; flex-direction: column; gap: var(--s4); }
+.start-again__one { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin: 0; }
+.start-again__choices p { margin: 0; }
 /* The add-meal panel */
 .add-search { display: none; }
 .add-section { display: flex; flex-direction: column; gap: var(--s2); }
@@ -851,7 +878,8 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 .shopping-check__item:last-child { border-bottom: 0; }
 .shopping-check__what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .shopping-check__where { color: var(--muted); }
-.shopping-check__answers { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.shopping-check__answers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.shopping-check__all .answer { white-space: normal; padding-inline: 6px; }
 .shopping-check__answers form { margin: 0; display: flex; }
 .shopping-check__all { padding-bottom: var(--s3); border-bottom: 1px solid var(--border); }
 .answer { flex: 1; min-height: 44px; padding: 0 var(--s3); border: 1.5px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--ink);
@@ -1337,6 +1365,9 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .shopping-item__product { margin-left: 44px; font-size: .875rem; }
 .product-row__photo { flex: none; width: 72px; height: 72px; border-radius: var(--r-md); --photo: #fff; background: var(--photo); object-fit: contain; } /* white in dark mode too: the photos are */
 .product-row__photo--sm { width: 56px; height: 56px; }
+/* Under the tick, in the space the name is set in by: a line is as high with a photo as without, and before it has come. */
+.shopping-item__product--photo { margin-left: 0; gap: 12px; }
+.shopping-item__product--photo .product-row__photo { width: 32px; height: 32px; padding: 2px; margin: 4px 0; box-sizing: border-box; border-radius: 6px; }
 .product-row__same { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s2); padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); }
 .product-row__have { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; } .product-row__have .row__sub { display: block; }
 .product-row--asked { flex-direction: column; align-items: stretch; gap: var(--s2); }
@@ -1419,6 +1450,8 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 
 /* A saved page can't switch its view: only the one last shown is kept (js/offline.js). */
 html[data-saved] .mise :is(.shopping-view, .plan-range) { display: none; }
+/* Photos aren't kept for offline: their place is, so nothing moves. */
+html[data-saved] .mise .shopping-item__product--photo .product-row__photo { visibility: hidden; }
 /* The offline cook in cook mode has the whole screen (js/offline-cook.js). */
 .oc-cooking :is(#oc-header, #oc-tabs) { display: none; }
 .oc-cooking main.mise { padding: 0; }

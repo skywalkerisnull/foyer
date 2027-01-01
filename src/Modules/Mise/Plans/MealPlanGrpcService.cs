@@ -39,8 +39,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         string first = Weeks.ToText(start), last = Weeks.ToText(end);
         week.EarlyParts.AddRange((await parts.BetweenAsync(start, end.AddDays(LongWait.DaysAhead), context.CancellationToken)).SelectMany(parts.Contract)
             .Where(p => string.CompareOrdinal(p.Date, first) >= 0 && string.CompareOrdinal(p.Date, last) <= 0).OrderBy(p => p.StartTime));
-        var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, context.CancellationToken);
-        if (shopped is not null) week.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.ShoppedAt);
+        if ((await ShoppedMarks.ReadAsync(db, [start], context.CancellationToken)).GetValueOrDefault(start) is { } shopped) week.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.At);
         return new GetWeekResponse { Week = week };
     }
 
@@ -628,176 +627,6 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         return new CookMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
-    public override async Task<GetShoppingListResponse> GetShoppingList(GetShoppingListRequest request, ServerCallContext context) =>
-        new() { ShoppingList = await ShoppingListAsync(await ParseWeekAsync(request.WeekStart, context.CancellationToken), context) };
-
-    [Authorize(Policy = MisePolicies.Shopping)]
-    public override async Task<SendToColesResponse> SendToColes(SendToColesRequest request, ServerCallContext context)
-    {
-        if (!coles.Value.Enabled) throw RpcErrors.FailedPrecondition("The Coles integration is turned off.");
-        var ct = context.CancellationToken;
-        // One send at a time, so two parents pressing at once don't both send the same packs.
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        var start = await ParseWeekAsync(request.WeekStart, ct, writes: true);
-        await db.TakeTurnAsync("mise.coles-send", ct);
-        if (request.Again) await db.ColesSends.Where(s => s.WeekStart == start).ExecuteDeleteAsync(ct);
-
-        var trolley = (await ShoppingListAsync(start, context)).ColesTrolley;
-        if (trolley.Lines.Count == 0)
-            throw RpcErrors.FailedPrecondition(trolley.Sent.Count > 0 ? "It's all been sent to Coles already." : "There's nothing to send to Coles yet.");
-
-        var now = clock.GetUtcNow();
-        var by = Caller(context).Subject;
-        // Added to what the list says was sent: read in this turn, and nobody else sends until it ends.
-        var sent = trolley.Sent.ToDictionary(s => s.Stockcode, s => s.Quantity, StringComparer.Ordinal);
-        await db.UpsertAllAsync(trolley.Lines.Select(l => new ColesSendEntity
-        {
-            WeekStart = start, Stockcode = l.Stockcode, Name = l.Name, Quantity = sent.GetValueOrDefault(l.Stockcode) + l.Quantity, SentBy = by, SentAt = now,
-        }), ct);
-
-        await tx.CommitAsync(ct);
-        return new SendToColesResponse { Url = ColesTrolleyLink.Url(trolley.Lines, coles.Value.PartnerHost), Lines = { trolley.Lines } };
-    }
-
-    private async Task<ShoppingList> ShoppingListAsync(DateOnly start, ServerCallContext context)
-    {
-        var ct = context.CancellationToken;
-        // By the week each meal is bought for, not its date: a meal moved out of a shopped week stays here.
-        // And a later week's meals whose first steps are in this one: this list buys what those steps use.
-        var ahead = start.AddDays(6 + LongWait.DaysAhead);
-        var meals = await db.MealEntries.AsNoTracking()
-            .Where(m => m.Status == Planned && (m.ShoppingWeek == start || (m.ShoppingWeek > start && m.Date <= ahead
-                && db.Recipes.Any(r => (r.Id == m.RecipeId || r.Id == m.FreezerBatch!.FinishRecipeId) && r.Steps.Any(s => s.TimingKind == (short)Contracts.Recipes.V1.StepTimingKind.LongWait)))))
-            .Include(m => m.Recipe!).ThenInclude(r => r.Ingredients)
-            .Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines)
-            // A freezer meal's finishing recipe is bought for.
-            .Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).ThenInclude(r => r!.Ingredients)
-            .Include(m => m.TakeawayPlace)
-            .Include(m => m.LeftoversOf)
-            .Include(m => m.With).ThenInclude(w => w!.Cooks)
-            .Include(m => m.Eaters)
-            .Include(m => m.Cooks)
-            .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
-            .AsSplitQuery()
-            .ToListAsync(ct);
-        var starts = (await weekRule.ReadAsync(db, ct)).Starts;
-        var neededOn = (await parts.ForAsync(meals, ct)).ToDictionary(p => p.Key, p => parts.NeededOn(p.Value));
-        DateOnly WeekFor(MealEntryEntity m, int line) =>
-            neededOn.GetValueOrDefault(m.Id)?.TryGetValue(line, out var day) == true && Weeks.StartOf(day, starts) is var week && week < m.ShoppingWeek ? week : m.ShoppingWeek;
-        meals.RemoveAll(m => m.ShoppingWeek != start && !(neededOn.TryGetValue(m.Id, out var on) && on.Keys.Any(line => WeekFor(m, line) == start)));
-        var planned = meals.Where(m => BuysItsOwn(m) || (m.Kind == RecipeKind && m.RecipeId != null)).ToList();
-        var plannedIds = planned.Select(m => m.Id).ToList();
-        // A freezer meal buys only what finishes it, for its servings; never leftovers.
-        var finishing = meals.Where(m => m.Kind == FreezerKind && m.FreezerBatch?.FinishRecipe is not null).ToList();
-        var leftovers = await db.MealEntries.AsNoTracking().Include(m => m.Pizzas)
-            .Where(m => m.Status == Planned && m.Kind == LeftoversKind && m.LeftoversOfEntryId != null && plannedIds.Contains(m.LeftoversOfEntryId.Value))
-            .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.CreatedAt)
-            .ToListAsync(ct);
-        var eating = await servings.ResolveAsync([.. meals, .. leftovers.Where(l => meals.All(m => m.Id != l.Id))], ct);
-        var servingsToBuy = ShoppingSources.ServingsToBuy(start, planned.Concat(finishing).Concat(leftovers).Select(m => new ShoppingCandidate(
-            m.Id, BuysItsOwn(m) ? MealKind.Recipe : (MealKind)m.Kind, (MealEntryStatus)m.Status, m.Kind == LeftoversKind ? m.ShoppingWeek : start, m.LeftoversOfEntryId, m.Kind == FreezerKind ? MealServings.FinishServings(m, eating[m.Id]) : eating[m.Id].Servings,
-            m.ExtraToFreeze, Finished: m.Kind == FreezerKind && m.FreezerBatch?.FinishRecipe is not null, Pizza: m.PizzaMm is not null)));
-        var leftoversOf = leftovers.ToLookup(r => r.LeftoversOfEntryId!.Value,
-            r => new LeftoversUse { EntryId = r.Id.ToString(), Date = Weeks.ToText(r.Date), Servings = eating[r.Id].Servings, Pizzas = { PizzaRules.Leftovers(r) } });
-        // What's for everyone goes by who's eating it, that day and later: not by the extra of the main that's frozen, nor by the rest of a batch. So one from the freezer has it bought too.
-        var linesFor = meals.Where(m => m.Kind != LeftoversKind && m.Lines.Count > 0).ToDictionary(m => m.Id, m => m.PizzaMm is null ? MealServings.LinesFor(m, eating[m.Id]) + leftoversOf[m.Id].Sum(l => l.Servings) : Math.Max(1, m.Pizzas.Sum(p => p.Count)));
-        var warnings = await servings.WarningsAsync(meals, eating, ct);
-        var ticks = await db.ShoppingChecks.AsNoTracking()
-            .Where(c => c.WeekStart == start)
-            .ToDictionaryAsync(c => c.ItemKey, c => c.Checked, StringComparer.Ordinal, ct);
-        var pantry = await db.PantryItems.AsNoTracking().OrderBy(p => p.Location).ToListAsync(ct);
-        var garden = (short)Contracts.Pantry.V1.PantryLocation.Garden;
-        var checks = new Pantry.ShoppingChecks(
-            pantry.Where(p => p.Location != garden || p.InSeason).Select(p => (p.Name, Pantry.PantryGrpcService.LocationName(p.Location))),
-            pantry.Where(p => p.Location == garden && !p.InSeason).Select(p => p.Name),
-            Pantry.PantryStaples.Default);
-
-        var links = await db.ProductLinks.AsNoTracking().ToListAsync(ct);
-        var products = new Products.ProductChooser(links);
-
-        // A meal with lines of its own, or that makes several, is bought for whatever its kind: sandwiches have no recipe.
-        static bool BuysItsOwn(MealEntryEntity m) => m.PizzaMm is not null || (m.Kind != LeftoversKind && m.Kind != FreezerKind && m.Lines.Count > 0);
-
-        IEnumerable<ShoppingListBuilder.PlannedRecipe> ToBuy(MealEntryEntity m)
-        {
-            if (servingsToBuy.GetValueOrDefault(m.Id) > 0 && (m.Recipe ?? m.FreezerBatch?.FinishRecipe) is { } source)
-            {
-                var recipe = source.ToContract();
-                yield return new ShoppingListBuilder.PlannedRecipe(recipe.Title, recipe.Servings, servingsToBuy[m.Id], recipe.Ingredients, m.Id.ToString(), source.Id,
-                    m.Recipe is null ? null : IngredientPicking.Load(m.Picks))
-                {
-                    Buys = neededOn.ContainsKey(m.Id) ? line => WeekFor(m, line) == start : null, On = m.Date, EarlierOn = neededOn.GetValueOrDefault(m.Id),
-                    Scale = m.PizzaMm is { } mm ? (decimal)PizzaAmounts.DoughScale(m.Pizzas.Sum(p => p.Count), mm, source.Bases, source.BaseMm, source.Servings) : null,
-                };
-            }
-
-            // What's for everyone that isn't a recipe: for each person, or for each of the several made.
-            if (m.ShoppingWeek == start && linesFor.GetValueOrDefault(m.Id) is > 0 and var many && m.Lines.Where(l => !l.Make && l.FreezerBatchId is null).OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)).ToList() is { Count: > 0 } lines)
-                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, many, lines, m.Id.ToString()) { On = m.Date };
-
-            // Toppings are for the day itself, whenever the dough is made.
-            if (m.PizzaMm is { } size && m.ShoppingWeek == start)
-                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, 1,
-                    [.. m.Pizzas.OrderBy(p => p.Position).SelectMany(p => PizzaAmounts.Toppings(PizzaRules.ToToppings(p).Where(t => !MealLines.IsDish(t)), p.WrittenMm, size, p.Count))], m.Id.ToString()) { On = m.Date };
-        }
-
-        // A meal nobody is home for buys nothing.
-        var items = ShoppingListBuilder.Build(meals.Where(m => servingsToBuy.GetValueOrDefault(m.Id) > 0 || linesFor.GetValueOrDefault(m.Id) > 0).SelectMany(ToBuy), products, Products.ProductPacks.Tablespoon(settings.Get(MiseSettings.Measures)));
-
-        var list = new ShoppingList { WeekStart = Weeks.ToText(start) };
-        var me = Caller(context).Subject;
-        var liked = await LikedAsync(meals, context.CancellationToken);
-        list.Meals.AddRange(meals.Select(m => new ShoppingMeal
-        {
-            Entry = ToContract(m, me, m.Kind == RecipeKind || m.PizzaMm is not null ? leftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
-            ServingsToBuy = servingsToBuy.GetValueOrDefault(m.Id),
-            EarlyPartOnly = m.ShoppingWeek != start,
-        }));
-        var shopped = await db.ShoppedWeeks.AsNoTracking().FirstOrDefaultAsync(w => w.WeekStart == start, ct);
-        if (shopped is not null)
-        {
-            list.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.ShoppedAt);
-            list.ShoppedVia = (ShoppedVia)shopped.Via;
-        }
-
-        foreach (var item in items)
-        {
-            (item.Check, item.OnHand) = checks.Classify(item.Name);
-            item.Answered = ticks.TryGetValue(item.Key, out var ticked);
-            item.Checked = item.Answered ? ticked : item.Check == ShoppingItemCheck.OnHand;
-            list.Items.Add(item);
-        }
-
-        // Whoever does the shopping pushes the list to Coles; others only look.
-        if (coles.Value.Enabled && context.GetHttpContext().User.May(MisePolicies.Shopping))
-        {
-            var sent = await db.ColesSends.AsNoTracking().Where(s => s.WeekStart == start).OrderBy(s => s.Name).ThenBy(s => s.Stockcode)
-                .Select(s => new ColesTrolleyLine { Stockcode = s.Stockcode, Name = s.Name, Quantity = s.Quantity }).ToListAsync(ct);
-            list.ColesTrolley = ColesTrolleyLink.Build(list.Items, sent, settings.Get(MiseSettings.MostPacks, Whom.Platform));
-        }
-
-        return list;
-    }
-
-    public override async Task<SetShoppingItemCheckedResponse> SetShoppingItemChecked(SetShoppingItemCheckedRequest request, ServerCallContext context)
-    {
-        // Sorted, so two people answering for the same items at once lock them in the same order.
-        string[] keys = [.. request.Keys.Append(request.Key).Select(k => k.Trim()).Where(k => k.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-        if (keys.Length == 0 || keys.Any(k => k.Length > 200)) throw RpcErrors.Invalid("key", "Name the item to tick off.");
-        if (keys.Length > 500) throw RpcErrors.Invalid("keys", "That's too many items at once.");
-
-        // Idempotent, and safe if two people tick the same item at once. Unticking is stored too, so it
-        // can override "we have it" when the pantry is running low.
-        var isChecked = request.Checked;
-        await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
-        var now = clock.GetUtcNow(); // once the week is held: a tick is before a change of the week's first day or after it
-        await db.UpsertAllAsync(keys.Select(k => new ShoppingCheckEntity { WeekStart = start, ItemKey = k, Checked = isChecked, CheckedAt = now }), context.CancellationToken, change: c => new { c.Checked, c.CheckedAt });
-        await tx.CommitAsync(context.CancellationToken);
-
-        return new SetShoppingItemCheckedResponse();
-    }
-
     [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SkipMealEntryResponse> SkipMealEntry(SkipMealEntryRequest request, ServerCallContext context)
     {
@@ -883,7 +712,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             var byId = rows.ToDictionary(r => r.Id);
             var moving = plan.Moves.Select(m => m.Id).ToList();
             var oldWeeks = plan.Moves.Select(m => byId[m.Id].ShoppingWeek).Distinct().ToList();
-            var shopped = (await db.ShoppedWeeks.Where(w => oldWeeks.Contains(w.WeekStart)).Select(w => w.WeekStart).ToListAsync(ct)).ToHashSet();
+            var shopped = (await ShoppedMarks.ReadAsync(db, oldWeeks, ct)).Keys.ToHashSet();
             // Who's eating changes in every slot a meal leaves or lands in.
             var touched = plan.Moves.SelectMany(m => new[] { (byId[m.Id].Date, byId[m.Id].Slot), (m.Date, (short)m.Slot) }).ToHashSet();
             var placedAt = clock.GetUtcNow();
@@ -1379,35 +1208,6 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return new SetMealEntryExtraToFreezeResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
-    }
-
-    [Authorize(Policy = MisePolicies.Shopping)]
-    public override async Task<SetShoppingListShoppedResponse> SetShoppingListShopped(SetShoppingListShoppedRequest request, ServerCallContext context)
-    {
-        await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        var start = await ParseWeekAsync(request.WeekStart, context.CancellationToken, writes: true);
-        if (!request.Shopped)
-        {
-            await db.ShoppedWeeks.Where(w => w.WeekStart == start).ExecuteDeleteAsync(context.CancellationToken);
-            await tx.CommitAsync(context.CancellationToken);
-            return new SetShoppingListShoppedResponse();
-        }
-
-        var via = request.Via switch
-        {
-            ShoppedVia.Unspecified or ShoppedVia.Done => (short)ShoppedVia.Done,
-            // The whole Coles integration is behind a feature flag (ADR-0001); refuse its marker when it's off.
-            ShoppedVia.Coles when !coles.Value.Enabled => throw RpcErrors.FailedPrecondition("The Coles integration is turned off."),
-            ShoppedVia.Coles => (short)ShoppedVia.Coles,
-            _ => throw RpcErrors.Invalid("via", "Say how the shopping was done."),
-        };
-        // Idempotent, and safe if two people press it at once: marking it again keeps when it was first
-        // shopped, and only records how (so the Coles extension can mark a week that was done by hand).
-        var now = clock.GetUtcNow();
-        var by = Caller(context).Subject;
-        await db.UpsertAsync(new ShoppedWeekEntity { WeekStart = start, Via = via, ShoppedBy = by, ShoppedAt = now }, context.CancellationToken, change: w => w.Via);
-        await tx.CommitAsync(context.CancellationToken);
-        return new SetShoppingListShoppedResponse();
     }
 
     /// <summary>Takes portions out of a batch, refusing (without a race) if there aren't enough left.</summary>

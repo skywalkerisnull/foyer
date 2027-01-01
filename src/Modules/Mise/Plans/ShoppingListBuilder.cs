@@ -37,7 +37,11 @@ public static class ShoppingListBuilder
         ["ml"] = ("ml", 1m), ["l"] = ("ml", 1000m),
     };
 
-    public static IReadOnlyList<ShoppingItem> Build(IEnumerable<PlannedRecipe> recipes, ProductChooser? products = null, decimal tablespoon = ProductPacks.Australian)
+    public static IReadOnlyList<ShoppingItem> Build(IEnumerable<PlannedRecipe> recipes, ProductChooser? products = null, decimal tablespoon = ProductPacks.Australian) =>
+        [.. BuildParts(recipes, products, tablespoon).Select(b => b.Item)];
+
+    /// <summary>The list with what each item is made up of, meal by meal, which is how what's got is kept.</summary>
+    public static IReadOnlyList<BuiltItem> BuildParts(IEnumerable<PlannedRecipe> recipes, ProductChooser? products = null, decimal tablespoon = ProductPacks.Australian)
     {
         products ??= ProductChooser.None;
         var items = new Dictionary<string, Accumulator>(StringComparer.Ordinal);
@@ -73,8 +77,11 @@ public static class ShoppingListBuilder
                     acc.Shares[recipe.EntryId] = share = new Share();
                 }
 
+                var need = new ShoppingNeed(recipe.EntryId, key, recipe.EarlierOn?.ContainsKey(place) == true, ShoppingNeed.Some, 0,
+                    recipe.EarlierOn?.TryGetValue(place, out var starts) == true ? starts : recipe.On ?? default);
                 if (!ingredient.HasQuantity)
                 {
+                    acc.Add(need);
                     acc.Unquantified = true;
                     if (share is not null) share.Unquantified = true;
                     continue;
@@ -88,6 +95,7 @@ public static class ShoppingListBuilder
                     quantity *= conversion.Factor;
                 }
 
+                acc.Add(need with { Unit = unit, Quantity = quantity });
                 acc.Amounts[unit] = acc.Amounts.GetValueOrDefault(unit) + quantity;
                 if (share is not null) share.Amounts[unit] = share.Amounts.GetValueOrDefault(unit) + quantity;
             }
@@ -109,7 +117,7 @@ public static class ShoppingListBuilder
                     share.Amounts.AddRange(a.Shares[id].Amounts.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Display(kv.Key, kv.Value)));
                     return share;
                 }));
-                return item;
+                return new BuiltItem(item, [.. a.Needs.Values], amounts => a.Product is { Link: var link } ? ProductPacks.Needed([.. amounts], link.PackQuantity, link.PackUnit, tablespoon) : 0);
             })
             .ToList();
     }
@@ -186,6 +194,13 @@ public static class ShoppingListBuilder
         public HashSet<string> Recipes { get; } = new(StringComparer.Ordinal);
         public List<string> Entries { get; } = [];
         public Dictionary<string, Share> Shares { get; } = new(StringComparer.Ordinal);
+        public Dictionary<NeedKey, ShoppingNeed> Needs { get; } = [];
+
+        public void Add(ShoppingNeed need)
+        {
+            if (need.Entry.Length == 0) return;
+            Needs[need.Key] = Needs.TryGetValue(need.Key, out var had) ? had with { Quantity = had.Quantity + need.Quantity, Day = had.Day < need.Day ? had.Day : need.Day } : need;
+        }
     }
 
     /// <summary>One meal's part of an item.</summary>

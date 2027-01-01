@@ -219,11 +219,11 @@ public static class PlanLinks
     public static string DidntHappenFragment(string weekStart, string entryId) => $"/mise/plan/entries/_didnt-happen?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
 
     /// <param name="fromShopping">Opened from the shopping list: saving or cancelling goes back there.</param>
-    public static string Eaters(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+    public static string Eaters(string weekStart, string entryId, string? from = null) =>
+        $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(from is null ? "" : "&from=" + from)}";
 
-    public static string EatersFragment(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/mise/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+    public static string EatersFragment(string weekStart, string entryId, string? from = null) =>
+        $"/mise/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(from is null ? "" : "&from=" + from)}";
 
     public static string MoveTo(string weekStart, string entryId) => $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/move-to?week={weekStart}";
 
