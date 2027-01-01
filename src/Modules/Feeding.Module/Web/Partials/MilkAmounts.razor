@@ -1,0 +1,68 @@
+@inject FeedingClient Api
+@inject Household Home
+@inject Ways Ways
+@* How much of each, shown while it's ticked (feeding.css). Other milk says which food it is too. *@
+<Field Name="ebm_ml" Label="Expressed milk, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? Expressed)" Suggest="SuggestedExpressed" />
+@if (Has(Milks.Formula))
+{
+    <Field Name="formula_ml" Label="Formula, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? Guide)" Suggest="Suggested" />
+}
+@if (other is { Milks.Count: > 0 })
+{
+    <div class="if-other">
+        <div class="field">
+            <label for="other_milk_food_id">Which milk</label>
+            <select class="box" id="other_milk_food_id" name="other_milk_food_id" aria-describedby="other_milk_food_id-error">
+                @foreach (var milk in other.Milks)
+                {
+                    <option value="@milk.FoodId" selected="@(milk.FoodId == chosen)">@milk.Name@(milk.Warning.Length > 0 ? $" ({milk.Warning})" : "")</option>
+                }
+            </select>
+            @if (other.Milks.FirstOrDefault(m => m.FoodId == chosen) is { Warning.Length: > 0 } warned)
+            {
+                <p class="wrong" role="alert">@warned.Name: @warned.Warning.</p>
+            }
+            @if (other.UnderOne && other.Milks.Any(m => m.Name.StartsWith("Cow", StringComparison.OrdinalIgnoreCase)))
+            {
+                <p class="n">Health advice is not to give cow's milk as the main drink before 12 months.</p>
+            }
+            <p class="wrong" id="other_milk_food_id-error">@Of.Error("other_milk_food_id")</p>
+        </div>
+        <Field Name="other_milk_ml" Label="Other milk, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" />
+    </div>
+}
+else if (other is not null)
+{
+    <p class="n if-other">There's no food with “milk” in its name. Add one to Foods, such as Cow's Milk.</p>
+}
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    /// <summary>What the guide says, where a form is to say it.</summary>
+    [Parameter] public string? Guide { get; set; }
+    [Parameter] public int? Suggested { get; set; }
+    [Parameter] public string? Expressed { get; set; }
+    [Parameter] public int? SuggestedExpressed { get; set; }
+
+    private ListMilksResponse? other;
+    private int chosen;
+    private bool Has(string milk) => Milks.Offered(Of.On).Contains(milk) || Of.Posted.Ticked(milk);
+    /// <summary>Some older amounts are words, and stay unless a number takes their place.</summary>
+    private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Has(Milks.Other)) return;
+        try
+        {
+            other = await Api.MilksAsync(default);
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiValidationException)
+        {
+            // Never in the way of logging a feed.
+            return;
+        }
+
+        chosen = int.TryParse(Of.Posted["other_milk_food_id"], System.Globalization.CultureInfo.InvariantCulture, out var was) ? was : other.UsualFoodId;
+    }
+}

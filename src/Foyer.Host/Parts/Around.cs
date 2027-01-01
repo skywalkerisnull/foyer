@@ -13,25 +13,25 @@ internal sealed partial class Around(ModuleSet modules, ISettings settings, ISer
 {
     private readonly ILogger log = logs.CreateLogger<Around>();
 
-    /// <summary>Both at once. Null is nothing to show: the part has none, runs elsewhere, or it didn't work.</summary>
-    public async Task<(MarkupString? Above, MarkupString? Beside)> OfAsync(string part, HttpContext page, CancellationToken ct)
+    /// <summary>All at once. Null is nothing to show: the part has none, runs elsewhere, or it didn't work.</summary>
+    public async Task<(MarkupString? Named, MarkupString? Above, MarkupString? Beside)> OfAsync(string part, HttpContext page, CancellationToken ct)
     {
-        if (modules.Here.FirstOrDefault(m => m.Info.Id == part) is not IHasAround has || (has.Above ?? has.Beside) is not { } any) return (null, null);
-        DefaultHttpContext forAbove, forBeside;
+        if (modules.Here.FirstOrDefault(m => m.Info.Id == part) is not IHasAround has || (has.Named ?? has.Above ?? has.Beside) is not { } any) return (null, null, null);
+        DefaultHttpContext forNamed, forAbove, forBeside;
         try
         {
-            // Both before either is drawn, while nobody else has the page's.
+            // All before any is drawn, while nobody else has the page's.
             var token = await AccessTokenHandler.TokenAsync(page);
-            (forAbove, forBeside) = (Like(page, token), Like(page, token));
+            (forNamed, forAbove, forBeside) = (Like(page, token), Like(page, token), Like(page, token));
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             LogFailed(e, part, any.Name);
-            return (null, null);
+            return (null, null, null);
         }
 
-        var (above, beside) = (DrawAsync(part, has.Above, forAbove, ct), DrawAsync(part, has.Beside, forBeside, ct));
-        return (await above, await beside);
+        var (named, above, beside) = (DrawAsync(part, has.Named, forNamed, ct), DrawAsync(part, has.Above, forAbove, ct), DrawAsync(part, has.Beside, forBeside, ct));
+        return (await named, await above, await beside);
     }
 
     /// <summary>A request that says what the page's does, and shares nothing with it that's made or changed as it's read. What's answered to it goes nowhere.</summary>

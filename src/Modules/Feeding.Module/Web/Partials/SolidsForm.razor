@@ -48,6 +48,21 @@
     {
         <AlsoFor />
     }
+    @if (WithMilk)
+    {
+        @* A feed at the same time, saved with the food or by itself. *@
+        <MilkPicks Legend="Milk" Starts="false" />
+        <MilkAmounts />
+        if (Of.Everyone is not null)
+        {
+            @* Others may be ticked for the food. The milk is never theirs too. *@
+            <p class="n">Only @Of.For!.Name has the milk.</p>
+        }
+        @if (Of.On[Switches.VitaminD])
+        {
+            <p class="n"><a href="@Api.To("/feeding/log/feed")">Vitamin D with it? Log that milk here instead.</a></p>
+        }
+    }
     <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
 </ChildContent></LogShell>
 
@@ -71,6 +86,7 @@
     /// <summary>Come from a square of the tracker: why it's asked for.</summary>
     private string? why;
     private bool Whole => Of.Kind == Sittings.Kind;
+    private bool WithMilk;
     private IReadOnlyList<Food> foods = [];
     private IReadOnlyList<Meal> meals = [];
     private IReadOnlyList<FoodKind> kinds = [];
@@ -79,6 +95,7 @@
 
     protected override async Task OnInitializedAsync()
     {
+        WithMilk = !Of.Editing && Of.On[Switches.Feeds] && Ways.Feeds(await Api.WhoseAsync(), Of.On[Switches.Solids]) == Ways.WithFood;
         if (Of.Editing && !Whole) return;
         var (all, whole, sorts, plan) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: Whole), Api.MealsAsync(default, deleted: Whole), Api.FoodKindsAsync(default), Api.PlanAsync(Home.Today, Home.Today, default));
         (foods, meals, kinds) = (await all, await whole, await sorts);

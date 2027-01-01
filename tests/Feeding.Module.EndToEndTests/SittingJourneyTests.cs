@@ -10,6 +10,88 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
 {
     private static ILocator Food(IPage page, string name) => page.GetByRole(AriaRole.Checkbox, new() { Name = name });
 
+    private static ILocator Saves(IPage page) => page.Locator("button.saves:visible");
+    private static ILocator Also(IPage page, string name) => page.Locator("#also-for").GetByLabel(name, new() { Exact = true });
+
+    private static async Task<int> NamedAsync(HttpClient api, params string[] names)
+    {
+        await api.PutAsync<Baby>("baby", new Baby { Name = names[0] });
+        var second = 0;
+        foreach (var name in names[1..])
+        {
+            var id = (await api.PostAsync<Baby>("babies", new Baby { Name = name, ClientId = Rest.NewId() })).Id;
+            if (second == 0) second = id;
+        }
+
+        return second;
+    }
+
+    [Theory, InlineData(390), InlineData(320), InlineData(1280)]
+    public async Task Save_says_everyone_it_saves_for_as_theyre_ticked(int width)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var egg = (await api.FoodAsync("Egg")).Id;
+        var jay = await NamedAsync(api, "Wren", "Jay", "Ash");
+        await api.PostAsync<Reaction>($"reactions?time_zone=UTC&baby_id={jay}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg }, Time = Rest.Ago(30) });
+        await app.SetAsync("feeding.feeds_logged", "food");
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren");
+        await Also(page, "Jay").CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren and Jay");
+        await Also(page, "Ash").CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren, Jay and Ash");
+        await Also(page, "Ash").UncheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren and Jay");
+
+        // Milk by itself is saved for the form's own child alone.
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren");
+        await Food(page, "Egg").First.CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren and Jay");
+        await visit.LooksRightAsync($"save-names-{width}");
+
+        // Refused, it's drawn with what's still ticked.
+        await Saves(page).ClickAsync();
+        await Expect(page.Locator("#also-for")).ToContainTextAsync("Jay: A reaction to Egg is recorded");
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren and Jay");
+
+        // And the same in the sheet.
+        await page.GotoAsync(app.Address + "feeding/today?baby=1");
+        await page.Locator(".quick").GetByRole(AriaRole.Link, new() { Name = "Food and milk" }).ClickAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren");
+        await Also(page, "Jay").CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync("Save for Wren and Jay");
+    }
+
+    [Theory, InlineData(320, "Maximiliana-Rose", "Bartholomew-James"), InlineData(390, "Wren", "Jay", "Ash", "Kit"), InlineData(1280, "Wren", "Jay", "Ash", "Kit", "Lou")]
+    public async Task Too_many_or_too_long_to_name_are_counted(int width, params string[] names)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, names);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, true);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        foreach (var name in names[1..]) await Also(page, name).CheckAsync();
+        await Expect(Saves(page)).ToHaveTextAsync($"Save for {names.Length} children");
+        await visit.LooksRightAsync($"save-counted-{width}");
+    }
+
+    [Fact]
+    public async Task Without_the_script_Save_names_nobody_where_others_may_be_ticked()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Wren", "Jay");
+        await using var visit = await Visit.StartAsync(Browsers, app, false, 320, false);
+        await visit.Page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        await Also(visit.Page, "Jay").CheckAsync();
+        await Expect(Saves(visit.Page)).ToHaveTextAsync("Save");
+    }
+
     [Theory, MemberData(nameof(Ways))]
     public async Task What_two_children_ate_is_recorded_for_both_and_asked_about_first(bool script, int width, bool dark)
     {

@@ -3,6 +3,7 @@ syntax = "proto3";
 package feeding.v1;
 
 import "google/api/annotations.proto";
+import "feeding/v1/feeds.proto";
 import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
@@ -144,6 +145,8 @@ message ListServingsRequest {
   bool show_deleted = 3;
   // Whose, as BabyService says.
   int32 baby_id = 4;
+  // Other milk had on a feed too, as the food it is. Left out: only food that was logged, as feeds are listed as feeds.
+  bool with_milk = 5;
 }
 message ListServingsResponse { repeated Serving servings = 1; }
 message GetServingRequest {
@@ -176,6 +179,8 @@ message CreateServingsRequest {
   // What one of the others has reacted to is refused with a question for the person, which names each child and food. For a yes, send again with what the refusal gives for this field:
   // a child and a food, such as "2-7". A yes is only to those: with another child or food, it's asked again about them all. The child of baby_id is never asked about, as it's been eaten.
   repeated string also_if_reacted = 11;
+  // A feed had with it, at the same time and saved with it, or neither is. Its time, client_id and baby are these; only the child of baby_id has it.
+  Feed milk = 12;
 }
 // What was made for one of also_for.
 message ServingsOfChild { int32 baby_id = 1; repeated Serving servings = 2; }
@@ -184,6 +189,8 @@ message CreateServingsResponse {
   repeated Serving servings = 1;
   // The others', in the order they were asked for.
   repeated ServingsOfChild also = 2;
+  // The feed made with them.
+  Feed milk = 3;
 }
 message UpdateServingRequest {
   Serving serving = 1;

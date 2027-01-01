@@ -50,4 +50,8 @@ message GetTodayResponse {
   repeated Medicine medicines = 16;
   // What's turned off for this child, by id, such as feeding.sleep. Nothing is said of it above, which isn't the same as there being none.
   repeated string turned_off = 17;
+  // Of other milks, which isn't formula or expressed milk.
+  int32 other_milk_ml = 18;
+  // Feeds by bottle or cup with no amount said, which the mL above leave out.
+  int32 unmeasured_feeds = 19;
 }

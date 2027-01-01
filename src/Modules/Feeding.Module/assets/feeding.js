@@ -344,13 +344,36 @@
   // How many kinds one feed is of. Only more than one needs saying on the button.
   const kinds = () => {
     for (const first of document.querySelectorAll('.fd form [name=breast]')) {
-      const on = ['breast', 'ebm', 'formula'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
+      const on = ['breast', 'ebm', 'formula', 'other'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
+      // The food form's milk line keeps its own words.
+      if (first.form.elements._handler?.value !== 'log-feed' && !first.form.elements.breast_minutes && first.form.elements.food_ids) continue;
       legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
-      // One that's changed still says so.
-      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes/.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
+      // One that's changed still says so, and one that names the child goes on naming them.
+      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes| for /.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
     }
   };
-  document.addEventListener('change', event => { if (['breast', 'ebm', 'formula'].includes(event.target.name)) kinds(); });
+  document.addEventListener('change', event => { if (['breast', 'ebm', 'formula', 'other'].includes(event.target.name)) kinds(); });
+
+  // Where others are offered, Save says everyone it saves for, as they're ticked: by name to three, as long as that's one line, and then how many.
+  const everyone = () => {
+    for (const save of document.querySelectorAll('button[data-everyone]')) {
+      const form = save.form;
+      // Milk is only the form's own child's: by itself, it's saved for nobody else, whoever's ticked.
+      const eaten = form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') || [...form.querySelectorAll('[name^=new_food]')].some(box => box.value.trim());
+      const milk = ['breast', 'ebm', 'formula', 'other'].some(name => form.elements[name]?.checked);
+      const also = !eaten && milk ? [] : [...form.querySelectorAll('[name=also_for_ids]:checked')];
+      const names = [form.elements.baby?.dataset.name, ...also.map(one => one.dataset.name)].filter(Boolean);
+      if (!names.length) continue;
+      const say = words => { save.textContent = `${save.dataset.everyone} ${words}`; };
+      say(names.length > 3 ? `${names.length} children` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+      const text = document.createRange();
+      text.selectNodeContents(save);
+      if (names.length > 1 && (new Set([...text.getClientRects()].map(line => Math.round(line.top))).size > 1 || save.scrollWidth > save.clientWidth)) say(`${names.length} children`);
+    }
+  };
+  // After whatever else the press does: a food is taken out by a button of its own.
+  for (const kind of ['input', 'change', 'click']) document.addEventListener(kind, event => { if (event.target.closest?.('form')?.querySelector('button[data-everyone]')) setTimeout(everyone); });
+  window.addEventListener('resize', everyone);
 
   // What's being measured is chosen first, so that Save is in sight. What isn't shown isn't sent. A temperature goes by itself.
   const only = (form, on) => {
@@ -362,7 +385,8 @@
     }
     // What Save saves.
     const save = form.querySelector('.saves');
-    if (save) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
+    // Where it names the child, it goes on naming them.
+    if (save && !/ for /.test(save.textContent)) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
   };
   // A figure in any box of it, such as the room's beside a temperature.
   const holds = one => [...one.querySelectorAll('input[inputmode]')].some(box => box.value.trim());
@@ -487,7 +511,7 @@
     });
   };
 
-  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
+  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); everyone(); arrived(); };
   came();
   back();
   document.addEventListener('foyer:page', () => { came(); back(); });

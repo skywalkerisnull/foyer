@@ -11,9 +11,10 @@ internal static class Words
     public static string Of(Feed f) => List(
         f.Breast ? f.HasBreastMinutes ? $"Breast {f.BreastMinutes} min" : "Breast" : "",
         f.Ebm ? $"Expressed {Amount(f.HasEbmMl ? f.EbmMl : null, f.EbmNote)}".TrimEnd() : "",
-        f.Formula ? $"Formula {Amount(f.HasFormulaMl ? f.FormulaMl : null, f.FormulaNote)}".TrimEnd() : "");
+        f.Formula ? $"Formula {Amount(f.HasFormulaMl ? f.FormulaMl : null, f.FormulaNote)}".TrimEnd() : "",
+        f.HasOtherMilkFoodId ? $"{(f.OtherMilk.Length > 0 ? f.OtherMilk : "Other milk")} {Amount(f.HasOtherMilkMl ? f.OtherMilkMl : null, "")}".TrimEnd() : "");
 
-    public static string Of(Nappy n) => List(n.Wet == NappySize.Unspecified ? "" : $"Wet {Size(n.Wet)}", n.Dirty == NappySize.Unspecified ? "" : $"Dirty {Size(n.Dirty)}");
+    public static string Of(Nappy n) => List(n.Wet == NappySize.Unspecified ? "" : $"Wet {Size(n.Wet)}".TrimEnd(), n.Dirty == NappySize.Unspecified ? "" : $"Dirty {Size(n.Dirty)}".TrimEnd());
 
     public static string Of(Measurement m) => List(
         m.HasWeightKg ? $"{Figure(m.WeightKg)} kg" : "", m.HasLengthCm ? $"{Figure(m.LengthCm)} cm" : "",
@@ -86,5 +87,5 @@ internal static class Words
     }
 
     private static string Amount(int? ml, string note) => ml is null ? note : $"{ml} mL";
-    private static string Size(NappySize size) => size switch { NappySize.Small => "S", NappySize.Medium => "M", _ => "L" };
+    private static string Size(NappySize size) => size switch { NappySize.Small => "S", NappySize.Medium => "M", NappySize.Large => "L", _ => "" };
 }

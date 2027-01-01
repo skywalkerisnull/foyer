@@ -147,6 +147,8 @@ public partial class FeaturesTests(Containers containers)
         var methods = Addresses(app).Where(e => e.Metadata.GetMetadata<GrpcMethodMetadata>() is not null).GroupBy(e => e.Metadata.GetMetadata<GrpcMethodMetadata>()!.Method.Name).ToDictionary(g => g.Key, g => g.First().Metadata);
 
         List<string> wrong = [];
+        // Other milk is off until a home chooses it, and a child's own switch only narrows the home's.
+        await app.TurnAsync(Switches.OtherMilk, true);
         foreach (var feature in Switches.All.Where(f => household || f.ForEach))
         {
             await app.TurnAsync(feature.Id, false, household ? null : second);

@@ -26,7 +26,8 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
     }
 
     private static ILocator Here(IPage page) => page.Locator("#main nav.kids [aria-current=page]");
-    private static ILocator To(IPage page, string name) => page.Locator("#main nav.kids").GetByRole(AriaRole.Link, new() { Name = name, Exact = true });
+    /// <summary>Who the top bar names, which is never anyone but the page's.</summary>
+    private static ILocator Named(IPage page) => page.Locator("header .kid-said b");
 
     /// <summary>As a finger does it: by scrolling, which the browser brings to rest.</summary>
     private static Task SwipeAsync(IPage page, bool on) => page.Locator(".fd-strip").EvaluateAsync("(strip, on) => strip.scrollBy({ left: on ? strip.clientWidth : -strip.clientWidth, behavior: 'smooth' })", on);
@@ -53,6 +54,7 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
         await visit.LooksRightAsync($"switch-today-390-{look}");
         await SwipeAsync(page, on: true);
         await Expect(Here(page)).ToHaveTextAsync("Jay");
+        await Expect(Named(page)).ToHaveTextAsync("Jay");
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{ids[1]}");
         await Expect(page.Locator("#today .nows")).ToContainTextAsync("222 mL");
         await Expect(page.Locator("#today .nows")).Not.ToContainTextAsync("111 mL");
@@ -83,6 +85,7 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
         // And Back is where they were.
         await page.GoBackAsync();
         await Expect(Here(page)).ToHaveTextAsync("Ash");
+        await Expect(Named(page)).ToHaveTextAsync("Ash");
         await AtRestAsync(page);
 
         foreach (var path in (string[])["more", "medicines", "events", "observations", "foods", "solids", "solids/plan", "charts/intake", "log/feed", "files", "baby", "formula", "sleep"])
@@ -103,7 +106,7 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
         var (page, look) = (visit.Page, dark ? "dark" : "light");
         await Expect(page.Locator(".fd-side")).ToBeHiddenAsync();
         await visit.LooksRightAsync($"switch-today-1440-{look}");
-        await To(page, "Jay").ClickAsync();
+        await ChooseAsync(page, "Jay");
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{ids[1]}");
         await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Timeline" }).ClickAsync();
         await Expect(page.Locator("#timeline")).ToHaveAttributeAsync("data-baby", $"{ids[1]}");
@@ -132,7 +135,7 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
         await using var visit = await Visit.StartAsync(Browsers, app, false, width, false);
         var page = visit.Page;
         await Expect(page.Locator(".fd-strip")).ToHaveCountAsync(0);
-        await To(page, "Jay").ClickAsync();
+        await ChooseAsync(page, "Jay");
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{ids[1]}");
         await visit.LooksRightAsync(Named("switch-today", false, width));
         await page.Locator("nav.tabs").GetByRole(AriaRole.Link, new() { Name = "Timeline" }).ClickAsync();
@@ -202,11 +205,11 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
         await Expect(Here(page)).ToHaveTextAsync("Wren");
         await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("For Wren only");
         Assert.False(await page.Locator(".fd-pane").EvaluateAsync<bool>("p => p.inert"));
-        await To(page, "Jay").ClickAsync();
+        await ChooseAsync(page, "Jay");
         await AskedAsync(2);
         await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("For Wren only");
         // The one that's already here isn't somewhere to go.
-        await To(page, "Wren").ClickAsync();
+        await ChooseAsync(page, "Wren");
         await Expect(page.GetByLabel("Notes")).ToHaveValueAsync("For Wren only");
         Assert.Equal(2, asked.Count);
 

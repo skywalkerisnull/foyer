@@ -10,6 +10,8 @@ public sealed class Forms(Household home)
     /// <summary>Changes only what the form has boxes for. What isn't shown, because it doesn't go with what's ticked, is left out.</summary>
     public void Fill(Feed feed, Posted p, Dictionary<string, string> errors)
     {
+        // The basic form, and the milk line on the food form, have no boxes for these: what one has stays while it's still a breastfeed.
+        var (had, attached) = (feed.HasBreastMinutes ? feed.BreastMinutes : (int?)null, feed.Attachment);
         (feed.Time, feed.Breast, feed.Ebm, feed.Formula) = (home.Instant(p, "date", "time", errors, feed.Time), p.Ticked("breast"), p.Ticked("ebm"), p.Ticked("formula"));
         (feed.Attachment, feed.VitaminD, feed.Notes) = (feed.Breast ? p["attachment"].Trim() : "", p.Ticked("vitamin_d"), p["notes"].Trim());
         feed.ClearBreastMinutes();
@@ -20,12 +22,31 @@ public sealed class Forms(Household home)
         else if (feed.Breast && p.Ticked("ended") && feed.Time is { } began) feed.BreastMinutes = Math.Max(1, home.MinutesSince(began));
         if (feed.Ebm && p.Number("ebm_ml", errors) is { } ebm) feed.EbmMl = ebm;
         if (feed.Formula && p.Number("formula_ml", errors) is { } formula) feed.FormulaMl = formula;
+        feed.ClearOtherMilkFoodId();
+        feed.ClearOtherMilkMl();
+        if (p.Ticked("other") && p.Number("other_milk_food_id", errors) is { } milk) feed.OtherMilkFoodId = milk;
+        if (p.Ticked("other") && p.Number("other_milk_ml", errors) is { } poured) feed.OtherMilkMl = poured;
+        if (p.Has("basic") && feed.Breast)
+        {
+            feed.Attachment = attached;
+            if (had is { } minutes_) feed.BreastMinutes = minutes_;
+        }
     }
 
     public void Fill(Nappy nappy, Posted p, Dictionary<string, string> errors)
     {
-        (nappy.Time, nappy.Wet, nappy.Dirty, nappy.Notes) = (home.Instant(p, "date", "time", errors, nappy.Time), (NappySize)p.Choice("wet"), (NappySize)p.Choice("dirty"), p["notes"].Trim());
-        (nappy.Bowels, nappy.Colour) = nappy.Dirty == NappySize.Unspecified ? default : ((Bowels)p.Choice("bowels"), (NappyColour)p.Choice("colour"));
+        (nappy.Time, nappy.Notes) = (home.Instant(p, "date", "time", errors, nappy.Time), p["notes"].Trim());
+        // The basic form only ticks: what's ticked keeps the size it has. In the full one a box with nothing chosen is one with no size said, and stays.
+        (nappy.Wet, nappy.Dirty) = p.Has("basic") ? (Had("had_wet", nappy.Wet), Had("had_dirty", nappy.Dirty)) : (Sized("wet", nappy.Wet), Sized("dirty", nappy.Dirty));
+        if (nappy.Dirty == NappySize.Unspecified) (nappy.Bowels, nappy.Colour) = (Bowels.Unspecified, NappyColour.Unspecified);
+        else
+        {
+            if (p.Has("bowels")) nappy.Bowels = (Bowels)p.Choice("bowels");
+            if (p.Has("colour")) nappy.Colour = (NappyColour)p.Choice("colour");
+        }
+
+        NappySize Had(string box, NappySize was) => !p.Ticked(box) ? NappySize.Unspecified : was == NappySize.Unspecified ? NappySize.NotSaid : was;
+        NappySize Sized(string box, NappySize was) => p.Has(box) ? (NappySize)p.Choice(box) : was;
     }
 
     public void Fill(Sleep sleep, Posted p, Dictionary<string, string> errors)
@@ -203,11 +224,12 @@ public sealed class Forms(Household home)
         ["breast"] = Tick(f.Breast), ["ebm"] = Tick(f.Ebm), ["formula"] = Tick(f.Formula), ["vitamin_d"] = Tick(f.VitaminD), ["attachment"] = f.Attachment, ["notes"] = f.Notes,
         ["breast_minutes"] = f.HasBreastMinutes ? Text(f.BreastMinutes) : "", ["ebm_ml"] = f.HasEbmMl ? Text(f.EbmMl) : "", ["formula_ml"] = f.HasFormulaMl ? Text(f.FormulaMl) : "",
         ["ebm_note"] = f.EbmNote, ["formula_note"] = f.FormulaNote,
+        ["other"] = Tick(f.HasOtherMilkFoodId), ["other_milk_food_id"] = f.HasOtherMilkFoodId ? Text(f.OtherMilkFoodId) : "", ["other_milk_ml"] = f.HasOtherMilkMl ? Text(f.OtherMilkMl) : "",
     });
 
     public Posted Of(Nappy n) => Read(n.UpdateTime, n.Time, new()
     {
-        ["wet"] = Text((int)n.Wet), ["dirty"] = Text((int)n.Dirty), ["bowels"] = Text((int)n.Bowels), ["colour"] = Text((int)n.Colour), ["colour_note"] = n.ColourNote, ["notes"] = n.Notes,
+        ["wet"] = Text((int)n.Wet), ["dirty"] = Text((int)n.Dirty), ["had_wet"] = Tick(n.Wet != NappySize.Unspecified), ["had_dirty"] = Tick(n.Dirty != NappySize.Unspecified), ["bowels"] = Text((int)n.Bowels), ["colour"] = Text((int)n.Colour), ["colour_note"] = n.ColourNote, ["notes"] = n.Notes,
     });
 
     public Posted Of(Sleep s) => Read(s.UpdateTime, null, new()
@@ -220,6 +242,10 @@ public sealed class Forms(Household home)
     public static void Fill(Baby b, Posted p, Dictionary<string, string> errors)
     {
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
+        b.ClearColour();
+        if (p.Has("colour")) b.Colour = p["colour"];
+        b.ClearUsualMilkFoodId();
+        if (p.Has("usual_milk_food_id")) b.UsualMilkFoodId = p.Choice("usual_milk_food_id");
         var born = b.HasBirthWeightKg ? b.BirthWeightKg : (double?)null;
         b.ClearBirthLengthCm();
         // In grams, as it's told.
@@ -240,6 +266,8 @@ public sealed class Forms(Household home)
     public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
     {
         ["seen"] = b.UpdateTime is { } seen ? Seen(seen) : "", ["name"] = b.Name, ["birth_date"] = b.BirthDate, ["sex"] = Text((int)b.Sex), ["notes"] = b.Notes,
+        ["colour"] = b.Colour,
+        ["usual_milk_food_id"] = b.HasUsualMilkFoodId ? Text(b.UsualMilkFoodId) : "",
         ["birth_weight_g"] = b.HasBirthWeightKg ? Words.Figure(b.BirthWeightKg * 1000) : "", ["birth_length_cm"] = b.HasBirthLengthCm ? Words.Figure(b.BirthLengthCm) : "",
     }).Opened();
 

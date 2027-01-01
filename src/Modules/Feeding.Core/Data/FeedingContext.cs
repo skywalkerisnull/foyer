@@ -101,6 +101,7 @@ public class FeedingContext : DbContext
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         Stamp();
+        foreach (var entry in Milks()) MilkAsFood(entry, entry.State == EntityState.Added ? null : OfFeed(entry.Entity).SingleOrDefault());
         if (NewOf() is not { Count: > 0 } babies) return base.SaveChanges(acceptAllChangesOnSuccess);
         using var held = Database.CurrentTransaction is null ? Database.BeginTransaction() : null;
         foreach (var baby in babies)
@@ -116,6 +117,7 @@ public class FeedingContext : DbContext
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         Stamp();
+        foreach (var entry in Milks()) MilkAsFood(entry, entry.State == EntityState.Added ? null : await OfFeed(entry.Entity).SingleOrDefaultAsync(cancellationToken));
         if (NewOf() is not { Count: > 0 } babies) return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         await using var held = Database.CurrentTransaction is null ? await Database.BeginTransactionAsync(cancellationToken) : null;
         foreach (var baby in babies)
@@ -126,6 +128,30 @@ public class FeedingContext : DbContext
         var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         if (held is not null) await held.CommitAsync(cancellationToken);
         return saved;
+    }
+
+    /// <summary>The feeds being saved that are, or may have been, of other milk.</summary>
+    private List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<FeedingEntry>> Milks() =>
+        [.. ChangeTracker.Entries<FeedingEntry>().Where(e => e.State == EntityState.Modified || e.State == EntityState.Added && e.Entity.OtherMilkFoodId != null)];
+
+    private IQueryable<SolidFoodLog> OfFeed(FeedingEntry feed) => SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.OfFeedId == feed.Id);
+
+    /// <summary>
+    /// Other milk is that food, had then: kept as a food's record in the same save, so everything that goes by what's been had goes by it too, and whatever
+    /// changes, deletes or restores the feed does the same to the record.
+    /// </summary>
+    private void MilkAsFood(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<FeedingEntry> entry, SolidFoodLog? log)
+    {
+        var feed = entry.Entity;
+        if (feed.OtherMilkFoodId is not { } food)
+        {
+            if (log is not null) Remove(log);
+            return;
+        }
+
+        var day = feed.MilkDay ?? (log is not null && log.LoggedAt == feed.DateTime ? log.LogDate : DateOnly.FromDateTime(feed.DateTime));
+        log ??= Add(new SolidFoodLog { BabyId = feed.BabyId, OfFeed = feed, CreatedAt = DateTime.UtcNow }).Entity;
+        (log.FoodId, log.LogDate, log.LoggedAt, log.IsDeleted, log.DeletedAt) = (food, day, feed.DateTime, feed.IsDeleted, feed.DeletedAt);
     }
 
     /// <summary>The children there are new records of.</summary>
@@ -402,8 +428,10 @@ public class FeedingContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<FeedingEntry>().Ignore(e => e.MilkDay).Ignore(e => e.MilkName);
         modelBuilder.Entity<SolidFoodLog>(entity =>
         {
+            entity.HasOne(l => l.OfFeed).WithMany().HasForeignKey(l => l.OfFeedId).OnDelete(DeleteBehavior.Cascade);
             OfABaby(entity);
             entity.HasKey(e => e.Id);
             MadeOnce(entity);

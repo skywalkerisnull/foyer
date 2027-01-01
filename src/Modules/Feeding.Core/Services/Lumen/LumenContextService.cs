@@ -124,7 +124,7 @@ public sealed class LumenContextService
             .Where(m => of.Measurements && m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
         var fromDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(fromUtc));
         var toDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(toUtc));
-        var solids = of.Solids ? await _solids.GetLogsInRangeAsync(fromDate, toDate) : [];
+        var solids = of.Solids ? await _solids.GetLogsInRangeAsync(fromDate, toDate, milk: false) : [];
         var reactions = of.Solids ? await _reactions.GetReactionsInRangeAsync(fromDate, toDate) : [];
         var events = of.Events ? await _events.GetEventsInRangeAsync(fromUtc, toUtc) : [];
 
@@ -233,7 +233,7 @@ public sealed class LumenContextService
         try
         {
             var lastFeed = (await _feeds.GetEntriesInRangeAsync(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow))
-                .Where(f => f.IsBF || f.IsEBM || f.IsIF).OrderByDescending(f => f.DateTime).FirstOrDefault();
+                .Where(f => f.IsBF || f.IsEBM || f.IsIF || f.OtherMilkFoodId != null).OrderByDescending(f => f.DateTime).FirstOrDefault();
             if (lastFeed is not null)
                 nowParts.Add($"last fed {FmtDuration((int)Math.Round((DateTime.UtcNow - lastFeed.DateTime).TotalMinutes))} ago (at {LocalTime(lastFeed.DateTime)})");
         }
@@ -284,7 +284,7 @@ public sealed class LumenContextService
         try
         {
             var recent = await _feeds.GetEntriesInRangeAsync(DateTime.UtcNow.AddDays(-14), DateTime.UtcNow);
-            var mode = DescribeFeedingMode(recent.Count(f => f.IsBF), recent.Count(f => f.IsEBM), recent.Count(f => f.IsIF));
+            var mode = DescribeFeedingMode(recent.Count(f => f.IsBF), recent.Count(f => f.IsEBM), recent.Count(f => f.IsIF), recent.Count(f => f.OtherMilkFoodId != null));
             if (mode is not null) parts.Add($"Feeding: {mode}.");
         }
         catch (Exception ex) { _ = ex; }
@@ -314,13 +314,14 @@ public sealed class LumenContextService
         return parts.Count > 0 ? "Profile — " + string.Join(" ", parts) : "";
     }
 
-    private static string? DescribeFeedingMode(int bf, int ebm, int formula)
+    private static string? DescribeFeedingMode(int bf, int ebm, int formula, int other)
     {
-        if (bf + ebm + formula == 0) return null;
+        if (bf + ebm + formula + other == 0) return null;
         var kinds = new List<(string Label, int N)>();
         if (bf > 0) kinds.Add(("breast", bf));
         if (ebm > 0) kinds.Add(("expressed milk", ebm));
         if (formula > 0) kinds.Add(("formula", formula));
+        if (other > 0) kinds.Add(("other milk", other));
         if (kinds.Count == 1) return kinds[0].Label + " only";
         var top = kinds.OrderByDescending(k => k.N).First().Label;
         return $"mixed ({string.Join(" + ", kinds.Select(k => k.Label))}, mostly {top})";
@@ -344,6 +345,7 @@ public sealed class LumenContextService
         if (of.Feeds && ebm > 0) parts.Add($"EBM {ebm} mL");
         var formula = ParseMl(f.AmountFormula);
         if (of.Feeds && formula > 0) parts.Add($"formula {formula} mL");
+        if (of.Feeds && f.OtherMilkFoodId != null) parts.Add($"{f.MilkName ?? "other milk"}{(f.OtherMilkMl is { } poured ? $" {poured} mL" : "")} (not formula or breast milk)");
         if (of.VitaminD && f.VitaminDAdministered) parts.Add("vitamin D");
         // Colour + bowels describe the stool → attach to the dirty nappy when present,
         // otherwise to the wet one, so no detail is silently dropped.

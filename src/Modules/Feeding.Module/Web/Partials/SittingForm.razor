@@ -1,5 +1,6 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Uses Uses
 @* Everything eaten together, to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
 @if (Panel)
 {
@@ -17,6 +18,11 @@
         @if (reacted.Count > 0)
         {
             <p class="n">A reaction is recorded that may have been to @Words.And(reacted). It stays, whatever is changed here.</p>
+        }
+        @* What was drunk then, saved with it: changed on its own page. *@
+        @foreach (var milk in milks)
+        {
+            <p class="n">Milk then: <a href="@At.Url($"/feeding/timeline/feed/{milk.Id}")">@Words.Of(milk)</a></p>
         }
         <div class="btns"><LogLink Kind="reaction" Had="(Sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId), Sitting.Date, Sitting.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
         @if (Sitting.Servings.Count > 1)
@@ -59,11 +65,18 @@
     [Parameter] public EventCallback OnDelete { get; set; }
     private IReadOnlyList<string> reacted = [];
     private HashSet<int> allergens = [];
+    private IReadOnlyList<Feed> milks = [];
     private string Here => At.Url(Sittings.Address(Id));
 
     protected override async Task OnInitializedAsync()
     {
         if (Sitting is null) return;
+        if ((await Uses.OfAsync())[Switches.Feeds])
+        {
+            var at = Sitting.Time.ToDateTime();
+            milks = [.. (await Api.BetweenAsync<ListFeedsResponse>("feeds", at, at.AddMilliseconds(1), default)).Feeds.Where(f => f.Time.Equals(Sitting.Time))];
+        }
+
         var ids = Sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId).ToHashSet();
         var foods = (await Api.FoodsAsync(Home.Zone.Id, default, deleted: true)).Where(f => ids.Contains(f.Id)).ToList();
         (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen || f.MadeFromAllergens.Count > 0).Select(f => f.Id)]);

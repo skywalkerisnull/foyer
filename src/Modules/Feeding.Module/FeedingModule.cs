@@ -40,6 +40,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
 
     public Type Card => typeof(HomeCard);
+    public Type? Named => typeof(RoundWho);
     public Type? Above => typeof(RoundAbove);
     public Type? Beside => typeof(RoundBeside);
 

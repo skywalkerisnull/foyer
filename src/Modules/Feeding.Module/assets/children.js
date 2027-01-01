@@ -32,10 +32,10 @@
 
   // Before the shell hears of it (js/foyer.js), which then goes there as by any link.
   window.addEventListener('click', event => {
-    const link = event.target.closest?.('#main nav.kids a, #main .fd-side');
+    const link = event.target.closest?.('#main nav.kids a, #main .fd-side, header .kid-go a');
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     const here = link.hasAttribute('aria-current');
-    if (here || unsaved() && !confirm(`Go to ${link.textContent.trim()} without saving what you've entered? It won't come along.`)) {
+    if (here || unsaved() && !confirm(`Go to ${(link.querySelector('strong, b') ?? link).textContent.trim()} without saving what you've entered? It won't come along.`)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!here) rest(true);

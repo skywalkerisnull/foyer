@@ -78,7 +78,8 @@ public class TimelineTests(Containers containers)
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.At("2026-07-02T00:00Z") });
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-07-01T00:00Z"), Wet = NappySize.Small });
         var ribbon = await browser.PageAsync("/feeding/timeline?day=2026-07-03&view=ribbon&deleted=true");
-        var to = Regex.Match(ribbon, "<a href=\"([^\"]+)\">Thu 2 Jul[^<]*<").Groups[1].Value;
+        // Headed with its year once that year is over.
+        var to = Regex.Match(ribbon, "<a href=\"([^\"]+)\">(?:Thu 2 Jul|02/07/2026)[^<]*<").Groups[1].Value;
         Assert.Equal("/feeding/timeline?day=2026-07-02&view=list&deleted=true", WebUtility.HtmlDecode(to));
         Assert.Contains($"feed-{feed.Id}", On(await browser.PageAsync(WebUtility.HtmlDecode(to)), "2026-07-02"));
         Assert.Contains("Feeds Nappies", Browsing.Words(Assert.Single(Regex.Matches(ribbon, "<p class=\"key\".*?</p>", RegexOptions.Singleline)).Value));

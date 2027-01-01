@@ -31,9 +31,14 @@
                 }
                 @if (on[Switches.Feeds])
                 {
-                <NowTile Kind="feed">
-                    <small><Icon Name="feeding" /><span>Last feed</span></small>
-                    @if (today.LastFeed is { } feed)
+                <NowTile Kind="@(food ? "solids" : "feed")">
+                    <small><Icon Name="feeding" /><span>@(food ? "Last fed" : "Last feed")</span></small>
+                    @* With food, being fed is either: whichever was later. *@
+                    @if (food && ate is { } meal && (today.LastFeed is null || meal.Time.ToDateTime() > today.LastFeed.Time.ToDateTime()))
+                    {
+                        <b><Since At="meal.Time" /></b><small>@Home.When(meal.Time), @meal.Title</small><Overdue At="meal.Time" Amber="3" Red="4" />
+                    }
+                    else if (today.LastFeed is { } feed)
                     {
                         <b><Since At="feed.Time" /></b><small>@Home.When(feed.Time), @Words.Of(feed)</small><Overdue At="feed.Time" Amber="3" Red="4" />
                     }
@@ -43,7 +48,7 @@
                     }
                 </NowTile>
                 }
-                @if (on[Switches.Nappies])
+                @if (on[Switches.Nappies] && nappies)
                 {
                 <NowTile Kind="nappy">
                     <small><Icon Name="nappy" /><span>Last nappy</span></small>
@@ -58,7 +63,7 @@
                 </NowTile>
                 }
                 <RoomNow Tile="true" />
-                @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time, Api.Baby))
+                @if (Rights.Log && still && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time, Api.Baby))
                 {
                     <a class="btn wide" data-going="@Ways.Of(FeedingSettings.StillFeeding, Api.Baby)" href="@Api.To($"/feeding/timeline/feed/{going.Id}?back=today")"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
                 }
@@ -79,9 +84,9 @@
             <dl class="sums" style="@($"--n:{sums + (on[Switches.VitaminD] ? 1 : 0)};--few:{Math.Max(1, sums)}")">
                 @if (on[Switches.Feeds])
                 {
-                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "")</small></dd></div>
+                    <div style="@Marks.Colour("feed")"><dt>Feeds</dt><dd><b>@today.Feeds</b><small>@Words.List(today.EbmMl + today.FormulaMl > 0 ? $"{today.EbmMl + today.FormulaMl} mL" : "", today.BreastMinutes > 0 ? $"{Household.Span(today.BreastMinutes)} breast" : "", today.OtherMilkMl > 0 ? $"{today.OtherMilkMl} mL other milk" : "", today.UnmeasuredFeeds > 0 ? $"{today.UnmeasuredFeeds} with no amount" : "")</small></dd></div>
                 }
-                @if (on[Switches.Nappies])
+                @if (on[Switches.Nappies] && (nappies || today.Nappies > 0))
                 {
                     <div style="@Marks.Colour("nappy")"><dt>Nappies</dt><dd><b>@today.Nappies</b><small>@Words.List(today.Wet > 0 ? $"{today.Wet} wet" : "", today.Dirty > 0 ? $"{today.Dirty} dirty" : "")</small></dd></div>
                 }
@@ -188,8 +193,13 @@
     /// <summary>How many there are at the top, but for the room, and of the figures, but for vitamin D: what the rows are laid out by.</summary>
     private int tiles, sums;
     private string version = "";
+    /// <summary>Whether new nappies are logged. Once they aren't, how long since the last would only grow.</summary>
+    private bool nappies;
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
     private TimelineAt here = null!;
+    private bool food, still;
+    /// <summary>The latest food in what's listed.</summary>
+    private TimelineEntry? ate;
     /// <summary>None is recent, so they're of longer ago.</summary>
     private bool before;
     private IReadOnlyList<Allergen> allergens = [];
@@ -208,11 +218,17 @@
         var day = $"{Home.Today:yyyy-MM-dd}";
         var used = await Uses.OfAsync();
         var solids = used[Switches.Solids];
-        (tiles, sums) = (used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies), used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies, Switches.Solids));
+        var whose = await Api.WhoseAsync();
+        nappies = Ways.Logs("nappy", whose);
+        var feeding = Ways.Feeds(whose, solids);
+        // Nothing is still going where minutes aren't asked, or breast isn't offered.
+        (food, still) = (feeding == Ways.WithFood, feeding == Ways.Full && Milks.Offered(used).Contains(Milks.Breast));
+        tiles = used.Count(Switches.Sleep, Switches.Feeds) + (nappies && used[Switches.Nappies] ? 1 : 0);
         var entries = Api.TimelineAsync(Home.Today.AddDays(-Back), Home.Today, Home.Zone.Id, false, default);
         var (plan, eaten) = (If(() => Api.PlanAsync(Home.Today, Home.Today.AddDays(13), default)), If(() => Api.ServingsAsync(Home.Today, Home.Today, default)));
         var (all, foods) = (If(() => Api.AllergensAsync(Home.Zone.Id, default)), If(() => Api.FoodsAsync(Home.Zone.Id, default)));
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
+        sums = used.Count(Switches.Sleep, Switches.Feeds, Switches.Solids) + (used[Switches.Nappies] && (nappies || answer.Nappies > 0) ? 1 : 0);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
         // As today's app: the wheat is what's new, and not the bread it was in. A food nobody said what's in is new itself.
@@ -231,6 +247,7 @@
             before = recent.Count > 0;
         }
 
+        ate = recent.Where(e => !e.Deleted && e.Kind is EntryKind.Solids or EntryKind.Meal).MaxBy(e => e.Time.ToDateTime());
         latest = [.. Marks.Together(recent).Take(Ways.Get(FeedingSettings.LatestShown))];
         here = TimelineAt.FromPage("today", Api.OneOfSeveral);
         (today, on) = (answer, used);

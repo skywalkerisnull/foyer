@@ -62,14 +62,15 @@ public static class EntryLabelHelper
                 var kinds = FeedKinds(fe);
                 if (kinds.Count > 1) return (string.Join("+", kinds.Select(FeedKindShort)), "feed");
                 var k = kinds.FirstOrDefault();
-                if (k == "BF") return ($"BF {fe.BFDurationMinutes ?? 0}m", "feed");
-                if (k == "EBM") return ($"EBM {ParseMl(fe.AmountEBM)}", "feed");
-                if (k == "F") return ($"F {ParseMl(fe.AmountFormula)}", "feed");
+                if (k == "BF") return (fe.BFDurationMinutes is { } took ? $"BF {took}m" : "BF", "feed");
+                if (k == "EBM") return (ParseMl(fe.AmountEBM) is > 0 and var had ? $"EBM {had}" : "EBM", "feed");
+                if (k == "F") return (ParseMl(fe.AmountFormula) is > 0 and var given ? $"F {given}" : "F", "feed");
+                if (k == "M") return (fe.OtherMilkMl is { } cup ? $"Milk {cup}" : "Milk", "feed");
                 return null;
             }
             case TimelineEntryType.Nappy when entry.Payload is FeedingEntry fe:
                 if (fe.DirtyNappies.HasValue) return ("Dirty", "nappy");
-                if (fe.WetNappies.HasValue) return ($"Wet {fe.WetNappies}", "nappy");
+                if (fe.WetNappies.HasValue) return ($"Wet{Size(fe.WetNappies)}", "nappy");
                 return null;
             case TimelineEntryType.Event when entry.Payload is BabyEvent ev:
                 return (ev.Category.ToString(), "event");
@@ -107,21 +108,24 @@ public static class EntryLabelHelper
             "BF"  => "Breastfeed",
             "EBM" => "Expressed milk",
             "F"   => "Formula",
+            "M"   => fe.MilkName ?? "Other milk",
             _      => "Feed"
         };
     }
+
+    private static string Size(NappiesType? size) => size == NappySizes.NotSaid ? "" : $" {size}";
 
     private static string NappyLabel(FeedingEntry fe)
     {
         var parts = new List<string>();
         if (fe.DirtyNappies.HasValue)
         {
-            var size = $" {fe.DirtyNappies}";
+            var size = Size(fe.DirtyNappies);
             var colour = string.IsNullOrWhiteSpace(fe.NappiesColour) ? string.Empty : $" {fe.NappiesColour}";
             var bowels = fe.Bowels.HasValue ? $" ({fe.Bowels})" : string.Empty;
             parts.Add($"Dirty{size}{colour}{bowels}".Trim());
         }
-        if (fe.WetNappies.HasValue) parts.Add($"Wet {fe.WetNappies}");
+        if (fe.WetNappies.HasValue) parts.Add($"Wet{Size(fe.WetNappies)}");
         return parts.Count > 0 ? string.Join(" · ", parts) : "Nappy";
     }
 
@@ -175,9 +179,10 @@ public static class EntryLabelHelper
     private static string FeedSub(FeedingEntry fe)
     {
         var bits = new List<string>();
-        if (fe.IsBF) bits.Add($"{fe.BFDurationMinutes ?? 0}m");
-        if (fe.IsEBM) bits.Add($"{ParseMl(fe.AmountEBM)} mL EBM");
-        if (fe.IsIF) bits.Add($"{ParseMl(fe.AmountFormula)} mL F");
+        if (fe.IsBF && fe.BFDurationMinutes is { } minutes) bits.Add($"{minutes}m");
+        if (fe.IsEBM && ParseMl(fe.AmountEBM) is > 0 and var expressed) bits.Add($"{expressed} mL EBM");
+        if (fe.IsIF && ParseMl(fe.AmountFormula) is > 0 and var formula) bits.Add($"{formula} mL F");
+        if (fe.OtherMilkFoodId != null && fe.OtherMilkMl is { } poured) bits.Add($"{poured} mL {fe.MilkName ?? "other milk"}");
         if (fe.VitaminDAdministered) bits.Add("+Vit D");
         return string.Join(" · ", bits);
     }
@@ -229,6 +234,7 @@ public static class EntryLabelHelper
         if (fe.IsBF) ks.Add("BF");
         if (fe.IsEBM) ks.Add("EBM");
         if (fe.IsIF) ks.Add("F");
+        if (fe.OtherMilkFoodId != null) ks.Add("M");
         return ks;
     }
 
@@ -236,6 +242,7 @@ public static class EntryLabelHelper
     {
         "BF" => "BF",
         "EBM" => "EBM",
+        "M" => "Milk",
         _      => "F"
     };
 
@@ -243,6 +250,7 @@ public static class EntryLabelHelper
     {
         "BF" => "BF",
         "EBM" => "EBM",
+        "M" => "Other milk",
         _      => "Formula"
     };
 

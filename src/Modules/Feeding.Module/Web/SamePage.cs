@@ -1,3 +1,4 @@
+using Foyer;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 
@@ -17,6 +18,19 @@ internal static class SamePage
         "/feeding/medicines" => ["deleted"],
         _ when path.StartsWith("/feeding/charts/", StringComparison.Ordinal) => ["range", "view", "from", "to", "off"],
         _ => [],
+    };
+
+    /// <summary>The same, or today when what this page is of is off for them: they haven't got this one.</summary>
+    public static string For(int baby, HttpContext here, Uses uses, string? list) =>
+        here.GetEndpoint()?.Metadata is { } says && uses.Of(baby).OffIn(says, (here.Request.RouteValues["kind"] ?? here.Request.RouteValues["name"])?.ToString()) is not null
+            ? For(baby, here.Request, "/feeding/today") : For(baby, here.Request, list);
+
+    /// <summary>Where a page about one record goes for another child, for what's drawn round a page and isn't told by it.</summary>
+    public static string? ListFor(HttpRequest here) => here.Path.Value?.Split('/') switch
+    {
+        ["", "feeding", "timeline", _, ..] => "/feeding/timeline" + here.QueryString.Value,
+        ["", "feeding", "lumen", var id, ..] when int.TryParse(id, out _) => "/feeding/lumen",
+        _ => null,
     };
 
     /// <param name="list">Where to instead, from a page about one child's record: the other hasn't got that one.</param>

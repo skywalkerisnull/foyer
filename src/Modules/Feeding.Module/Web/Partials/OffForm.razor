@@ -13,7 +13,7 @@ else
         {
             <p class="wrong" role="alert">@says</p>
         }
-        <p>Nothing was saved. What you entered is still here: an adult can turn it on again, and then you can try again.</p>
+        <p>Nothing was saved. What you entered is still here: an adult can @(Instead is null ? "turn it on again" : "change that"), and then you can try again.</p>
         @foreach (var (field, value) in Of.Posted.Typed)
         {
             <input type="hidden" name="@field" value="@value" />
@@ -23,7 +23,9 @@ else
 
 @code {
     [CascadingParameter] private LogForm Of { get; set; } = null!;
-    [Parameter, EditorRequired] public string Off { get; set; } = "";
+    [Parameter] public string Off { get; set; } = "";
+    /// <summary>What's said where it isn't a switch that stops it.</summary>
+    [Parameter] public string? Instead { get; set; }
     private string says = "";
-    protected override async Task OnInitializedAsync() => says = await Uses.SaysAsync(Off);
+    protected override async Task OnInitializedAsync() => says = Instead ?? await Uses.SaysAsync(Off);
 }

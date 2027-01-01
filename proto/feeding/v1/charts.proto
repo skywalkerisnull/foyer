@@ -81,6 +81,8 @@ message ChartDay {
   int32 longest_breast_minutes = 21;
   // Of more than a day since the feed before: more likely days nobody wrote down, so usual_gap_minutes leaves them out.
   int32 long_gaps = 22;
+  int32 other_milk_feeds = 23;
+  int32 other_milk_ml = 24;
 }
 
 message ListDaysResponse {

@@ -24,12 +24,12 @@ internal static class FeedingEndpoints
         // What was given with no connection and has now been sent (waits.js).
         routes.MapGet("/doses/late", ([FromQuery] Guid[] id) => new RazorComponentResult<LateDoses>(new { Ids = id.Take(50).ToArray() })).WithMetadata(new NoFeatureAttribute("What was given too soon is said, whatever has been turned off since."));
         // Which pages a phone keeps for each child, when there are several (worker.js). Each is fetched again every time, as those always kept are: how old one is counts beside a medicine.
-        routes.MapGet("/offline/data", async (FeedingClient api, Uses uses, Rights rights, HttpContext http) =>
+        routes.MapGet("/offline/data", async (FeedingClient api, Uses uses, Ways ways, Rights rights, HttpContext http) =>
         {
             var children = await api.BabiesAsync();
             http.Response.Headers.CacheControl = "no-store";
             // What's off for a child isn't there to be kept, and the one kept from before goes with it.
-            IEnumerable<string> Pages(Baby child) => rights.Log ? ["today", "log", .. Logbook.Kinds.Where(k => uses.Of(child).Kind(k)).Select(k => $"log/{k}")] : ["today"];
+            IEnumerable<string> Pages(Baby child) => rights.Log ? ["today", "log", .. Logbook.Kinds.Where(k => uses.Of(child).Kind(k) && ways.Logs(k, child.Id)).Select(k => $"log/{k}")] : ["today"];
             if (children.Count < 2) return Results.Json(new { saves = Array.Empty<object>(), always = Array.Empty<string>() });
             var kept = children.Where(c => !c.PutAway).SelectMany(c => Pages(c).Select(p => (Page: $"/feeding/{p}", c.Id))).ToList();
             // The worker goes by the address without the child when it clears away, and one that's off for the child last looked at isn't there under that. So it's named as well, or every other child's would

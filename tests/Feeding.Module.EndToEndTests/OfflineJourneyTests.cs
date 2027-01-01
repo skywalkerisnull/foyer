@@ -257,6 +257,22 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
     }
 
+    [Fact]
+    public async Task A_kept_form_still_says_everyone_it_saves_for()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, "async () => !!(await (await caches.open('foyer-pages-v1')).match('/feeding/log/solids?baby=1'))");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save for Wren");
+        await page.Locator("#also-for").GetByLabel("Jay").CheckAsync();
+        await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save for Wren and Jay");
+    }
+
     private static async Task<int> TwoAsync(FeedingApp app)
     {
         using var api = await app.ApiAsync();
@@ -283,6 +299,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         await page.GotoAsync(app.Address + $"feeding/log/dose?baby={second}");
         await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        await Expect(page.Locator("header .kid-said b")).ToHaveTextAsync("Jay");
         Assert.Equal($"{second}", await page.Locator("#main form [name=baby]").First.InputValueAsync());
         await visit.LooksRightAsync("offline-jay-390");
         await Button(page, "Save").ClickAsync();
@@ -294,7 +311,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.Locator("nav.tabs a.plus").ClickAsync();
         await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
         // To the other, with no connection.
-        await page.Locator("nav.kids").GetByRole(AriaRole.Link, new() { Name = "Wren" }).ClickAsync();
+        await ChooseAsync(page, "Wren");
         await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Wren");
         await page.GotoAsync(app.Address + "feeding/today?baby=1");
         await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
@@ -358,7 +375,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(1, "reaction")} && {Kept(second, "feed")} && !{Kept(second, "solids")} && !{Kept(second, "reaction")}; }}");
         // The way to the other's is to one that's there.
         await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
-        await page.Locator("nav.kids").GetByRole(AriaRole.Link, new() { Name = "Jay" }).ClickAsync();
+        await ChooseAsync(page, "Jay");
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
 
         // With no signal the other's open, as theirs, and there's none for the one it's off for.
@@ -469,7 +486,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
-    public async Task With_one_child_a_kept_page_names_nobody()
+    public async Task With_one_child_a_kept_page_names_only_them()
     {
         await using var app = await FeedingApp.StartAsync(Containers);
         using (var api = await app.ApiAsync()) await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
@@ -478,7 +495,9 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         await visit.Page.GotoAsync(app.Address + "feeding/log/nappy");
         await Expect(visit.Page.Locator("#main form")).ToHaveCountAsync(1);
-        await Expect(visit.Page.Locator("#main")).Not.ToContainTextAsync("Wren");
+        // The one child is named, and it's the one the form is for.
+        await Expect(visit.Page.Locator("header .kid-said b")).ToHaveTextAsync("Wren");
+        Assert.Equal("1", await visit.Page.Locator("#main form [name=baby]").First.InputValueAsync());
     }
 
     [Fact]

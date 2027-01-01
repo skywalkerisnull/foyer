@@ -1,6 +1,7 @@
 @page "/feeding/charts"
 @attribute [NoFeature("Lists the charts of what's on.")]
 @inject FeedingClient Api
+@inject Household Home
 <PageTitle>Charts</PageTitle>
 <div class="wrap narrow fd">
     <div class="head"><Up /><h1>Charts</h1><WhosePage /></div>
@@ -10,7 +11,7 @@
         {
             <p class="n">Everything there's a chart of is turned off.</p>
         }
-        @foreach (var (name, title, about) in ChartAt.All.Where(c => On[Switches.OfChart(c.Name)]))
+        @foreach (var (name, title, about) in ChartAt.All.Where(c => On[Switches.OfChart(c.Name)] && (breast || c.Name != "breastfeeding")))
         {
             <div class="li"><span class="tile s" style="@Marks.Colour(ChartAt.MarkOf(name).Kind)"><Icon Name="@ChartAt.MarkOf(name).Icon" /></span><span class="grow"><a class="over-row" href="@Api.To($"/feeding/charts/{name}")">@title</a><small>@about</small></span><Icon Name="right" /></div>
         }
@@ -18,6 +19,21 @@
 </div>
 
 @code {
-    /// <summary>There's nothing else here to ask, and each chart is one child's.</summary>
-    protected override Task OnInitializedAsync() => Api.OneOfSeveralAsync();
+    /// <summary>Breastfeeding's is offered while breast is, and after that only where there was some in the last year.</summary>
+    private bool breast = true;
+
+    /// <summary>There's little else here to ask, and each chart is one child's.</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        await Api.OneOfSeveralAsync();
+        if (!On[Switches.Feeds] || Milks.Offered(On).Contains(Milks.Breast)) return;
+        try
+        {
+            breast = (await Api.ChartDaysAsync(Home.Today.AddDays(-365), Home.Today, Home.Zone.Id, default)).Days.Any(d => d.BreastFeeds > 0);
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiValidationException)
+        {
+            // Listed, rather than lost.
+        }
+    }
 }

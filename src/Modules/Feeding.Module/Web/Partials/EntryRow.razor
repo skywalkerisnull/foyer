@@ -53,6 +53,6 @@
         age = !e.Deleted && Of.Max(o => o.CreateTime?.ToDateTime()) is { } made && (Home.UtcNow - made).TotalSeconds is > -5 and < 8 and var since ? Math.Max(0, since).ToString("0.#", CultureInfo.InvariantCulture) : null;
         // A deleted one's notes are read before it's restored.
         to = !known || !e.Deleted && !Rights.Log ? null
-            : At.Url(Of.Count > 1 ? Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}") : $"/feeding/timeline/{Marks.Id(e)}/{e.Id}{(e.Deleted ? "/deleted" : "")}");
+            : At.Url(Of.Count > 1 && e.Kind is EntryKind.Meal or EntryKind.Solids ? Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}") : $"/feeding/timeline/{Marks.Id(e)}/{e.Id}{(e.Deleted ? "/deleted" : "")}");
     }
 }

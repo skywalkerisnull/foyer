@@ -31,7 +31,7 @@ internal static class Tables
 
     public static readonly IReadOnlyDictionary<FileKind, IReadOnlyList<string>> Columns = new Dictionary<FileKind, IReadOnlyList<string>>
     {
-        [FileKind.Feeds] = ["When", "Breast", "Minutes", "Expressed", "Expressed mL", "Formula", "Formula mL", "Attachment", "Vitamin D", "Notes"],
+        [FileKind.Feeds] = ["When", "Breast", "Minutes", "Expressed", "Expressed mL", "Formula", "Formula mL", "Attachment", "Vitamin D", "Notes", "Other milk", "Other milk mL"],
         [FileKind.Nappies] = ["When", "Wet", "Dirty", "Bowels", "Colour", "Notes"],
         [FileKind.Sleeps] = ["Fell asleep", "Woke", "Minutes"],
         [FileKind.Solids] = ["Day", "Logged", "Food", "Meal", "Meal of the day", "Notes"],
@@ -46,12 +46,12 @@ internal static class Tables
         var happened = new Happened(db, days, now);
         IEnumerable<IReadOnlyList<object?>> rows = kind switch
         {
-            FileKind.Feeds => (await FeedsAsync()).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)
-                .Select(f => Row(At(f.Time.ToDateTime()), Yes(f.Breast), f.HasBreastMinutes ? f.BreastMinutes : null, Yes(f.Ebm), f.HasEbmMl ? f.EbmMl : f.EbmNote, Yes(f.Formula), f.HasFormulaMl ? f.FormulaMl : f.FormulaNote, f.Attachment, Yes(f.VitaminD), f.Notes)),
-            FileKind.Nappies => (await FeedsAsync()).Where(NappyGrpcService.IsNappy).Select(e => Row(At(e.DateTime), e.WetNappies?.ToString(), e.DirtyNappies?.ToString(), e.Bowels?.ToString(), e.NappiesColour, e.ClinicalComments)),
+            FileKind.Feeds => (await FeedGrpcService.NamedAsync(db, [.. (await FeedsAsync()).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)], ct))
+                .Select(f => Row(At(f.Time.ToDateTime()), Yes(f.Breast), f.HasBreastMinutes ? f.BreastMinutes : null, Yes(f.Ebm), f.HasEbmMl ? f.EbmMl : f.EbmNote, Yes(f.Formula), f.HasFormulaMl ? f.FormulaMl : f.FormulaNote, f.Attachment, Yes(f.VitaminD), f.Notes, f.OtherMilk, f.HasOtherMilkMl ? f.OtherMilkMl : null)),
+            FileKind.Nappies => (await FeedsAsync()).Where(NappyGrpcService.IsNappy).Select(e => Row(At(e.DateTime), Size(e.WetNappies), Size(e.DirtyNappies), e.Bowels?.ToString(), e.NappiesColour, e.ClinicalComments)),
             FileKind.Sleeps => (await happened.Sleeps.OrderBy(s => s.StartTime).ToListAsync(ct))
                 .Select(s => Row(At(s.StartTime), s.EndTime is { } end ? At(end) : null, s.EndTime is { } woke ? (int)Math.Round((woke - s.StartTime).TotalMinutes) : null)),
-            FileKind.Solids => (await happened.Foods.OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
+            FileKind.Solids => (await happened.Foods.Where(l => l.OfFeedId == null).OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
                     // A food that has been deleted since was still given.
                     .Select(l => new { l.LogDate, l.LoggedAt, l.MealType, l.Notes, Food = db.SolidFoods.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(f => f.Id == l.FoodId).Name, Meal = db.MealLogs.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).Where(m => m.Id == l.MealLogId).Select(m => db.Meals.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(x => x.Id == m.MealId).Name).FirstOrDefault() }).ToListAsync(ct))
                 .Select(l => Row(l.LogDate, At(l.LoggedAt), l.Food, l.Meal, l.MealType?.ToString(), l.Notes)),
@@ -73,5 +73,7 @@ internal static class Tables
         object At(DateTime utc) => LocalTimes.ToLocal(utc, zone);
         static IReadOnlyList<object?> Row(params object?[] cells) => cells;
         static string Yes(bool so) => so ? "Yes" : "";
+        // One with no size said is only that it was.
+        static string? Size(NappiesType? size) => size == NappySizes.NotSaid ? "Yes" : size?.ToString();
     }
 }

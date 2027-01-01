@@ -1,6 +1,6 @@
 @inject FeedingClient Api
 @* What every logging form has round it. Its client id stays the same however often it's sent, so it's recorded once. *@
-<form method="post" action="@(Of.Action ?? $"/feeding/log/{Of.Kind}")" @formname="@Name" @onsubmit="Of.OnSave" novalidate hx-disabled-elt="find button" data-begun="@(Of.Posted.Form == Name)" @attributes="piece">
+<form method="post" action="@(Of.Action ?? $"/feeding/log/{Of.Kind}")" @formname="@Name" @onsubmit="Of.OnSave" novalidate data-colour="@Of.For?.Colour" hx-disabled-elt="find button" data-begun="@(Of.Posted.Form == Name)" @attributes="piece">
     <AntiforgeryToken /><Whose />
     @if (Of.Editing)
     {
@@ -22,7 +22,7 @@
     }
     @ChildContent
     <div class="btns">
-        <button class="btn p saves" style="@(Of.Kind is "baby" or "formula" ? null : Marks.Colour(Marks.LooksLike(Of.Kind)))">@(Save ?? Of.Saves)@if (Since is not null)
+        <button class="btn p saves" data-everyone="@(Save is null ? Of.Everyone : null)" style="@(Of.Kind is "baby" or "formula" ? null : Marks.Colour(Marks.LooksLike(Of.Kind)))">@(Save ?? Of.Saves)@if (Since is not null)
         {
             <text>, save <Since At="Since" /></text>
         }</button>
