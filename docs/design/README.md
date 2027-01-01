@@ -148,6 +148,9 @@ Each thing in the house has its papers and its **upkeep**. Things that aren't ob
 
 - **Schedule.** Every so many weeks or months from when it was last done, at a fixed time of year, or by use. A season can apply: gutters before the storms. Finishing a job records who, when, any note, photo or cost, and sets the next.
 - **Instructions.** The steps on the job itself, with photos, how long it takes, the tools, and the page of the manual they came from. Readable offline, since the job may be under the house.
+- **Jobs for no thing.** Pest control is for the whole house, and a light globe for the hallway. A job can be done once, on a day, or only when it's needed.
+- **Booked.** Somebody is coming on a day, between two times: it's in the calendar then, and not due as well. Afterwards it asks whether it happened, and keeps the certificate.
+- **Room by room.** Smoke alarms and sensors are one thing in several rooms. Checking them is a round, ticked as it's walked, with or without a connection. A low battery is one press, and its history says how long each lasted, never when the next will go.
 - **Consumables.** What the job uses, its exact size or part number, and how many are left. Finishing a job uses them up. When there won't be enough for the next one, it offers to put them on Mise's shopping list. Without Mise, Tablinum lists what to buy itself.
 - **Whose job.** One person, anyone, or turns. Reminders go to them, ahead of time if something has to be bought first.
 - **Trades.** Who did it last, their number and what they charged, with the payment linked from Prospera.

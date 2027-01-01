@@ -13,15 +13,19 @@
     }
     else if (now.Due.Count == 0)
     {
-        <div class="li"><span class="grow"><strong>Nothing due</strong><small>@(now.Next is { } n ? $"Next: {Text.InSentence(n.Name)}, {Text.Day(n.NextDue, today)}" : "Nothing coming up for you")</small></span></div>
+        <div class="li"><span class="grow"><strong>Nothing due</strong><small>@(now.Next is { } n ? $"Next: {Text.InSentence(n.Name)}, {Text.Day(Text.On(n)!.Value, today)}{(n.Booking is null ? "" : ", booked")}" : "Nothing coming up for you")</small></span></div>
     }
     @foreach (var job in now.Due.Take(shows))
     {
-        <a class="li" href="/tablinum/upkeep/@job.Id"><span class="grow"><strong>@job.Name</strong><small>@job.ThingName. @Text.Due(job.NextDue, today)</small></span><Icon Name="right" /></a>
+        <a class="li" href="/tablinum/upkeep/@job.Id"><span class="grow"><strong>@job.Name</strong><small>@Text.For(job). @Text.When(job, today)</small></span><Icon Name="right" /></a>
     }
     @if (now.Due.Count > shows)
     {
         <p class="n">and @(now.Due.Count - shows) more</p>
+    }
+    @if (now.Batteries > 0 && Context.User.May(TablinumPermissions.Done))
+    {
+        <a class="link" href="/tablinum/low"><Icon Name="tool" /><span class="grow"><strong>Low battery</strong><small>Say which room</small></span><Icon Name="right" /></a>
     }
 </section>
 

@@ -94,7 +94,7 @@ enum PaperKind {
   PAPER_KIND_OTHER = 5;
 }
 
-// A file kept with a thing. What's in it comes from PaperService.GetPaperFile.
+// A file kept with a thing, or with something that was done. What's in it comes from PaperService.GetPaperFile.
 message Paper {
   string id = 1;
   string thing_id = 2;
@@ -106,6 +106,10 @@ message Paper {
   int32 size_bytes = 7;
   // The day it was added.
   string added_on = 8;
+  // What was done that it's about, and the job that was; each empty when there isn't one, or it has gone. A paper with no thing is of the house.
+  string work_id = 9;
+  string work_what = 10;
+  string job_id = 11;
 }
 
 message ListThingsRequest {}

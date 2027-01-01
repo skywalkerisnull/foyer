@@ -17,7 +17,7 @@
                 @foreach (var t in trades)
                 {
                     <div class="li wraps"><span class="grow"><strong>@t.Name</strong><small>@t.Does</small>
-                        @if (t.LastWork.Length > 0) { <small>Last: @Text.InSentence(t.LastWork), @t.LastThing, @Text.Day(t.LastOn, today)@(t.LastCostCents > 0 ? $", {Text.Money(t.LastCostCents)}" : "")</small> }
+                        @if (t.LastWork.Length > 0) { <small>Last: @Text.InSentence(t.LastWork), @Text.For(t.LastThing, ""), @Text.Day(t.LastOn, today)@(t.LastCostCents > 0 ? $", {Text.Money(t.LastCostCents)}" : "")</small> }
                         @if (t.Note.Length > 0) { <p class="words-of">@t.Note</p> }</span>
                         @if (t.Phone.Length > 0) { <a class="ring" href="tel:@UpkeepPage.Ring(t.Phone)" aria-label="Ring @t.Name, @t.Phone">@t.Phone</a> }
                         @if (May) { <a href="/tablinum/trades/@t.Id" aria-label="Edit @t.Name">Edit</a> }

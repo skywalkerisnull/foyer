@@ -1,0 +1,149 @@
+syntax = "proto3";
+
+package tablinum.upkeep.v1;
+
+import "google/api/annotations.proto";
+import "tablinum/upkeep/v1/upkeep.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Upkeep.V1";
+
+// The rooms a thing is in when there are several alike: smoke alarms, temperature sensors. Each has its own battery and its own history. Anyone
+// who can open Tablinum can read them; changing them needs the permission tablinum.things, and saying a battery is low needs tablinum.done.
+service RoomService {
+  // Lists rooms, by thing and then in the order they were added: all of them, or one thing's.
+  rpc ListRooms(ListRoomsRequest) returns (ListRoomsResponse) {
+    option (google.api.http) = {get: "/v1/rooms"};
+  }
+
+  // Adds several rooms to a thing at once, each with the same battery. One the thing already has stays as it is.
+  rpc AddRooms(AddRoomsRequest) returns (AddRoomsResponse) {
+    option (google.api.http) = {
+      post: "/v1/things/{thing_id}/rooms"
+      body: "*"
+    };
+  }
+
+  // Replaces what's said of a room.
+  rpc UpdateRoom(UpdateRoomRequest) returns (UpdateRoomResponse) {
+    option (google.api.http) = {
+      put: "/v1/rooms/{room.id}"
+      body: "room"
+      response_body: "room"
+    };
+  }
+
+  // Removes a room with the history of its batteries. Records of what was done there stay. It can't be undone.
+  rpc DeleteRoom(DeleteRoomRequest) returns (DeleteRoomResponse) {
+    option (google.api.http) = {delete: "/v1/rooms/{id}"};
+  }
+
+  // A room's battery is low: makes a job to change it, for today. While that job is there, saying so again answers with the same one.
+  // Finishing it records the change and takes what it used off how many are left.
+  rpc ReportLowBattery(ReportLowBatteryRequest) returns (ReportLowBatteryResponse) {
+    option (google.api.http) = {
+      post: "/v1/rooms/{id}:lowBattery"
+      body: "*"
+    };
+  }
+
+  // When batteries were changed and how long each lasted, newest first: one thing's or one room's. What happened, and never a guess at what will.
+  rpc ListBatteryChanges(ListBatteryChangesRequest) returns (ListBatteryChangesResponse) {
+    option (google.api.http) = {get: "/v1/battery-changes"};
+  }
+}
+
+message Room {
+  // Set by the server.
+  string id = 1;
+  string thing_id = 2;
+  // Set by the server.
+  string thing_name = 3;
+  // 1 to 60 characters, and another for each of a thing's.
+  string name = 4;
+  // Up to 200 characters.
+  string note = 5;
+  // Its battery, by the household's consumables. Empty, with a battery_name, is the one of that name, added when there's none.
+  string battery_id = 6;
+  // Set by the server when there's a battery_id.
+  string battery_name = 7;
+  string battery_size = 8;
+  // How many it takes, 0 to 20; 0 when it has none.
+  int32 battery_count = 9;
+  // When it was last changed: YYYY-MM-DD, empty when it isn't known. Set to another day, that day is added to its history.
+  string battery_changed = 10;
+  // The job to change it, when it's been said to be low. Set by the server.
+  string low_job_id = 11;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 12;
+}
+
+message BatteryChange {
+  string id = 1;
+  string room_id = 2;
+  string room_name = 3;
+  string thing_name = 4;
+  string on = 5;
+  // The day the one before it went in, and how many days that one lasted; empty and 0 for the first that's known.
+  string since = 6;
+  int32 lasted_days = 7;
+}
+
+message ListRoomsRequest {
+  // Empty for every thing.
+  string thing_id = 1;
+}
+
+message ListRoomsResponse {
+  repeated Room rooms = 1;
+}
+
+message AddRoomsRequest {
+  string thing_id = 1;
+  // 1 to 40.
+  repeated string names = 2;
+  // As in Room, for each of them.
+  string battery_id = 3;
+  string battery_name = 4;
+  string battery_size = 5;
+  int32 battery_count = 6;
+}
+
+message AddRoomsResponse {
+  // All of the thing's, as they are now.
+  repeated Room rooms = 1;
+}
+
+message UpdateRoomRequest {
+  Room room = 1;
+}
+
+message UpdateRoomResponse {
+  Room room = 1;
+}
+
+message DeleteRoomRequest {
+  string id = 1;
+}
+
+message DeleteRoomResponse {}
+
+message ReportLowBatteryRequest {
+  string id = 1;
+  // Whose job it is, when it's made; empty for anyone.
+  string person_id = 2;
+}
+
+message ReportLowBatteryResponse {
+  Job job = 1;
+}
+
+message ListBatteryChangesRequest {
+  // One of the two.
+  string thing_id = 1;
+  string room_id = 2;
+}
+
+message ListBatteryChangesResponse {
+  repeated BatteryChange changes = 1;
+}

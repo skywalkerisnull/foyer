@@ -64,16 +64,22 @@ public interface IModule
 /// <param name="KeepsNothing">True when nothing of it may be kept on a device: the Home saved for being without a connection leaves out its card and what needs a look.</param>
 /// <param name="HearsBack">True when it registers an <see cref="IHearsBack"/>.</param>
 /// <param name="Ongoing">Addresses a page keeps asking for as long as it's open, so that whoever watches isn't cut off: they aren't counted in how fast someone's requests may come.</param>
+/// <param name="OnADay">What can be added to it from a day in the calendar.</param>
 /// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
     IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
-    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null);
+    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null);
 
 /// <param name="Name">"Shopping".</param>
 public sealed record Shortcut(string Name, string Path);
+
+/// <summary>Something that can be added on a day from the calendar. Its page is opened with <c>?on=yyyy-MM-dd</c>.</summary>
+/// <param name="Title">"A job around the house".</param>
+/// <param name="Needs">The permission without which it isn't offered.</param>
+public sealed record DayAdd(string Title, string Path, string? Needs = null);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>
@@ -165,7 +171,23 @@ public interface IAttention
 /// <param name="Time">By the household's clock; null when it has none.</param>
 /// <param name="Path">Its page, starting with the part's id.</param>
 /// <param name="Feature">The feature it's part of: off, it isn't shown.</param>
-public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path, string? Feature = null);
+/// <param name="Until">When it's over that day, for one with a time.</param>
+/// <param name="Around">For work about the home.</param>
+public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path, string? Feature = null, TimeOnly? Until = null, AroundHome? Around = null);
+
+/// <summary>Work about the home, which Foyer puts together by day from every part under "Around the house". An open one whose day has gone stays on that day, so it's listed as late.</summary>
+/// <param name="PersonId">Whose it is, as <see cref="IPeople"/> has them; null for anyone.</param>
+/// <param name="Booked">Somebody is coming that day, rather than it only being due.</param>
+/// <param name="GardenWaste">It makes garden waste, or for bins, takes it.</param>
+/// <param name="Bins">For bins: each kind once, however many there are.</param>
+public sealed record AroundHome(AroundKind Kind, Guid? PersonId = null, bool Booked = false, bool GardenWaste = false, IReadOnlyList<HomeBin>? Bins = null);
+
+/// <summary>A bin as it's drawn: its name is always with it.</summary>
+/// <param name="Lid">"#d5224f".</param>
+/// <param name="Body">The same; null for the usual.</param>
+public sealed record HomeBin(string Name, string Lid, string? Body = null);
+
+public enum AroundKind { Bins = 1, Job = 2, Garden = 3 }
 
 /// <summary>What a part adds to the calendar. Register one; it's asked only for people who can open the part. Any API method it calls goes in an <see cref="RpcAttribute"/> on it, for assistants.</summary>
 public interface IDates
