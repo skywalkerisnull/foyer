@@ -20,7 +20,7 @@ public sealed class Browser : IAsyncLifetime
     {
         await server.StartAsync();
         playwright = await Playwright.CreateAsync();
-        Chromium = await server.ConnectAsync(playwright);
+        Chromium = await server.ConnectAsync(playwright.Chromium);
     }
 
     public async ValueTask DisposeAsync()
