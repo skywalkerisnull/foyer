@@ -81,6 +81,13 @@ internal sealed class ServiceStore
     {
         var all = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var mine = ignoring ? [] : ServiceKind.All.Where(k => (k.Part == ModuleSet.Home ? modules.IsFront : modules.Here.Any(m => m.Info.Id == k.Part)) && !InFiles(k)).ToList();
+        // Most containers use none, and are asked nothing.
+        if (mine.Count == 0)
+        {
+            Overlay.Apply(all);
+            return;
+        }
+
         var names = mine.Select(Row).ToList();
         var rows = await db.Connections.AsNoTracking().Where(c => c.PersonId == null && names.Contains(c.Service)).ToListAsync(ct);
         foreach (var kind in mine)
