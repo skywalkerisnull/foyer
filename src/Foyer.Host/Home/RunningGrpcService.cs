@@ -111,6 +111,8 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     {
         var kind = Kind(request.Id);
         NotInFiles(kind);
+        if (request.Values.Keys.Order(StringComparer.Ordinal).FirstOrDefault(k => !kind.Given.Contains(k)) is { } field) throw RpcErrors.Invalid(field, $"{field} isn't something that can be given for this.");
+        if (kind != ServiceKind.Gateway && request.Models.Count > 0) throw RpcErrors.Invalid("models", "Only the AI gateway has models.");
         var given = new ServiceValues(request.Values.ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal), [.. request.Models.Select(m => new ModelLine(m.Alias, m.Title, m.SentTo))]);
         if (await changes.SaveAsync(kind, given, await MeAsync(context), context.CancellationToken) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
         return new() { Service = await ToServiceAsync(kind, context.CancellationToken) };
@@ -169,7 +171,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             else if (name == "address" && (kind == ServiceKind.Camera || state.InFiles))
             {
                 // Where it leads and no more: what follows can have a password in it, and what the files say was never looked over.
-                if (ServiceKind.Split(value) is not var (_, origin, rest)) continue;
+                if (HomeAddress.Split(value) is not var (_, origin, rest)) continue;
                 service.Values[name] = origin;
                 if (kind == ServiceKind.Camera && rest is not ("" or "/")) service.SecretsSet.Add("path");
             }

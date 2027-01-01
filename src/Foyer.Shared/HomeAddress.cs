@@ -21,13 +21,13 @@ public static class HomeAddress
 
     /// <summary>Connects only where an address may be, looked up at the moment of connecting, so a name can't point elsewhere between.</summary>
     /// <param name="applies">Whether the address came from a page. What the server's files say is whoever has the server's own business.</param>
-    /// <param name="ours">The names of Foyer's own containers (<see cref="Ours"/>), which nothing from a page reaches either.</param>
-    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> Connect(Func<bool> applies, Func<IReadOnlySet<string>> ours) => async (context, ct) =>
+    /// <param name="ours">What is Foyer's own (<see cref="Ours"/>), which nothing from a page reaches either.</param>
+    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> Connect(Func<bool> applies, Func<OurAddresses> ours) => async (context, ct) =>
     {
         var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
         if (applies())
         {
-            addresses = await AllowedAsync(context.DnsEndPoint.Host, addresses, ours(), ct);
+            addresses = await AllowedAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, addresses, ours(), ct);
             if (addresses.Length == 0) throw new HttpRequestException("That address isn't one Foyer may call.");
         }
 
@@ -44,16 +44,17 @@ public static class HomeAddress
         }
     };
 
-    /// <summary>Which of a host's addresses something given on a page may go to.</summary>
-    public static async Task<IPAddress[]> AllowedAsync(string host, IPAddress[] addresses, IReadOnlySet<string> ours, CancellationToken ct)
+    /// <summary>Which of a host's addresses something given on a page may go to, on that port.</summary>
+    public static async Task<IPAddress[]> AllowedAsync(string host, int port, IPAddress[] addresses, OurAddresses ours, CancellationToken ct)
     {
-        if (ours.Contains(host.TrimEnd('.'))) return [];
+        host = host.TrimEnd('.');
+        if (ours.Containers.Contains(host) || ours.Listeners.Any(l => l.Port == port && l.Host.Equals(host, StringComparison.OrdinalIgnoreCase))) return [];
         var theirs = new HashSet<IPAddress>();
-        foreach (var name in ours)
+        foreach (var name in ours.Containers.Concat(ours.Listeners.Where(l => l.Port == port).Select(l => l.Host)))
         {
             try
             {
-                theirs.UnionWith(await Dns.GetHostAddressesAsync(name, ct));
+                theirs.UnionWith(IPAddress.TryParse(name, out var said) ? [said] : await Dns.GetHostAddressesAsync(name, ct));
             }
             catch (Exception e) when (e is SocketException or ArgumentException)
             {
@@ -63,23 +64,60 @@ public static class HomeAddress
         return [.. addresses.Where(a => !IsNever(a) && !theirs.Contains(a))];
     }
 
-    /// <summary>The containers Foyer has for itself, by the names its own configuration calls them, and the usual ones.</summary>
-    public static IReadOnlySet<string> Ours(IConfiguration configuration)
+    /// <summary>
+    /// What Foyer has for itself, as its own configuration says it. Its containers are nothing's to reach, on any port. What it uses outside them, such as a database, a file store or a trace collector, may
+    /// share a machine with a gateway or a camera, so there it's only what they listen on.
+    /// </summary>
+    public static OurAddresses Ours(IConfiguration configuration)
     {
-        var ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", "postgres", "foyer" };
-        var database = new DbConnectionStringBuilder { ConnectionString = configuration.GetConnectionString("foyer") ?? "" };
-        var hosts = database.TryGetValue("Host", out var said) || database.TryGetValue("Server", out said) ? said as string : null;
-        foreach (var host in (hosts ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) ours.Add(host.Split(':')[0]);
-        var addresses = configuration.GetSection("Remote").AsEnumerable().Concat(configuration.GetSection("Self").AsEnumerable()).Select(c => c.Value)
-            .Append(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]).Append(configuration["Files:Endpoint"]);
-        foreach (var address in addresses)
+        var containers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", "postgres", "foyer" };
+        foreach (var address in configuration.GetSection("Remote").AsEnumerable().Concat(configuration.GetSection("Self").AsEnumerable()).Select(c => c.Value))
         {
-            if (Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0) ours.Add(at.IdnHost);
+            if (Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0) containers.Add(at.IdnHost);
         }
 
-        return ours;
+        var listeners = new List<(string Host, int Port)>();
+        var database = new DbConnectionStringBuilder { ConnectionString = configuration.GetConnectionString("foyer") ?? "" };
+        var hosts = database.TryGetValue("Host", out var said) || database.TryGetValue("Server", out said) ? said as string : null;
+        var usual = database.TryGetValue("Port", out var port) && int.TryParse(port as string, out var number) ? number : 5432;
+        foreach (var host in (hosts ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = host.Split(':');
+            listeners.Add((parts[0], parts.Length == 2 && int.TryParse(parts[1], out var own) ? own : usual));
+        }
+
+        if (Uri.TryCreate(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"], UriKind.Absolute, out var traces) && traces.Host.Length > 0) listeners.Add((traces.IdnHost, traces.Port));
+        if (Uri.TryCreate(configuration["Files:Endpoint"], UriKind.Absolute, out var files) && files.Host.Length > 0)
+        {
+            // The file store that comes with Foyer, by its name in the compose file, is one of its containers.
+            if (files.IdnHost == "files") containers.Add(files.IdnHost);
+            else listeners.Add((files.IdnHost, files.Port));
+        }
+
+        return new(containers, listeners);
+    }
+
+    /// <summary>
+    /// An address in its parts: what's before the last <c>@</c>, where it leads, and what follows that. Null when it can't be told for sure which is which, such as a password with a slash in it written as it is,
+    /// and then none of it is to be shown.
+    /// </summary>
+    public static (string UserInfo, string Origin, string After)? Split(string said)
+    {
+        var start = said.IndexOf("://", StringComparison.Ordinal) + 3;
+        if (start < 4) return null;
+        var after = said[start..];
+        var at = after.LastIndexOf('@');
+        var who = at < 0 ? "" : after[..at];
+        if (who.IndexOfAny(['/', '?', '#']) >= 0) return null;
+        var there = after[(at + 1)..];
+        var end = there.IndexOfAny(['/', '?', '#']);
+        var origin = said[..start] + (end < 0 ? there : there[..end]);
+        return Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? (who, origin, end < 0 ? "" : there[end..]) : null;
     }
 
     /// <summary>Where a server's configuration says a service's values came from a page rather than its files.</summary>
     public static string FromPage(string service) => "Services:Page:" + service;
 }
+
+/// <summary>See <see cref="HomeAddress.Ours"/>.</summary>
+public sealed record OurAddresses(IReadOnlySet<string> Containers, IReadOnlyList<(string Host, int Port)> Listeners);

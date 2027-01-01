@@ -243,12 +243,9 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
         var (version, began, signIns, chosen) = (now?.Version ?? 0, now?.Began ?? Guid.Empty, now?.SignIns ?? "", now?.Models ?? "");
         var old = $"{now?.OldSettings}/{now?.OldFeatures}/{now?.OldNotifications}/{now?.OldZones}";
         var before = reader.Kept;
-        if (chosen != choices)
-        {
-            // Looked at by itself, not by the version: an agreement taken back in a container of an older version counts here at once too.
-            models.TakeUp(await ModelRowsAsync(db, ct));
-            choices = chosen;
-        }
+        // Looked at by itself, not by the version: an agreement taken back in a container of an older version counts here at once too.
+        // Read with the rest and taken up with it, so the choices are never newer than the gateway they were made for.
+        var chosenRows = chosen != choices ? await ModelRowsAsync(db, ct) : null;
 
         var since = before.Since(began, version);
         if (since != version || signIns != people)
@@ -266,6 +263,12 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             people = signIns;
             live.Apply(InConfiguration());
             outside.Overlay.Apply(laid);
+        }
+
+        if (chosenRows is not null)
+        {
+            models.TakeUp(chosenRows);
+            choices = chosen;
         }
 
         if (lapsed) return old;
@@ -577,8 +580,8 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
     /// <summary>Says for the home what already holds of a switch, where nobody has said, so that it goes on holding when what made it usual is gone.</summary>
     public Task KeepOnAsync(Setting<bool> setting, CancellationToken ct) => WriteAsync([SettingChange.Value(setting.Id, From.Household, "true")], null, ct);
 
-    /// <summary>Says how a switch is for the home, whatever holds it just now, so that it's so once what holds it is gone.</summary>
-    public async Task KeepSayingAsync(Setting<bool> setting, bool on, CancellationToken ct)
+    /// <summary>Says for the home how a switch is just now, where the home has said nothing of it, so that it stays so once what made it that way is gone.</summary>
+    public async Task KeepAsItIsAsync(Setting<bool> setting, CancellationToken ct)
     {
         var changed = new List<KeptSetting>();
         await using (var scope = scopes.CreateAsyncScope())
@@ -586,12 +589,17 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var (version, at) = (await NextAsync(db, ct), clock.GetUtcNow());
-            var row = new KeptSetting(setting.Id, From.Household, null, "", new(on ? "true" : "false"));
-            var before = (await RowsAsync(db, v => v.Setting == setting.Id && v.Level == (short)From.Household && v.PersonId == null, ct)).FirstOrDefault()?.Says.Value;
-            if (before == row.Says.Value) return;
-            await KeepAsync(db, row, version, null, at, ct);
-            await NoteAsync(db, row, before, null, at, ct);
-            changed.Add(row);
+            changed.AddRange(await TakeUpOldAsync(db, new(await RowsAsync(db, _ => true, ct), new Dictionary<string, Guid>()), version, ct));
+            if (!await db.Set<SettingValueEntity>().AnyAsync(v => v.Setting == setting.Id && v.Level == (short)From.Household && v.PersonId == null && v.Value != null, ct))
+            {
+                var row = new KeptSetting(setting.Id, From.Household, null, "", new(reader.Work(setting, Whom.Home).Value));
+                await KeepAsync(db, row, version, null, at, ct);
+                await NoteAsync(db, row, null, null, at, ct);
+                // Where an older version looks, as any change is, or what's there would be taken back.
+                await OldPlaces.WriteAsync(db, [row], reader, version, null, at, ct);
+                changed.Add(row);
+            }
+
             await transaction.CommitAsync(ct);
         }
 

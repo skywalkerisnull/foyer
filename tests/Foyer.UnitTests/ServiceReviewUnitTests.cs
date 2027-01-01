@@ -47,10 +47,23 @@ public class ServiceReviewUnitTests
     [Fact]
     public async Task Nothing_from_a_page_reaches_one_of_Foyers_own_containers_by_another_name()
     {
-        IReadOnlySet<string> ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "postgres.invalid", "192.0.2.5" };
+        var ours = new OurAddresses(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "postgres.invalid", "192.0.2.5" }, [("192.0.2.8", 8333)]);
         var ct = TestContext.Current.CancellationToken;
-        Assert.Empty(await HomeAddress.AllowedAsync("postgres.invalid", [IPAddress.Parse("192.0.2.9")], ours, ct));
-        Assert.Equal([IPAddress.Parse("192.0.2.9")], await HomeAddress.AllowedAsync("elsewhere.example", [IPAddress.Parse("192.0.2.5"), IPAddress.Parse("192.0.2.9"), IPAddress.Loopback], ours, ct));
+        IPAddress five = IPAddress.Parse("192.0.2.5"), eight = IPAddress.Parse("192.0.2.8"), nine = IPAddress.Parse("192.0.2.9");
+        Assert.Empty(await HomeAddress.AllowedAsync("postgres.invalid", 80, [nine], ours, ct));
+        Assert.Equal([nine], await HomeAddress.AllowedAsync("elsewhere.example", 80, [five, nine, IPAddress.Loopback], ours, ct));
+        // Outside Foyer's own containers, only what's listened on there.
+        Assert.Equal([eight], await HomeAddress.AllowedAsync("elsewhere.example", 4000, [eight], ours, ct));
+        Assert.Empty(await HomeAddress.AllowedAsync("elsewhere.example", 8333, [eight], ours, ct));
+    }
+
+    [Fact]
+    public void The_file_store_that_comes_with_Foyer_is_one_of_its_containers_and_one_elsewhere_is_not()
+    {
+        static OurAddresses Of(string endpoint) => HomeAddress.Ours(new ConfigurationBuilder().AddInMemoryCollection([new("Files:Endpoint", endpoint)]).Build());
+        Assert.Contains("files", Of("http://files:8333").Containers);
+        Assert.DoesNotContain("192.0.2.8", Of("http://192.0.2.8:8333").Containers);
+        Assert.Contains(("192.0.2.8", 8333), Of("http://192.0.2.8:8333").Listeners);
     }
 
     [Theory]
@@ -60,7 +73,7 @@ public class ServiceReviewUnitTests
     [InlineData("not an address", null, null)]
     public void An_address_is_taken_apart_only_where_its_parts_are_certain(string said, string? origin, string? after)
     {
-        var parts = ServiceKind.Split(said);
+        var parts = HomeAddress.Split(said);
         Assert.Equal((origin, after), (parts?.Origin, parts?.After));
     }
 }

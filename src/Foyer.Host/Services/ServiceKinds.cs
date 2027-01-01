@@ -22,6 +22,8 @@ internal sealed record Wrong(string Field, string Says);
 /// <param name="Part">Whose container uses it.</param>
 internal abstract record ServiceKind(string Id, string Title, string Part)
 {
+    /// <summary>What a caller may give of it. Anything else the server notes about a service is its own to write.</summary>
+    public abstract IReadOnlyList<string> Given { get; }
     /// <summary>Never given back.</summary>
     public virtual IReadOnlyList<string> Secrets => [];
     /// <summary>The field a secret is sent to: when that changes, the secret has to be given again.</summary>
@@ -48,24 +50,6 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
     public static string Place(string address) => Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0
         ? $"{at.Scheme}://{at.UserInfo}@{at.IdnHost.ToLowerInvariant()}:{at.Port}{at.PathAndQuery.TrimEnd('/')}" : address;
 
-    /// <summary>
-    /// An address in its parts: what's before the last <c>@</c>, where it leads, and what follows that. Null when it can't be told for sure which is which, such as a password with a slash in it written as it is,
-    /// and then none of it is to be shown.
-    /// </summary>
-    public static (string UserInfo, string Origin, string After)? Split(string said)
-    {
-        var start = said.IndexOf("://", StringComparison.Ordinal) + 3;
-        if (start < 4) return null;
-        var after = said[start..];
-        var at = after.LastIndexOf('@');
-        var who = at < 0 ? "" : after[..at];
-        if (who.IndexOfAny(['/', '?', '#']) >= 0) return null;
-        var there = after[(at + 1)..];
-        var end = there.IndexOfAny(['/', '?', '#']);
-        var origin = said[..start] + (end < 0 ? there : there[..end]);
-        return Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? (who, origin, end < 0 ? "" : there[end..]) : null;
-    }
-
     protected static bool Plain(string text, int most) => text.Length <= most && text.All(c => c is > ' ' and <= '~');
     protected static bool Words(string text, int most) => text.Length <= most && !text.Any(char.IsControl);
 
@@ -78,6 +62,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
     private sealed record GoogleKind() : ServiceKind("google", "Google Calendar", "home")
     {
+        public override IReadOnlyList<string> Given => ["client_id", "client_secret"];
         private const string Suffix = ".apps.googleusercontent.com";
         public override IReadOnlyList<string> Secrets => ["client_secret"];
         public override string Address => "client_id";
@@ -93,6 +78,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
     private sealed record GatewayKind() : ServiceKind("gateway", "AI gateway", "home")
     {
+        public override IReadOnlyList<string> Given => ["address", "key"];
         public const int Most = 20;
         public override IReadOnlyList<string> Secrets => ["key"];
         public override string Address => "address";
@@ -139,6 +125,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
     private sealed record CameraKind() : ServiceKind("camera", "Nursery camera", "feeding")
     {
+        public override IReadOnlyList<string> Given => ["address", "user", "password"];
         public const string Key = "Camera:Source";
         /// <summary>No camera: a source that answers nobody, which mediamtx takes where it takes none.</summary>
         private const string Nothing = "rtsp://127.0.0.1:1/none";
@@ -152,7 +139,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
             var said = files[Key]?.Trim() is { } given && given != Nothing ? given : "";
             // Exactly as the files have it, which is what's used: the parts are for showing and for changing.
             var fields = new Dictionary<string, string> { ["source"] = said, ["address"] = "", ["user"] = "", ["password"] = "" };
-            if (Split(said) is var (who, origin, rest))
+            if (HomeAddress.Split(said) is var (who, origin, rest))
             {
                 (fields["user"], fields["password"]) = Who(who);
                 fields["address"] = origin + rest;
@@ -170,7 +157,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
         /// <summary>Cameras' addresses are mostly passed about with the name and password in them, so one pasted that way is taken apart.</summary>
         public override ServiceValues Taken(ServiceValues given)
         {
-            if (Split(given["address"].Trim()) is not var (who, origin, rest) || who.Length == 0) return given;
+            if (HomeAddress.Split(given["address"].Trim()) is not var (who, origin, rest) || who.Length == 0) return given;
             var fields = given.Fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
             fields["address"] = origin + rest;
             (fields["user"], var password) = Who(who);
@@ -184,11 +171,12 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
         {
             if (v["source"] is { Length: > 0 } source)
             {
+                if (HomeAddress.Split(source) is null) return new("address", "Its address can't be taken apart for certain, so it can't be looked over. Leave it in the server's files, or give the camera on the page.");
                 return source.Length <= 500 && !source.Any(c => char.IsControl(c) || c == ' ') && (source.StartsWith("rtsp://", StringComparison.Ordinal) || source.StartsWith("rtsps://", StringComparison.Ordinal))
                     ? null : new("address", "A camera's address begins rtsp:// or rtsps:// and has no spaces.");
             }
 
-            if (Split(v["address"]) is not { UserInfo.Length: 0 }) return new("address", "Give the address by itself, and the camera's name and password in their own boxes.");
+            if (HomeAddress.Split(v["address"]) is not { UserInfo.Length: 0 }) return new("address", "Give the address by itself, and the camera's name and password in their own boxes.");
             return CheckAddress("address", v["address"], "rtsp", "rtsps") is { } address ? address
                 : !Words(v["user"], 100) ? new("user", "That name can't be used.")
                 : !Words(v["password"], 200) ? new("password", "That password can't be used.")
@@ -219,6 +207,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
     private sealed record StationKind() : ServiceKind("station", "Weather station", "feeding")
     {
+        public override IReadOnlyList<string> Given => ["address", "channel"];
         public override string Address => "address";
         public override IReadOnlyList<(string, string)> Files => [("Ecowitt:BaseUrl", "Ecowitt__BaseUrl"), ("Ecowitt:Enabled", "Ecowitt__Enabled"), ("Ecowitt:NurseryChannel", "Ecowitt__NurseryChannel")];
 
@@ -245,6 +234,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
     private sealed record ColesKind() : ServiceKind("coles", "Coles product search", "mise")
     {
+        public override IReadOnlyList<string> Given => ["partner"];
         public override IReadOnlyList<(string, string)> Files => [("Coles:SearchPartner", "COLES_SEARCH_PARTNER")];
         public override ServiceValues Read(IConfiguration files) => new(new Dictionary<string, string> { ["partner"] = files["Coles:SearchPartner"]?.Trim() ?? "" }, []);
         public override bool IsSet(ServiceValues v) => v["partner"].Length > 0;

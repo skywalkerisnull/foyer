@@ -96,7 +96,7 @@ public class ServicesOnPagesTests(Containers containers)
         await SaveAsync(api, "camera", new { address = "rtsp://192.0.2.20:554/stream", user = "viewer", password = Password });
         var wanted = $"rtsp://viewer:{Password}@192.0.2.20:554/stream";
         await UntilAsync(() => Task.FromResult(has == wanted));
-        lock (asked) Assert.Contains("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("foyer:to-the-gateway")), asked);
+        lock (asked) Assert.Contains("Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("foyer-control:to-the-gateway")), asked);
 
         // Started again, it has forgotten.
         has = "rtsp://127.0.0.1:1/none";

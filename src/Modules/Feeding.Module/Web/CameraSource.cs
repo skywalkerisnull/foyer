@@ -62,11 +62,13 @@ internal sealed class CameraSource(IConfiguration configuration, IHttpClientFact
     /// <summary>The gateway looks the name up itself, so all Foyer can do is look first.</summary>
     private async Task<bool> MayBeAsync(string source, CancellationToken ct)
     {
-        if (!Uri.TryCreate(source, UriKind.Absolute, out var at)) return false;
+        // Taken apart as the gateway would, which a password written as it is can defeat a Uri from doing.
+        if (HomeAddress.Split(source) is not var (_, origin, _) || !Uri.TryCreate(origin, UriKind.Absolute, out var at)) return false;
         if (at.Port == 1 && IPAddress.TryParse(at.Host, out var none) && IPAddress.IsLoopback(none)) return true; // No camera.
         if (at.Scheme is not ("rtsp" or "rtsps")) return false;
         var addresses = await Dns.GetHostAddressesAsync(at.IdnHost, ct);
-        return (await HomeAddress.AllowedAsync(at.IdnHost, addresses, HomeAddress.Ours(configuration), ct)).Length == addresses.Length;
+        var port = at.Port > 0 ? at.Port : at.Scheme == "rtsps" ? 322 : 554;
+        return (await HomeAddress.AllowedAsync(at.IdnHost, port, addresses, HomeAddress.Ours(configuration), ct)).Length == addresses.Length;
     }
 
     /// <summary>The camera's name at the gateway, from the address its pictures are asked for: <c>…/nursery/whep</c>.</summary>
@@ -80,7 +82,7 @@ internal sealed class CameraSource(IConfiguration configuration, IHttpClientFact
     {
         using var request = new HttpRequestMessage(method, at) { Content = content };
         // A name of its own for telling it things, where there is one: what watches can then do nothing else.
-        var user = configuration["Camera:ControlUser"] is { Length: > 0 } control ? control : configuration["Camera:User"];
+        var user = configuration["Camera:ControlUser"] is { Length: > 0 } control ? control : "foyer-control";
         var password = configuration["Camera:ControlPassword"] is { Length: > 0 } own ? own : configuration["Camera:Password"];
         if (password is { Length: > 0 }) request.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{user}:{password}")));
         return await client.SendAsync(request, ct);

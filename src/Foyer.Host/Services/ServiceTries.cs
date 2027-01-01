@@ -8,7 +8,7 @@ namespace Foyer.Host.Services;
 /// <summary>
 /// Calls a service with what's in use and says in plain words what came of it. Nothing of anyone's is sent, nothing it answers is repeated, and neither is any error: one might carry what was sent.
 /// </summary>
-internal sealed class ServiceTries(ServiceStore store, IHttpClientFactory clients)
+internal sealed class ServiceTries(ServiceStore store, IHttpClientFactory clients, IConfiguration configuration)
 {
     public const string Client = "service-try";
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(8);
@@ -49,13 +49,13 @@ internal sealed class ServiceTries(ServiceStore store, IHttpClientFactory client
     }
 
     /// <summary>Asks the camera what it can do, which any camera says before it asks who's there. So the password isn't sent, and isn't tried.</summary>
-    private static async Task<(bool, string)> CameraAsync(ServiceState state, CancellationToken ct)
+    private async Task<(bool, string)> CameraAsync(ServiceState state, CancellationToken ct)
     {
         if (!Uri.TryCreate(state.Values["address"], UriKind.Absolute, out var address)) return (false, "Foyer can't read that address well enough to try it.");
         var port = address.Port > 0 ? address.Port : address.Scheme == "rtsps" ? 322 : 554;
         using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         var addresses = await Dns.GetHostAddressesAsync(address.IdnHost, ct);
-        if (!state.InFiles) addresses = [.. addresses.Where(a => !HomeAddress.IsNever(a))];
+        if (!state.InFiles) addresses = await HomeAddress.AllowedAsync(address.IdnHost, port, addresses, HomeAddress.Ours(configuration), ct);
         if (addresses.Length == 0) return (false, "Foyer can't call that address.");
         await socket.ConnectAsync(addresses, port, ct);
         const string Heard = "The camera answered. Its name and password are tried when somebody watches.";

@@ -18,13 +18,15 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
     public async Task<Wrong?> SaveAsync(ServiceKind kind, ServiceValues given, Guid? by, CancellationToken ct)
     {
         Wrong? wrong = null;
+        // A whole address, name and all, pasted in: it's then the whole of it, whatever was there.
+        var pasted = kind == ServiceKind.Camera && HomeAddress.Split(given["address"].Trim()) is { UserInfo.Length: > 0 };
         given = kind.Taken(given);
         if (kind.Address is { } field && kind != ServiceKind.Google && await AddressRefusedAsync(given[field], ct) is { } refused) return new(field, refused);
         await settings.ChangeAsync(async (db, cancel) =>
         {
             var row = await store.RowAsync(db, kind, cancel);
             var before = store.Kept(kind, row);
-            var values = Merge(kind, given, before, out wrong);
+            var values = Merge(kind, given, before, pasted, out wrong);
             if (wrong is not null || (wrong = kind.Check(values)) is not null) return null;
             if (before is not null && Same(before, values)) return null;
             await store.WriteAsync(db, kind, values, cancel);
@@ -62,8 +64,6 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         if (kind.Check(values) is { } wrong) return new("", Cant + wrong.Says);
         // From here it'd be called as anything given on a page is, so it has to be somewhere a page could give.
         if (kind.Address is not null && kind != ServiceKind.Google && await AddressRefusedAsync(values["address"], ct) is { } refused) return new("", Cant + refused);
-        // The switch for all of AI, as it is now: copying never turns it on or off.
-        var on = reader.Work(LumenSettings.On, Whom.Home).Value;
         await settings.ChangeAsync(async (db, cancel) =>
         {
             var before = store.Kept(kind, await store.RowAsync(db, kind, cancel));
@@ -72,12 +72,8 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
             await store.NoteAsync(db, kind, before is null ? null : "set", "kept", by, cancel);
             return [];
         }, by, ct);
-        if (kind == ServiceKind.Gateway)
-        {
-            if (reader.Files(LumenSettings.On.Id) is not null) await settings.KeepSayingAsync(LumenSettings.On, Equals(on, true) || Equals(on, "true"), ct);
-            else if (Equals(on, true) || Equals(on, "true")) await SayOnAsync(ct);
-        }
-
+        // The switch for all of AI stays as it is: copying never turns it on or off.
+        if (kind == ServiceKind.Gateway) await settings.KeepAsItIsAsync(LumenSettings.On, ct);
         return null;
     }
 
@@ -98,27 +94,28 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         }
     }
 
-    private const string GatewayFor = "home.gateway_for";
+    internal const string GatewayFor = "home.gateway_for";
 
     /// <summary>
     /// A yes is to what's sent going through one gateway, so which one is noted. The server's files can change it without any page knowing, and so can taking their lines out from over an older copy kept here:
     /// looked at as Foyer starts, and on finding another, nothing agreed holds. With none noted yet, the one there is is noted and what's agreed stays.
     /// </summary>
-    public Task NoteGatewayAsync(CancellationToken ct)
+    public async Task NoteGatewayAsync(CancellationToken ct)
     {
         var address = LumenOptions.Of(configuration).BaseUrl.Trim();
-        if (address.Length == 0) return Task.CompletedTask;
-        return settings.ChangeAsync(async (db, cancel) =>
+        // A copy that's kept and can't be used just now isn't "no gateway": nothing is sent, and nothing is noted.
+        if (address.Length == 0 && await store.StateAsync(ServiceKind.Gateway, ct) is { InFiles: false } state && (state.Kept || state.Unreadable)) return;
+        await settings.ChangeAsync(async (db, cancel) =>
         {
             var (before, moved) = await NoteGatewayAsync(db, address, cancel);
             if (!moved) return null;
-            return before is null ? [] : await db.Set<SettingEntity>().Where(s => s.Id.StartsWith(ModelChoices.Agreement)).Select(s => s.Id).ToListAsync(cancel);
+            return before is null || address.Length == 0 ? [] : await db.Set<SettingEntity>().Where(s => s.Id.StartsWith(ModelChoices.Agreement)).Select(s => s.Id).ToListAsync(cancel);
         }, null, ct);
     }
 
     private static async Task<(string? Before, bool Moved)> NoteGatewayAsync(HomeDbContext db, string address, CancellationToken ct)
     {
-        var mark = ModelChoices.KeyOf(ServiceKind.Place(address));
+        var mark = address.Length == 0 ? "none" : ModelChoices.KeyOf(ServiceKind.Place(address));
         var before = await db.Set<SettingEntity>().Where(s => s.Id == GatewayFor).Select(s => s.Value).FirstOrDefaultAsync(ct);
         if (before == mark) return (before, false);
         await db.UpsertAsync(new SettingEntity { Id = GatewayFor, Value = mark, ChangedBy = null, ChangedAt = DateTimeOffset.UtcNow }, ct, change: s => new { s.Value, s.ChangedBy, s.ChangedAt });
@@ -128,14 +125,14 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
     internal static bool Same(ServiceValues a, ServiceValues b) =>
         a.Models.SequenceEqual(b.Models) && a.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key).SequenceEqual(b.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key));
 
-    private static ServiceValues Merge(ServiceKind kind, ServiceValues given, ServiceValues? before, out Wrong? wrong)
+    private static ServiceValues Merge(ServiceKind kind, ServiceValues given, ServiceValues? before, bool pasted, out Wrong? wrong)
     {
         wrong = null;
         var fields = given.Fields.ToDictionary(f => f.Key, f => f.Value.Trim(), StringComparer.Ordinal);
-        if (kind == ServiceKind.Camera && before is not null)
+        if (kind == ServiceKind.Camera && before is not null && !pasted)
         {
             // Only where it leads is ever shown, so that sent back as it was means the whole of it.
-            if (ServiceKind.Split(before["address"]) is var (_, origin, _) && fields.GetValueOrDefault("address") == origin) fields["address"] = before["address"];
+            if (HomeAddress.Split(before["address"]) is var (_, origin, _) && fields.GetValueOrDefault("address") == origin) fields["address"] = before["address"];
             if (before["source"].Length > 0 && fields.GetValueOrDefault("address") == before["address"] && fields.GetValueOrDefault("user") == before["user"] && fields.GetValueOrDefault("password") is not { Length: > 0 })
             {
                 fields["source"] = before["source"];
@@ -179,7 +176,7 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         }
 
         if (kind != ServiceKind.Gateway) return [];
-        if (now["address"].Length > 0) await NoteGatewayAsync(db, now["address"], ct);
+        await NoteGatewayAsync(db, now["address"], ct);
         var rows = await db.Set<SettingEntity>().AsNoTracking().Where(s => s.Id.StartsWith(ModelChoices.Choice) || s.Id.StartsWith(ModelChoices.Agreement)).Select(s => new { s.Id, s.Value }).ToListAsync(ct);
         var elsewhere = before is null || !ServiceKind.SamePlace(before["address"], now["address"]);
         var (had, has) = (before?.Models ?? [], now.Models);
@@ -195,16 +192,10 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var at) || at.Host.Length == 0) return null;
         var host = at.IdnHost.TrimEnd('.').ToLowerInvariant();
         var ours = HomeAddress.Ours(configuration);
-        if (ours.Contains(host) || host.EndsWith(".localhost", StringComparison.Ordinal)) return Refused;
+        if (ours.Containers.Contains(host) || ours.Listeners.Any(l => l.Port == (at.Port > 0 ? at.Port : at.Scheme == "rtsps" ? 322 : 554) && l.Host.Equals(host, StringComparison.OrdinalIgnoreCase)) || host.EndsWith(".localhost", StringComparison.Ordinal)) return Refused;
         var addresses = await LookUpAsync(host, ct);
-        if (addresses.Any(HomeAddress.IsNever)) return Refused;
-        foreach (var name in ours)
-        {
-            var theirs = await LookUpAsync(name, ct);
-            if (addresses.Any(a => theirs.Contains(a))) return Refused;
-        }
-
-        return null;
+        var port = at.Port > 0 ? at.Port : at.Scheme == "rtsps" ? 322 : 554;
+        return (await HomeAddress.AllowedAsync(host, port, addresses, ours, ct)).Length < addresses.Length ? Refused : null;
     }
 
     private static async Task<IPAddress[]> LookUpAsync(string host, CancellationToken ct)

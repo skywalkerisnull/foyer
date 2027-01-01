@@ -105,8 +105,7 @@ internal sealed class ServiceStore
             }
 
             foreach (var (key, value) in kind.Configuration(values)) all[key] = value;
-            // What is the server's files' own, kept exactly, is their business.
-            if (values["source"].Length == 0) all[HomeAddress.FromPage(kind.Id)] = "true";
+            all[HomeAddress.FromPage(kind.Id)] = "true";
         }
 
         return all;

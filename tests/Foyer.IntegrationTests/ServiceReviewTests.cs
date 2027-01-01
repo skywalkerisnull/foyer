@@ -2,9 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Lumen;
+using Foyer.Host.Models;
 using Foyer.StandIns;
 using Foyer.Tests;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -106,6 +110,10 @@ public sealed class ServiceReviewTests(Services services)
             using var api = await first.ApiAsync("parent");
             Assert.False((await ModelsAsync(api)).GetProperty("on").GetBoolean());
             (await api.PostAsJsonAsync(Api + ":keep", new { }, Ct)).EnsureSuccessStatusCode();
+            // Where an older version looks, too, or it'd be taken back at the next start.
+            await using var scope = first.Front.Services.CreateAsyncScope();
+            var old = scope.ServiceProvider.GetRequiredService<HomeDbContext>().Set<SettingEntity>();
+            Assert.Equal("false", await old.Where(s => s.Id == "home.lumen").Select(s => s.Value).SingleOrDefaultAsync(Ct));
         }
 
         await using var second = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + carried);
@@ -187,5 +195,132 @@ public sealed class ServiceReviewTests(Services services)
         (await here.PutAsJsonAsync("/v1/models/choices/home", new { model = "mock" }, Ct)).EnsureSuccessStatusCode();
         await SaveAsync(there, Elsewhere, MockGateway.Key);
         Assert.Equal(HttpStatusCode.BadRequest, (await AgreeAsync(here)).StatusCode);
+    }
+
+    /// <summary>What the server notes for itself about a service is never a caller's to give.</summary>
+    [Theory]
+    [InlineData("gateway", "source")]
+    [InlineData("gateway", "off")]
+    [InlineData("gateway", "usual")]
+    [InlineData("gateway", "made_up_field")]
+    [InlineData("google", "source")]
+    [InlineData("google", "off")]
+    [InlineData("google", "made_up_field")]
+    public async Task Only_a_services_own_fields_can_be_given(string service, string field)
+    {
+        await using var foyer = await StartAsync(await services.NewDatabaseAsync(), RunBy);
+        using var api = await foyer.ApiAsync("parent");
+        var values = service == "gateway" ? new Dictionary<string, string> { ["address"] = At, ["key"] = MockGateway.Key }
+            : new Dictionary<string, string> { ["client_id"] = "made-up.apps.googleusercontent.com", ["client_secret"] = "made-up-word" };
+        values[field] = "mock";
+        var models = service == "gateway" ? new[] { new { alias = "mock", title = "", sentTo = Near } } : [];
+        var answer = await api.PutAsJsonAsync("/v1/running/services/" + service, new { values, models }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Contains(field, await answer.Content.ReadAsStringAsync(Ct));
+        Assert.DoesNotContain("\"kept\":true", await FlatAsync(api, "/v1/running/services/" + service));
+    }
+
+    [Fact]
+    public async Task Only_the_gateway_has_models()
+    {
+        await using var foyer = await StartAsync(await services.NewDatabaseAsync(), RunBy);
+        using var api = await foyer.ApiAsync("parent");
+        var answer = await api.PutAsJsonAsync("/v1/running/services/google",
+            new { values = new { client_id = "made-up.apps.googleusercontent.com", client_secret = "made-up-word" }, models = new[] { new { alias = "mock", title = "", sentTo = Near } } }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Contains("models", await answer.Content.ReadAsStringAsync(Ct));
+    }
+
+    /// <summary>A trace collector or a file store may share a machine with the gateway: only what they listen on is theirs.</summary>
+    [Fact]
+    public async Task A_gateway_may_share_a_machine_with_what_Foyer_uses_outside_its_own_containers()
+    {
+        await using var foyer = await StartAsync(await services.NewDatabaseAsync(), RunBy, "--OTEL_EXPORTER_OTLP_ENDPOINT=http://192.0.2.7:4317");
+        using var api = await foyer.ApiAsync("parent");
+        Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(api, "http://192.0.2.7:4317", MockGateway.Key)).StatusCode);
+        await SaveAsync(api, "http://192.0.2.7:4000", MockGateway.Key);
+    }
+
+    [Fact]
+    public async Task A_yes_doesnt_outlast_a_start_without_its_gateway()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using (var first = await StartAsync(database, Files))
+        {
+            using var api = await first.ApiAsync("parent");
+            (await AgreeAsync(api)).EnsureSuccessStatusCode();
+        }
+
+        // A first start after an update has no note of which gateway the yes was for.
+        await RunAsync(database, "DELETE FROM home.settings WHERE id = 'home.gateway_for'");
+        await using (var without = await StartAsync(database, RunBy))
+        {
+        }
+
+        await using var other = await StartAsync(database, [.. Files, "--Lumen:LiteLlm:BaseUrl=" + Elsewhere]);
+        using var after = await other.ApiAsync("parent");
+        Assert.False(await AgreedAsync(after));
+    }
+
+    [Fact]
+    public async Task Keeping_the_files_here_leaves_what_the_home_has_said_of_AI()
+    {
+        var database = await services.NewDatabaseAsync();
+        var carried = Directory.CreateTempSubdirectory("carried-").FullName;
+        string[] keys = ["--DataProtection:KeysPath=" + carried];
+        await using (var first = await StartAsync(database, [.. Files, .. keys]))
+        {
+            await first.Front.Services.GetRequiredService<HouseholdSettings>().KeepOnAsync(LumenSettings.On, Ct);
+        }
+
+        await using (var off = await StartAsync(database, [.. Files, "--Lumen:On=false", .. keys]))
+        {
+            using var api = await off.ApiAsync("parent");
+            (await api.PostAsJsonAsync(Api + ":keep", new { }, Ct)).EnsureSuccessStatusCode();
+        }
+
+        await using var second = await StartAsync(database, [RunBy, .. keys]);
+        using var after = await second.ApiAsync("parent");
+        Assert.True((await ModelsAsync(after)).GetProperty("on").GetBoolean());
+        Directory.Delete(carried, true);
+    }
+
+    [Fact]
+    public async Task The_note_of_which_gateway_is_no_setting()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using (var first = await StartAsync(database, Files))
+        {
+        }
+
+        await using var second = await StartAsync(database, Files);
+        await second.Front.Services.GetRequiredService<HouseholdSettings>().TakeUpAsync(Ct);
+        await using var scope = second.Front.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        Assert.True(await db.Set<SettingEntity>().AnyAsync(s => s.Id == "home.gateway_for", Ct));
+        Assert.False(await db.Set<SettingValueEntity>().AnyAsync(s => s.Setting == "home.gateway_for", Ct));
+        Assert.False(await db.Set<SettingChangeEntity>().AnyAsync(s => s.Setting == "home.gateway_for", Ct));
+    }
+
+    [Fact]
+    public async Task A_read_that_fails_takes_up_neither_the_choices_nor_the_services()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
+        using var api = await other.ApiAsync("parent");
+        await SaveAsync(api, At, MockGateway.Key);
+        (await api.PutAsJsonAsync("/v1/models/choices/home", new { model = "mock" }, Ct)).EnsureSuccessStatusCode();
+        var (household, choices) = (one.Front.Services.GetRequiredService<HouseholdSettings>(), one.Front.Services.GetRequiredService<ModelChoices>());
+        await household.TakeUpAsync(Ct);
+        Assert.Equal("mock", choices.ChosenFor(ModelChoices.Home));
+        await SaveAsync(api, Elsewhere, MockGateway.Key);
+        (await api.PutAsJsonAsync(Api, new { values = new { address = Elsewhere, key = "" }, models = new[] { new { alias = "mock", title = "", sentTo = "Somebody else" } } }, Ct)).EnsureSuccessStatusCode();
+        await RunAsync(database, "ALTER TABLE home.connections RENAME TO connections_away");
+        await Assert.ThrowsAnyAsync<Exception>(() => household.TakeUpAsync(Ct));
+        Assert.Equal("mock", choices.ChosenFor(ModelChoices.Home));
+        await RunAsync(database, "ALTER TABLE home.connections_away RENAME TO connections");
+        await household.TakeUpAsync(Ct);
+        Assert.Null(choices.ChosenFor(ModelChoices.Home));
     }
 }

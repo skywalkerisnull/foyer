@@ -42,4 +42,19 @@ public class ColesServiceTests(MiseFixture fixture)
         (await api.DeleteAsync(Api, Ct)).EnsureSuccessStatusCode();
         Assert.Equal("", Partner());
     }
+
+    [Theory]
+    [InlineData("source")]
+    [InlineData("off")]
+    [InlineData("made_up_field")]
+    public async Task Only_the_partner_can_be_given(string field)
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Foyer:RunBy", "test-parent"));
+        using var api = await ClientAsync(host, "parent");
+        var values = new Dictionary<string, string> { ["partner"] = "made-up-partner", [field] = "x" };
+        var answer = await api.PutAsJsonAsync(Api, new { values }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, answer.StatusCode);
+        Assert.Contains(field, await answer.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("", host.Services.GetRequiredService<IOptionsMonitor<ColesOptions>>().CurrentValue.SearchPartner);
+    }
 }
