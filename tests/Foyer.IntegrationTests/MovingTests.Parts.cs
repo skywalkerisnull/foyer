@@ -240,7 +240,7 @@ public sealed partial class MovingTests
         await PressAsync(alex, "switch", new { id, to });
         await SendAsync(alex, HttpMethod.Put, "/v1/settings/tablinum.bins_day", new { value = "Thursday" });
         await Arrangement.SettleAsync();
-        await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1 } } });
+        await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1, day = "BIN_WEEKDAY_THURSDAY" } } });
         await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
         after = await MovingAsync(alex);
         Assert.True(Done());

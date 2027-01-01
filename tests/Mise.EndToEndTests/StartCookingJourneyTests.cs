@@ -423,7 +423,7 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await Sheet(page).Locator("#prep-preview .cook-timeline li").Last.HoverAsync();
         await page.Mouse.WheelAsync(0, 9000);
         float End(LocatorBoundingBoxResult of) => of.Y + of.Height;
-        for (var i = 0; i < 50 && End((await Sheet(page).Locator(".start-sheet__body").BoundingBoxAsync())!) > (await bar.BoundingBoxAsync())!.Y + 1; i++) await Task.Delay(100);
+        for (var i = 0; i < 50 && End((await Sheet(page).Locator(".start-sheet__body").BoundingBoxAsync())!) > (await bar.BoundingBoxAsync())!.Y + 1; i++) await Task.Delay(100, TestContext.Current.CancellationToken);
         Assert.InRange(End((await Sheet(page).Locator(".start-sheet__body").BoundingBoxAsync())!), 1, (await bar.BoundingBoxAsync())!.Y + 1);
         await Expect(start).ToBeInViewportAsync(new() { Ratio = 1 });
         await PictureAsync(page, $"bar-{width}-{(javaScript ? "js" : "nojs")}-end");
