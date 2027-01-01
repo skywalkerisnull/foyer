@@ -1,7 +1,7 @@
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests;
 using Feeding.Module.Tests.Api;
-using Foyer.EndToEndTests;
+using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
