@@ -108,7 +108,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `PantryAndRoasting` migration. A recipe links one via `roast_profile_id`. `/mise/recipes/{id}/prep` is the start sheet
   (who's eating, servings, weight, doneness, serve time), opened by "Start cooking" on the recipe and the plan, lists everything needed at the amounts being cooked, by dish (`CookNeeds`, mirrored in `offline-cook.js`);
   `GetCookPlan` (`CookPlanner`) times each step from its rule and `RoastCalculator`, worked back from the serve time
-  (or forward from now); `start=1` is "Ready to start", a POST that starts a cook session. A planned roast keeps its weight and doneness
+  (or forward from now); `start=1` is "Ready to start", a POST that starts a cook session. Started now, nothing is timed before now: what needs the oven waits for it (`CookPlanner.HeatsFor`, mirrored in `cook-calc.js`).
+  The sheet's bar (`.start-sheet__actions`) is always in sight. Times follow every change by htmx; "Update the times" shows only without JavaScript or after a failed update, and `panel.js` keeps an update from replacing what's being typed or pressed. A planned roast keeps its weight and doneness
   (`MealEntry.weight_grams`/`doneness`, `:roast`, the day sheet's "Meat weight"; a dish's is its own): the start sheet defaults to them and
   starting saves the weight used back, and the Cook tab, start-by reminders and `CookPlanner.Together` (a weighed roast dish) plan from them. `assets/js/roast-timer.js`
   only adds countdowns and chimes (shared with cook mode through `cook-sound.js`); bench time is capped at 2 hours (FSANZ).

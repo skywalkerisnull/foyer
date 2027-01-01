@@ -405,7 +405,7 @@
       + radio('when', 'at', s.ahead ? 'Ready at a set time' : 'Eat at a set time', s.when === 'at') + radio('when', 'now', 'Start now', s.when === 'now') + '</div>'
       + '<div class="start-sheet__serve">' + (s.long ? '<span id="oc-on-box"><label for="oc-on" class="t-small muted">' + (s.ahead ? 'Ready on' : 'Eat on') + '</label> <input id="oc-on" class="input t-num" type="date" name="on" min="' + today() + '" value="' + esc(s.on) + '" /></span>' : '') + '<label for="oc-serve" class="t-small muted">' + (s.ahead ? 'Ready at' : 'Serve at') + '</label><input id="oc-serve" class="input t-num" type="time" name="serve" value="' + esc(s.serve) + '" /></div></div>'
       + '</div><section class="start-sheet__preview" id="oc-preview" aria-live="polite" aria-label="Your timeline"></section>'
-      + '<div class="start-sheet__actions"><button type="submit" class="btn btn--start btn--lg" id="oc-start">' + icon('Flame') + 'Start cooking</button></div></form>';
+      + '<div class="actionbar start-sheet__actions"><span class="start-sheet__when" id="oc-times"></span><button type="submit" class="btn btn--start btn--lg" id="oc-start">' + icon('Flame') + 'Start cooking</button></div></form>';
     draw(html);
     preview();
   }
@@ -477,6 +477,7 @@
       if (plan.roast || plan.dishes || (plan.heat && plan.heat.length) || (plan.parts && plan.parts.length)) html += '<div class="card card--plain start-sheet__timeline"><div class="section-head"><h3 class="t-h3">Your timeline</h3>' + (plan.roast ? '<span class="rule">' + icon('Timer', 14) + esc(s.profile.name) + '</span>' : '') + '</div>' + timeline(calc.rows(plan, s.profile, s.ahead)) + '</div>';
     }
     document.getElementById('oc-preview').innerHTML = html;
+    document.getElementById('oc-times').textContent = plan && !(s.when === 'at' && calc.lateWarning(plan, now)) ? calc.summary(plan, now) : '';
     document.getElementById('oc-start').disabled = !plan;
   }
   // As CookNeeds: everything the plan uses, by dish for a whole meal.

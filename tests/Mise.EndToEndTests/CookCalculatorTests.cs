@@ -109,6 +109,9 @@ public class CookCalculatorTests(E2eFixture fixture)
             (Recipe("lamb", 0, 0, Step("Bench.", StepTimingKind.RoastGuide, stage: RoastStage.Bench), Step("Carve.", StepTimingKind.PerKg, 0, 3, 0)), Profile("lamb", 0, 0, "", 0)),
             (Recipe("", 0, 0, Heat(Step("Bake.", StepTimingKind.Fixed, 40), Appliance.Oven, 180), Heat(Step("Grill.", StepTimingKind.Fixed, 5), Appliance.Oven, 240),
                 Heat(Step("Air fry.", StepTimingKind.Fixed, 12), Appliance.AirFryer, 200)), null),
+            // Something to do while the oven heats, and something in the air fryer before it.
+            (Recipe("", 0, 0, Step("Get it out."), Step("Chop.", StepTimingKind.Fixed, 4), Heat(Step("Air fry.", StepTimingKind.Fixed, 2), Appliance.AirFryer, 200),
+                Heat(Step("Bake.", StepTimingKind.Fixed, 40), Appliance.Oven, 180)), null),
             (Recipe("", 0, 0, Step("A guide that's gone.", StepTimingKind.RoastGuide, stage: RoastStage.Oven), Step("Serve.", StepTimingKind.Fixed, 1)), null),
         };
         foreach (var (recipe, profile) in recipes)

@@ -10,8 +10,7 @@ namespace Prospera.Server.Feeds;
 /// <param name="Line">What it is called on the page and in what is ticked there. It stays the same when a later fetch takes the place of a waiting one.</param>
 /// <param name="IsGone">An earlier fetch had it while somebody was looking, and this one doesn't.</param>
 /// <param name="IsDisputed">It says two things about which way its money went.</param>
-/// <param name="Category">The provider's own word for the kind of payment.</param>
-internal sealed record FeedLine(int Line, string Id, DateOnly Date, long Cents, string Words, bool IsGone = false, bool IsDisputed = false, string? Category = null);
+internal sealed record FeedLine(int Line, string Id, DateOnly Date, long Cents, string Words, bool IsGone = false, bool IsDisputed = false);
 
 /// <summary>What was fetched for one account, as an import made by a feed holds it while it waits: encrypted, as a file's contents are.</summary>
 /// <param name="From">The first day it is an answer for.</param>
@@ -41,7 +40,7 @@ internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, IRe
         {
             // One id for two payments: only a person can say which is which, so both are kept and neither is gone by (see FeedPlan).
             var line = there.Add(row.Id) && before.TryGetValue(row.Id, out var same) ? same.Line : next++;
-            lines.Add(new(line, row.Id, row.Date, row.AmountCents, row.Description, IsDisputed: row.IsDisputed, Category: row.Category));
+            lines.Add(new(line, row.Id, row.Date, row.AmountCents, row.Description, IsDisputed: row.IsDisputed));
         }
 
         // One that comes under another id is still there.

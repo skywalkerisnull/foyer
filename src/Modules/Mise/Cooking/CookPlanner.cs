@@ -90,8 +90,16 @@ public static partial class CookPlanner
 
         if (LongWait.Splits(recipe))
         {
-            var over = OverDaysPlan(input, servings, scale, grams);
-            Heat(over, over.Roast is { } meat && input.Profile is { } guide ? [new Roasting(meat, guide, recipe.Title, true)] : [], recipe.Title, input.Heats);
+            var over = OverDays(input);
+            var from = Math.Clamp(input.Days.From, 1, Split(recipe).Count);
+            // Only the part being started now has a start to keep to.
+            if (input.ServeTime is not null && (input.StartTime is null || from == Split(recipe).Count)) return over;
+            if (over.Parts.FirstOrDefault(p => p.Number == from) is not { DoneTime: null }) return over;
+            var began = input.StartTime ?? input.Now;
+            if (HeatsFor(over, began) is not { Ticks: > 0 } heating) return over;
+            over = OverDays(input with { StartTime = began + heating });
+            over.StartTime = Timestamp.FromDateTimeOffset(began);
+            over.Parts.First(p => p.Number == from).StartTime = over.StartTime;
             return over;
         }
 
@@ -105,10 +113,40 @@ public static partial class CookPlanner
             var trial = Build(input, servings, scale, grams, start);
             var lead = trial.ServeTime.ToDateTimeOffset() - trial.StartTime.ToDateTimeOffset();
             plan = Build(input, servings, scale, grams, start + lead);
+            HeatAlone(plan);
+            if (HeatsFor(plan, start) is not { Ticks: > 0 } heating) return plan;
+            plan = Build(input, servings, scale, grams, start + lead + heating);
+            BeginAt(plan, start, heating);
         }
 
-        Heat(plan, plan.Roast is { } roast && recipe.RoastProfileId.Length > 0 && input.Profile is { } profile ? [new Roasting(roast, profile, recipe.Title, true)] : [], recipe.Title, input.Heats);
+        HeatAlone(plan);
         return plan;
+
+        void HeatAlone(CookPlan p) => Heat(p, p.Roast is { } roast && recipe.RoastProfileId.Length > 0 && input.Profile is { } profile ? [new Roasting(roast, profile, recipe.Title, true)] : [], recipe.Title, input.Heats);
+
+        CookPlan OverDays(CookPlanInput i)
+        {
+            var over = OverDaysPlan(i, servings, scale, grams);
+            Heat(over, over.Roast is { } meat && i.Profile is { } guide ? [new Roasting(meat, guide, recipe.Title, true)] : [], recipe.Title, i.Heats);
+            return over;
+        }
+    }
+
+    /// <summary>
+    /// How long what's cooked in the oven or air fryer waits for it, when cooking starts at <paramref name="start"/>: nothing is turned on before then, so
+    /// it's turned on then. Zero when there's time to heat it on the way. What was turned on for an earlier day's part isn't counted.
+    /// </summary>
+    private static TimeSpan HeatsFor(CookPlan plan, DateTimeOffset start) => plan.Heat
+        .Where(h => h is { FromCelsius: 0, Celsius: > 0 } && h.Time.ToDateTimeOffset() < start && h.Time.ToDateTimeOffset().AddMinutes(h.HeatMinutes) >= start)
+        .Select(h => start - h.Time.ToDateTimeOffset()).DefaultIfEmpty(TimeSpan.Zero).Max();
+
+    /// <summary>A plan laid out <paramref name="heating"/> late begins at <paramref name="start"/> all the same: what comes before the first thing in the oven is done while it heats.</summary>
+    private static void BeginAt(CookPlan plan, DateTimeOffset start, TimeSpan heating)
+    {
+        foreach (var step in plan.Steps.TakeWhile(s => (s.Appliance == Appliance.Unspecified || s.Minutes <= 0) && s.Timing?.Kind != StepTimingKind.RoastGuide))
+            step.StartTime = Timestamp.FromDateTimeOffset(step.StartTime.ToDateTimeOffset() - heating);
+        plan.StartTime = Timestamp.FromDateTimeOffset(start);
+        plan.TotalMinutes = (int)Math.Round((plan.ServeTime.ToDateTimeOffset() - start).TotalMinutes, MidpointRounding.AwayFromZero);
     }
 
     /// <summary>
@@ -123,9 +161,12 @@ public static partial class CookPlanner
         List<CookPlanInput> inputs = [main, .. dishes];
         var overDays = inputs.Any(i => LongWait.Splits(i.Recipe));
         var start = main.StartTime ?? main.Now;
-        var serve = main.ServeTime ?? inputs.Select(i => Plan(i with { ServeTime = null, StartTime = start }).ServeTime.ToDateTimeOffset()).Max();
+        var forward = main.ServeTime is null ? inputs.Select(i => Plan(i with { ServeTime = null, StartTime = start })).ToList() : [];
+        var serve = main.ServeTime ?? forward.Max(p => p.ServeTime.ToDateTimeOffset());
         // Over days, the part that was started keeps when it was.
-        var plans = inputs.Select(i => Plan(i with { ServeTime = serve, StartTime = !LongWait.Splits(i.Recipe) ? null : main.ServeTime is null ? start : i.StartTime })).ToList();
+        // The one that takes longest is as it is by itself, with what it waits for the oven.
+        var plans = inputs.Select((i, d) => main.ServeTime is null && !LongWait.Splits(i.Recipe) && forward[d].ServeTime.ToDateTimeOffset() == serve ? forward[d]
+            : Plan(i with { ServeTime = serve, StartTime = !LongWait.Splits(i.Recipe) ? null : main.ServeTime is null ? start : i.StartTime })).ToList();
 
         var meal = plans[0].Clone();
         meal.Steps.Clear();

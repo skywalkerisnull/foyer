@@ -24,9 +24,6 @@ internal static partial class ProsperaSettings
     public static readonly Setting<bool> ShowPending = Homes(Setting.Flag("prospera.show_pending", "Prospera:ShowPending", "Show pending payments",
         "What your bank has and hasn’t settled yet, on Transactions and on the account, with what the account comes to after them. Nothing else counts them.", true)) with { Group = Importing };
 
-    public static readonly Setting<bool> SuggestCategories = Homes(Setting.Flag("prospera.suggest_categories", "Prospera:SuggestCategories", "Suggest your bank feed’s category",
-        "For a payment that none of your rules sorts. It only counts once you accept it.", true)) with { Group = Importing };
-
     // Accounts and shares
 
     public static readonly Setting<int> OldValuation = Homes(Setting.Number("prospera.old_valuation", "Prospera:OldValuation", "Values you set yourself are old after",
@@ -152,7 +149,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, FeedsAt, ShowPending, SuggestCategories, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, FeedsAt, ShowPending, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];
