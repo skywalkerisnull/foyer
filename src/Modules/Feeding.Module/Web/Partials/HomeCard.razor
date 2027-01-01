@@ -15,7 +15,7 @@
         {
             <p>Last feed</p>
             <div class="hero small">@Home.Time(feed.Time)</div>
-            <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<FeedSince At="feed.Time" /> ago <Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" /></p>
+            <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<FeedSince At="feed.Time" Hours="hours" /> ago <Overdue At="feed.Time" Amber="hours.Amber" Red="hours.Red" /></p>
         }
         else
         {
@@ -36,7 +36,8 @@
         @* This card is about one of them, and nobody chose which here. *@
         @foreach (var (id, called, fed) in others)
         {
-            <p><a href="/feeding/today?@CurrentBaby.Field=@id">@called</a> @if (fed is not null) {<text>last feed <FeedSince At="fed.Time" /> ago <Overdue At="fed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" /></text>} else {<text>no feeds yet</text>}</p>
+            var theirs = Ways.Hours(id);
+            <p><a href="/feeding/today?@CurrentBaby.Field=@id">@called</a> @if (fed is not null) {<text>last feed <FeedSince At="fed.Time" Hours="theirs" /> ago <Overdue At="fed.Time" Amber="theirs.Amber" Red="theirs.Red" /></text>} else {<text>no feeds yet</text>}</p>
         }
     </section>
 }
@@ -49,6 +50,7 @@
     private Used? on;
     private string whose = "", name = "";
     private bool offered;
+    private FeedHours hours;
     private readonly List<(int Id, string Name, Feed? Fed)> others = [];
 
     protected override async Task OnInitializedAsync()
@@ -57,6 +59,7 @@
         var (all, mine) = (await Api.BabiesAsync(), await Api.WhoseAsync());
         food = Ways.Feeds(mine, on![Switches.Solids]) == Ways.WithFood;
         offered = Ways.Offers(Button, mine, on!);
+        hours = Ways.Hours(mine);
         foreach (var other in all.Where(b => b.Id != mine && !b.PutAway && Uses.Of(b)[Switches.Feeds]))
         {
             using var theirs = Api.Only(other);

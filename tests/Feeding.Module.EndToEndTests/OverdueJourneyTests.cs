@@ -43,6 +43,23 @@ public class OverdueJourneyTests(Containers containers, Browsers browsers) : Jou
         await StandsAsync("red", "red");
     }
 
+    /// <summary>The side of a wide screen doesn't say again what the top bar does.</summary>
+    [Theory, InlineData(null, false), InlineData("2026-09-01", false), InlineData("2026-09-01", true)]
+    public async Task The_side_says_the_name_only_when_it_adds_something(string? born, bool several)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren", BirthDate = born ?? "" });
+        if (several) await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", BirthDate = born!, ClientId = Rest.NewId() });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1440, false);
+        await visit.Page.GotoAsync(app.Address + "feeding/today?baby=1");
+        var side = visit.Page.Locator(".beside .whose");
+        // With several, the bar has their names and not their ages.
+        if (several) await Expect(side).ToBeVisibleAsync();
+        else await Expect(side).ToBeHiddenAsync();
+        await visit.LooksRightAsync($"overdue-side-{(born is null ? "noage" : several ? "several" : "one")}-1440");
+    }
+
     [Theory, InlineData(320), InlineData(390), InlineData(1440)]
     public async Task The_line_over_the_pages_says_it_too(int width)
     {

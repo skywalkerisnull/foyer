@@ -1,6 +1,7 @@
 @inject FeedingClient Api
 @inject Live Live
 @inject Uses Uses
+@inject Ways Ways
 @* How long since the last feed, over every page. It's fetched again by itself where it can be seen (live.js), as not every page has anything else to keep up. *@
 <p class="last" id="live-round" data-at="@version">
     @if (version.Length > 0 && !off)
@@ -8,7 +9,7 @@
         <Icon Name="feeding" />
         <span>@if (feed is not null)
         {
-            <text>@Whose("Last feed", "last feed") <FeedSince At="feed.Time" /> ago</text>
+            <text>@Whose("Last feed", "last feed") <FeedSince At="feed.Time" Hours="hours" /> ago</text>
         }
         else
         {
@@ -16,7 +17,7 @@
         }</span>
         @if (feed is not null)
         {
-            <Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
+            <Overdue At="feed.Time" Amber="hours.Amber" Red="hours.Red" />
         }
     }
 </p>
@@ -25,6 +26,7 @@
     /// <summary>How long it may take, when something else is waiting for it. Then it's empty, and the page asks again.</summary>
     [Parameter] public TimeSpan? Within { get; set; }
     private Feed? feed;
+    private FeedHours hours;
     private bool off;
     private string version = "", name = "";
     private string Whose(string alone, string after) => name.Length > 0 ? $"{name}: {after}" : alone;
@@ -36,7 +38,7 @@
         {
             version = asked;
             if (off = !(await Uses.OfAsync())[Switches.Feeds]) return;
-            (feed, name) = (await Api.LastFeedAsync(default), await Api.NameAsync());
+            (feed, name, hours) = (await Api.LastFeedAsync(default), await Api.NameAsync(), Ways.Hours(await Api.WhoseAsync()));
             return;
         }
 
@@ -45,7 +47,7 @@
         try
         {
             off = !(await Uses.OfAsync().WaitAsync(limit.Token))[Switches.Feeds];
-            if (!off) (feed, name) = (await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token), await Api.NameAsync().WaitAsync(limit.Token));
+            if (!off) (feed, name, hours) = (await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token), await Api.NameAsync().WaitAsync(limit.Token), Ways.Hours(await Api.WhoseAsync().WaitAsync(limit.Token)));
             version = asked;
         }
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException or ApiValidationException)

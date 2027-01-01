@@ -36,11 +36,11 @@
                     @* With food, being fed is either: whichever was later. *@
                     @if (food && ate is { } meal && (today.LastFeed is null || meal.Time.ToDateTime() > today.LastFeed.Time.ToDateTime()))
                     {
-                        <b><FeedSince At="meal.Time" /></b><small>@Home.When(meal.Time), @meal.Title</small><Overdue At="meal.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
+                        <b><FeedSince At="meal.Time" Hours="hours" /></b><small>@Home.When(meal.Time), @meal.Title</small><Overdue At="meal.Time" Amber="hours.Amber" Red="hours.Red" />
                     }
                     else if (today.LastFeed is { } feed)
                     {
-                        <b><FeedSince At="feed.Time" /></b><small>@Home.When(feed.Time), @Words.Of(feed)</small><Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
+                        <b><FeedSince At="feed.Time" Hours="hours" /></b><small>@Home.When(feed.Time), @Words.Of(feed)</small><Overdue At="feed.Time" Amber="hours.Amber" Red="hours.Red" />
                     }
                     else
                     {
@@ -195,6 +195,7 @@
     private string version = "";
     /// <summary>Whether new nappies are logged. Once they aren't, how long since the last would only grow.</summary>
     private bool nappies;
+    private FeedHours hours;
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
     private TimelineAt here = null!;
     private bool food, still;
@@ -220,6 +221,7 @@
         var solids = used[Switches.Solids];
         var whose = await Api.WhoseAsync();
         nappies = Ways.Logs("nappy", whose);
+        hours = Ways.Hours(whose);
         var feeding = Ways.Feeds(whose, solids);
         // Nothing is still going where minutes aren't asked, or breast isn't offered.
         (food, still) = (feeding == Ways.WithFood, feeding == Ways.Full && Milks.Offered(used).Contains(Milks.Breast));
