@@ -95,7 +95,8 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddSingleton<Turns>();
         services.AddSingleton<FoodBook>();
         services.Configure<EcowittOptions>(configuration.GetSection(EcowittOptions.SectionName));
-        services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (sp.GetRequiredService<IOptions<EcowittOptions>>().Value.BaseUrl is { Length: > 0 } sensors ? new Uri(sensors) : null, sp.GetRequiredService<Ways>().Get(FeedingSettings.SensorWait), 256 * 1024));
+        services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (sp.GetRequiredService<IOptionsMonitor<EcowittOptions>>().CurrentValue.BaseUrl is { Length: > 0 } sensors ? new Uri(sensors) : null, sp.GetRequiredService<Ways>().Get(FeedingSettings.SensorWait), 256 * 1024))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(1), ConnectCallback = HomeAddress.Connect(() => configuration[HomeAddress.FromPage("station")] == "true", () => HomeAddress.Ours(configuration)) });
         services.AddSingleton<RoomReadings>();
         services.AddHostedService(sp => sp.GetRequiredService<RoomReadings>());
         AddClient(services, configuration);
@@ -106,6 +107,10 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
             if (configuration["Camera:Password"] is { Length: > 0 } password) c.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{configuration["Camera:User"]}:{password}")));
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton<CameraWatchers>();
+        services.AddHttpClient(CameraSource.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(5), 64 * 1024))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
+            .RemoveAllLoggers();
+        services.AddHostedService<CameraSource>();
         services.AddHostedService(sp => sp.GetRequiredService<CameraWatchers>());
         services.AddSingleton<Rights>();
         services.AddSingleton<Forms>();

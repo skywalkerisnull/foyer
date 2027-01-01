@@ -67,6 +67,8 @@ public interface IProductSearch
 public sealed class SearchToken
 {
     public string? Value { get; set; }
+    /// <summary>The partner it was given to.</summary>
+    public string? Partner { get; set; }
     /// <summary>The store it was asked for.</summary>
     public string? Store { get; set; }
 }
@@ -75,7 +77,7 @@ public sealed class SearchToken
 /// The product search behind recipe sites' "Shop at Coles" button (docs/mise/adr/0001, D9),
 /// asked under <see cref="ColesOptions.SearchPartner"/>. It's sent the words and a store number, and nothing about the household.
 /// </summary>
-public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<ColesOptions> options, ISettings settings) : IProductSearch
+public sealed class ProductSearch(HttpClient http, SearchToken token, IOptionsMonitor<ColesOptions> options, ISettings settings) : IProductSearch
 {
     private const string TokenUrl = "https://content-cart-api-prod-au-auth.northfork.se/token";
     private const string SearchUrl = "https://content-cart-api-prod-au.northfork.se/products/search";
@@ -90,7 +92,9 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<C
         var found = new List<FoundProduct>();
         var (store, size, pages) = (Store(settings), Limit(MiseSettings.SearchPage), Limit(MiseSettings.SearchPages));
         // Another store, another token.
-        if (token.Store != store) (token.Value, token.Store) = (null, store);
+        // Another partner, likewise.
+        var partner = options.CurrentValue.SearchPartner;
+        if (token.Store != store || token.Partner != partner) (token.Value, token.Store, token.Partner) = (null, store, partner);
         for (var page = 0; page < pages; page++) // its "offset" counts pages
         {
             var answer = await GetAsync($"{SearchUrl}?storeId={store}&storeProvider=coles&limit={size}&offset={page}&query={Uri.EscapeDataString(words)}", ct);
@@ -134,7 +138,7 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptions<C
 
     private async Task<string> NewTokenAsync(CancellationToken ct)
     {
-        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, TokenUrl) { Content = JsonContent.Create(new { host = options.Value.SearchPartner }) }, ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, TokenUrl) { Content = JsonContent.Create(new { host = options.CurrentValue.SearchPartner }) }, ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<TokenAnswer>(ct))?.Data?.AccessToken ?? throw new HttpRequestException("The product search gave no token.");
     }

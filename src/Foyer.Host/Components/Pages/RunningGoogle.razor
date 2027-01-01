@@ -13,7 +13,7 @@
             <h2 id="how-it-is">@(google.Set ? "Set up" : "Not set up")</h2>
             @if (google.InFiles)
             {
-                <p>The server's files give it (<code>FOYER_GOOGLE_CLIENT_ID</code> and <code>FOYER_GOOGLE_CLIENT_SECRET</code>), so it can't be changed here.@(google.Set ? "" : " They give only one of the two, so nobody can connect yet.")</p>
+                <p>The server's files give it.@(google.Set ? "" : " They give only one of the two, so nobody can connect yet.")</p>
                 @if (google.ClientId.Length > 0) { <p class="n over">Client ID <code>@google.ClientId</code></p> }
             }
             else if (google.Unreadable) { <p class="note wrong">The secret kept here can't be read any more, as Foyer's keys have changed. Give it again.</p> }
@@ -21,6 +21,10 @@
             else { <p>Nobody can connect a Google Calendar yet. Foyer needs a client of its own at Google: make one as below, then give it here.</p> }
             @if (google.ChangedAt is not null) { <p class="n">@SettingsLook.Changed(google.ChangedBy, google.ChangedAt, zone) <a href="/running/changes">Past changes</a></p> }
         </section>
+        @if (google.InFiles && ours is not null)
+        {
+            <FromTheFiles Service="ours" Action="/running/services/google/keep" />
+        }
         <section aria-labelledby="at-google">
             <h2 id="at-google">At Google</h2>
             <ol class="how">
@@ -66,6 +70,7 @@
     /// <summary>The client ID that was typed with what was refused.</summary>
     [SupplyParameterFromQuery] public string? Client { get; set; }
     private Contracts.Home.V1.GoogleClient? google;
+    private Contracts.Home.V1.OutsideService? ours;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     /// <summary>As Connections asks Google to send people back to, from the same request's address.</summary>
@@ -73,6 +78,7 @@
 
     private string? Said => Done switch
     {
+        "kept" => "Copied.",
         "saved" when google!.Set => "Saved. It's in use now.",
         "removed" when google!.ClientId.Length == 0 => "Removed. Nobody can connect a Google Calendar until there's a client again.",
         _ => null,
@@ -84,5 +90,6 @@
     {
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         google = await Api.GoogleClientAsync(Context.RequestAborted);
+        if (google.InFiles) ours = await Api.ServiceAsync("google", Context.RequestAborted);
     }
 }

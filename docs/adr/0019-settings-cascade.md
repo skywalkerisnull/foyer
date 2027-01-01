@@ -176,6 +176,14 @@ A setting named in the server's `Foyer:Fixed` can't be changed from any page.
   `ModuleSet` allows only what's declared. That replaces today's list of refused keys, which would let through `Home:FirstIn`, the weather's address and the camera's password.
   One exception (1 January 2027): the client ID and secret Foyer has at Google are given on Running Foyer, because nothing needs them to start and asking a home to edit files
   for them was too much. The secret goes in and never comes out, as a Home Assistant token does. It isn't a setting: no value, history or assistant tool has it.
+  Widened the same day to the other services nothing needs in order to start: the AI gateway (address, key and models), the nursery camera, the weather station and the Coles
+  search's partner name. All are kept one way (`Foyer.Host/Services`), under Running Foyer, and:
+  - only who runs Foyer, checked at the API, never an assistant;
+  - the server's files still win, and "Keep these here" copies what they say across without showing it;
+  - a secret is sent only to the address it was given with, and another address needs it given again;
+  - an address may be on the home's own network, but not this server, a link-local one or one of Foyer's own containers, and no call with a key follows a redirect;
+  - consent doesn't loosen (ADR-0013): another gateway drops every yes; a model that's new, gone or sends elsewhere is chosen nowhere, and a yes to words no model says any more goes with it;
+  - `Foyer:Settings:Ignore` leaves them out, and one that can't be read is left out and never stops Foyer starting.
 
 ## Tests that hold for every setting at once
 

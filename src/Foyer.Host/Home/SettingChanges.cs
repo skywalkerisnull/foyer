@@ -1,5 +1,5 @@
 using Foyer.Contracts.Home.V1;
-using Foyer.Host.Connections;
+using Foyer.Host.Services;
 using Foyer.Host.Data;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
@@ -70,7 +70,7 @@ internal static class SettingChanges
     public static async Task<List<PastChange>> RunningAsync(HomeDbContext db, IReadOnlyList<(string Part, Foyer.Setting Setting)> settings, string id, CancellationToken ct)
     {
         var known = settings.ToDictionary(s => s.Setting.Id, StringComparer.Ordinal);
-        var all = known.Keys.Append(GoogleClients.History).ToList();
+        var all = known.Keys.Concat(ServiceKind.All.Select(ServiceStore.History)).ToList();
         var said = db.Set<SettingChangeEntity>().Where(c => c.Level == (short)From.Platform);
         var rows = await (from c in said
                           where (id == "" || c.Setting == id) && all.Contains(c.Setting)
@@ -79,13 +79,13 @@ internal static class SettingChanges
             .Take(Most).AsNoTracking().ToListAsync(ct);
         return [.. rows.Select(r =>
         {
-            // Whatever is noted of Google's client, no value is ever with it.
-            if (r.Now.Setting == GoogleClients.History)
+            // Whatever is noted of a service, no value is ever with it.
+            if (ServiceKind.All.FirstOrDefault(k => ServiceStore.History(k) == r.Now.Setting) is { } kind)
             {
                 return new PastChange
                 {
-                    Id = r.Now.Setting, Part = ModuleSet.Home, Title = "Google Calendar's client ID and secret",
-                    Became = r.Now.Value switch { null => "Removed", "set" => "Set", "secret" => "Secret changed", _ => "Changed" }, ChangedBy = r.By ?? "", At = Timestamp.FromDateTimeOffset(r.Now.At),
+                    Id = r.Now.Setting, Part = ModuleSet.Home, Title = kind == ServiceKind.Google ? "Google Calendar's client ID and secret" : kind.Title,
+                    Became = r.Now.Value switch { null => "Removed", "set" => "Set", "secret" => "Secret changed", "kept" => "Copied from the server's files", _ => "Changed" }, ChangedBy = r.By ?? "", At = Timestamp.FromDateTimeOffset(r.Now.At),
                 };
             }
 

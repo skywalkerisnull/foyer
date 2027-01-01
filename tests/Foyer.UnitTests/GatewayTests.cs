@@ -59,7 +59,7 @@ public class GatewayTests
         var going = await Outgoing.OpenAsync(new("mock", "Mock", "Nobody"), [gamma.Info], _ => gamma, null!, TimeSpan.FromSeconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
         await Assert.ThrowsAsync<NoAnswerException>(async () =>
         {
-            await foreach (var _ in gateway.AskAsync(going, new JsonArray(), false, 100, null, TestContext.Current.CancellationToken)) { }
+            await foreach (var _ in gateway.AskAsync(gateway.Now(), going, new JsonArray(), false, 100, null, TestContext.Current.CancellationToken)) { }
         });
         Assert.InRange(stream.Taken, 1, most);
     }

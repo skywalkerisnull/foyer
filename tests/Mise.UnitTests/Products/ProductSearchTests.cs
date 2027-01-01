@@ -60,7 +60,7 @@ public class ProductSearchTests
     public async Task Its_own_errors_are_asked_again_a_few_times()
     {
         var shop = new Shop { Results = 1, Failures = 2 };
-        var search = new ProductSearch(new HttpClient(shop), new SearchToken(), Options.Create(new ColesOptions { Enabled = true, SearchPartner = "someone" }), new Chosen());
+        var search = new ProductSearch(new HttpClient(shop), new SearchToken(), new Said<ColesOptions>(new ColesOptions { Enabled = true, SearchPartner = "someone" }), new Chosen());
         Assert.Single(await search.SearchAsync("salt", TestContext.Current.CancellationToken));
 
         shop.Failures = 3;
@@ -72,7 +72,7 @@ public class ProductSearchTests
     public async Task Every_page_is_read_and_the_token_is_kept_until_its_refused()
     {
         var shop = new Shop { Results = 101 };
-        var search = new ProductSearch(new HttpClient(shop), new SearchToken(), Options.Create(new ColesOptions { Enabled = true, SearchPartner = "someone" }), new Chosen());
+        var search = new ProductSearch(new HttpClient(shop), new SearchToken(), new Said<ColesOptions>(new ColesOptions { Enabled = true, SearchPartner = "someone" }), new Chosen());
 
         var found = await search.SearchAsync("salt & pepper", TestContext.Current.CancellationToken);
         Assert.Equal(["10", "11"], found.Select(p => p.Stockcode));
