@@ -18,7 +18,8 @@ public static class CookOffers
     /// <param name="before">What was picked the last time it was cooked, when it has been.</param>
     /// <param name="cookedFor">Everyone it was made for, with what's frozen and for later.</param>
     /// <param name="main">Whether it's the cook's own recipe, and not one of the dishes with it: only that one's picks and weight are its own.</param>
-    public static IEnumerable<RecipeChangeEntity> Of(Recipe recipe, CookSessionEntity session, CookPlan plan, IReadOnlyCollection<CookSessionTimerEntity> timers, (string[]? Picks, bool There) before, int cookedFor, bool main)
+    /// <param name="kept">What the household's favourites have picked from it.</param>
+    public static IEnumerable<RecipeChangeEntity> Of(Recipe recipe, CookSessionEntity session, CookPlan plan, IReadOnlyCollection<CookSessionTimerEntity> timers, (string[]? Picks, bool There) before, int cookedFor, bool main, IReadOnlyCollection<IngredientPicks> kept)
     {
         foreach (var timer in timers.Where(t => t.AddedSeconds >= 60))
         {
@@ -36,6 +37,8 @@ public static class CookOffers
             {
                 var (usual, used) = (RecipeChanging.Usual(lines), RecipeChanging.Usual(lines, now));
                 if (used.Count == 0 || used.SetEquals(usual) || !used.SetEquals(RecipeChanging.Usual(lines, last))) continue;
+                // A favourite is where that way of making it is kept: the recipe stays as it is for the rest.
+                if (kept.Any(k => used.SetEquals(RecipeChanging.Usual(lines, k)))) continue;
                 yield return new() { Kind = (short)RecipeChangeKind.Picks, PickGroup = group, Before = string.Join('\n', lines.Select(l => l.Name).Where(usual.Contains)), After = string.Join('\n', lines.Select(l => l.Name).Where(used.Contains)) };
             }
         }

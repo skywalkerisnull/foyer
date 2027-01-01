@@ -131,12 +131,12 @@ public class RecipeChangingTests
 
     // ---- What a cook says for certain ----
 
-    private static List<RecipeChangeEntity> Offers(Recipe recipe, CookSessionEntity session, int added = 0, (string[]?, bool) before = default, int cookedFor = 4, bool main = true)
+    private static List<RecipeChangeEntity> Offers(Recipe recipe, CookSessionEntity session, int added = 0, (string[]?, bool) before = default, int cookedFor = 4, bool main = true, string[]? kept = null)
     {
         recipe.Id = Guid.NewGuid().ToString();
         var plan = new CookPlan();
         plan.Steps.AddRange(recipe.Method.Select((s, i) => new CookStep { Number = i + 1, RecipeId = recipe.Id, RecipeStepNumber = i + 1, Text = s.Text, Minutes = s.Timing?.Minutes ?? 0 }));
-        return [.. CookOffers.Of(recipe, session, plan, [new CookSessionTimerEntity { StepNumber = 2, AddedSeconds = added, DurationSeconds = 2400 + added }], before, cookedFor, main)];
+        return [.. CookOffers.Of(recipe, session, plan, [new CookSessionTimerEntity { StepNumber = 2, AddedSeconds = added, DurationSeconds = 2400 + added }], before, cookedFor, main, kept is null ? [] : [new IngredientPicks { Names = { kept } }])];
     }
 
     [Fact]
@@ -166,6 +166,9 @@ public class RecipeChangingTests
         Assert.Empty(Offers(recipe, new() { Picks = ["kale"] }));
         Assert.Empty(Offers(recipe, new() { Picks = ["peas"] }, before: (["peas"], true)));
         Assert.Empty(Offers(recipe, new() { Picks = ["kale"] }, before: (["kale"], true), main: false));
+        // A favourite of theirs has kale: that's where it's kept.
+        Assert.Empty(Offers(recipe, new() { Picks = ["kale"] }, before: (["kale"], true), kept: ["kale"]));
+        Assert.Single(Offers(recipe, new() { Picks = ["kale"] }, before: (["kale"], true), kept: ["peas", "kale"]));
     }
 
     [Theory]

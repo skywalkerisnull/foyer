@@ -301,6 +301,40 @@ public sealed class RecipeNotesApiTests(MiseFixture fixture) : IClassFixture<Mis
         Assert.Null(await CookedAsync(0));
     }
 
+    /// <summary>A favourite is where that way of making it is kept. Cooking it isn't a reason to change the recipe for the rest.</summary>
+    [Fact]
+    public async Task What_a_favourite_keeps_isnt_offered_as_the_usual_and_a_change_leaves_the_favourite_as_it_was()
+    {
+        var recipe = S(await OkAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
+        {
+            title = $"Tray of greens {Interlocked.Increment(ref number)}", servings = 4, method = new object[] { new { text = "Roast it all." } },
+            ingredients = new object[]
+            {
+                new { name = "peas", quantity = 200.0, unit = "g", pickGroup = "Greens", pickedByDefault = true }, new { name = "kale", quantity = 200.0, unit = "g", pickGroup = "Greens" }, new { name = "leeks", quantity = 200.0, unit = "g", pickGroup = "Greens" },
+            },
+        }, Ct)), "id");
+        object Line() => new { name = "Greens", meal = new { part = "MEAL_PART_KIND_MAIN", recipeId = recipe, make = true } };
+        var meal = S(await OkAsync(await parent.PostAsJsonAsync("/mise/v1/saved-meals", new { name = $"Greens {number}", parts = new[] { new { kind = "MEAL_PART_KIND_MAIN", choices = new[] { new { line = Line(), usual = true } } } } }, Ct)), "id");
+        var favourite = S(await OkAsync(await parent.PostAsJsonAsync("/mise/v1/saved-pizzas", new { name = "Our way", savedMealId = meal, toppings = new[] { Line() }, made = new[] { new { recipeId = recipe, picks = new { names = new[] { "kale" } } } } }, Ct)), "id");
+        async Task<JsonNode?> CookedTwiceAsync(string with)
+        {
+            for (var n = 0; n < 2; n++) await PostAsync(S(await OkAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe, servings = 4, picks = new { names = new[] { with } } }, Ct)), "id"), ":finish", new { });
+            return Of(await NotesAsync(recipe), "waiting").SingleOrDefault();
+        }
+
+        async Task<string[]> KeptAsync() => [.. Of(Of(Of(await OkAsync(await parent.GetAsync("/mise/v1/saved-meals", Ct)), "savedMeals").Single(m => S(m, "id") == meal), "kinds").Single(k => S(k, "id") == favourite), "made").Single()!["picks"]!["names"]!.AsArray().Select(n => n!.GetValue<string>())];
+
+        Assert.Null(await CookedTwiceAsync("kale"));
+        var offer = await CookedTwiceAsync("leeks");
+        Assert.Equal("It was made with leeks the last two times, not peas. Make that the usual?", S(offer, "says"));
+        Assert.Equal(["kale"], await KeptAsync());
+        await OkAsync(await ChangesAsync(S(offer, "id"), "apply", new { numbers = new[] { 1 } }));
+        Assert.Equal(["leeks"], Of(await GetAsync(recipe), "ingredients").Where(i => i!["pickedByDefault"]!.GetValue<bool>()).Select(i => S(i, "name")));
+        Assert.Equal(["kale"], await KeptAsync());
+        await OkAsync(await ChangesAsync(S(offer, "id"), "putBack"));
+        Assert.Equal(["kale"], await KeptAsync());
+    }
+
     [Fact]
     public async Task A_timer_is_given_the_homes_usual_when_nobody_says_how_long()
     {

@@ -246,7 +246,8 @@ public sealed class RecipeNoteGrpcService(MiseDbContext db, PersonDirectory peop
             if (await CookPlanSource.LoadAsync(db, id, ct) is not { } source) continue;
             var main = id == session.RecipeId;
             var before = main ? await db.CookSessions.AsNoTracking().Where(s => s.RecipeId == id && s.Id != session.Id && s.State == CookSessionEntity.Finished).OrderByDescending(s => s.FinishedAt).Select(s => new { s.Picks }).FirstOrDefaultAsync(ct) : null;
-            var offers = CookOffers.Of(source.Recipe, session, plan, timers, (before?.Picks, before is not null), (session.RecipeServings ?? session.Servings) + session.ExtraToFreeze + session.LaterServings, main).ToList();
+            var kept = main && session.Picks is not null ? await FavouriteMade.PicksAsync(db, id, source.Recipe.Ingredients, ct) : [];
+            var offers = CookOffers.Of(source.Recipe, session, plan, timers, (before?.Picks, before is not null), (session.RecipeServings ?? session.Servings) + session.ExtraToFreeze + session.LaterServings, main, kept).ToList();
             if (offers.Count == 0) continue;
 
             await db.HoldRecipeAsync(id, ct);
