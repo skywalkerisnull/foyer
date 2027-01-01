@@ -43,4 +43,7 @@ public static class EquipmentText
         Equipment.MixingBowl => IconName.MixingBowl,
         _ => IconName.Flame,
     };
+
+    /// <summary>For a recipe or a meal in a list: what it's made with, or the plain recipe icon when that isn't known.</summary>
+    public static IconName RecipeIcon(Equipment equipment) => Icon(equipment) is var icon and not IconName.Flame ? icon : IconName.Recipe;
 }
