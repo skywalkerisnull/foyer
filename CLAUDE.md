@@ -82,6 +82,7 @@ dotnet ef migrations add <Name> --project src/Foyer.Host --output-dir Data/Migra
   Boxes to fill are one thing to Foyer (`FillNotices.About`), however many: one notice and one line in "Needs a look", with `FillNotices.Occasion` for both. Whatever ends one, or empties the garden of it, withdraws the notice; the line says what's left.
   Seed packets (`Rules/SeedRules`): a packet's use-by, else its date and the plant's `seed_keeps_years`, says how old it is; with neither, say nothing. Planting from one takes from it under a row lock.
 - `src/Modules/Mise/CLAUDE.md` says how Mise works. In its code, "ADR-nnnn" means `docs/mise/adr`.
+- Bins (`Tablinum/Bins`): which are collected when is only in `BinRules`, pure. In the calendar they're `AroundHome.Bins`, drawn beside the date and never counted or given a line. `/around` gathers what every part says is `Around` the house, knowing no part.
 - `src/Modules/Tablinum` is things, papers and upkeep. Date rules are only in `Upkeep/UpkeepDates.cs`. Uploads are checked by their bytes and served with `GivenFile.Policy`, never as a page. `Arrangement.More` adds a real part to the test host.
 - Tests use two stand-in parts (`tests/Foyer.StandIns`). Anything about parts goes in `PartsMatrixTests`, which checks every state for an adult and a child in both arrangements.
 - `js/foyer.js` swaps `#app` through htmx's boost. htmx reads a boosted link's address when the page arrives, so changing `href` afterwards needs `htmx:configRequest`.

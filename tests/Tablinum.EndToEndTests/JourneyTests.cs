@@ -132,6 +132,55 @@ public class JourneyTests(Services services, Browser browser)
     }
 
     [Theory, InlineData(true), InlineData(false)]
+    public async Task From_no_bins_to_bins_that_are_out(bool javascript)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
+        var page = await SignInAsync(foyer, "alex", new() { JavaScriptEnabled = javascript, ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
+        var problems = new List<string>();
+        page.PageError += (_, e) => problems.Add(e);
+        page.Console += (_, m) => { if (m.Type == "error") problems.Add(m.Text); };
+        var main = page.Locator("#app");
+        await page.GotoAsync(new Uri(foyer.Address, "tablinum/upkeep").ToString());
+        await main.Locator("a[href='/tablinum/bins/setup']").First.ClickAsync();
+
+        // Red and yellow went out six days ago, and it's every week on tomorrow's day.
+        await main.GetByText("It went out last time").Nth(1).ClickAsync();
+        await main.GetByLabel("When was last time?").FillAsync(In(-6));
+        await main.GetByLabel("Collected on").SelectOptionAsync(DateOnly.ParseExact(In(1), "yyyy-MM-dd", null).DayOfWeek.ToString());
+        await Press(main, "See the next six weeks").ClickAsync();
+        await Expect(main).ToContainTextAsync("Look these over");
+        await Press(main, "That's right, save").ClickAsync();
+        // A week after red and yellow it's red and green, and that's tomorrow.
+        await Expect(page.Locator("#now h2")).ToHaveTextAsync("Red and green");
+
+        // One press for everybody, and it can be taken back.
+        await Press(main, "Bins are out").ClickAsync();
+        await Expect(page.Locator("#now")).ToContainTextAsync("They're out");
+        await Press(main, "They aren't out").ClickAsync();
+        await Expect(Press(main, "Bins are out")).ToBeVisibleAsync();
+
+        // Another lid, of no usual colour: picked from the picker or typed.
+        await page.GotoAsync(new Uri(foyer.Address, "tablinum/bins/new").ToString());
+        await main.GetByLabel("Name", new() { Exact = true }).FillAsync("Purple");
+        if (javascript)
+        {
+            await main.GetByLabel("Pick it").First.EvaluateAsync("i => { i.value = '#7a3fa0'; i.dispatchEvent(new Event('input', { bubbles: true })); }");
+            await Expect(main.GetByLabel("Another colour for the lid")).ToHaveValueAsync("#7a3fa0");
+        }
+        else await main.GetByLabel("Another colour for the lid").FillAsync("7a3fa0");
+        await Press(main, "See the next six weeks").ClickAsync();
+        await Press(main, "Save").ClickAsync();
+        await Expect(main.Locator(".its-bin", new() { HasText = "Purple" })).ToBeVisibleAsync();
+
+        // The calendar has them, by name too.
+        await page.GotoAsync(new Uri(foyer.Address, $"calendar?view=month&day={In(1)}").ToString());
+        await Expect(main.Locator("#day")).ToContainTextAsync("Bins collected");
+        await page.GotoAsync(new Uri(foyer.Address, "around").ToString());
+        await Expect(main.Locator("#around")).ToContainTextAsync("Bins collected");
+        Assert.Empty(problems);
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
     public async Task A_file_too_big_is_said_so(bool javascript)
     {
         await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
@@ -208,9 +257,15 @@ public class JourneyTests(Services services, Browser browser)
         await Add("jobs", new { thingId = gutters, name = "Clear the gutters", schedule = new { yearly = new { month = 10, day = 1 } }, minutes = 90 });
         await Add("work", new { thingId = dishwasher, what = "Replaced the drain pump", doneOn = In(-40), tradeId = plumber, costCents = 24000, note = "Under the sink for an hour. A year's warranty on the pump." });
 
-        string[] pages = ["", "attention", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}"];
-        string[] names = ["home", "attention", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
-        foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", 1280) })
+        object Weekly(int weeks, int from) => new { every = new { weeks, known = In(from), day = "BIN_WEEKDAY_" + DateOnly.ParseExact(In(1), "yyyy-MM-dd", null).DayOfWeek.ToString().ToUpperInvariant() } };
+        var red = await Add("bins", new { name = "Red", lid = "#d5224f", holds = "General waste", count = 1, yes = new[] { "Nappies", "Soft plastic and anything that can't go in another" }, no = new[] { "Batteries", "Paint" }, schedule = Weekly(1, 1) });
+        await Add("bins", new { name = "Yellow", lid = "#f2be22", holds = "Recycling", count = 2, schedule = Weekly(2, 1) });
+        await Add("bins", new { name = "Green", lid = "#27b981", holds = "Garden waste", count = 1, gardenWaste = true, onlyIfFull = true, schedule = Weekly(1, 1) });
+        await Add("bins", new { name = "Glass and bottles", lid = "#7a3fa0", body = "#2b2e30", holds = "Glass", count = 1, schedule = Weekly(4, 1) });
+
+        string[] pages = ["", "attention", "calendar?view=month", $"calendar?view=week&day={In(1)}", "around", "tablinum/bins", "tablinum/bins/setup", $"tablinum/bins/{red}", $"tablinum/bins/days/{In(1)}", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}"];
+        string[] names = ["home", "attention", "month", "week", "around", "bins", "bins-setup", "bin", "bin-day", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
+        foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", string.IsNullOrEmpty(folder) ? 1280 : 1440) })
         {
             foreach (var theme in string.IsNullOrEmpty(folder) ? [ColorScheme.Light] : new[] { ColorScheme.Light, ColorScheme.Dark })
             {

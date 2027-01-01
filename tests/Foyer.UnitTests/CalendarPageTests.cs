@@ -94,7 +94,8 @@ public sealed class CalendarPageTests
         Assert.Contains("<title>Red bin</title>", cell);
         var wide = cell[cell.IndexOf("class=\"lines\"", StringComparison.Ordinal)..];
         Assert.Contains("class=\"edge usual\"", wide);
-        Assert.Contains("fill=\"#2b2e30\"", wide);
+        // One near black has an outline that shows on a dark page.
+        Assert.Matches("class=\"edge deep\"[^>]*fill=\"#2b2e30\"", wide);
         // On a phone each is all in its lid's colour.
         var phone = cell[..cell.IndexOf("class=\"lines\"", StringComparison.Ordinal)];
         Assert.DoesNotContain("usual", phone);

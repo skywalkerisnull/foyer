@@ -233,7 +233,8 @@ public class BinTests(Services services)
         Assert.Contains("next goes on", await alex.GetStringAsync("/tablinum/links/garden-waste", Ct));
         Assert.Contains("/tablinum/bins", await (await alex.SendFormAsync("/search", "/search", ("_handler", "search"), ("q", "green bin"))).Content.ReadAsStringAsync(Ct));
         // A phone keeps them for when it has no signal.
-        Assert.Contains("/tablinum/bins", await alex.GetStringAsync("/tablinum/offline/data", Ct));
+        Assert.Contains("/tablinum/_assets/js/worker.js", await alex.GetStringAsync("/sw.js", Ct));
+        Assert.Contains("always: () => ['/tablinum/bins']", await alex.GetStringAsync("/tablinum/_assets/js/worker.js", Ct));
     }
 
     [Theory, MemberData(nameof(Both))]
