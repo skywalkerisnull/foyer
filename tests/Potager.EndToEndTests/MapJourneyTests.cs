@@ -120,9 +120,9 @@ public partial class MapJourneyTests(Services services, Browser browser)
         }
     }
 
-    private async Task<Phone> StartAsync(bool script = true, bool drawn = true, bool touch = true)
+    private async Task<Phone> StartAsync(bool script = true, bool drawn = true, bool touch = true, bool house = false)
     {
-        var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var foyer = await Arrangement.StartAsync(services, false, house ? ["potager", "tablinum"] : ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule(), .. house ? (Foyer.IModule[])[new Tablinum.TablinumModule()] : []], null, "--Push:Enabled=false");
         var api = await foyer.ApiAsync("parent");
         if (drawn)
         {

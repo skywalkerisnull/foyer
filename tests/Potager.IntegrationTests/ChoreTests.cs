@@ -332,4 +332,31 @@ public sealed class ChoreTests(Services services)
         Assert.DoesNotContain((await api.ReadAsync("/v1/attention")).All("items"), i => ((string)i!["title"]!).Contains("Mow", StringComparison.Ordinal));
         _ = mow;
     }
+
+    /// <summary>With the house's jobs and bins, in the one list: booked, late and due, and when the green bin takes what's cut.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Theyre_around_the_house_with_when_the_garden_waste_goes(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["potager", "tablinum"], () => [new PotagerModule(), new Tablinum.TablinumModule()], Arrangement.NoRounds);
+        using var api = await foyer.ApiAsync("parent");
+        var lawn = await LawnAsync(api);
+        var hedge = await LawnAsync(api, "Front hedge", "HEDGE");
+        var me = (string)(await api.ReadAsync("/potager/v1/chore-people")).All("people").Single(p => (bool?)p!["isMe"] == true)!["id"]!;
+        await api.AddAsync("/tablinum/v1/bins", new { name = "Green", lid = "#27b981", count = 1, holds = "", gardenWaste = true, schedule = new { every = new { weeks = 2, known = Garden.Day(4), day = "BIN_WEEKDAY_" + Garden.Today.AddDays(4).DayOfWeek.ToString().ToUpperInvariant() } } });
+        var mow = await MowAsync(api, lawn, Garden.Day(1));
+        (await api.PostAsJsonAsync(At(mow, ":book"), new { booking = new { on = Garden.Day(1), from = "09:00", to = "11:00", who = "Green Edges" } }, Ct)).EnsureSuccessStatusCode();
+        await api.AddAsync(Chores, new { kind = "CHORE_KIND_TRIM", about = new { groundId = hedge }, when = Every(20), nextDue = Garden.Day(2), personId = me, makesWaste = true });
+        var weed = await api.AddAsync(Chores, new { kind = "CHORE_KIND_WEED", when = Every(1) });
+        await api.AddAsync(At(weed, ":finish"), new { doneOn = Garden.Day(-12) });
+
+        var all = (await api.ReadAsync("/v1/around")).All("entries").Where(e => (string)e!["part"]! == "potager").Select(e => e!).ToList();
+        Assert.Equal(["Weed the garden", "Mow Back lawn, booked", "Trim Front hedge"], all.Select(e => (string)e["title"]!));
+        Assert.Equal([true, false, false], all.Select(e => (bool?)e["late"] == true));
+        Assert.Equal((true, "09:00", "11:00"), ((bool)all[1]["booked"]!, (string)all[1]["start"]!, (string)all[1]["end"]!));
+        Assert.Equal((Garden.Day(2), Garden.Day(4), true), ((string)all[2]["day"]!, (string)all[2]["gardenWasteOn"]!, (bool)all[2]["isMine"]!));
+        Assert.Equal("", (string)all[1]["gardenWasteOn"]!);
+        Assert.Equal("Trim Front hedge", (string)Assert.Single((await api.ReadAsync("/v1/around?mine=true")).All("entries"), e => (string)e!["part"]! == "potager")!["title"]!);
+    }
 }

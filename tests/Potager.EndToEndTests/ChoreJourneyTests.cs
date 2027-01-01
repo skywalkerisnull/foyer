@@ -142,21 +142,23 @@ public partial class MapJourneyTests
     [Fact]
     public async Task The_chores_pages_fit()
     {
-        await using var phone = await StartAsync();
+        await using var phone = await StartAsync(house: true);
         var (api, shots) = (phone.Api, Environment.GetEnvironmentVariable("SHOTS"));
         var lawn = await IdAsync(api, "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn", place = new { x1Cm = 50, y1Cm = 350, x2Cm = 850, y2Cm = 680 } });
         await IdAsync(api, "grounds", new { kind = "GROUND_KIND_LAWN", name = "Round lawn", place = new { x1Cm = 550, y1Cm = 60, x2Cm = 850, y2Cm = 300, round = true } });
         var hedge = await IdAsync(api, "grounds", new { kind = "GROUND_KIND_HEDGE", name = "Front hedge", place = new { x1Cm = 20, y1Cm = 20, x2Cm = 500, y2Cm = 20 } });
         object Every(int n) => new { repeat = new { every = new { count = n, unit = "EVERY_UNIT_WEEKS" }, months = new[] { 9, 10, 11, 12, 1, 2, 3, 4 }, otherwise = new { count = 1, unit = "EVERY_UNIT_MONTHS" } } };
         var mow = await IdAsync(api, "chores", new { kind = "CHORE_KIND_MOW", about = new { groundId = lawn }, when = Every(2), nextDue = Soon(0), daysWanted = new[] { "DAY_WANTED_DRY" }, steps = new[] { "Pick up the toys", "Mow" }, tools = "Mower, rake", makesWaste = true });
-        await IdAsync(api, "chores", new { kind = "CHORE_KIND_TRIM", about = new { groundId = hedge }, when = Every(20), nextDue = Soon(9) });
+        var trim = await IdAsync(api, "chores", new { kind = "CHORE_KIND_TRIM", about = new { groundId = hedge }, when = Every(20), nextDue = Soon(2), makesWaste = true });
         await IdAsync(api, "chores", new { kind = "CHORE_KIND_WEED", when = new { whenWanted = true } });
         var spray = await IdAsync(api, "chores", new { kind = "CHORE_KIND_SPRAY", about = new { groundId = lawn }, when = Every(8) });
         (await api.PostAsJsonAsync($"/potager/v1/chores/{mow}:finish", new { doneOn = Soon(-20) }, Ct)).EnsureSuccessStatusCode();
         (await api.PostAsJsonAsync($"/potager/v1/chores/{mow}:book", new { booking = new { on = Soon(1), from = "09:00", to = "11:00", who = "Green Edges", phone = "0400 000 000", note = "Unlock the side gate" } }, Ct)).EnsureSuccessStatusCode();
         var product = await IdAsync(api, "spray-products", new { name = "Shed weeder", keepOffHours = 30 });
         (await api.PostAsJsonAsync("/potager/v1/sprays", new { spray = new { productId = product, groundIds = new[] { lawn } } }, Ct)).EnsureSuccessStatusCode();
-        string[] paths = ["potager/garden", "potager/garden/edit", "potager/grounds/" + lawn, "potager/grounds/new?kind=hedge", "potager/chores", "potager/chores/new", "potager/chores/new?kind=fertilise", $"potager/chores/{mow}", $"potager/chores/{mow}/edit", $"potager/chores/{spray}", "potager/jobs", "potager/spray/new?ground=" + lawn, "potager/spray/products/" + product, ""];
+        var day = "BIN_WEEKDAY_" + DateTime.UtcNow.AddHours(10).AddDays(4).DayOfWeek.ToString().ToUpperInvariant();
+        (await api.PostAsJsonAsync("/tablinum/v1/bins", new { name = "Green", lid = "#27b981", count = 1, holds = "", gardenWaste = true, schedule = new { every = new { weeks = 2, known = Soon(4), day } } }, Ct)).EnsureSuccessStatusCode();
+        string[] paths = ["potager/garden", "potager/garden/edit", "potager/grounds/" + lawn, "potager/grounds/new?kind=hedge", "potager/chores", "potager/chores/new", "potager/chores/new?kind=fertilise", $"potager/chores/{mow}", $"potager/chores/{mow}/edit", $"potager/chores/{spray}", "potager/jobs", "potager/spray/new?ground=" + lawn, "potager/spray/products/" + product, "", $"potager/chores/{trim}", "around", "calendar"];
         var state = await phone.Page.Context.StorageStateAsync();
         foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
