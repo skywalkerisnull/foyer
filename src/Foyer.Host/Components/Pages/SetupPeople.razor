@@ -47,7 +47,7 @@
     [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
     private IReadOnlyList<Person>? people;
 
-    private string Provider => Uri.TryCreate(Auth.Value.Authority, UriKind.Absolute, out var at) ? at.Host : "your sign-in provider";
+    private string Provider => SetupRules.ProviderName(Auth.Value.Authority);
     private string Address => $"{Context.Request.Scheme}://{Context.Request.Host}";
 
     /// <summary>What the provider has to send for it, in its own words.</summary>

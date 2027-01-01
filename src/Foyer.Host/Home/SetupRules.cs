@@ -87,6 +87,13 @@ internal static class SetupRules
         return answer;
     }
 
+    /// <summary>Who people sign in with, as it's known: by name where Foyer knows the address, or the address.</summary>
+    public static string ProviderName(string? authority) => !Uri.TryCreate(authority, UriKind.Absolute, out var at) ? "your sign-in provider"
+        : Is(at, "microsoftonline.com") || Is(at, "microsoftonline.us") || Is(at, "ciamlogin.com") ? "Microsoft Entra"
+        : Is(at, "accounts.google.com") ? "Google" : Is(at, "okta.com") ? "Okta" : Is(at, "auth0.com") ? "Auth0" : at.Host;
+
+    private static bool Is(Uri at, string host) => at.Host == host || at.Host.EndsWith("." + host, StringComparison.Ordinal);
+
     /// <summary>Why this can't be said of it, or null when it can.</summary>
     public static string? Refuses(Step step, SetupState state) => state switch
     {

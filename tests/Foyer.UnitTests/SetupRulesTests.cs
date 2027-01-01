@@ -149,6 +149,11 @@ public sealed class SetupRulesTests
     [InlineData("Australia/Sydney", "Australia/Brisbane", true)]
     public void Another_zone_is_offered_and_another_name_isnt(string device, string shown, bool offered) => Assert.Equal(offered, SetupRules.IsAnother(device, shown));
 
+    [Theory]
+    [InlineData("https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0", "Microsoft Entra"), InlineData("https://our.ciamlogin.com/x", "Microsoft Entra"), InlineData("https://accounts.google.com", "Google")]
+    [InlineData("https://sign-in.home.example/realm", "sign-in.home.example"), InlineData("https://notmicrosoftonline.com", "notmicrosoftonline.com"), InlineData("", "your sign-in provider")]
+    public void Who_people_sign_in_with_has_its_name_where_its_known(string authority, string name) => Assert.Equal(name, SetupRules.ProviderName(authority));
+
     /// <summary>Every app there is says what it is to someone who doesn't know its name.</summary>
     [Fact]
     public void Every_app_has_plain_words()

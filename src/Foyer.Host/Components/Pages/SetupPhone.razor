@@ -9,10 +9,6 @@
         <div class="head">@if (Context.User.IsAdult()) { <a class="backto" href="/setup">All of setup</a> }<h1>This phone</h1><p class="lead">About a minute, on the phone itself.</p></div>
         @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
         else if (NotificationText.Done(Done, Sent, Failed) is { } done) { <p class="note" role="status">@done</p> }
-        <section class="elsewhere">
-            <h2>On a computer just now?</h2>
-            <p>On your phone, open <strong class="address">@Address</strong> and sign in. Then tap your initial, and “@(Context.User.IsAdult() ? "Set up Foyer" : "Set up this phone")”. Notifications can come to this computer too.</p>
-        </section>
         <section>
             <h2>Put Foyer on your Home Screen</h2>
             @* js/offline.js shows the one that's true of this phone. *@
@@ -27,6 +23,10 @@
             <h2>What should it tell you?</h2>
             <p>Each kind can be turned on or off, and there can be quiet hours.</p>
             <div class="btns"><a class="btn" href="/notifications#notification-choices">Choose</a></div>
+        </section>
+        <section class="elsewhere">
+            <h2>On a computer just now?</h2>
+            <p>On your phone, open <strong class="address">@Address</strong> and sign in. Then tap your initial, and “@(Context.User.IsAdult() ? "Set up Foyer" : "Set up this phone")”. Notifications can come to this computer too.</p>
         </section>
         <div class="btns end">
             @if (Context.User.IsAdult())

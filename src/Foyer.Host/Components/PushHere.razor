@@ -4,7 +4,7 @@
     <p data-push-status aria-live="polite">Foyer can tell this phone when something needs you, even when it's locked.</p>
     <noscript><p class="n">Turning notifications on needs JavaScript. Your choices below still work without it.</p></noscript>
     <p data-push-unsupported hidden><strong>iPhone or iPad:</strong> notifications need Foyer on your Home Screen first (iOS 16.4 or later). In Safari tap Share, then Add to Home Screen, open Foyer from there and come back here.</p>
-    <p data-push-denied hidden>Notifications are blocked for Foyer on this phone. Allow them in the phone's settings for this app or site, then try again.</p>
+    <p data-push-denied hidden>Notifications are blocked for Foyer on this phone. Allow them in the phone’s settings for this app or site, then come back here.</p>
     <form method="post" action="/notifications/devices" data-push-form hx-boost="false">
         <AntiforgeryToken />
         <input type="hidden" name="endpoint" /><input type="hidden" name="p256dh" /><input type="hidden" name="auth" /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" />

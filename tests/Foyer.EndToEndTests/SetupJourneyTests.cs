@@ -85,6 +85,14 @@ public class SetupJourneyTests(Services services, Browser browser)
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "This phone", Level = 1 })).ToBeVisibleAsync();
         await Expect(page.GetByText("Android:")).ToBeVisibleAsync();
         await Expect(page.GetByText("iPhone or iPad:").First).ToBeVisibleAsync(new() { Visible = !script });
+        // This browser has them blocked, as a phone that was told no has: what to do comes first, and the button is for after.
+        if (script)
+        {
+            await Expect(page.GetByText("Notifications are blocked for Foyer")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "I’ve allowed them, try again" }).ClickAsync();
+            await Expect(page.GetByText("Nothing will come to this phone until")).ToBeVisibleAsync();
+        }
+
         await page.GetByRole(AriaRole.Button, new() { Name = "I don’t want any" }).ClickAsync();
         await Expect(page.GetByText("4 of 4 done")).ToBeVisibleAsync();
         await page.GotoAsync(foyer.Address + "setup/look");
