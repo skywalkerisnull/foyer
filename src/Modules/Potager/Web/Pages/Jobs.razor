@@ -1,20 +1,22 @@
 @page "/potager/jobs"
 @inject PotagerClient Api
+@inject GardenClock Clock
 <PageTitle>Garden jobs</PageTitle>
 @if (jobs is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>Jobs</h1></div>
+        <div class="head"><h1>Jobs</h1><a class="btn" href="/potager/chores">Your own chores</a></div>
         @if (Kept is not null) { <p class="wrong" role="alert">That wasn't saved. @(Kept == "off" ? Switches.Says(Switches.Wicking) : "It's changed since: here's how it is now.")</p> }
         @if (jobs.Frost is { } frost)
         {
             <section><h2>@frost.Title</h2><p>@frost.Detail</p>@if (frost.CreditUrl.Length > 0) { <p class="n"><a href="@frost.CreditUrl" rel="noreferrer">@frost.Credit</a></p> } else if (frost.Credit.Length > 0) { <p class="n">@frost.Credit</p> }</section>
         }
+        @if (jobs.KeepOff.Count > 0) { <section>@foreach (var off in jobs.KeepOff) { <p class="marked">@off</p> }</section> }
         @if (jobs.Jobs.Count == 0)
         {
             <section class="empty">
                 <h2>@(jobs.DoneToday.Count > 0 ? "All done for today" : "Nothing to do today")</h2>
-                <p>Jobs come up by themselves: watering and feeding as each bed asks, what's ready to pick, and what on your list can be sown.</p>
+                <p>Jobs come up by themselves: watering and feeding as each bed asks, what's ready to pick, and what on your list can be sown. Your own chores are here too, on their days.</p>
             </section>
         }
         else
@@ -23,8 +25,8 @@
                 @foreach (var job in jobs.Jobs)
                 {
                     <div class="li part">
-                        <Icon Name="@Picture(job.Kind)" />
-                        <span class="grow" data-picks="@(job.Kind == JobKind.Harvest ? $"{job.AboutId} {job.BedId}" : null)"><strong>@job.Title</strong><small>@job.Detail</small></span>
+                        <Icon Name="@(job.ChoreKind == ChoreKind.Spray ? "spray" : Picture(job.Kind))" />
+                        <span class="grow" data-picks="@(job.Kind == JobKind.Harvest ? $"{job.AboutId} {job.BedId}" : null)"><strong>@if (job.Kind == JobKind.Chore) { <a href="@GardenAttention.Do(job)">@job.Title</a> } else { @job.Title }</strong><small>@job.Detail</small></span>
                         <div class="btns" style="margin-top:0">
                         @if (job.Kind == JobKind.Harvest && Context.User.May(PotagerPolicies.Harvests)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Record it: @job.Title">Record it</a> }
                         else if (job.Kind == JobKind.Sow && Context.User.May(PotagerPolicies.Plan)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Plant it: @job.Title">Plant it</a> }
@@ -37,17 +39,30 @@
                                 <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="Not this time: @job.Title">Not this time</button></form>
                             }
                         }
+                        else if (job.ChoreKind == ChoreKind.Spray)
+                        {
+                            @* Done by recording it, with its label's waiting times. *@
+                            @if (maySpray) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Look: @job.Title">Look</a> }
+                        }
                         else if (may && job.Kind == JobKind.Fill)
                         {
                             <form method="post" action="/potager/beds/@job.AboutId/fill"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="from" value="jobs" /><button class="btn" aria-label="Filled: @job.Title"><Icon Name="check" />Filled</button></form>
                         }
                         else if (may)
                         {
-                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done"): @job.Title"><Icon Name="check" />@(job.Kind == JobKind.FirstFill ? "Filled today" : "Done")</button></form>
+                            <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="@Done(job): @job.Title"><Icon Name="check" />@Done(job)</button></form>
                         }
                         </div>
                     </div>
                 }
+            </section>
+        }
+        @if (soon.Count > 0)
+        {
+            <section>
+                <h2>Coming up</h2>
+                @foreach (var c in soon) { <ChoreRow Its="c" /> }
+                @if (credit.Length > 0) { <p class="n credit">@if (creditUrl.Length > 0) { <a href="@creditUrl" rel="noreferrer">@credit</a> } else { @credit }</p> }
             </section>
         }
         @if (jobs.DoneToday.Count > 0)
@@ -74,12 +89,20 @@
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
     private ListJobsResponse? jobs;
     private bool may, maySpray;
+    /// <summary>The home's own chores in the week after today. The rest are on their own page.</summary>
+    private const int SoonDays = 7;
+    private IReadOnlyList<Chore> soon = [];
+    private string credit = "", creditUrl = "";
+    private static string Done(Job job) => job.Kind == JobKind.FirstFill ? "Filled today" : job.Kind == JobKind.WaterIn ? "Watered in" : "Done";
 
-    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", JobKind.SprayAgain => "spray", _ => "box" };
+    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", JobKind.SprayAgain => "spray", JobKind.Chore => "tool", JobKind.WaterIn => "drop", _ => "box" };
 
     protected override async Task OnInitializedAsync()
     {
         (may, maySpray) = (Context.User.May(PotagerPolicies.Jobs), Context.User.May(PotagerPolicies.Spray));
+        var all = await Api.ChoresAsync(ct: Context.RequestAborted);
+        soon = [.. all.Chores.Where(c => GardenText.Day(c.OfferedOn) is { } on && on > Clock.Today && on <= Clock.Today.AddDays(SoonDays))];
+        if (soon.Any(c => c.Says.Length > 0)) (credit, creditUrl) = (all.Credit, all.CreditUrl);
         jobs = await Api.JobsAsync(Context.RequestAborted);
     }
 }

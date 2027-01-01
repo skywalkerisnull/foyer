@@ -1,0 +1,174 @@
+@page "/potager/chores/{Id:guid}"
+@using System.Globalization
+@inject PotagerClient Api
+@inject NavigationManager Nav
+@inject GardenClock Clock
+<PageTitle>@(chore?.Title ?? "A chore")</PageTitle>
+@if (chore is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@chore.Title</h1>@if (may) { <a class="btn" href="/potager/chores/@chore.Id/edit">Edit</a> }</div>
+        @if (Kept is not null) { <p class="wrong" role="alert">That wasn't saved. It's changed since: here's how it is now.</p> }
+        <section>
+            <h2>@(chore.Booking is null ? GardenText.When(chore, Clock.Today) : chore.DidItHappen ? "Did it happen?" : "Booked")</h2>
+            @if (chore.KeepOff.Length > 0) { <p class="marked">@chore.KeepOff</p> }
+            @if (chore.Says.Length > 0) { <p>@chore.Says</p> }
+            @if (chore.Booking is { } b)
+            {
+                <dl class="facts">
+                    <dt>Day</dt><dd>@GardenText.Day(b.On, Clock.Today)@(GardenText.Hours(b) is { Length: > 0 } hours ? ", " + hours : "")</dd>
+                    @if (b.Who.Length > 0 || b.Phone.Length > 0) { <dt>Who</dt><dd>@b.Who@(b.Who.Length > 0 && b.Phone.Length > 0 ? ", " : "")@if (b.Phone.Length > 0) { <a href="tel:@b.Phone">@b.Phone</a> }</dd> }
+                    @if (b.Note.Length > 0) { <dt>First</dt><dd>@b.Note</dd> }
+                </dl>
+            }
+            <p class="n">@string.Join(" · ", new[] { chore.HowOften, chore.PersonName.Length > 0 ? chore.PersonName : "Anyone's", chore.Last }.Where(t => t.Length > 0))</p>
+            @if (chore.Kind == ChoreKind.Spray)
+            {
+                <p>It's done once it's recorded, so what its label says of waiting is kept.@if (chore.SprayProductName.Length > 0) { <text> With @chore.SprayProductName.</text> }</p>
+                @if (Context.User.May(PotagerPolicies.Spray)) { <div class="btns"><a class="btn p" href="/potager/spray/new?chore=@chore.Id&for=@chore.SprayProductId&ground=@chore.About.GroundId&bed=@chore.About.BedId">I've sprayed</a><a class="btn" href="/potager/spray?for=@chore.SprayProductId">Does the weather suit?</a></div> }
+            }
+            else if (mayDo && !chore.Over)
+            {
+                <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="chore-@chore.Id" /><input type="hidden" name="at" /><div class="btns"><button class="btn p"><Icon Name="check" />@(chore.DidItHappen ? "Yes, it's done" : "Done")</button></div></form>
+                <details open="@(errors.Count > 0 && Done is not null)">
+                    <summary class="opens"><Icon Name="down" />Done another day, or with a note</summary>
+                    <form method="post" action="/potager/chores/@chore.Id" @formname="done" @onsubmit="DoneAsync" novalidate>
+                        <AntiforgeryToken />
+                        <Field Id="on" Label="When" Error="@Error("done_on")"><input class="box" type="date" id="on" name="Done.On" value="@(Done?.On ?? Iso(Clock.Today))" max="@Iso(Clock.Today)" aria-describedby="on-error" /></Field>
+                        <Field Id="by" Label="Who did it" Error="@Error("person_id")"><select class="box" id="by" name="Done.Person" aria-describedby="by-error">@if (chore.Booking?.Who.Length > 0) { <option value="">@chore.Booking.Who</option> }@foreach (var p in people) { <option value="@p.Id" selected="@(Done is null ? p.IsMe && !(chore.Booking?.Who.Length > 0) : Done.Person == p.Id)">@p.Name@(p.IsMe ? " (you)" : "")</option> }</select></Field>
+                        @if (chore.Kind == ChoreKind.Fertilise)
+                        {
+                            <Field Id="with" Label="What with" Error="@Error("product")"><input class="box" id="with" name="Done.Product" value="@(Done?.Product ?? chore.Product)" maxlength="80" autocomplete="off" aria-describedby="with-error" /></Field>
+                            <Field Id="amount" Label="How much" Hint="As you'd say it. Foyer suggests no amount." Error="@Error("amount")"><input class="box" id="amount" name="Done.Amount" value="@Done?.Amount" maxlength="60" autocomplete="off" aria-describedby="amount-hint amount-error" /></Field>
+                        }
+                        <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Done.Note" value="@Done?.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                        <div class="btns"><button class="btn">Save</button></div>
+                    </form>
+                </details>
+            }
+        </section>
+        @if (chore.Steps.Count > 0 || chore.Tools.Length > 0 || chore.Note.Length > 0 || chore.MakesWaste || chore.Product.Length > 0)
+        {
+            <section>
+                <h2>How</h2>
+                @if (chore.Steps.Count > 0) { <ol>@foreach (var step in chore.Steps) { <li>@step</li> }</ol> }
+                @if (chore.Tools.Length > 0) { <p><strong>Tools:</strong> @chore.Tools</p> }
+                @if (chore.Product.Length > 0) { <p><strong>With:</strong> @chore.Product@(chore.WaterIn ? ", watered in afterwards" : "")</p> }
+                @if (chore.Note.Length > 0) { <p>@chore.Note</p> }
+                @if (chore.MakesWaste)
+                {
+                    <p>What comes off goes in the garden waste bin.</p>
+                    <PartLink T="string" To="tablinum" Name="When the bins go out" Feature="bins.v1" Load="@(_ => Task.FromResult<string?>("/tablinum/links/garden-waste"))"><div hx-get="@context" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></div></PartLink>
+                }
+            </section>
+        }
+        @if (may && !chore.Over)
+        {
+            <section>
+                <h2>Another day</h2>
+                @if (chore.Booking is null)
+                {
+                    <form method="post" action="/potager/chores/@chore.Id" @formname="put-off" @onsubmit="PutOffAsync" novalidate>
+                        <AntiforgeryToken />
+                        <Field Id="to" Label="@(chore.NextDue.Length > 0 ? "Put it off to" : "Do it on")" Error="@Error("to")"><input class="box" type="date" id="to" name="PutOff.To" value="@PutOff?.To" min="@Iso(Clock.Today)" aria-describedby="to-error" /></Field>
+                        <div class="btns"><button class="btn">@(chore.NextDue.Length > 0 ? "Put it off" : "Save")</button></div>
+                    </form>
+                }
+                @if (chore.NextDue.Length > 0)
+                {
+                    <form method="post" action="/potager/chores/@chore.Id/skip"><AntiforgeryToken /><input type="hidden" name="due" value="@chore.NextDue" /><div class="btns"><button class="btn">Skip this time</button></div></form>
+                }
+                <details open="@(errors.Count > 0 && Booking is not null)">
+                    <summary class="opens"><Icon Name="down" />@(chore.Booking is null ? "Somebody's coming to do it" : "Move the booking")</summary>
+                    <form method="post" action="/potager/chores/@chore.Id" @formname="book" @onsubmit="BookAsync" novalidate>
+                        <AntiforgeryToken />
+                        <Field Id="day" Label="Day" Error="@Error("booking.on")"><input class="box" type="date" id="day" name="Booking.On" value="@(Booking?.On ?? chore.Booking?.On)" min="@Iso(Clock.Today)" aria-describedby="day-error" /></Field>
+                        <div class="numbers">
+                            <Field Id="from" Label="From, if they said" Error="@Error("booking.from")"><input class="box" type="time" id="from" name="Booking.From" value="@(Booking?.From ?? chore.Booking?.From)" aria-describedby="from-error" /></Field>
+                            <Field Id="until" Label="To" Error="@Error("booking.to")"><input class="box" type="time" id="until" name="Booking.To" value="@(Booking?.To ?? chore.Booking?.To)" aria-describedby="until-error" /></Field>
+                        </div>
+                        <Field Id="who" Label="Who's coming" Error="@Error("booking.who")"><input class="box" id="who" name="Booking.Who" value="@(Booking?.Who ?? chore.Booking?.Who)" maxlength="80" autocomplete="off" aria-describedby="who-error" /></Field>
+                        <Field Id="phone" Label="Phone" Error="@Error("booking.phone")"><input class="box" type="tel" id="phone" name="Booking.Phone" value="@(Booking?.Phone ?? chore.Booking?.Phone)" maxlength="40" autocomplete="off" aria-describedby="phone-error" /></Field>
+                        <Field Id="first" Label="What to do before they come" Error="@Error("booking.note")"><input class="box" id="first" name="Booking.Note" value="@(Booking?.Note ?? chore.Booking?.Note)" maxlength="300" autocomplete="off" aria-describedby="first-error" /></Field>
+                        <div class="btns"><button class="btn">@(chore.Booking is null ? "It's booked" : "Move it")</button></div>
+                    </form>
+                </details>
+                @if (chore.Booking is not null) { <form method="post" action="/potager/chores/@chore.Id/cancel"><AntiforgeryToken /><div class="btns"><button class="btn">Cancel the booking</button></div></form> }
+            </section>
+        }
+        @if (records.Count > 0) { <section><h2>What's been done</h2>@foreach (var r in records) { <ChoreDone Its="r" Untitled="true" /> }</section> }
+        @if (credit.Length > 0) { <p class="n credit">@if (creditUrl.Length > 0) { <a href="@creditUrl" rel="noreferrer">@credit</a> } else { @credit }</p> }
+    </div>
+}
+
+@code {
+    public sealed class DoneInput
+    {
+        public string? On { get; set; }
+        public string? Person { get; set; }
+        public string? Note { get; set; }
+        public string? Product { get; set; }
+        public string? Amount { get; set; }
+    }
+
+    public sealed class PutOffInput
+    {
+        public string? To { get; set; }
+    }
+
+    public sealed class BookInput
+    {
+        public string? On { get; set; }
+        public string? From { get; set; }
+        public string? To { get; set; }
+        public string? Who { get; set; }
+        public string? Phone { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromForm(FormName = "done")] private DoneInput? Done { get; set; }
+    [SupplyParameterFromForm(FormName = "put-off")] private PutOffInput? PutOff { get; set; }
+    [SupplyParameterFromForm(FormName = "book")] private BookInput? Booking { get; set; }
+    [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Chore? chore;
+    private IReadOnlyList<ChoreRecord> records = [];
+    private IReadOnlyList<ChorePerson> people = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string credit = "", creditUrl = "";
+    private bool may, mayDo;
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    protected override async Task OnInitializedAsync()
+    {
+        (may, mayDo) = (Context.User.May(PotagerPolicies.Plan), Context.User.May(PotagerPolicies.Jobs));
+        var all = await Api.ChoresAsync(over: true, ct: Context.RequestAborted);
+        var its = all.Chores.FirstOrDefault(c => c.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        if (its.Says.Length > 0) (credit, creditUrl) = (all.Credit, all.CreditUrl);
+        records = await Api.ChoreRecordsAsync(its.Id, ct: Context.RequestAborted);
+        people = mayDo ? await Api.ChorePeopleAsync(Context.RequestAborted) : [];
+        chore = its;
+    }
+
+    private Task DoneAsync() => SayAsync(() => Api.FinishChoreAsync(new() { Id = Id.ToString(), DoneOn = Done!.On ?? "", PersonId = Done.Person ?? "", Note = Done.Note ?? "", Product = Done.Product ?? "", Amount = Done.Amount ?? "" }, Context.RequestAborted));
+    private Task PutOffAsync() => SayAsync(() => Api.PutOffChoreAsync(Id.ToString(), PutOff!.To ?? "", Context.RequestAborted));
+    private Task BookAsync() => SayAsync(() => Api.BookChoreAsync(Id.ToString(), new() { On = Booking!.On ?? "", From = Booking.From ?? "", To = Booking.To ?? "", Who = Booking.Who ?? "", Phone = Booking.Phone ?? "", Note = Booking.Note ?? "" }, Context.RequestAborted));
+
+    private async Task SayAsync(Func<Task> say)
+    {
+        try
+        {
+            await say();
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/potager/chores/" + Id);
+    }
+}

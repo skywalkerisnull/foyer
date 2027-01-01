@@ -19,7 +19,7 @@
             }
             <a class="btn p" href="@AreaPages.View(area, its is not null)">Done</a>
         </div>
-        <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" Edit="true" /><GardenMap Area="area" Several="its is not null" Beds="placed" Supports="now.Supports" Edit="true" Chosen="@Bed" New="@(Add is null ? null : Drawn())" Zoom="Zoom ?? 1" /></div>
+        <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" Edit="true" /><GardenMap Area="area" Several="its is not null" Beds="placed" Supports="now.Supports" Grounds="grounds" Edit="true" Chosen="@Bed" New="@(Add is null ? null : Drawn())" Zoom="Zoom ?? 1" /></div>
         <section class="sheet">
             @if (said is not null && Add is null) { <p class="wrong" role="alert" data-wrong>@said</p> }
             @if (Add is not null)
@@ -87,6 +87,8 @@
                 <div class="btns">
                     @foreach (var (what, name) in Adds(Features.On(Switches.Wicking))) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
                     <a class="btn" href="/potager/supports/new?area=@area.Id"><Icon Name="plus" />Trellis or fence</a>
+                    <a class="btn" href="/potager/grounds/new?kind=lawn&area=@area.Id"><Icon Name="plus" />Lawn</a>
+                    <a class="btn" href="/potager/grounds/new?kind=hedge&area=@area.Id"><Icon Name="plus" />Hedge</a>
                 </div>
                 @if (off.Count > 0)
                 {
@@ -152,6 +154,7 @@
     /// <summary>The area's id, for addresses. Null with only one.</summary>
     private string? its;
     private IReadOnlyList<Bed> placed = [], off = [];
+    private IReadOnlyList<Ground> grounds = [];
     private Bed? chosen;
     private BedKind kind;
     private bool isSided;
@@ -178,6 +181,7 @@
     private async Task ReadAsync()
     {
         now = await Api.GardenAsync(Context.RequestAborted);
+        grounds = await Api.GroundsAsync(Context.RequestAborted);
         chosen = now.Beds.FirstOrDefault(b => b.Id == Bed);
         // Where the thing itself is, whatever the address says: someone may have moved it.
         area = AreaPages.Shown(Context, now.Areas, chosen?.Placement?.AreaId ?? AreaId);

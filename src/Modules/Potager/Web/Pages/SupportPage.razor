@@ -25,7 +25,7 @@
             @if (area is not null && map)
             {
                 @if (errors.ContainsKey(NoLine)) { <p class="wrong" role="alert" data-no-line>@Error(NoLine)</p> }
-                <div class="maps by-itself"><GardenMap Area="area" Several="areas.Count > 1" Beds="[.. beds.Where(b => b.Placement?.AreaId == area.Id)]" Supports="all" Chosen="@(support?.Id)" Draw="Drawn" /><div class="btns js" data-unlines hidden><button type="button" class="btn" data-unline>Undo</button></div></div>
+                <div class="maps by-itself"><GardenMap Area="area" Several="areas.Count > 1" Beds="[.. beds.Where(b => b.Placement?.AreaId == area.Id)]" Supports="all" Grounds="grounds" Chosen="@(support?.Id)" Draw="Drawn" /><div class="btns js" data-unlines hidden><button type="button" class="btn" data-unline>Undo</button></div></div>
             }
             <section>
                 @if (support is not null) { <h2>Change it</h2> }
@@ -111,6 +111,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Support? support;
     private IReadOnlyList<Support> all = [];
+    private IReadOnlyList<Ground> grounds = [];
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyList<Area> areas = [];
     private Area? area;
@@ -136,6 +137,7 @@
     private async Task ReadAsync()
     {
         var garden = await Api.GardenAsync(Context.RequestAborted);
+        if (map) grounds = await Api.GroundsAsync(Context.RequestAborted);
         (all, beds, areas) = (garden.Supports, garden.Beds, garden.Areas);
         if (Id is not { } id) return;
         support = all.FirstOrDefault(s => s.Id == id.ToString()) ?? throw new ApiNotFoundException();

@@ -1,0 +1,6 @@
+@inject GardenClock Clock
+<a class="li" href="/potager/chores/@Its.Id"><span class="grow"><strong>@Its.Title</strong><small>@string.Join(" · ", new[] { GardenText.When(Its, Clock.Today), Its.PersonName, Its.HowOften == "Only when it's needed" || Its.HowOften.StartsWith("Once", StringComparison.Ordinal) ? "" : Its.HowOften }.Where(t => t.Length > 0))</small>@if (Its.KeepOff.Length > 0) { <small class="marked">@Its.KeepOff</small> }@if (Its.Says.Length > 0) { <small>@Its.Says</small> }@if (Its.DidItHappen) { <small><strong>Did it happen?</strong></small> }</span><Icon Name="right" /></a>
+
+@code {
+    [Parameter, EditorRequired] public Chore Its { get; set; } = new();
+}
