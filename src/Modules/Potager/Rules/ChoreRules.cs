@@ -117,7 +117,7 @@ public static class ChoreRules
         if (start > forecast[^1].Day) return new(from, label, false);
         var against = Against(wants, start, forecast, home);
         // Passed over till now for the weather, it's for today.
-        if (against is null) return new(start, label, true);
+        if (against is null) return new(due.Fixed ? from : start, label, true);
         var suits = Enumerable.Range(1, Math.Max(0, forecast[^1].Day.DayNumber - start.DayNumber)).Select(start.AddDays).FirstOrDefault(d => Against(wants, d, forecast, home) is null);
         if (suits == default) return new(from, $"{label} {against}{(against == Unknown ? "" : " No day in the forecast suits yet.")}".Trim(), true);
         if (due.Fixed) return new(from, $"{label} {against} {Capital(JobRules.Day(suits, today))} suits better.".Trim(), true);

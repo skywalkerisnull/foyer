@@ -153,7 +153,8 @@ public class ChoreRulesTests
         var forecast = Forecast((0, 10), (2, 30), (3, 30), (0, 30));
         DateOnly? On(DayWants wants, ISettings settings) => ChoreRules.Offer(new(D(3, 15), false, false, false), wants, forecast, Of(settings), D(3, 15)).On;
         Assert.Equal((D(3, 17), D(3, 15)), (On(DayWants.Dry, new Chosen()), On(DayWants.Dry, new Chosen((GardenSettings.ChoreDry, 3)))));
-        Assert.Equal((D(3, 15), true), (On(DayWants.BeforeRain, new Chosen((GardenSettings.ChoreRain, 3))), ChoreRules.Offer(new(D(3, 15), false, false, false), DayWants.BeforeRain, forecast, Home, D(3, 15)).Says.Length > 0));
+        string Rain(ISettings settings) => ChoreRules.Offer(new(D(3, 15), false, false, false), DayWants.BeforeRain, forecast, Of(settings), D(3, 15)).Says;
+        Assert.Equal(("There's no rain the day after. No day in the forecast suits yet.", ""), (Rain(new Chosen()), Rain(new Chosen((GardenSettings.ChoreRain, 3)))));
         Assert.Equal("", ChoreRules.Offer(new(D(3, 15), false, false, false), DayWants.NotWindy, forecast, Home, D(3, 15)).Says);
         Assert.NotEqual("", ChoreRules.Offer(new(D(3, 15), false, false, false), DayWants.NotWindy, forecast, Of(new Chosen((GardenSettings.ChoreWind, 25))), D(3, 15)).Says);
     }

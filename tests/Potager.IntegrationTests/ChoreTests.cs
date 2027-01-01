@@ -65,6 +65,7 @@ public sealed class ChoreTests(Services services)
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
         using var child = await foyer.ApiAsync("child");
+        await child.ReadAsync("/v1/assistants");
         var mow = await MowAsync(api, await LawnAsync(api), Garden.Day(0));
         Assert.Equal(("Mow Back lawn", Garden.Day(0), "Every 2 weeks"), ((string)mow["title"]!, (string)mow["nextDue"]!, (string)mow["howOften"]!));
         var job = Assert.Single(await JobsAsync(child));
@@ -125,7 +126,8 @@ public sealed class ChoreTests(Services services)
         Assert.Equal(("Mow and rake: Back lawn", Garden.Day(20)), ((string)named["title"]!, (string)named["nextDue"]!));
         named["when"] = JsonNode.Parse("""{"repeat":{"every":{"count":3,"unit":"EVERY_UNIT_DAYS"}}}""");
         var often = JsonNode.Parse(await (await api.PutAsJsonAsync(At(mow), named, Ct)).Content.ReadAsStringAsync(Ct))!;
-        Assert.Equal(Garden.Day(17), (string)often["nextDue"]!);
+        // Counted from the one left out today.
+        Assert.Equal(Garden.Day(3), (string)often["nextDue"]!);
     }
 
     [Fact]
