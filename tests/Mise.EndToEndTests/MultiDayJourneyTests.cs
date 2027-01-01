@@ -254,15 +254,15 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/", StringComparison.Ordinal));
         for (var i = 1; i <= 3; i++)
         {
-            await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync($"Step {i} of 6");
+            await Expect(page.Locator("#step-h")).ToHaveTextAsync($"Step {i} of 6");
             await page.Locator("#next").ClickAsync();
         }
         await Expect(page.Locator(".cook-resting h2")).ToHaveTextAsync("That's it for now");
         await page.ClickAsync("#not-yet");
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 3 of 6");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 3 of 6");
         await page.Locator("#next").ClickAsync();
         await page.ClickAsync("#carry-on");
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 4 of 6");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 4 of 6");
     }
 
     [Fact]

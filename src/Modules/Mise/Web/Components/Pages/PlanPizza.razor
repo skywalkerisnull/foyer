@@ -193,7 +193,7 @@ else
     /// <summary>A number changed: only what's said of them is swapped, so the box being typed in is left alone.</summary>
     private static readonly Dictionary<string, object> Recount = new()
     {
-        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{PizzaForm.Look}}"}""",
+        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{PizzaForm.Look}}"}""", ["hx-sync"] = "closest form:queue last",
         ["hx-select"] = "#pizza-chosen", ["hx-target"] = "#pizza-chosen", ["hx-swap"] = "outerHTML show:none", ["hx-select-oob"] = "#pizza-left,#pizza-do",
     };
 
