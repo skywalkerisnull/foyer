@@ -160,7 +160,7 @@ public partial class MapJourneyTests
         (await api.PostAsJsonAsync("/tablinum/v1/bins", new { name = "Green", lid = "#27b981", count = 1, holds = "", gardenWaste = true, schedule = new { every = new { weeks = 2, known = Soon(4), day } } }, Ct)).EnsureSuccessStatusCode();
         string[] paths = ["potager/garden", "potager/garden/edit", "potager/grounds/" + lawn, "potager/grounds/new?kind=hedge", "potager/chores", "potager/chores/new", "potager/chores/new?kind=fertilise", $"potager/chores/{mow}", $"potager/chores/{mow}/edit", $"potager/chores/{spray}", "potager/jobs", "potager/spray/new?ground=" + lawn, "potager/spray/products/" + product, "", $"potager/chores/{trim}", "around", "calendar"];
         var state = await phone.Page.Context.StorageStateAsync();
-        foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
+        foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (820, ColorScheme.Light), (820, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
             await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 2600 } });
             var page = await context.NewPageAsync();
