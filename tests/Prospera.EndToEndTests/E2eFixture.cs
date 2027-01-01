@@ -1,5 +1,6 @@
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Foyer.Tests;
 using Microsoft.Playwright;
 using Npgsql;
 using Prospera.IntegrationTests;

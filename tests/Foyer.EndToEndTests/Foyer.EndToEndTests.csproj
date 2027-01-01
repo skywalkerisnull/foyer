@@ -22,8 +22,6 @@
     <Using Include="Xunit" />
     <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Support/Browser/*.cs" LinkBase="Support" />
-    <!-- Still linked by the suites whose browser is on the host's network. -->
-    <Compile Remove="BrowserServer.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

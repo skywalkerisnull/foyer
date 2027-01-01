@@ -24,7 +24,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Support/*.cs;../Foyer.EndToEndTests/Waiting.cs;../Foyer.EndToEndTests/Landing.cs" LinkBase="Support" />
+    <Compile Include="../Support/*.cs;../Support/Browser/*.cs;../Foyer.EndToEndTests/Waiting.cs;../Foyer.EndToEndTests/Landing.cs" LinkBase="Support" />
     <Compile Include="../Prospera.IntegrationTests/Api.cs" Link="Api.cs" />
     <Compile Include="../Prospera.IntegrationTests/InventedFeeds.cs" Link="InventedFeeds.cs" />
     <Compile Include="../Prospera.UnitTests/Feeds/StandInProvider.cs" Link="StandInProvider.cs" />
