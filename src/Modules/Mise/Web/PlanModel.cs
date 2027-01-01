@@ -364,7 +364,8 @@ public static class PlanLoader
         if (q is not null)
         {
             var recipes = api.ListRecipesAsync(q, ct);
-            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways);
+            var meals = api.ListSavedMealsAsync(ct);
+            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways, await meals);
         }
 
         // Meals the fridge still keeps, which may sit in last week.

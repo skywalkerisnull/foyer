@@ -2,7 +2,9 @@ using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Plans;
 using Mise.Server.Recipes;
+using Mise.Server;
 using Mise.Server.Web;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Mise.UnitTests.Web;
 
@@ -163,6 +165,25 @@ public class MealFormTests
         Assert.Equal(("Slow dough is best started on Wednesday, but today still works.", false), MealChoiceText.StartBy(dough, day, day.AddDays(-2)));
         Assert.True(MealChoiceText.StartBy(dough, day, day)!.Value.Late);
         Assert.Null(MealChoiceText.StartBy(new Recipe(), day, day));
+    }
+
+    /// <summary>"Pizza" finds the meal above its dough; a home can have whatever matches best first instead.</summary>
+    [Theory]
+    [InlineData("first", "Meals,Recipes")]
+    [InlineData("mixed", "Recipes,Meals")]
+    [Setting("mise.meals_first")]
+    public async Task Meals_go_above_recipes_or_by_how_well_they_match(string choice, string expected)
+    {
+        var settings = new Chosen().With(MiseSettings.MealsFirst, choice);
+        var results = await Ui.UiRenderer.RenderAsync<Mise.Server.Web.Components.Partials.RecipeResults>(new Dictionary<string, object?>
+        {
+            ["Recipes"] = new[] { new Recipe { Id = "r", Title = "Mozzarella sticks" } }, ["Query"] = "mozzarella", ["Saved"] = new[] { Pizza() },
+        }, s => s.AddSingleton<ISettings>(settings));
+        // And the same on the desktop shelf.
+        var shelf = Shelf.Build("mozzarella", new(2026, 12, 19), [], [], [], [], [], [new Recipe { Id = "r", Title = "Mozzarella sticks" }], new PlanWays { MealsFirst = choice == "first" }, [Pizza()]);
+        Assert.Equal(expected, string.Join(",", shelf.SearchResults.Select(r => r.Opens is "/mise/plan/meal/p" ? "Meals" : "Recipes")));
+        var order = results.QuerySelectorAll(".row__title").Select(t => t.TextContent.Trim() == "Pizza" ? "Meals" : "Recipes");
+        Assert.Equal(expected, string.Join(",", order));
     }
 
     [Fact]

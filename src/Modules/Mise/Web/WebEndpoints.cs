@@ -190,11 +190,11 @@ internal static class WebEndpoints
                 return await AddPanelAgainAsync(http, api, week, form with { Days = days, DaysPosted = true, BulkWeek = Weeks.ToText(stepped) }, null, ct);
             }
 
-            if (form.Pick?.FirstOrDefault(p => p.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal)) is { } savedPick)
+            if ((form.Pick is { Length: > 0 } ? form.Pick : form.Meal is { } dropped ? [dropped] : []).FirstOrDefault(p => p.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal)) is { } savedPick)
             {
                 // A saved meal: all its dishes in one go, on the one day ticked.
                 var on = form.DaysPosted ? BulkDays.Parse(form.Days) : [new BatchDay(opened, openedSlot)];
-                var savedError = form.Pick.Length > 1 ? "Plan a saved meal by itself, then add other dishes to it."
+                var savedError = form.Pick is { Length: > 1 } ? "Plan a saved meal by itself, then add other dishes to it."
                     : form.FreezerCook ? "Tick one recipe to cook for the freezer."
                     : form.Mode == "vote" ? "A saved meal is planned, not voted on."
                     : on.Count == 0 ? "Tick at least one day."
