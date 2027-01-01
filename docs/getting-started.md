@@ -302,6 +302,12 @@ If you add these later, each has its own page:
 - Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide
 - Google Calendar: below
 
+### Services given on pages
+
+Whoever `FOYER_RUN_BY` names can give these under **Running Foyer**, with nothing to restart: the [AI gateway](../deploy/lumen.md) and its models, the [nursery camera and weather station](../deploy/feeding/README.md), the Coles search's partner name and Google Calendar (below). Secrets are kept encrypted and never shown.
+
+A line for one of them in the server's files still works, wins, and locks its page. **Keep these here instead** on that page copies what the files say into Foyer, secrets included; then take the lines it names out of the files and `docker compose up -d`. Back up Foyer's keys with its database: without them the secrets can't be read and have to be given again.
+
 ### Google Calendar
 
 Each person can connect their own Google account on **Connections**, once you've given Foyer a client of your own at Google. Foyer only reads: the list of their calendars, and what's on in the ones that are theirs. Calendars shared with them, or subscribed to, come by their address instead. **Not tried** against Google: these steps follow Google's documentation as read on 1 January 2027, and its pages move.

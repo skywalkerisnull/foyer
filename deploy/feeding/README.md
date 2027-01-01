@@ -2,6 +2,8 @@
 
 Feeding needs nothing here to log and show records. The camera, Lumen and the room's temperature each need the lines below, beside `docker-compose.yml`. Any one can be left out. Values are typed on the server and never go in the repository.
 
+Where the camera is, the weather station and the AI gateway can be given on pages instead, by whoever `FOYER_RUN_BY` names (**Running Foyer**). For the camera keep `COMPOSE_PROFILES=camera`, `FEEDING_CAMERA_PASSWORD`, `FEEDING_CAMERA_HOST` and the three `Camera__` lines below, and leave out `FEEDING_CAMERA_SOURCE`: Foyer tells the camera's server where the camera is, through its control API on the network they share (never publish port 9997). That needs the `mediamtx.yml` beside this file. The camera's own name and password go on the page, apart from the address. The room needs no lines at all, but for `Ecowitt__PollMinutes` if wanted. If Feeding runs in a container of its own, give it and the front the same lines.
+
 | For | In `.env` | In `feeding.env` |
 | --- | --- | --- |
 | The camera | `COMPOSE_PROFILES=camera`, `FEEDING_CAMERA_SOURCE=rtsp://…`, `FEEDING_CAMERA_PASSWORD=<openssl rand -hex 24>` | `Camera__Gateway=http://feeding-camera:8889/nursery/whep`, `Camera__User=foyer`, `Camera__Password=` the same password |
