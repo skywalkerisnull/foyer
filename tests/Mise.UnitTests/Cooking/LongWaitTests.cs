@@ -310,4 +310,18 @@ public class LongWaitTests
             return plan;
         }
     }
+
+    [Fact]
+    public void A_part_started_now_waits_for_its_oven_too()
+    {
+        var bread = Of("Bread", Step("Toast the seeds.", 15, 180), Wait("Prove.", Day, 12 * 60, 2 * Day), Step("Bake.", 40, 230));
+        var now = At(14, 9);
+        var plan = CookPlanner.Plan(Input(bread, null, now, start: now));
+        Assert.Equal((now, now, now), (plan.StartTime.ToDateTimeOffset(), Starts(plan, 1), plan.Heat[0].Time.ToDateTimeOffset()));
+        Assert.Equal(now.AddMinutes(20), plan.Steps[0].StartTime.ToDateTimeOffset());
+
+        // Its last part, baked today.
+        var last = CookPlanner.Plan(Input(bread, null, now, start: now, from: 2, known: new PartKnown(1, now.AddDays(-1))));
+        Assert.Equal((now, now.AddMinutes(20)), (last.StartTime.ToDateTimeOffset(), last.Steps[^1].StartTime.ToDateTimeOffset()));
+    }
 }

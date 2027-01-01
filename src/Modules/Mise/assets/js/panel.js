@@ -229,6 +229,7 @@
   document.addEventListener('htmx:beforeRequest', function (event) {
     var form = keepTypingForm(event);
     if (!form) return;
+    sentAt = changes;
     sent = {};
     form.querySelectorAll('input[id]').forEach(function (input) { sent[input.id] = input.value; });
   });
@@ -236,11 +237,80 @@
     var form = keepTypingForm(event);
     var active = document.activeElement;
     typing = null;
+    if (form && event.detail.shouldSwap) {
+      // Changed again since, and that's on its way; or the bar's button is being pressed, which must still be there when it's let go.
+      if (changes !== sentAt || pressing === form) {
+        if (changes === sentAt) again = true;
+        event.detail.shouldSwap = false;
+        return;
+      }
+      if (active instanceof HTMLInputElement && form.contains(active) && /^(time|date)$/.test(active.type)) {
+        event.detail.shouldSwap = false;
+        swapAround(form, event.detail.serverResponse);
+        return;
+      }
+    }
     if (form && sent && active instanceof HTMLInputElement && form.contains(active) &&
         Object.prototype.hasOwnProperty.call(sent, active.id) && sent[active.id] !== active.value) {
       typing = { id: active.id, value: active.value };
     }
     if (form) sent = null;
+  });
+  // A time is typed hours then minutes, and a new field would begin again at the hours: while it's being typed in, only what it changes is put in.
+  function swapAround(form, html) {
+    var next = new DOMParser().parseFromString(html, 'text/html');
+    ['.start-sheet__preview', '.start-sheet__actions'].forEach(function (part) {
+      var was = form.querySelector(part), now = next.querySelector(part);
+      if (!was || !now) return;
+      was.replaceWith(now);
+      if (window.htmx) window.htmx.process(now);
+    });
+    delete form.dataset.failed;
+    form.dataset.partly = '';
+  }
+  document.addEventListener('focusout', function (event) {
+    var form = event.target.closest && event.target.closest('form[data-partly]');
+    if (!form) return;
+    delete form.dataset.partly;
+    changed(form);
+  });
+  function changed(form) { form.dispatchEvent(new Event('change', { bubbles: true })); }
+  // How many changes there have been, and as of the last request.
+  var changes = 0, sentAt = 0;
+  document.addEventListener('change', function (event) { if (event.target.closest('form[data-keep-typing]')) changes++; }, true);
+  // Start cooking goes with what's in the form as it's pressed: an update that hasn't gone yet is let go, so it can't take its place.
+  var pressing = null, again = false, starting = null;
+  document.addEventListener('pointerdown', function (event) {
+    var button = event.target instanceof Element && event.target.closest('form[data-keep-typing] .actionbar .btn');
+    if (button) pressing = button.form || button.closest('form');
+  });
+  function letGo() {
+    if (!pressing) return;
+    // After the click it makes.
+    setTimeout(function () {
+      var form = pressing;
+      pressing = null;
+      if (again && form && form !== starting) changed(form);
+      again = false;
+    });
+  }
+  document.addEventListener('pointerup', letGo);
+  document.addEventListener('pointercancel', letGo);
+  document.addEventListener('htmx:confirm', function (event) {
+    if (starting && keepTypingForm(event) === starting) event.preventDefault();
+  });
+  document.addEventListener('htmx:beforeRequest', function (event) {
+    var from = event.detail.elt;
+    if (event.detail.requestConfig.verb === 'post' && from.matches('form[data-keep-typing] .actionbar .btn')) starting = from.closest('form');
+  });
+  document.addEventListener('htmx:afterRequest', function (event) {
+    if (starting && !event.detail.successful && starting.contains(event.detail.elt) && event.detail.elt !== starting) starting = null;
+  });
+  ['htmx:responseError', 'htmx:sendError', 'htmx:timeout'].forEach(function (name) {
+    document.addEventListener(name, function (event) {
+      var form = keepTypingForm(event);
+      if (form) form.dataset.failed = '';
+    });
   });
   // After settling, when htmx has wired up the new form, so the input event reaches its trigger.
   document.addEventListener('htmx:afterSettle', function () {

@@ -585,7 +585,7 @@ dialog.panel-dialog { overflow: hidden; }
 .doneness-row { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--s3); align-items: center; }
 .doneness-row__name { font-weight: 680; }
 /* The start sheet (m-start-cooking, m-start-roast, d-start-cooking): a Panel; from 64rem a wide drawer, form | timeline */
-.start-sheet { display: flex; flex-direction: column; gap: var(--s4); }
+.start-sheet, .start-sheet__body { display: flex; flex-direction: column; gap: var(--s4); }
 .start-sheet__fields { display: flex; flex-direction: column; gap: var(--s4); }
 .start-sheet__servings { display: flex; flex-direction: column; gap: var(--s2); }
 .start-sheet__servings > .btn { align-self: flex-end; min-height: 44px; }
@@ -596,15 +596,26 @@ dialog.panel-dialog { overflow: hidden; }
 .start-sheet__serve .input { width: 10rem; }
 .start-sheet__preview { display: flex; flex-direction: column; gap: var(--s3); }
 .start-sheet__timeline { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
-.start-sheet__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s3); }
-.start-sheet__actions > .btn--lg { flex: 1 1 100%; }
-.start-sheet__actions > .alert { flex: 1 1 100%; }
+/* One row: when it starts and is eaten, and Start cooking. */
+.panel .start-sheet__actions { flex-direction: row; }
+.start-sheet__actions { align-items: center; justify-content: flex-end; gap: var(--s3); }
+.start-sheet .start-sheet__actions > .btn { flex: 0 1 auto; }
+.start-sheet .start-sheet__actions > .start-sheet__update { padding-inline: 10px; }
+.start-sheet .start-sheet__actions > .btn--start, .start-confirm__actions > .btn--start { flex-shrink: 0; white-space: nowrap; }
+.start-sheet__when, .start-sheet__running { flex: 1 1 0; min-width: 0; font-weight: 680; line-height: 1.3; text-wrap: balance; }
+.js :scope .start-sheet:not([data-failed]) .start-sheet__update { display: none; }
+/* What's tabbed to or typed in comes to rest above the bar. */
+.panel:has(.start-sheet__actions) { scroll-padding-bottom: 96px; }
+.start-sheet .person-check input { scroll-margin-bottom: 160px; }
+.actionbar.start-confirm__actions > .btn { flex: 1 0 auto; padding-inline: 8px; }
+/* On a page of its own (offline, and "Ready to start"): over the page's padding, as the recipe's bar. */
+#oc-sheet .start-sheet__actions, .start-confirm__actions { bottom: calc(-1 * var(--s6)); margin: 0 calc(-1 * var(--s4)); }
+@media (max-width: 40rem) { html:not(.js) :scope .start-sheet__when, .start-sheet[data-failed] .start-sheet__when { display: none; } }
+@media (max-width: 22rem) { .start-sheet__when { display: none; } .start-sheet .start-sheet__actions > .btn--start { flex: 1 0 auto; } }
 /* "Ready to start" (the sheet's Start cooking without JavaScript). */
 .start-needs { padding: var(--s4); } .start-needs .ing-group:first-of-type { margin-top: var(--s2); } .start-needs .ing:last-child { border-bottom: 0; }
 .start-confirm { max-width: 44rem; }
 .start-confirm__lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s1); }
-.start-confirm__actions { display: flex; flex-wrap: wrap; gap: var(--s3); }
-.start-confirm__actions > .btn { flex: 1 1 12rem; }
 /* The Cook tab (m-cook): tonight, cooking now, cook something else. */
 .tonight__next { background: var(--surface); }
 .cook-join { display: flex; flex-direction: column; flex: 1 1 auto; }
@@ -619,9 +630,7 @@ dialog.panel-dialog { overflow: hidden; }
 .cook-timeline__time { width: 76px; flex: none; font-weight: 760; white-space: nowrap; }
 @media (min-width: 64rem) {
   dialog.panel-dialog.panel--wide, dialog.panel-dialog.panel--wide[open]:not(:modal) { width: min(56rem, 100vw); }
-  .panel--wide .start-sheet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
-  .panel--wide .start-sheet__actions { grid-column: 1 / -1; }
-  .start-sheet__actions > .btn--lg { flex: 0 0 auto; }
+  .panel--wide .start-sheet__body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; align-items: start; }
 }
 .stat { display: flex; flex-direction: column; gap: 2px; } .stat__value { font-size: 20px; font-weight: 760; }
 /* The cook timeline after Start (m-roast-timeline): the next-step card, chips, the clock and (plain recipes) the method. */

@@ -198,9 +198,27 @@
     else {
       var start = input.start || input.now || Date.now();
       var trial = build(input, servings, scale, grams, start);
-      p = build(input, servings, scale, grams, start + Date.parse(trial.serveTime) - Date.parse(trial.startTime));
+      var serve = start + Date.parse(trial.serveTime) - Date.parse(trial.startTime);
+      p = alone(build(input, servings, scale, grams, serve));
+      var heating = heatsFor(p, start);
+      if (heating <= 0) return p;
+      p = build(input, servings, scale, grams, serve + heating);
+      beginAt(p, start, heating);
     }
-    return heat(p, p.roast && input.recipe.roastProfileId !== '' && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title);
+    return alone(p);
+    function alone(p) { return heat(p, p.roast && input.recipe.roastProfileId !== '' && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title); }
+  }
+  // Nothing is turned on before cooking starts: what needs the oven waits for it, and what comes before is done while it heats (CookPlanner.HeatsFor, BeginAt).
+  function heatsFor(p, start) {
+    return Math.max.apply(null, [0].concat(p.heat.filter(function (h) {
+      return h.fromCelsius === 0 && h.celsius > 0 && Date.parse(h.time) < start && Date.parse(h.time) + h.heatMinutes * MINUTE >= start;
+    }).map(function (h) { return start - Date.parse(h.time); })));
+  }
+  function beginAt(p, start, heating) {
+    var first = p.steps.findIndex(function (s) { return (s.appliance !== 'APPLIANCE_UNSPECIFIED' && s.minutes > 0) || (s.timing && s.timing.kind === 'STEP_TIMING_KIND_ROAST_GUIDE'); });
+    p.steps.slice(0, first < 0 ? p.steps.length : first).forEach(function (s) { s.startTime = iso(Date.parse(s.startTime) - heating); });
+    p.startTime = iso(start);
+    p.totalMinutes = round((Date.parse(p.serveTime) - start) / MINUTE);
   }
 
   // ---- What was weighed (WeighedMeat) ----
@@ -305,9 +323,10 @@
     if (dishes.length === 0) return plan(main);
     var inputs = [main].concat(dishes), start = main.start || main.now || Date.now();
     function with_(input, serve, from) { return Object.assign({}, input, { serve: serve, start: from }); }
-    var serve = main.serve || Math.max.apply(null, inputs.map(function (i) { return Date.parse(plan(with_(i, null, start)).serveTime); }));
+    var forward = main.serve ? [] : inputs.map(function (i) { return plan(with_(i, null, start)); });
+    var serve = main.serve || Math.max.apply(null, forward.map(function (p) { return Date.parse(p.serveTime); }));
     var overDays = inputs.some(function (i) { return splits(i.recipe); });
-    var plans = inputs.map(function (i) { return plan(with_(i, serve, !splits(i.recipe) ? null : main.serve ? i.start : start)); });
+    var plans = inputs.map(function (i, d) { return !main.serve && !splits(i.recipe) && Date.parse(forward[d].serveTime) === serve ? forward[d] : plan(with_(i, serve, !splits(i.recipe) ? null : main.serve ? i.start : start)); });
     var firsts = [], weighed = [], ingredients = [], steps = [], next = plans.map(function () { return 0; });
     plans.forEach(function (p) { firsts.push(ingredients.length); weighed = weighed.concat(p.weighedIngredients.map(function (i) { return i + ingredients.length; })); ingredients = ingredients.concat(p.ingredients); });
     // Over days, what's done moves the times but never the numbers: the order is that of the waits as the recipes like them.
@@ -615,10 +634,20 @@
 
   function overDaysPlan(input, servings, scale, grams) {
     var m = measure(input, grams), from = clamp(input.from || 1, 1, m.parts.length), now = input.now || Date.now();
-    var serve = input.serve || serveFrom(m.lengths, m.waits, input.start || now, input);
-    var started = from < m.parts.length ? input.start || (input.serve ? null : now) : null;
-    var p = placed(input, servings, scale, grams, m, partTimes(m.lengths, m.waits, serve, now, input, started), from);
-    return heat(p, p.roast && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title);
+    function at(begins) {
+      var serve = input.serve || serveFrom(m.lengths, m.waits, begins || now, input);
+      var started = from < m.parts.length ? begins || (input.serve ? null : now) : null;
+      var p = placed(input, servings, scale, grams, m, partTimes(m.lengths, m.waits, serve, now, input, started), from);
+      return heat(p, p.roast && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title);
+    }
+    var p = at(input.start), mine = function (p) { return p.parts.find(function (x) { return x.number === from; }); };
+    if (input.serve && (!input.start || from === m.parts.length)) return p;
+    if (!mine(p) || mine(p).doneTime) return p;
+    var began = input.start || now, heating = heatsFor(p, began);
+    if (heating <= 0) return p;
+    p = at(began + heating);
+    p.startTime = mine(p).startTime = iso(began);
+    return p;
   }
 
   // Every wait as the recipe likes it and nothing done: only its steps' order is used.
