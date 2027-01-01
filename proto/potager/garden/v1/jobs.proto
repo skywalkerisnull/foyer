@@ -3,11 +3,12 @@ syntax = "proto3";
 package potager.garden.v1;
 
 import "google/api/annotations.proto";
+import "potager/garden/v1/chores.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
 // The garden's small jobs. Nobody writes them: they follow from the beds, the plants on the family's list and what's growing, and
-// come back by themselves. Ticking one needs "potager.jobs", which children start with.
+// come back by themselves. The chores somebody did write (ChoreService) are here too, each on its day. Ticking one needs "potager.jobs", which children start with.
 service JobService {
   // Lists what's to do now, and what's been ticked off today.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
@@ -45,6 +46,10 @@ enum JobKind {
   JOB_KIND_FIRST_FILL = 6;
   // Something sprayed whose label says how long to leave before spraying again, when that's nearly up. Never pressing. about_id is the spray it follows.
   JOB_KIND_SPRAY_AGAIN = 7;
+  // One of their own chores. about_id is the chore. Ticking it says it was done; spraying is recorded instead.
+  JOB_KIND_CHORE = 8;
+  // Something was fertilised with what has to be watered in. about_id is the chore's record.
+  JOB_KIND_WATER_IN = 9;
 }
 
 message Job {
@@ -76,6 +81,10 @@ message Job {
   string bed_id = 13;
   // For something to pick: it was sprayed with something whose days before picking nobody has said, so the label is looked at first.
   bool check_label = 14;
+  // For a chore: what it is.
+  ChoreKind chore_kind = 15;
+  // For a chore somebody was booked for, on a day that's gone by: whether it happened is to be said.
+  bool did_it_happen = 16;
 }
 
 message ListJobsRequest {}
@@ -88,6 +97,8 @@ message ListJobsResponse {
   FrostWarning frost = 3;
   // "Strong wind tomorrow afternoon (gusts to 70 km/h): check ties and stakes." Empty when none's forecast, nothing's climbing, or the weather's hours old.
   string wind = 4;
+  // "Keep children and pets off Back lawn until 4 pm.", by the labels of what was sprayed.
+  repeated string keep_off = 5;
 }
 
 message FrostWarning {

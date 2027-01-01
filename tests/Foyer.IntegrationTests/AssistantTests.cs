@@ -14,7 +14,7 @@ namespace Foyer.IntegrationTests;
 public class AssistantTests(Services services)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
-    private static readonly string[] Always = ["ask_for_access", "check_on_call", "find_tools", "my_access", "needs_a_look", "search_foyer", "use_tool"];
+    private static readonly string[] Always = ["around_the_house", "ask_for_access", "check_on_call", "find_tools", "my_access", "needs_a_look", "search_foyer", "use_tool"];
     public static TheoryData<bool> Both => [false, true];
 
     internal static async Task<McpClient> ConnectAsync(Arrangement foyer, string role, string client = "helper") => await McpClient.CreateAsync(

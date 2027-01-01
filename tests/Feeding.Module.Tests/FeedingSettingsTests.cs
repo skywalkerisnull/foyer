@@ -31,6 +31,9 @@ public class FeedingSettingsTests(Containers containers)
     [InlineData("feeding.child_colour", "always")]
     [InlineData("feeding.quick_tiles", "feed,nappy,sleep,solids,dose,measurement,event,reaction")]
     [InlineData("feeding.card_button", "feed")]
+    [InlineData("feeding.since_feed_colour", "true")]
+    [InlineData("feeding.since_feed_amber", "3")]
+    [InlineData("feeding.since_feed_red", "4")]
     [InlineData("feeding.still_feeding", "180")]
     [InlineData("feeding.latest_shown", "15")]
     [InlineData("feeding.latest_days", "3")]
@@ -93,6 +96,8 @@ public class FeedingSettingsTests(Containers containers)
     public void Nothing_that_keeps_a_child_safe_is_here()
     {
         Assert.All(FeedingSettings.All, s => Assert.DoesNotMatch("interval|most_doses|limit|over_|overdue|too_warm|band|weight|percentile", s.Id));
+        // How long after a feed it's marked is the home's, since it goes by the baby: a cue, and no rule of safety. The colour is a person's to take off, and never the words.
+        Assert.Contains("said in words whether or not", FeedingSettings.SinceFeedColour.Description, StringComparison.Ordinal);
         // The only ones that name a medicine, or feeding as such, say what they don't do.
         Assert.Contains("isn't advice", FeedingSettings.ExpressedStarts.Description, StringComparison.Ordinal);
         Assert.Contains("isn't advice", FeedingSettings.FormulaStarts.Description, StringComparison.Ordinal);
@@ -299,6 +304,121 @@ public class FeedingSettingsTests(Containers containers)
         await using var one = await FeedingApp.StartAsync(containers, usual.Database, "--Feeding:LatestDays=1");
         Assert.Contains("Nothing in the last 3 days.", await (await usual.SignInAsync("sam")).PageAsync("/feeding/today"), StringComparison.Ordinal);
         Assert.Contains("Nothing in the last 1 day.", await (await one.SignInAsync("sam")).PageAsync("/feeding/today"), StringComparison.Ordinal);
+    }
+
+    /// <summary>The time since the last feed, wherever it shows: amber from three hours and red from four, each person's to take the colour off. It's said in words either way.</summary>
+    [Theory, Setting("feeding.since_feed_colour")]
+    [InlineData(1, null, ""), InlineData(3.5, "amber", "Over 3h"), InlineData(5, "red", "Over 4h")]
+    public async Task The_time_since_a_feed_is_coloured_once_its_been_long_and_always_said(double hours, string? band, string words)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, Time = Rest.Ago(hours) });
+        var (sam, alex) = (await app.SignInAsync("test-parent"), await app.SignInAsync("alex"));
+        string[] places = ["/feeding/today", "/feeding/last-feed", "/"];
+        foreach (var place in places)
+        {
+            var page = await sam.PageAsync(place);
+            // Today has it twice: in its tile, and in the line over the page where there's room for one.
+            var numbers = Regex.Matches(page, "<span class=\"long\"[^>]*>").Select(m => m.Value).ToList();
+            Assert.NotEmpty(numbers);
+            Assert.All(numbers, number =>
+            {
+                Assert.Equal(band, Regex.Match(number, "data-band=\"(\\w+)\"") is { Success: true } said ? said.Groups[1].Value : null);
+                Assert.Contains("data-amber=\"3\" data-red=\"4\"", number, StringComparison.Ordinal);
+            });
+            if (words.Length > 0) Assert.Contains(words, Browsing.Words(page), StringComparison.Ordinal);
+            else Assert.DoesNotContain("Over ", Browsing.Words(page), StringComparison.Ordinal);
+        }
+
+        await app.SetAsync("feeding.since_feed_colour", "false", own: true);
+        foreach (var place in places)
+        {
+            var page = await sam.PageAsync(place);
+            Assert.DoesNotContain("class=\"long\"", page, StringComparison.Ordinal);
+            if (words.Length > 0) Assert.Contains(words, Browsing.Words(page), StringComparison.Ordinal);
+            // The other's is still theirs.
+            Assert.Contains("class=\"long\"", await alex.PageAsync(place), StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>How long is long goes by the baby: an older one goes longer between feeds. One pair for the words, the colour and the script, for the home and for each child.</summary>
+    [Fact, Setting("feeding.since_feed_amber"), Setting("feeding.since_feed_red")]
+    public async Task The_homes_and_each_childs_hours_are_what_is_said_and_coloured()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, Time = Rest.Ago(3.5) });
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, Time = Rest.Ago(3.5) });
+        await app.SetAsync("feeding.since_feed_red", "8");
+        await app.SetAsync("feeding.since_feed_amber", "5");
+        await app.SetAsync("feeding.since_feed_amber", "2", child: second);
+        await app.SetAsync("feeding.since_feed_red", "3", child: second);
+
+        var sam = await app.SignInAsync("test-parent");
+        async Task IsAsync(int child, string? band, string pair, string words)
+        {
+            foreach (var place in (string[])[$"/feeding/today?baby={child}", $"/feeding/last-feed?baby={child}"])
+            {
+                var page = await sam.PageAsync(place);
+                var number = Regex.Match(page, "<span class=\"long\"[^>]*>").Value;
+                Assert.Contains(pair, number, StringComparison.Ordinal);
+                Assert.Equal(band, Regex.Match(number, "data-band=\"(\\w+)\"") is { Success: true } said ? said.Groups[1].Value : null);
+                var line = Regex.Match(page, "<small class=\"band\"[^>]*data-amber=\"(?:2|5)\"[^>]*>").Value;
+                Assert.Contains(pair, line, StringComparison.Ordinal);
+                if (words.Length > 0) Assert.Contains(words, Browsing.Words(page), StringComparison.Ordinal);
+            }
+        }
+
+        await IsAsync(1, null, "data-amber=\"5\" data-red=\"8\"", "");
+        await IsAsync(second, "red", "data-amber=\"2\" data-red=\"3\"", "Over 3h");
+        // The colour's own setting says the home's hours, and not the usual ones.
+        var said = await api.GetStringAsync("/v1/people/me/settings", Ct);
+        Assert.Contains("Amber after 5 hours and red after 8 hours", said, StringComparison.Ordinal);
+    }
+
+    /// <summary>Red is later than amber, whichever of the two is changed, and for each child.</summary>
+    [Fact, Setting("feeding.since_feed_amber"), Setting("feeding.since_feed_red")]
+    public async Task Red_no_later_than_amber_is_refused_and_says_why()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+
+        async Task RefusedAsync(string id, string? value, int? child = null)
+        {
+            var at = $"/v1/settings/feeding.since_feed_{id}";
+            Dictionary<string, string> body = [];
+            if (value is not null) body["value"] = value;
+            if (child is not null) body["subject"] = $"{child}";
+            using var answer = value is null
+                ? await api.PostAsync(at + ":reset", System.Net.Http.Json.JsonContent.Create(body), Ct)
+                : await api.PutAsync(at, System.Net.Http.Json.JsonContent.Create(body), Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.StatusCode == HttpStatusCode.BadRequest && said.Contains("has to be more", StringComparison.Ordinal), $"{id} {value} {child}: {(int)answer.StatusCode} {said}");
+        }
+
+        await RefusedAsync("amber", "4");
+        await RefusedAsync("red", "3");
+        await app.SetAsync("feeding.since_feed_red", "7", child: second);
+        await app.SetAsync("feeding.since_feed_amber", "6", child: second);
+        // The child's amber is their own, and the home's red isn't theirs.
+        await app.SetAsync("feeding.since_feed_red", "5");
+        await RefusedAsync("red", "6", second);
+        // Back to the home's red would be before their own amber.
+        await RefusedAsync("red", null, second);
+        // The home's amber, which is nothing to the child who has their own.
+        await app.SetAsync("feeding.since_feed_amber", "4");
+        // Back to the usual red, 4, would be no later than the home's amber.
+        await RefusedAsync("red", null);
+        // A child with an amber of their own and no red goes by the home's red.
+        await app.SetAsync("feeding.since_feed_amber", "1", child: 1);
+        await app.SetAsync("feeding.since_feed_amber", "4", child: 1);
+        await app.SetAsync("feeding.since_feed_amber", "2");
+        await RefusedAsync("red", "4");
     }
 
     [Fact, Setting("feeding.quick_tiles"), Setting("feeding.card_button"), Setting("feeding.timeline_view"), Setting("feeding.timeline_days"), Setting("feeding.chart_days"), Setting("feeding.picker_opens"),

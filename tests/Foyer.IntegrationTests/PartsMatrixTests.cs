@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 [assembly: AssemblyFixture(typeof(Services))]
 [assembly: CaptureConsole]
@@ -172,6 +175,54 @@ public class PartsMatrixTests(Services services)
         }
     }
 
+    /// <summary>At the second it usually is: everywhere else here the wait is longer, so that a busy machine isn't taken for a part that's gone.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Slow_with_its_card_its_left_out_quietly_and_comes_back(bool split)
+    {
+        var card = new HeldCard();
+        await using var foyer = await Arrangement.StartAsync(services, split, null, null, s => s.AddSingleton<IStartupFilter>(card), "--Home:PartAnswer=1000");
+        var alex = await foyer.SignInAsync("alex");
+        // Beta may be slow too, the first time, on a busy machine.
+        var home = await HomeWithAsync("$1,284.50");
+        Assert.Contains("Alpha isn&#x27;t available just now", home);
+        Assert.DoesNotContain("Roast chicken", home);
+        Assert.Contains("data-to=\"alpha\"", home);
+
+        card.Let.SetResult();
+        home = await HomeWithAsync("Roast chicken");
+        Assert.DoesNotContain("Alpha isn&#x27;t available", home);
+
+        async Task<string> HomeWithAsync(string what)
+        {
+            var text = "";
+            for (var i = 0; i < 20 && !text.Contains(what); i++)
+            {
+                var took = System.Diagnostics.Stopwatch.StartNew();
+                text = await alex.GetStringAsync("/", TestContext.Current.CancellationToken);
+                Assert.True(took.Elapsed < TimeSpan.FromSeconds(4.5), $"Home took {took.Elapsed}.");
+            }
+
+            Assert.Contains(what, text);
+            return text;
+        }
+    }
+
+    /// <summary>Alpha's card, kept back until it's let go.</summary>
+    private sealed class HeldCard : IStartupFilter
+    {
+        public TaskCompletionSource Let { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, go) =>
+            {
+                if (context.Request.Path == "/alpha/_parts/card") await Let.Task.WaitAsync(context.RequestAborted);
+                await go(context);
+            });
+            next(app);
+        };
+    }
+
     [Fact] // Split only: in one container a part can't stop by itself.
     public async Task Stopped_says_so_quietly_and_comes_back_by_itself()
     {
@@ -194,8 +245,9 @@ public class PartsMatrixTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split);
         await using var c = new Npgsql.NpgsqlConnection(foyer.Database);
         await c.OpenAsync(TestContext.Current.CancellationToken);
-        // The heartbeat says it again every five seconds, so ask straight away.
-        await new Npgsql.NpgsqlCommand("UPDATE home.parts SET features = '{costs.v0}' WHERE id = 'beta'", c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        // Said by a newer container of it, so the heartbeat here doesn't say the real one again. What's kept of the parts from before that is let go first.
+        await new Npgsql.NpgsqlCommand("UPDATE home.parts SET features = '{costs.v0}', instance = gen_random_uuid(), started_at = now() + interval '1 hour', seen_at = now() + interval '1 hour' WHERE id = 'beta'", c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await Arrangement.SettleAsync();
         var alex = await foyer.SignInAsync("alex");
         var plan = await alex.GetStringAsync("/alpha/plan", TestContext.Current.CancellationToken);
         Assert.Contains("Roast chicken", plan);

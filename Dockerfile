@@ -23,7 +23,8 @@ COPY src/ src/
 # STANDINS=true builds in the two small parts the smoke test uses. Never set it for a real image.
 ARG STANDINS=false
 COPY tests/Foyer.StandIns/ tests/Foyer.StandIns/
-ARG FOYER_VERSION=0.0.0-local
+# What scripts/version.sh says: the build's number, commit and time.
+ARG FOYER_VERSION=local
 RUN dotnet publish src/Foyer.Host/Foyer.Host.csproj -c Release -o /app -p:StandIns=$STANDINS -p:InformationalVersion=$FOYER_VERSION
 
 FROM mcr.microsoft.com/dotnet/aspnet:11.0

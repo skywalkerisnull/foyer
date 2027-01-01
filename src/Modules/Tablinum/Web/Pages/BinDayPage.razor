@@ -1,0 +1,87 @@
+@page "/tablinum/bins/days/{Day}"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject BinClient Api
+@inject ISettings Settings
+@inject NavigationManager Nav
+<PageTitle>Change a collection</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>@BinParts.Long(Day)</h1><p class="n"><a href="/tablinum/bins">Back to the bins</a></p></div>
+        @if (on is null && off is null)
+        {
+            <section><h2>No bins are collected then</h2></section>
+        }
+        else
+        {
+            <section>
+                @if (on is not null) { <div class="li"><span class="bins">@foreach (var b in on.Bins) { <BinPicture Of="BinParts.Drawn(b)" Silent="true" /> }</span><span class="grow"><strong>@BinWords.Which(on.Names, on.IfFull)</strong></span></div> }
+                @if (off is not null) { <div class="li"><span class="grow"><strong>@off.Names</strong><small>Not collected</small></span></div> }
+                <form method="post" @onsubmit="MoveAsync" @formname="move" novalidate>
+                    <AntiforgeryToken />
+                    @if (Wrong("day") is { } wrong) { <p class="wrong" role="alert">@wrong</p> }
+                    <fieldset><legend>That time only</legend>
+                        <label class="pick"><input type="radio" name="Form.How" value="move" checked="@(Form.How != "none")" />Collected on another day</label>
+                        <TextField Label="Which day" Name="Form.To" Type="date" Value="@Form.To" Error="@Wrong("toDay")" />
+                        <label class="pick"><input type="radio" name="Form.How" value="none" checked="@(Form.How == "none")" />Not collected at all</label>
+                    </fieldset>
+                    @if (on?.Bins.Count > 1) { <ChoiceField Label="Which bins" Name="Form.Bin" Value="@Form.Bin" Options="@([("", "All of them"), .. on.Bins.Select(b => (b.BinId, b.Name))])" /> }
+                    <label class="pick"><input type="checkbox" name="Form.Rest" value="true" checked="@Form.Rest" />The rest of that week's collections move as far</label>
+                    <div class="btns"><button class="btn p">Save</button><a class="btn" href="/tablinum/bins">Cancel</a></div>
+                </form>
+            </section>
+            @if (on?.Bins.Any(b => b.MovedFrom.Length > 0) == true || off?.ByHand == true)
+            {
+                <section><h2>Put it back</h2><p class="n">As the bins' own days and your settings have it.</p>
+                    <form method="post" action="/tablinum/bins/days/@Day/restore"><AntiforgeryToken /><div class="btns"><button class="btn">Put it back</button></div></form></section>
+            }
+            @if (Settings.Get(BinSettings.Holidays) != "usual")
+            {
+                <section><h2>A public holiday?</h2><p class="n">Foyer then does as your settings say of them.</p>
+                    <form method="post" action="/tablinum/bins/days/@Day/holiday"><AntiforgeryToken /><div class="btns"><button class="btn">It's a public holiday</button><button class="btn" name="undo" value="true">It isn't</button></div></form></section>
+            }
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? How { get; set; }
+        public string? To { get; set; }
+        public string? Bin { get; set; }
+        public bool Rest { get; set; }
+    }
+
+    [Parameter] public string Day { get; set; } = "";
+    [SupplyParameterFromForm(FormName = "move")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private BinDay? on;
+    private BinDayOff? off;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Text.Date(Day) is null) throw new ApiNotFoundException();
+        var found = await Api.DaysAsync(Context.RequestAborted, Day, Day);
+        (on, off) = (found.Days.FirstOrDefault(), found.Off.FirstOrDefault());
+        Form ??= new();
+    }
+
+    private async Task MoveAsync()
+    {
+        if (Form!.How != "none" && string.IsNullOrWhiteSpace(Form.To)) { errors = new Dictionary<string, string> { ["toDay"] = "Choose the day." }; return; }
+        try
+        {
+            await Api.MoveAsync(new() { Day = Day, ToDay = Form.How == "none" ? "" : Form.To!, BinId = Form.Bin ?? "", RestOfWeek = Form.Rest }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/tablinum/bins");
+    }
+}

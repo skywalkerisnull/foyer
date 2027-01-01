@@ -7,6 +7,7 @@
             <a class="@Class("pick", day)" id="p-@CalendarLook.Key(day)" data-day="@CalendarLook.Key(day)" href="@Of.To(Of.First, day)" aria-current="@(day == Of.Day ? "true" : null)">
                 <small aria-hidden="true">@day.ToString("ddd", CalendarLook.Words)</small>
                 <span class="day" aria-hidden="true">@day.Day</span>
+                @if (binned) { <CalendarBins Of="Of" Day="day" Whole="true" Said="true" /> }
                 <span class="marks" aria-hidden="true">@foreach (var one in Of.OnDay(day).Take(4)) { <i style="@one.Colours"></i> }</span>
                 <span class="unseen">@Of.Sums(day, row.Counts[c])</span>
             </a>
@@ -17,8 +18,9 @@
     {
         var day = Of.First.AddDays(c);
         <div class="@Class("its-on", day)" data-day="@CalendarLook.Key(day)" data-name="@Of.Say(day)">
+            @foreach (var one in Of.BinsOn(day)) { <a class="bins-line" href="@one.Entry.Path"><CalendarBins Of="Of" Day="day" Said="true" /><span>@CalendarLook.SayBins(one)</span></a> }
             @foreach (var one in Of.OnDay(day).Where(o => o.At.IsWhole)) { <CalendarOne Of="one" At="@(one.At.IsAllDay ? "" : CalendarLook.When(one, day))" /> }
-            @if (Far(day) || row.Counts[c] == 0) { <p class="n">@Of.Nothing(day)</p> }
+            @if (Far(day) || row.Counts[c] + Of.BinsOn(day).Count == 0) { <p class="n">@Of.Nothing(day)</p> }
         </div>
     }
     <div class="heads">
@@ -26,7 +28,7 @@
         @for (var c = 0; c < 7; c++)
         {
             var day = Of.First.AddDays(c);
-            <h2 id="w-@c" class="@(day == Of.Today ? "today" : null)"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words) <span class="day">@day.Day</span></span><span class="unseen">@Of.Sums(day, row.Counts[c])</span></h2>
+            <h2 id="w-@c" class="@(day == Of.Today ? "today" : day < Of.Today ? "past" : null)"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words) <span class="day">@day.Day</span></span><span class="unseen">@Of.Sums(day, row.Counts[c])</span><CalendarBins Of="Of" Day="day" /></h2>
         }
     </div>
     @if (row.Bars.Count > 0)
@@ -87,7 +89,8 @@
         (from, to) = CalendarGrid.Hours(blocks, here ? now : null, Of.WholeDay);
     }
 
+    private bool binned => Enumerable.Range(0, 7).Any(c => Of.BinsOn(Of.First.AddDays(c)).Count > 0);
     private bool Far(DateOnly day) => !Host.Calendar.CalendarReader.Covers(day, Of.Today);
-    private string Class(string of, DateOnly day) => of + (day == Of.Day ? " chosen" : "") + (day == Of.Today ? " today" : "") + (Far(day) ? " far" : "");
+    private string Class(string of, DateOnly day) => of + (day == Of.Day ? " chosen" : "") + (day == Of.Today ? " today" : day < Of.Today ? " past" : "") + (Far(day) ? " far" : "");
     private string Place(Block b) => FormattableString.Invariant($";top:{b.From - from * 60}px;height:{b.To - b.From}px;left:{100.0 * b.Lane / b.Lanes:0.###}%;width:{100.0 / b.Lanes:0.###}%");
 }

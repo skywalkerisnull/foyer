@@ -95,6 +95,17 @@ message CalendarEntry {
   string calendar_id = 13;
   // Where it was marked private, like "Outlook" or "Google". Empty for one from the web.
   string private_in = 14;
+  // The bins that are collected, or go out, that day: this is then a part's own entry for them, and drawn apart from what's on.
+  repeated CalendarBin bins = 15;
+}
+
+// A household bin, as it's drawn. Its name always goes with it.
+message CalendarBin {
+  string name = 1;
+  // The colour of its lid, as "#d5224f".
+  string lid = 2;
+  // The colour of the rest of it, the same way. Empty for the usual.
+  string body = 3;
 }
 
 enum CalendarHidden {

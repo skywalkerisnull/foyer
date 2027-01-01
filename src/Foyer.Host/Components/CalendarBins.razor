@@ -1,0 +1,24 @@
+@* A day's bins: beside the date on a wide screen, each with its lid, and a link to them; on a phone's month, where a lid can't be made out, all in its colour. *@
+@if (Said)
+{
+    <span class="bins" aria-hidden="true">@foreach (var b in on.SelectMany(o => o.Entry.Bins)) { <BinPicture Of="Drawn(b)" Whole="Whole" /> }</span>
+}
+else
+{
+    @foreach (var one in on)
+    {
+        <a class="bins" href="@one.Entry.Path" title="@CalendarLook.SayBins(one)">@foreach (var b in one.Entry.Bins) { <BinPicture Of="Drawn(b)" /> }<span class="unseen">@CalendarLook.SayBins(one)</span></a>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+    [Parameter] public bool Whole { get; set; }
+    /// <summary>The words are beside it, or in the link it's in.</summary>
+    [Parameter] public bool Said { get; set; }
+    private IReadOnlyList<Shown> on = [];
+
+    public static HomeBin Drawn(CalendarBin b) => new(b.Name, b.Lid, b.Body.Length > 0 ? b.Body : null);
+    protected override void OnParametersSet() => on = Of.BinsOn(Day);
+}

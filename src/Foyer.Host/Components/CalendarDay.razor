@@ -1,4 +1,8 @@
 @* What's on one day, in full: each day of the list, and the one chosen on a month. *@
+@foreach (var one in bins)
+{
+    <div class="li"><CalendarBins Of="Of" Day="Day" Said="true" /><span class="grow"><strong>@one.Entry.Title</strong><small>@one.Entry.Detail</small></span><a href="@one.Entry.Path" aria-label="Look: @one.Entry.Title">Look</a></div>
+}
 @foreach (var one in on)
 {
     var e = one.Entry;
@@ -18,7 +22,7 @@
         }
     </div>
 }
-@if (on.Count == 0 || !Host.Calendar.CalendarReader.Covers(Day, Of.Today))
+@if (on.Count + bins.Count == 0 || !Host.Calendar.CalendarReader.Covers(Day, Of.Today))
 {
     <p class="n">@Of.Nothing(Day)</p>
 }
@@ -26,7 +30,7 @@
 @code {
     [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Day { get; set; }
-    private IReadOnlyList<Shown> on = [];
+    private IReadOnlyList<Shown> on = [], bins = [];
 
-    protected override void OnParametersSet() => on = Of.OnDay(Day);
+    protected override void OnParametersSet() => (on, bins) = (Of.OnDay(Day), Of.BinsOn(Day));
 }

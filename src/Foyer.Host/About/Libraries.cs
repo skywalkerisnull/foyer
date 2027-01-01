@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 
@@ -72,15 +73,22 @@ public static partial class Libraries
         return file.ReadToEnd().Trim();
     }
 
-    /// <summary>What's running: "1.2.0" for a release, and what it was built from. A build that isn't a release has no number.</summary>
-    public static (string Release, string From) Running(string? said)
+    /// <summary>What's running, as scripts/version.sh says it: "0.1.170+72585ad9.20270101T0715Z". One built without it, such as on a developer's machine, has no number.</summary>
+    public static Build Running(string? said)
     {
         var found = Said().Match(said ?? "");
-        return !found.Success ? ("", "") : (found.Groups["v"].Value is var v && v.StartsWith("0.0.0", StringComparison.Ordinal) ? "" : v, found.Groups["c"].Value is { Length: > 8 } c ? c[..8] : found.Groups["c"].Value);
+        var from = found.Groups["c"].Value;
+        return new(found.Groups["n"].Value, from.Length > 8 ? from[..8] : from,
+            DateTimeOffset.TryParseExact(found.Groups["at"].Value, "yyyyMMdd'T'HHmm'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) ? at : null);
     }
 
-    public static (string Release, string From) Running() => Running(typeof(Libraries).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+    public static Build Running() => Running(typeof(Libraries).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
-    [GeneratedRegex(@"^(?<v>\d+\.\d+\.\d+(-(?![0-9a-f]{8}\b)[0-9a-z.]+)?)([-+](?<c>[0-9a-f]{7,64}))?")]
+    [GeneratedRegex(@"^((?<n>\d+\.\d+\.\d+)|[^+]*)([+](?<c>[0-9a-f]{7,64}))?([.](?<at>\d{8}T\d{4}Z))?$")]
     private static partial Regex Said();
 }
+
+/// <param name="Number">"0.1.170": the last is how many commits main had since 0.1 began, so a later build's is always higher. Empty when nobody said.</param>
+/// <param name="From">The commit it was built from.</param>
+/// <param name="At">When it was built.</param>
+public sealed record Build(string Number, string From, DateTimeOffset? At);
