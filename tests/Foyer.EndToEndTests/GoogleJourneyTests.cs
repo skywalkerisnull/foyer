@@ -86,7 +86,8 @@ public class GoogleJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "Only you can change this: show what's on" }).First.ClickAsync();
         await page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" }).SelectOptionAsync("Everything");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
+        // The value is there as soon as it is chosen: what says it was kept is this.
+        await Expect(page.GetByText("Saved.", new() { Exact = true })).ToBeVisibleAsync();
         await page.GotoAsync(foyer.Address + "calendar?view=list");
         await Expect(page.GetByText("Swimming").First).ToBeVisibleAsync();
 
