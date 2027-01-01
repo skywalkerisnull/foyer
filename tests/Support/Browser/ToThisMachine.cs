@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -13,6 +14,7 @@ internal sealed class ToThisMachine : IDisposable
 {
     private readonly IPAddress from;
     private readonly TcpListener listener;
+    private static readonly ConcurrentQueue<string> Refused = new();
 
     public ToThisMachine(string container)
     {
@@ -26,6 +28,14 @@ internal sealed class ToThisMachine : IDisposable
     }
 
     public EndPoint Address => listener.LocalEndpoint;
+
+    /// <summary>Throws if a page asked the outside for anything since this was last called.</summary>
+    public static void NothingOutside()
+    {
+        var asked = new List<string>();
+        while (Refused.TryDequeue(out var one)) asked.Add(one);
+        if (asked.Count > 0) throw new InvalidOperationException("A page, in this test or one beside it, asked for something outside this machine: " + string.Join(", ", asked));
+    }
 
     public void Dispose() => listener.Dispose();
 
@@ -71,7 +81,7 @@ internal sealed class ToThisMachine : IDisposable
     }
 
     /// <summary>The port asked for, or null when it isn't this machine's, which has then been said.</summary>
-    private static async Task<int?> PortAsync(NetworkStream asked)
+    private async Task<int?> PortAsync(NetworkStream asked)
     {
         var b = new byte[256];
         await asked.ReadExactlyAsync(b.AsMemory(0, 2));
@@ -99,6 +109,7 @@ internal sealed class ToThisMachine : IDisposable
             return null;
         }
 
+        Refused.Enqueue($"{name}:{port} at {DateTime.Now:HH:mm:ss}");
         await asked.WriteAsync(Answer(2));   // not allowed
         return null;
     }
