@@ -159,6 +159,10 @@ public partial class MapJourneyTests
         var day = "BIN_WEEKDAY_" + DateTime.UtcNow.AddHours(10).AddDays(4).DayOfWeek.ToString().ToUpperInvariant();
         (await api.PostAsJsonAsync("/tablinum/v1/bins", new { name = "Green", lid = "#27b981", count = 1, holds = "", gardenWaste = true, schedule = new { every = new { weeks = 2, known = Soon(4), day } } }, Ct)).EnsureSuccessStatusCode();
         string[] paths = ["potager/garden", "potager/garden/edit", "potager/grounds/" + lawn, "potager/grounds/new?kind=hedge", "potager/chores", "potager/chores/new", "potager/chores/new?kind=fertilise", $"potager/chores/{mow}", $"potager/chores/{mow}/edit", $"potager/chores/{spray}", "potager/jobs", "potager/spray/new?ground=" + lawn, "potager/spray/products/" + product, "", $"potager/chores/{trim}", "around", "calendar"];
+        // When the green bin goes comes from Tablinum after the page, and only takes its own place on it.
+        await phone.GoAsync("chores/" + trim);
+        await Expect(phone.Page.Locator("main .bins-line")).ToContainTextAsync("next goes on");
+        await Expect(phone.Page.Locator("h1")).ToHaveTextAsync("Trim Front hedge");
         var state = await phone.Page.Context.StorageStateAsync();
         foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (820, ColorScheme.Light), (820, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
@@ -168,6 +172,7 @@ public partial class MapJourneyTests
             {
                 await page.GotoAsync(new Uri(phone.Foyer.Address, "/" + path).ToString());
                 await Expect(page.Locator("h1").First).ToBeVisibleAsync();
+                if (path.EndsWith(trim, StringComparison.Ordinal)) await Expect(page.Locator("main .bins-line")).ToBeVisibleAsync();
                 await page.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"/{path} runs off the side at {width}");
                 if (shots is not null && width != 320) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"chores-{n:00}-{width}-{scheme}.png"), FullPage = true });

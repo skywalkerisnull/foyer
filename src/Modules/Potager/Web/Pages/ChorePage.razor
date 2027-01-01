@@ -58,7 +58,7 @@
                 @if (chore.MakesWaste)
                 {
                     <p>What comes off goes in the garden waste bin.</p>
-                    <PartLink T="string" To="tablinum" Name="When the bins go out" Feature="bins.v1" Load="@(_ => Task.FromResult<string?>("/tablinum/links/garden-waste"))"><div hx-get="@context" hx-trigger="load"></div></PartLink>
+                    <PartLink T="string" To="tablinum" Name="When the bins go out" Feature="bins.v1" Load="@(_ => Task.FromResult<string?>("/tablinum/links/garden-waste"))"><div hx-get="@context" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></div></PartLink>
                 }
             </section>
         }
