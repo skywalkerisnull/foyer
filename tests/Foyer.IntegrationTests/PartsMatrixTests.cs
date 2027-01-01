@@ -245,8 +245,9 @@ public class PartsMatrixTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split);
         await using var c = new Npgsql.NpgsqlConnection(foyer.Database);
         await c.OpenAsync(TestContext.Current.CancellationToken);
-        // The heartbeat says it again every five seconds, so ask straight away.
-        await new Npgsql.NpgsqlCommand("UPDATE home.parts SET features = '{costs.v0}' WHERE id = 'beta'", c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        // Said by a newer container of it, so the heartbeat here doesn't say the real one again. What's kept of the parts from before that is let go first.
+        await new Npgsql.NpgsqlCommand("UPDATE home.parts SET features = '{costs.v0}', instance = gen_random_uuid(), started_at = now() + interval '1 hour', seen_at = now() + interval '1 hour' WHERE id = 'beta'", c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await Arrangement.SettleAsync();
         var alex = await foyer.SignInAsync("alex");
         var plan = await alex.GetStringAsync("/alpha/plan", TestContext.Current.CancellationToken);
         Assert.Contains("Roast chicken", plan);

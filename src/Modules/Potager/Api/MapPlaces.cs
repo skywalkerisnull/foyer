@@ -86,6 +86,7 @@ internal sealed record AreaNames(IReadOnlyList<AreaEntity> All)
 
     /// <summary>What a bed's is called. Empty with only one: there's nothing to tell apart.</summary>
     public string Of(BedEntity? bed) => All.Count > 1 ? Its(bed)?.Name ?? "" : "";
+    public string Of(Guid? area) => All.Count > 1 ? All.FirstOrDefault(a => a.Id == area)?.Name ?? "" : "";
 
     /// <summary>The bearing a bed's top edge faces. Null for one that isn't on a map.</summary>
     public int? Up(BedEntity bed) => Its(bed) is { } area && bed.TurnDeg is { } turn ? (area.NorthDeg + turn) % 360 : null;

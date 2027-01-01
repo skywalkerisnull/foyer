@@ -1,0 +1,42 @@
+@page "/potager/chores"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>Your own chores</PageTitle>
+@if (found is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Your own chores</h1>@if (may && found.Chores.Count > 0) { <a class="btn p" href="/potager/chores/new">Add one</a> }</div>
+        @if (found.Chores.Count == 0)
+        {
+            <section class="empty">
+                <h2>None yet</h2>
+                <p>Mowing, trimming the hedge, feeding the lawn: say how often, and each is in Jobs on its day.</p>
+                @if (may) { <div class="btns"><a class="btn p" href="/potager/chores/new">Add a chore</a><a class="btn" href="/potager/grounds/new">Add a lawn or hedge</a></div> }
+            </section>
+        }
+        @foreach (var (name, chores) in groups)
+        {
+            <section><h2>@name</h2>@foreach (var c in chores) { <ChoreRow Its="c" /> }</section>
+        }
+        @if (found.Credit.Length > 0) { <p class="n credit">@if (found.CreditUrl.Length > 0) { <a href="@found.CreditUrl" rel="noreferrer">@found.Credit</a> } else { @found.Credit }</p> }
+        @if (Over is null) { <p class="n"><a href="/potager/chores?over=1">Those that were for once, and are done</a></p> }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "over")] private string? Over { get; set; }
+    private ListChoresResponse? found;
+    private bool may;
+    private (string Name, List<Chore> Chores)[] groups = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        found = await Api.ChoresAsync(over: Over is not null, ct: Context.RequestAborted);
+        var today = Clock.Today;
+        string Group(Chore c) => c.Over ? "Done with" : GardenText.Day(c.OfferedOn) is not { } on ? "When it's needed" : on <= today ? "To do now" : on <= today.AddDays(14) ? "In the next two weeks" : "Later";
+        string[] order = ["To do now", "In the next two weeks", "Later", "When it's needed", "Done with"];
+        groups = [.. found.Chores.GroupBy(Group).OrderBy(g => Array.IndexOf(order, g.Key)).Select(g => (g.Key, g.ToList()))];
+    }
+}

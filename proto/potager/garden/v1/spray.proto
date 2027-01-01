@@ -118,6 +118,10 @@ message SprayProduct {
   int32 reapply_days = 10;
   // It's been removed, and is only kept for what was sprayed. Output only.
   bool put_away = 11;
+  // How long the label says to keep children and pets off what was sprayed, in hours: 1 to 336. Zero when it doesn't say.
+  int32 keep_off_hours = 12;
+  // The label says to keep them off until it's dry.
+  bool keep_off_until_dry = 13;
 }
 
 message GetSprayOutlookRequest {
@@ -236,6 +240,10 @@ message Spray {
   bool asked_to_check = 15;
   // The plants it covers, by name. Output only.
   repeated string plants = 16;
+  // Lawns and hedges that were sprayed.
+  repeated string ground_ids = 17;
+  // "Keep children and pets off until 4 pm.", by its label. Empty when there's nothing to say now. Output only.
+  string keep_off = 18;
 }
 
 // Something that may not be picked yet, by a label, or whose label has to be looked at first.
@@ -255,6 +263,8 @@ message NoPicking {
 message ListSpraysRequest {
   // Only what was sprayed in this bed.
   string bed_id = 1;
+  // Only what was sprayed on this lawn or hedge.
+  string ground_id = 2;
 }
 
 message ListSpraysResponse {
@@ -265,7 +275,7 @@ message ListSpraysResponse {
 }
 
 message RecordSprayRequest {
-  // With a product, and at least one bed or planting.
+  // With a product, and at least one bed, planting, lawn or hedge. Days before picking are only needed for what can be picked.
   Spray spray = 1;
   // The label has been looked at, and gives no days before picking. Only for a product that has none.
   bool label_doesnt_say = 2;
@@ -273,6 +283,8 @@ message RecordSprayRequest {
   bool pass_over_removed = 3;
   // It was recorded on a phone that may not have heard that spraying is off, so it's taken though it is: a refusal would hide its warning.
   bool waited = 4;
+  // The chore this was, which it finishes. One that's gone is passed over.
+  string chore_id = 5;
 }
 
 message RecordSprayResponse {
