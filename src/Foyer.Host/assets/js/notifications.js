@@ -97,7 +97,7 @@
     button.addEventListener('click', function () { subscribe(root, button); });
     navigator.serviceWorker.ready.then(function (registration) { return registration.pushManager.getSubscription(); }).then(function (subscription) {
       mark(subscription);
-      if (Notification.permission === 'denied') return blocked(root, button, false);
+      if (Notification.permission === 'denied') return;
       var on = subscription && listed(subscription) && Notification.permission === 'granted';
       say(root, on ? 'Notifications are on for this phone.' : 'Notifications are off for this phone.');
       button.textContent = on ? 'Sign this phone up again' : 'Turn on notifications on this phone';
