@@ -120,9 +120,9 @@ public partial class MapJourneyTests(Services services, Browser browser)
         }
     }
 
-    private async Task<Phone> StartAsync(bool script = true, bool drawn = true, bool touch = true)
+    private async Task<Phone> StartAsync(bool script = true, bool drawn = true, bool touch = true, bool house = false)
     {
-        var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var foyer = await Arrangement.StartAsync(services, false, house ? ["potager", "tablinum"] : ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule(), .. house ? (Foyer.IModule[])[new Tablinum.TablinumModule()] : []], null, "--Push:Enabled=false");
         var api = await foyer.ApiAsync("parent");
         if (drawn)
         {
@@ -437,6 +437,43 @@ public partial class MapJourneyTests(Services services, Browser browser)
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("By the door");
         var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]!.AsArray().Single(b => (string)b!["name"]! == "By the door")!;
         Assert.Equal((47, 18, true), ((int)bed["widthCm"]!, (int)bed["reservoirLitres"]!, (bool)bed["hasFloat"]!));
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>On a slow phone the next number is typed, and Save pressed, before the last move is answered: the form drawn again keeps it, and it's saved.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_number_typed_while_the_last_move_is_sent_isnt_lost(bool saved)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".hold")).ToBeAttachedAsync();
+        var (asked, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        await page.RouteAsync("**/potager/garden/edit*", async route =>
+        {
+            if (route.Request.Method == "POST" && asked.TrySetResult()) await answer.Task;
+            await route.ContinueAsync();
+        });
+        await Button(page, "Turn 15° clockwise").ClickAsync();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await page.GetByLabel("From the left, m").FillAsync("3.4");
+        if (saved) await Button(page, "Save").ClickAsync();
+        var drawn = page.WaitForResponseAsync(r => r.Request.Method == "POST" && r.Url.Contains("/garden/edit", StringComparison.Ordinal));
+        answer.SetResult();
+        await drawn;
+
+        if (!saved)
+        {
+            await phone.HasAsync("Box 1", "300 300 15 300 200");
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Undo the last change" })).ToBeVisibleAsync();
+            await Expect(page.GetByLabel("From the left, m")).ToHaveValueAsync("3.4");
+            await Button(page, "Save").ClickAsync();
+        }
+
+        await phone.HasAsync("Box 1", "340 300 15 300 200");
         Assert.Empty(phone.Problems);
     }
 

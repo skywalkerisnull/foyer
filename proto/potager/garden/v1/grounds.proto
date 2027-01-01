@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// Lawns and hedges: what's looked after but not planted. Nothing is sown in one, it holds no water and it's in no list of crops. Each is
+// drawn on an area's map, or only named. Anyone who can open the garden may look; changing them needs the permission "potager.plan".
+service GroundService {
+  // Every lawn and hedge, by name.
+  rpc ListGrounds(ListGroundsRequest) returns (ListGroundsResponse) {
+    option (google.api.http) = {get: "/v1/grounds"};
+  }
+
+  // Adds one.
+  rpc CreateGround(CreateGroundRequest) returns (CreateGroundResponse) {
+    option (google.api.http) = {
+      post: "/v1/grounds"
+      body: "ground"
+      response_body: "ground"
+    };
+  }
+
+  // Changes one. Everything is as sent, and what it is stays the same.
+  rpc UpdateGround(UpdateGroundRequest) returns (UpdateGroundResponse) {
+    option (google.api.http) = {
+      put: "/v1/grounds/{ground.id}"
+      body: "ground"
+      response_body: "ground"
+    };
+  }
+
+  // Removes one, with its chores and what was done to it. What was sprayed on it stays in the diary.
+  rpc DeleteGround(DeleteGroundRequest) returns (DeleteGroundResponse) {
+    option (google.api.http) = {delete: "/v1/grounds/{id}"};
+  }
+}
+
+enum GroundKind {
+  GROUND_KIND_UNSPECIFIED = 0;
+  GROUND_KIND_LAWN = 1;
+  GROUND_KIND_HEDGE = 2;
+}
+
+// On an area's map, in centimetres from its top left corner: a lawn by two opposite corners, a hedge by its two ends.
+message GroundPlace {
+  string area_id = 1;
+  int32 x1_cm = 2;
+  int32 y1_cm = 3;
+  int32 x2_cm = 4;
+  int32 y2_cm = 5;
+  // A lawn with its corners rounded off, as round as the two corners allow. Never a hedge.
+  bool round = 6;
+}
+
+message Ground {
+  // Server-assigned identifier (UUID). Empty on create, or the client's own, so that sending the same one twice adds it once.
+  string id = 1;
+  GroundKind kind = 2;
+  // Up to 60 characters. No two lawns or hedges are called the same.
+  string name = 3;
+  // Unset when it's only named.
+  GroundPlace place = 4;
+  // For a lawn, as somebody measured it: 1 to 100000. Zero when nobody has, and then size goes by the map.
+  int32 square_metres = 5;
+  // For a hedge, as somebody measured it: 10 to 100000. Zero when nobody has, and then size goes by the map.
+  int32 length_cm = 6;
+  // Up to 500 characters.
+  string note = 7;
+  // Which state of it this is. Sent with an update, that's refused when it has changed since.
+  string revision = 8;
+  // "40 m²" or "6 m long". Empty when it isn't known. Output only.
+  string size = 9;
+  // The area it's in, when there's more than one. Output only.
+  string area_name = 10;
+  // "Keep children and pets off until 4 pm.", by the label of what was sprayed here. Empty when there's nothing to say now. Output only.
+  string keep_off = 11;
+}
+
+message ListGroundsRequest {}
+
+message ListGroundsResponse {
+  repeated Ground grounds = 1;
+}
+
+message CreateGroundRequest {
+  Ground ground = 1;
+}
+
+message CreateGroundResponse {
+  Ground ground = 1;
+}
+
+message UpdateGroundRequest {
+  Ground ground = 1;
+}
+
+message UpdateGroundResponse {
+  Ground ground = 1;
+}
+
+message DeleteGroundRequest {
+  string id = 1;
+}
+
+message DeleteGroundResponse {}

@@ -23,7 +23,9 @@
       const hours = (Date.now() - ahead - Date.parse(one.dataset.of)) / 3600000, band = hours >= one.dataset.red ? 'red' : hours >= one.dataset.amber ? 'amber' : '';
       if ((one.dataset.band ?? '') === band) continue;
       if (band) one.dataset.band = band; else delete one.dataset.band;
-      one.querySelector('span').textContent = band ? `Over ${one.dataset[band]}h` : '';
+      // The time itself is only coloured; its words are the line beside it.
+      const words = one.querySelector(':scope > span');
+      if (words) words.textContent = band ? `Over ${one.dataset[band]}h` : '';
     }
   };
   // A feed under way counts its seconds, where someone's watching it.
