@@ -25,6 +25,17 @@ public static class ShopText
     public static string Days(DateOnly from, DateOnly until) => from == until ? from.ToString("dddd d MMMM", Au)
         : $"{from.ToString(from.Month == until.Month ? "dddd d" : "dddd d MMMM", Au)} to {until.ToString("dddd d MMMM", Au)}";
 
+    /// <summary>What "Change days" offers: until the week ends, or some days from today. Each last day once, so on a Saturday seven days are only "Until Friday".</summary>
+    public static IReadOnlyList<(string Text, DateOnly Until)> Choices(DateOnly today, DayOfWeek starts)
+    {
+        var weekEnd = Weeks.StartOf(today, starts).AddDays(6);
+        return
+        [
+            (weekEnd == today ? "Today" : "Until " + MealText.DayName(weekEnd), weekEnd),
+            .. new[] { 3, 5, 7, 14 }.Select(n => ($"{n} days", today.AddDays(n - 1))).Where(c => c.Item2 != weekEnd),
+        ];
+    }
+
     /// <summary>"1 meal", "5 meals": those planned for the days, each with its dishes once.</summary>
     public static string Meals(IEnumerable<ShoppingMeal> meals) => meals.Count(m => !m.EarlyPartOnly && m.Entry.WithEntryId.Length == 0) is var n && n == 1 ? "1 meal" : $"{n} meals";
 

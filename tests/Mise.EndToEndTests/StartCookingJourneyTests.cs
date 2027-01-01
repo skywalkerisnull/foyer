@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
@@ -441,15 +442,17 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now");
         await HtmxIdleAsync(page);
 
-        // A time being typed keeps its place, and the answer's shown around it.
+        // A time being typed keeps its place, and the answer's shown around it. Two hours from now there's always time to cook, tomorrow's small hours or not.
+        var at = PlanUi.Now().AddHours(2);
+        var eat = "eat " + at.ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
         await Sheet(page).Locator("label", new() { HasTextString = "Eat at a set time" }).ClickAsync();
         await HtmxIdleAsync(page);
         var when = Sheet(page).Locator(".start-sheet__when");
-        await Sheet(page).Locator("#serve").EvaluateAsync("e => { e.focus(); e.dataset.same = '1'; e.value = '23:58'; e.dispatchEvent(new Event('change', { bubbles: true })); }");
-        await Expect(when).ToContainTextAsync("eat 11:58 pm");
+        await Sheet(page).Locator("#serve").EvaluateAsync("(e, at) => { e.focus(); e.dataset.same = '1'; e.value = at; e.dispatchEvent(new Event('change', { bubbles: true })); }", at.ToString("HH:mm", CultureInfo.InvariantCulture));
+        await Expect(when).ToContainTextAsync(eat);
         await Expect(Sheet(page).Locator("#serve[data-same]")).ToBeFocusedAsync();
         await Sheet(page).Locator("label", new() { HasTextString = "Start now" }).ClickAsync();
-        await Expect(when).Not.ToContainTextAsync("11:58");
+        await Expect(when).Not.ToContainTextAsync(eat);
 
         // Updates that take a while: one's out and one's still to go when Start is pressed.
         var asked = new TaskCompletionSource();
