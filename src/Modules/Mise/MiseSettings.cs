@@ -101,6 +101,12 @@ public static class MiseSettings
     public static readonly Setting<string> ShoppingView = Everyones(Setting.Choice("mise.shopping_view", "Mise:ShoppingView", "Shopping list shown as", "Each screen remembers its own once somebody chooses there.", "all", [("all", "All items"), ("meal", "By meal")]))
         with { Lowest = SettingLevel.Device, Cookie = Web.ShoppingByMeal.CookieName, Needs = null, Group = Shopping, Everyday = true };
 
+    /// <summary>How far a list from today goes, today one of the days. Read by <see cref="Plans.ShoppingScope.Ahead"/>.</summary>
+    public static readonly Setting<string> ShopAhead = Homes(Setting.Choice("mise.shop_ahead", "Mise:ShopAhead", "“Shop today” looks ahead", "How many days' meals it buys for. You can change it each time.",
+        "7", [("week", "To the end of the week"), ("3", "3 days"), ("5", "5 days"), ("7", "7 days"), ("14", "14 days")])) with { Group = Shopping };
+
+    public static readonly Setting<bool> FreshShopKeepsHome = Homes(Setting.Flag("mise.fresh_shop_keeps_home", "Mise:FreshShopKeepsHome", "A fresh shop remembers what's at home", "Off, it asks again about everything under “Check you have these”.", on: true)) with { Group = Shopping };
+
     public static readonly Setting<int> ProductsFirst = Homes(Setting.Number("mise.products_first", "Mise:ProductsFirst", "Ingredients without a product, shown first", "The most used of them. The rest are behind “Show all”.", 25, 4, 50)) with { Group = Shopping };
 
     /// <summary>Kept as a number, and four digits when it's sent.</summary>
@@ -213,7 +219,7 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ShopAhead, FreshShopKeepsHome, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,

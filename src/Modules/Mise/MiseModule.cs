@@ -61,6 +61,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddModuleDatabaseOfItsOwn<MiseDbContext>(configuration, Id);
         services.Configure<ColesOptions>(configuration.GetSection(ColesOptions.Section));
         services.AddSingleton<WeekRule>();
+        services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
         services.AddScoped<PersonDirectory>();
         services.AddScoped<MealServings>();
         services.AddScoped<MealCooking>();
@@ -101,6 +102,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<RecipeGrpcService>();
         routes.MapGrpcService<RecipePhotoGrpcService>();
         routes.MapGrpcService<MealPlanGrpcService>();
+        routes.MapGrpcService<ShoppingGrpcService>();
         routes.MapGrpcService<WeekStartGrpcService>();
         routes.MapGrpcService<CookOnceGrpcService>();
         routes.MapGrpcService<FreezerGrpcService>();
