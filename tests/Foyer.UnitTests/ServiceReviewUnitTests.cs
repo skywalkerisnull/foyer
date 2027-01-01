@@ -57,6 +57,18 @@ public class ServiceReviewUnitTests
         Assert.Empty(await HomeAddress.AllowedAsync("elsewhere.example", 8333, [eight], ours, ct));
     }
 
+    [Theory]
+    [InlineData("::ffff:192.0.2.5", "192.0.2.5")]
+    [InlineData("192.0.2.5", "::ffff:192.0.2.5")]
+    public async Task An_IPv4_address_written_inside_IPv6_is_the_same_one(string theirs, string asked)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var ours = new OurAddresses(new HashSet<string> { theirs }, []);
+        Assert.Empty(await HomeAddress.AllowedAsync("elsewhere.example", 5432, [IPAddress.Parse(asked)], ours, ct));
+        var listening = new OurAddresses(new HashSet<string>(), [(theirs, 5432)]);
+        Assert.Empty(await HomeAddress.AllowedAsync("elsewhere.example", 5432, [IPAddress.Parse(asked)], listening, ct));
+    }
+
     [Fact]
     public void The_file_store_that_comes_with_Foyer_is_one_of_its_containers_and_one_elsewhere_is_not()
     {

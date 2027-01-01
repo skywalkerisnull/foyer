@@ -11,6 +11,7 @@ using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Primitives;
 using Npgsql;
 
 namespace Foyer.IntegrationTests;
@@ -322,5 +323,52 @@ public sealed class ServiceReviewTests(Services services)
         await RunAsync(database, "ALTER TABLE home.connections_away RENAME TO connections");
         await household.TakeUpAsync(Ct);
         Assert.Null(choices.ChosenFor(ModelChoices.Home));
+    }
+
+    [Fact]
+    public async Task When_another_gateway_comes_into_use_the_old_yeses_are_already_gone()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
+        using var api = await other.ApiAsync("parent");
+        await SaveAsync(api, At, MockGateway.Key);
+        (await api.PutAsJsonAsync("/v1/models/choices/home", new { model = "mock" }, Ct)).EnsureSuccessStatusCode();
+        (await AgreeAsync(api)).EnsureSuccessStatusCode();
+        var (household, choices, configuration) = (one.Front.Services.GetRequiredService<HouseholdSettings>(), one.Front.Services.GetRequiredService<ModelChoices>(), one.Front.Services.GetRequiredService<IConfiguration>());
+        await household.TakeUpAsync(Ct);
+        Assert.Single(choices.AgreedFor("alpha"));
+
+        // Looked at the moment the address changes, before anything else is done.
+        var between = new List<int>();
+        using var watching = ChangeToken.OnChange(configuration.GetReloadToken, () =>
+        {
+            if (configuration["Lumen:LiteLlm:BaseUrl"] == Elsewhere) between.Add(choices.AgreedFor("alpha").Count);
+        });
+        await SaveAsync(api, Elsewhere, MockGateway.Key);
+        await household.TakeUpAsync(Ct);
+        Assert.NotEmpty(between);
+        Assert.Equal(0, between[0]);
+    }
+
+    /// <summary>A lock is whoever runs Foyer's, not the home's own word, so copying doesn't make it that.</summary>
+    [Fact]
+    public async Task Keeping_the_files_here_doesnt_make_a_lock_the_homes_own_word()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using (var first = await StartAsync(database, RunBy))
+        {
+            await using var scope = first.Front.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            db.Add(new SettingValueEntity { Setting = LumenSettings.On.Id, Level = (short)From.Platform, Subject = "", Value = "true", Locked = true, Version = 1 });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await using var off = await StartAsync(database, [.. Files, "--Lumen:On=false"]);
+        using var api = await off.ApiAsync("parent");
+        (await api.PostAsJsonAsync(Api + ":keep", new { }, Ct)).EnsureSuccessStatusCode();
+        await using var after = off.Front.Services.CreateAsyncScope();
+        var old = after.ServiceProvider.GetRequiredService<HomeDbContext>().Set<SettingEntity>();
+        Assert.Equal("false", await old.Where(s => s.Id == LumenSettings.On.Id).Select(s => s.Value).SingleOrDefaultAsync(Ct));
     }
 }

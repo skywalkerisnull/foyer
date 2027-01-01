@@ -261,6 +261,8 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             var changed = await RowsAsync(db, v => since == null || v.Version > since, ct);
             reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
             people = signIns;
+            // While the gateway changes under them, only what's chosen and agreed to both before and after holds: no old yes for the new one, and no new one for the old.
+            if (chosenRows is not null) models.Narrow(chosenRows);
             live.Apply(InConfiguration());
             outside.Overlay.Apply(laid);
         }
@@ -592,7 +594,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             changed.AddRange(await TakeUpOldAsync(db, new(await RowsAsync(db, _ => true, ct), new Dictionary<string, Guid>()), version, ct));
             if (!await db.Set<SettingValueEntity>().AnyAsync(v => v.Setting == setting.Id && v.Level == (short)From.Household && v.PersonId == null && v.Value != null, ct))
             {
-                var row = new KeptSetting(setting.Id, From.Household, null, "", new(reader.Work(setting, Whom.Home).Value));
+                var row = new KeptSetting(setting.Id, From.Household, null, "", new(AsItIs(setting)));
                 await KeepAsync(db, row, version, null, at, ct);
                 await NoteAsync(db, row, null, null, at, ct);
                 // Where an older version looks, as any change is, or what's there would be taken back.
@@ -605,6 +607,12 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
 
         await AfterwardsAsync(changed);
     }
+
+    /// <summary>
+    /// How a switch the home has said nothing of would be with no lock on it, by the server's files and what's usual. A lock is whoever runs Foyer's, and goes on holding by itself: it's never made the home's
+    /// own word.
+    /// </summary>
+    private string AsItIs(Setting setting) => SettingRules.Work(setting, reader.Files(setting.Id) is { } files ? new Dictionary<From, Said> { [From.Files] = files } : []).Value;
 
     /// <summary>The next version. Its row is held until the transaction ends, so whoever sees a version sees everything up to it.</summary>
     private static async Task<long> NextAsync(HomeDbContext db, CancellationToken ct)

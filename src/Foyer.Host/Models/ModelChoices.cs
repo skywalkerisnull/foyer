@@ -75,6 +75,9 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
 
     public void TakeUp(IReadOnlyDictionary<string, string> rows) => kept = rows;
 
+    /// <summary>Lets go of whatever <paramref name="rows"/> doesn't say the same, and takes up nothing new.</summary>
+    public void Narrow(IReadOnlyDictionary<string, string> rows) => kept = kept.Where(k => rows.TryGetValue(k.Key, out var now) && now == k.Value).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
+
     /// <summary>The row of a choice: of a use, a part or the home.</summary>
     public static string RowOf(string of) => Choice + of;
     public static string RowOf(string part, string sentTo) => AgreementsOf(part) + KeyOf(sentTo);

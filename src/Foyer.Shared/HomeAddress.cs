@@ -11,9 +11,12 @@ namespace Foyer;
 /// </summary>
 public static class HomeAddress
 {
+    /// <summary>An IPv4 address written inside IPv6 is that address, and is compared as it.</summary>
+    private static IPAddress Unwrapped(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+
     public static bool IsNever(IPAddress address)
     {
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        address = Unwrapped(address);
         if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6LinkLocal || address.IsIPv6Multicast) return true;
         var b = address.GetAddressBytes();
         return address.AddressFamily == AddressFamily.InterNetwork ? b[0] == 0 || (b[0] == 169 && b[1] == 254) || b[0] >= 224 : address.Equals(IPAddress.Parse("fd00:ec2::254"));
@@ -54,14 +57,14 @@ public static class HomeAddress
         {
             try
             {
-                theirs.UnionWith(IPAddress.TryParse(name, out var said) ? [said] : await Dns.GetHostAddressesAsync(name, ct));
+                theirs.UnionWith((IPAddress.TryParse(name, out var said) ? [said] : await Dns.GetHostAddressesAsync(name, ct)).Select(Unwrapped));
             }
             catch (Exception e) when (e is SocketException or ArgumentException)
             {
             }
         }
 
-        return [.. addresses.Where(a => !IsNever(a) && !theirs.Contains(a))];
+        return [.. addresses.Where(a => !IsNever(a) && !theirs.Contains(Unwrapped(a)))];
     }
 
     /// <summary>
