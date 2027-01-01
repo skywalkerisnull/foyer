@@ -165,10 +165,123 @@ public class LeftoversApiTests(MiseFixture fixture)
 
         var refused = await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode); // FAILED_PRECONDITION
-        Assert.Contains("Monday's leftovers come from this meal", await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Contains("Monday's dinner is its leftovers.", await refused.Content.ReadAsStringAsync(Ct));
 
         Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{leftovers}", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct)).StatusCode);
+    }
+
+    /// <summary>The day's week, without what other classes' tests plan in it.</summary>
+    private static async Task<List<JsonNode>> MealsAsync(HttpClient who, DateOnly day, string tag) =>
+        [.. (await ReadAsync(await who.GetAsync($"/mise/v1/weeks/{D(day)}", Ct)))["entries"]!.AsArray().Select(e => e!).Where(e => Text(e, "recipeTitle").Contains(tag))];
+
+    private static async Task<string> MadeAsync(HttpClient who, object entry) => Text(await ReadAsync(await PlanAsync(who, entry)), "id");
+
+    private static async Task<int> PortionsAsync(HttpClient who, string batch) =>
+        (await ReadAsync(await who.GetAsync("/mise/v1/freezer-batches?includeEmpty=true", Ct)))["batches"]!.AsArray().Single(b => Text(b!, "id") == batch)!["portions"]?.GetValue<int>() ?? 0;
+
+    private static async Task<string> BatchAsync(HttpClient who, string name, int portions) =>
+        Text(await ReadAsync(await who.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions }, Ct)), "id");
+
+    [Fact]
+    public async Task A_meal_goes_with_its_leftovers_and_all_thats_served_with_them()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (sunday, tag) = (saturday.AddDays(1), Tag());
+        var recipe = await RecipeAsync(parent, $"Roast {tag}", 4);
+        var (soup, buns) = (await BatchAsync(parent, $"Soup {tag}", 6), await BatchAsync(parent, $"Buns {tag}", 8));
+        var source = await MadeAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4, extraToFreeze = 2 });
+        await MadeAsync(parent, new { withEntryId = source, freezerBatchId = buns, servings = 3 });
+        var rice = await MadeAsync(parent, new { withEntryId = source, recipeId = await RecipeAsync(parent, $"Rice {tag}", 4) });
+        var monday = Text(await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(1), source, servings: 2)), "id");
+        // Served with Monday's: something from the freezer, and a salad that has leftovers of its own.
+        await MadeAsync(parent, new { withEntryId = monday, freezerBatchId = soup, servings = 4 });
+        var salad = await MadeAsync(parent, new { withEntryId = monday, recipeId = await RecipeAsync(parent, $"Salad {tag}", 4) });
+        await ReadAsync(await PlanAsync(parent, new { date = D(sunday.AddDays(2)), slot = "MEAL_SLOT_LUNCH", leftoversOfEntryId = salad, servings = 1 }));
+        // The rice's, and a suggestion nobody picked yet.
+        await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(3), rice, servings: 1));
+        await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(4), source, servings: 1, status: "MEAL_ENTRY_STATUS_CANDIDATE"));
+        var other = await MadeAsync(parent, new { date = D(sunday.AddDays(4)), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 });
+        Assert.Equal((2, 5), (await PortionsAsync(parent, soup), await PortionsAsync(parent, buns)));
+
+        var refused = await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("Monday's dinner, Wednesday's dinner and Thursday's dinner are its leftovers.", await refused.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(10, (await MealsAsync(parent, saturday, tag)).Count);
+
+        var listed = (await ReadAsync(await parent.GetAsync($"/mise/v1/meal-entries?id={source}&withLeftovers=true", Ct)))["entries"]!.AsArray();
+        Assert.Equal(9, listed.Count);
+        Assert.Equal((source, 0), (Text(listed[0]!, "id"), listed.Count(e => Text(e!, "id") == other)));
+        Assert.Equal(3, (await ReadAsync(await parent.GetAsync($"/mise/v1/meal-entries?id={source}", Ct)))["entries"]!.AsArray().Count);
+
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{source}?withLeftovers=true", Ct)).StatusCode);
+
+        Assert.Equal([other], (await MealsAsync(parent, saturday, tag)).Select(e => Text(e, "id")));
+        // What wasn't had is back in the freezer, for the meal and for its leftovers.
+        Assert.Equal((6, 8), (await PortionsAsync(parent, soup), await PortionsAsync(parent, buns)));
+    }
+
+    [Fact]
+    public async Task Leftovers_that_were_eaten_stay_when_their_meal_goes()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (sunday, tag) = (saturday.AddDays(1), Tag());
+        var recipe = await RecipeAsync(parent, $"Ragu {tag}", 4);
+        var source = await MadeAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 });
+        var eaten = Text(await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(1), source, servings: 2)), "id");
+        var ahead = Text(await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(2), source, servings: 2)), "id");
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{eaten}:cook", new { }, Ct));
+
+        // Only what's still to come is in the way.
+        var refused = await (await parent.DeleteAsync($"/mise/v1/meal-entries/{source}", Ct)).Content.ReadAsStringAsync(Ct);
+        Assert.Contains("Tuesday's dinner is its leftovers.", refused);
+        Assert.DoesNotContain("Monday", refused);
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{source}?withLeftovers=true", Ct)).StatusCode);
+
+        var left = Assert.Single(await MealsAsync(parent, saturday, tag));
+        Assert.Equal((eaten, $"Leftovers: Ragu {tag}", "MEAL_KIND_LEFTOVERS", true), (Text(left, "id"), Text(left, "recipeTitle"), Text(left, "kind"), left["cooked"]!.GetValue<bool>()));
+        Assert.Equal(("", ""), (Text(left, "leftoversOfEntryId"), Text(left, "leftoversSourceDate")));
+        Assert.NotEqual(ahead, Text(left, "id"));
+    }
+
+    [Fact]
+    public async Task A_dish_goes_with_its_leftovers_and_the_meal_stays()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (sunday, tag) = (saturday.AddDays(1), Tag());
+        var meal = await MadeAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", recipeId = await RecipeAsync(parent, $"Fish {tag}", 4) });
+        var rice = await MadeAsync(parent, new { withEntryId = meal, recipeId = await RecipeAsync(parent, $"Rice {tag}", 4) });
+        var later = await MadeAsync(parent, new { date = D(sunday.AddDays(1)), slot = "MEAL_SLOT_DINNER", recipeId = await RecipeAsync(parent, $"Curry {tag}", 4) });
+        await MadeAsync(parent, new { withEntryId = later, leftoversOfEntryId = rice });
+
+        // It's only part of Monday's.
+        Assert.Contains("Part of Monday's dinner is its leftovers.", await (await parent.DeleteAsync($"/mise/v1/meal-entries/{rice}", Ct)).Content.ReadAsStringAsync(Ct));
+        Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/meal-entries/{rice}?withLeftovers=true", Ct)).StatusCode);
+
+        Assert.Equal([meal, later], (await MealsAsync(parent, saturday, tag)).Select(e => Text(e, "id")));
+    }
+
+    [Fact]
+    public async Task A_meal_that_didnt_happen_leaves_no_leftovers()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (sunday, tag) = (saturday.AddDays(1), Tag());
+        var soup = await BatchAsync(parent, $"Soup {tag}", 6);
+        var source = await MadeAsync(parent, new { date = D(sunday), slot = "MEAL_SLOT_DINNER", recipeId = await RecipeAsync(parent, $"Roast {tag}", 4) });
+        var monday = Text(await ReadAsync(await LeftoversAsync(parent, sunday.AddDays(1), source, servings: 2)), "id");
+        await MadeAsync(parent, new { withEntryId = monday, freezerBatchId = soup, servings = 4 });
+
+        var refused = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{source}:skip", new { reason = "Ate out" }, Ct);
+        Assert.Contains("Monday's dinner is its leftovers.", await refused.Content.ReadAsStringAsync(Ct));
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{source}:skip", new { reason = "Ate out", withLeftovers = true }, Ct));
+
+        var left = Assert.Single(await MealsAsync(parent, saturday, tag));
+        Assert.Equal((source, "MEAL_ENTRY_STATUS_SKIPPED", "Ate out"), (Text(left, "id"), Text(left, "status"), Text(left, "reason")));
+        Assert.Equal(6, await PortionsAsync(parent, soup));
     }
 
     [Fact]

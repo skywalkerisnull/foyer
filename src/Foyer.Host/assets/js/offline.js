@@ -9,7 +9,7 @@
 //
 // A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs), and
 // with when it was made, so it isn't done to records that have since been replaced (BeforeReplaced.cs). The bar
-// lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
+// lists what's waiting, with Undo. One that's refused is dropped and the bar says why, with to= in its address where something can be done about it, but for one refused with keep= beside the
 // error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
 // again from the next page, until it goes or is removed. One that was saved can have something to say too, with said= in its
 // address, and to= the page here where that can be put right: the bar shows both until OK. If the answer is lost on the way,
@@ -103,6 +103,7 @@
     for (const problem of problems) {
       const p = Object.assign(document.createElement('p'), { textContent: `Couldn't save “${problem.label}”. ${problem.why}` });
       p.setAttribute('role', 'alert');
+      if (problem.to) p.append(' ', Object.assign(document.createElement('a'), { href: problem.to, textContent: 'See what you can do' }));
       el.append(p);
     }
     for (const { words, to } of said) {
@@ -126,6 +127,18 @@
     }
     details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);
     el.append(details);
+  }
+
+  // One that was refused was pressed some time ago, perhaps far down another page: the person is brought to why, once.
+  function tell() {
+    const problems = list(PROBLEMS);
+    if (!problems.some(p => !p.told) || foyer.busy()) return;
+    const why = document.querySelector('#sync-bar [role=alert]');
+    if (!why) return;
+    setList(PROBLEMS, problems.map(p => ({ ...p, told: true })));
+    why.tabIndex = -1;
+    why.focus({ preventScroll: true });
+    requestAnimationFrame(() => why.scrollIntoView({ block: 'center' }));
   }
 
   // ---- Going offline: a request Foyer itself didn't answer ----
@@ -167,7 +180,7 @@
     return { response, text: await response.text() };
   }
 
-  const couldnt = (label, why) => setList(PROBLEMS, [...list(PROBLEMS), { label, why }]);
+  const couldnt = (label, why, to) => setList(PROBLEMS, [...list(PROBLEMS), { label, why, to }]);
 
   // The whole address, as what's left of one without its origin can point elsewhere. One that can't be read is no link, and never
   // keeps the change from leaving the queue.
@@ -204,7 +217,7 @@
         setList(OUTBOX, list(OUTBOX).map(c => c.id === change.id ? { ...c, why } : c));
         continue;
       }
-      if (why) couldnt(change.label, why);
+      if (why) couldnt(change.label, why, here(at.searchParams.get('to')));
       else if (at.searchParams.get('said')) setList(SAID, [...list(SAID), { words: at.searchParams.get('said'), to: here(at.searchParams.get('to')) }]);
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id && (why || !replaces(change, c))));
     }
@@ -234,6 +247,7 @@
       if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
       // The saved copy makes way for the real page, but not while someone is typing or has a sheet open.
       if ((saved || standIn || (some && !document.querySelector('[data-live]'))) && !foyer.busy()) location.reload();
+      else tell();
     } catch (error) {
       // Foyer is there. What waits goes at the next look.
       if (!error?.busy) wentOffline();
@@ -325,7 +339,7 @@
     onPage: ready => { pages.push(ready); },
     refresh: bar,
     // Called by js/foyer.js once a page is up, loaded or swapped in.
-    arrived() { kept.clear(); bar(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
+    arrived() { kept.clear(); bar(); tell(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
     // Shown because there was too much at once, asking again straight away would only be more: the next look does.
     start() { if (!busy) reconnect(); },
     updated() { sessionStorage.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet

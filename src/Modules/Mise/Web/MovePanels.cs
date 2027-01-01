@@ -84,6 +84,11 @@ public sealed record DidntHappenModel(
 
     public const string FragmentUrl = "/mise/plan/entries/_didnt-happen";
 
+    /// <summary>For a skip: what the API says would come off the plan with it, which it leaves none of.</summary>
+    public RemoveModel? Removal { get; init; }
+
+    public IReadOnlyList<MealEntry> Uneaten => What == Skip ? Removal?.Leftovers ?? [] : [];
+
     public string PlanUrl => $"/mise/plan/{WeekStart}";
 
     public string PostUrl => $"/mise/plan/entries/{Uri.EscapeDataString(Entry.Id)}/{(What == Move ? "move" : What == Skip ? "skip" : "leftovers")}";
@@ -94,12 +99,12 @@ public sealed record DidntHappenModel(
     public NightOption? Selected => Nights.FirstOrDefault(n => n.Date == To);
 
     /// <summary>Whether the main button can be pressed: a skip needs nothing, a move or leftovers a night.</summary>
-    public bool Ready => What == Skip ? Leftovers.Count == 0 : To is not null && !Refused;
+    public bool Ready => What == Skip || To is not null && !Refused;
 
     /// <summary>"Move roast to Thursday 24", "Swap roast and bolognese", "Plan leftovers for Monday 21" or "Skip Rolled rib eye roast".</summary>
     public string Action => What switch
     {
-        Skip => $"Skip {Entry.RecipeTitle}",
+        Skip => Uneaten.Count == 0 ? $"Skip {Entry.RecipeTitle}" : "Skip it and remove its leftovers",
         TurnIntoLeftovers => To is { } d ? $"Plan leftovers for {MealText.DayAndDate(d)}" : "Plan leftovers",
         _ => To is { } to ? MoveText.MoveButton(Entry, to, SwapWith) : "Move it",
     };
@@ -228,7 +233,11 @@ public sealed record DidntHappenModel(
         await cache.GetAsync(today.AddDays(ways.FreeNightReach - 1));
         var shopped = Weeks.TryParse(entry.ShoppingWeek, out var shoppingWeek) && (await cache.GetAsync(shoppingWeek)).ShoppedTime is not null;
 
-        return Build(Weeks.ToText(weekStart), entry, cache.Days(), what, Weeks.TryParse(toText, out var to) ? to : null, today, shopped, ways) with { CanMarkCooked = canMarkCooked };
+        return Build(Weeks.ToText(weekStart), entry, cache.Days(), what, Weeks.TryParse(toText, out var to) ? to : null, today, shopped, ways) with
+        {
+            CanMarkCooked = canMarkCooked,
+            Removal = what == Skip ? await RemoveModel.LoadAsync(api, id, weekStart, ct) : null,
+        };
     }
 }
 

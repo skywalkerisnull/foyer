@@ -142,10 +142,13 @@ public class DidntHappenPanelTests
         Assert.Equal(["2026-12-21", "2026-12-22", "2026-12-23"],
             leftovers.QuerySelectorAll("input[name=to]").Select(i => i.GetAttribute("value")));
 
-        // Skipping a meal its leftovers come from is refused, so the panel says so instead of offering it.
-        var roast = await RenderAsync(Model(what: "skip"));
-        Assert.Null(roast.QuerySelector("form[method=post]"));
-        Assert.Contains("Monday's leftovers come from this meal: remove them first.", roast.QuerySelector(".alert--warn")!.TextContent);
+        // Skipping a meal its leftovers come from takes them too, and says so first.
+        var week = Week();
+        var roast = await RenderAsync(Model(what: "skip") with { Removal = RemoveModel.Build(WeekStart, "roast", [.. week.Entries.Where(e => e.Id is "roast" or "rolls")]) });
+        Assert.Equal("Monday's dinner is its leftovers. That comes off the plan too.", roast.QuerySelector(".alert--warn")!.TextContent.Trim());
+        var skip = roast.QuerySelector("form[method=post][action='/mise/plan/entries/roast/skip']")!;
+        Assert.Equal("Skip it and remove its leftovers", skip.QuerySelector("button")!.TextContent.Trim());
+        Assert.Equal("rolls", skip.QuerySelector("input[name=also]")!.GetAttribute("value"));
 
         var bolognese = await RenderAsync(Model("bolognese", what: "skip"));
         Assert.Null(bolognese.QuerySelector("fieldset.night-picker"));
