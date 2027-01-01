@@ -13,7 +13,9 @@ public class SetupJourneyTests(Services services, Browser browser)
     private static Task<Arrangement> StartAsync(Services services, string runBy = "") => Arrangement.StartAsync(services, split: false, ["mise", "feeding", "prospera", "potager", "tablinum"],
         () => [new Mise.Server.MiseModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], null, "--Foyer:RunBy=" + runBy);
 
-    private async Task<IPage> SignedInAsync(Arrangement foyer, bool script = true, ColorScheme scheme = ColorScheme.Light, int width = 390)
+    private Task<IPage> SignedInAsync(Arrangement foyer, bool script = true, ColorScheme scheme = ColorScheme.Light, int width = 390) => SignedInAsync(browser, foyer, script, scheme, width);
+
+    internal static async Task<IPage> SignedInAsync(Browser browser, Arrangement foyer, bool script = true, ColorScheme scheme = ColorScheme.Light, int width = 390)
     {
         var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 }, TimezoneId = "Australia/Perth", Locale = "en-AU" });
         context.SetDefaultTimeout(15_000);
@@ -73,15 +75,18 @@ public class SetupJourneyTests(Services services, Browser browser)
         else await page.GetByLabel("What time is it there?").SelectOptionAsync("Australia/Perth");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
 
-        await Expect(page.GetByText("3 of 4 done")).ToBeVisibleAsync();
+        await Expect(page.GetByText(new System.Text.RegularExpressions.Regex("^3 of [5-9] done$"))).ToBeVisibleAsync();
         await Expect(page.GetByText("Alex and Kit")).ToBeVisibleAsync();
         await Expect(page.GetByText("Perth time").First).ToBeVisibleAsync();
         await page.GotoAsync(foyer.Address + "settings/apps");
         await Expect(page.Locator("#on-mise")).ToBeCheckedAsync();
         await Expect(page.Locator("#on-prospera")).Not.ToBeCheckedAsync();
         await page.GotoAsync(foyer.Address.ToString());
-        // What's left is their own.
+        // Then each app's own, and what's theirs.
         await page.GetByRole(AriaRole.Link, new() { Name = "Carry on" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Meals", Level = 1 })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Done", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^This phone") }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "This phone", Level = 1 })).ToBeVisibleAsync();
         await Expect(page.GetByText("Android:")).ToBeVisibleAsync();
         await Expect(page.GetByText("iPhone or iPad:").First).ToBeVisibleAsync(new() { Visible = !script });
@@ -94,12 +99,14 @@ public class SetupJourneyTests(Services services, Browser browser)
         }
 
         await page.GetByRole(AriaRole.Button, new() { Name = "I don’t want any" }).ClickAsync();
-        await Expect(page.GetByText("4 of 4 done")).ToBeVisibleAsync();
+        await Expect(page.GetByText(new System.Text.RegularExpressions.Regex("^4 of [5-9] done$"))).ToBeVisibleAsync();
         await page.GotoAsync(foyer.Address + "setup/look");
         await page.GetByLabel("Dark", new() { Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Expect(page.Locator("html")).ToHaveAttributeAsync("data-theme", "dark");
         await page.GotoAsync(foyer.Address.ToString());
+        await Expect(page.GetByText("Next in setup: Meals")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Stop showing this" }).ClickAsync();
         await Expect(page.GetByText("Stop showing this")).ToHaveCountAsync(0);
     }
 
@@ -143,10 +150,10 @@ public class SetupJourneyTests(Services services, Browser browser)
             foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
             {
                 var page = await SignedInAsync(foyer, scheme: scheme, width: width);
-                foreach (var (path, name) in new[] { ("", "home"), ("setup", "setup"), ("setup/apps", "apps"), ("setup/people", "people"), ("setup/place", "place"), ("setup/phone", "phone"), ("setup/look", "look"), ("setup/backups", "backups"), ("notifications", "notifications") })
+                foreach (var (path, name) in new[] { ("", "home"), ("setup", "setup"), ("setup/apps", "apps"), ("setup/people", "people"), ("setup/place", "place"), ("setup/phone", "phone"), ("setup/look", "look"), ("setup/backups", "backups"), ("mise/setup", "meals"), ("notifications", "notifications") })
                 {
                     await page.GotoAsync(foyer.Address + path);
-                    if (path.StartsWith("setup", StringComparison.Ordinal)) await FitsAsync(page);
+                    if (path.Contains("setup", StringComparison.Ordinal)) await FitsAsync(page);
                     await ShotAsync(page, $"{name}-{(chosen ? "part-way" : "new")}-{width}-{scheme}".ToLowerInvariant());
                 }
 

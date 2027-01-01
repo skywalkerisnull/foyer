@@ -3,7 +3,7 @@
 @inject MiseApiClient Api
 
 <PageTitle>Starter recipes · Mise</PageTitle>
-<PageHeader Title="Starter recipes" BackHref="/mise/recipes" BackLabel="Back to recipes" />
+<PageHeader Title="Starter recipes" BackHref="@(Setup ? KitchenSetup.Page : "/mise/recipes")" BackLabel="@(Setup ? "Back to setup" : "Back to recipes")" />
 
 @if (starters is null)
 {
@@ -13,7 +13,7 @@ else
 {
     <p class="muted">A few recipes that show what Mise can do. Tick the ones you want: they become your own, to change however you like.</p>
     <form method="post" action="/mise/recipes/starters" class="form-stack starters">
-        <AntiforgeryToken />
+        <AntiforgeryToken /><input type="hidden" name="setup" value="@(Setup ? "true" : "false")" />
         <ul class="list list--divided">
             @foreach (var s in starters.Starters)
             {
@@ -40,12 +40,14 @@ else
                 <p class="t-small muted">Tick @Joined(meal) and you also get “@meal.Name” as a saved meal, cooked together and ready at one time.</p>
             }
             <label class="check-line" for="starter-products"><input type="checkbox" id="starter-products" name="products" value="1" checked /><span><b>With what to buy at Coles</b><span class="field__hint">A product for each ingredient that has none yet. Yours stay as they are.</span></span></label>
-            <div class="form-actions"><Button>Add to our recipes</Button><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">Cancel</Button></div>
+            <div class="form-actions"><Button>Add to our recipes</Button><Button Href="@(Setup ? KitchenSetup.Page : "/mise/recipes")" Variant="ButtonVariant.Secondary">Cancel</Button></div>
         }
     </form>
 }
 
 @code {
+    /// <summary>Opened from setting Foyer up, and back to it.</summary>
+    [SupplyParameterFromQuery] public bool Setup { get; set; }
     private ListStarterRecipesResponse? starters;
 
     protected override async Task OnInitializedAsync() => starters = await Api.ListStarterRecipesAsync();

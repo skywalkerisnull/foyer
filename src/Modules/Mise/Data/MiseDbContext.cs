@@ -456,6 +456,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(p => p.Role).HasColumnName("role");
             e.Property(p => p.Portion).HasColumnName("portion").HasColumnType("numeric(3,2)");
             e.PrimitiveCollection(p => p.Allergies).HasColumnName("allergies").HasColumnType("text[]").IsRequired();
+            e.Property(p => p.AllergiesSaid).HasColumnName("allergies_said").HasDefaultValue(false);
             e.PrimitiveCollection(p => p.Dislikes).HasColumnName("dislikes").HasColumnType("text[]").IsRequired();
             e.Property(p => p.AvatarColour).HasColumnName("avatar_colour");
             e.Property(p => p.BirthYear).HasColumnName("birth_year");

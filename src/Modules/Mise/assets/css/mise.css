@@ -311,9 +311,9 @@ label.row--disabled { cursor: not-allowed; }
 /* "Just for the freezer": ticked, the sheet asks only for the portions; nobody eats it, so no who's eating, servings,
    extra to freeze, other days or vote. */
 .add-freezer-cook { border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--s3); margin: 0; display: flex; flex-direction: column; gap: var(--s3); }
-.add-form .check-line { display: flex; align-items: flex-start; gap: var(--s3); min-height: 44px; cursor: pointer; }
-.add-form .check-line input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--ink); }
-.add-form .check-line > span { display: flex; flex-direction: column; gap: 2px; }
+:is(.add-form, .kitchen-setup, .person-form) .check-line { display: flex; align-items: flex-start; gap: var(--s3); min-height: 44px; cursor: pointer; }
+:is(.add-form, .kitchen-setup, .person-form) .check-line input { width: 22px; height: 22px; margin-top: 2px; flex: none; accent-color: var(--ink); }
+:is(.add-form, .kitchen-setup, .person-form) .check-line > span { display: flex; flex-direction: column; gap: 2px; }
 .add-form:has([data-freezer-cook]:not(:checked)) .add-freezer-cook__portions { display: none; }
 .add-form:has([data-freezer-cook]:checked) :is(.eaters, .bulk, .field--stepper:has([id="add-servings"]), .field--stepper:has([id="add-extra"]), button[name="mode"][value="vote"]) { display: none; }
 .add-choice input:checked ~ .check { background: var(--btn); border-color: var(--btn); }
@@ -542,6 +542,13 @@ dialog.panel-dialog { overflow: hidden; }
 .search-form { display: flex; gap: var(--s2); align-items: center; } .search-form .search { flex: 1; min-width: 0; }
 .form-stack { display: flex; flex-direction: column; gap: var(--s4); }
 .form-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.kitchen-setup, .kitchen-setup__cards > div { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.kitchen-setup__cards { display: grid; gap: var(--s4); align-items: start; }
+@media (min-width: 1024px) { .kitchen-setup__cards { grid-template-columns: 1fr 1fr; } }
+.kitchen-setup details > summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: .3em; list-style: none; }
+.kitchen-setup details > summary::-webkit-details-marker { display: none; }
+.kitchen-setup details > summary { text-decoration: underline; text-underline-offset: .2em; font-weight: 640; } .kitchen-setup .row { padding-inline: 0; }
+.kitchen-setup .warn-text { color: var(--warn); font-weight: 640; }
 .week-starts { display: flex; flex-direction: column; gap: var(--s4); max-width: 40rem; } .week-starts ul { margin: 0; }
 /* A field with its button beside the input: label on top, button level with the input, hint and error below. */
 .field-inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s2); row-gap: 6px; align-items: center; }

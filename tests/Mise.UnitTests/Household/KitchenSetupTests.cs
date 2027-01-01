@@ -1,0 +1,53 @@
+using Foyer;
+using Foyer.Tests;
+using Mise.Contracts.Household.V1;
+using Mise.Server;
+using Mise.Server.Web;
+
+namespace Mise.UnitTests.Household;
+
+/// <summary>What Mise asks while Foyer is being set up, from what's there.</summary>
+public sealed class KitchenSetupTests
+{
+    private static HomePerson Home(string name, PersonKind kind = PersonKind.Adult) => new(Guid.NewGuid(), name, 1, kind, null, false);
+    private static Person Eats(string name, bool said = false, params string[] allergies)
+    {
+        var person = new Person { Name = name, AllergiesSaid = said || allergies.Length > 0 };
+        person.Allergies.AddRange(allergies);
+        return person;
+    }
+
+    private static SetupStep Step(string id, IReadOnlyList<Person> people, IReadOnlyList<HomePerson>? missing = null, int recipes = 0) =>
+        KitchenSetup.Steps(people, missing ?? [], recipes, new Chosen()).Single(s => s.Id == id);
+
+    [Fact]
+    public void None_and_nobody_has_asked_are_different()
+    {
+        Assert.Equal("Nobody has said if Juno or Kit has an allergy", Step(KitchenSetup.Allergies, [Eats("Alex", false, "peanuts"), Eats("Juno"), Eats("Kit")]).Must);
+        Assert.Equal("Nobody has said if Juno has an allergy", Step(KitchenSetup.Allergies, [Eats("Alex", said: true), Eats("Juno")]).Must);
+        var settled = Step(KitchenSetup.Allergies, [Eats("Alex", said: true), Eats("Juno", false, "sesame")]);
+        Assert.True(settled.Done);
+        Assert.Null(settled.Must);
+    }
+
+    [Fact]
+    public void Those_foyer_knows_and_mise_doesnt_are_offered_but_not_guests()
+    {
+        var home = new HomePeople([Home("Alex"), Home("  juno ", PersonKind.Child), Home("Kit", PersonKind.Child), Home("Nan", PersonKind.Guest)], "1");
+        var missing = KitchenSetup.NotHere(home, [Eats("Alex"), Eats("Juno")]);
+        Assert.Equal(["Kit"], missing.Select(p => p.Name));
+        Assert.Equal((false, "Kit isn’t in Mise yet"), (Step(KitchenSetup.Eating, [], missing).Done, Step(KitchenSetup.Eating, [], missing).Detail));
+        Assert.True(Step(KitchenSetup.Eating, []).Done);
+    }
+
+    [Fact]
+    public void Starters_are_asked_only_where_there_are_no_recipes() =>
+        Assert.Equal((false, true), (Step(KitchenSetup.Starters, []).Done, Step(KitchenSetup.Starters, [], recipes: 1).Done));
+
+    [Theory]
+    [InlineData("None", 0), InlineData("nil.", 0), InlineData("peanuts, sesame", 2), InlineData("none, peanuts", 2)]
+    public void None_typed_is_none(string typed, int foods) => Assert.Equal(foods, KitchenSetup.Said(typed)!.Count);
+
+    [Theory, InlineData(""), InlineData(" , "), InlineData(null)]
+    public void Nothing_typed_says_nothing(string? typed) => Assert.Null(KitchenSetup.Said(typed));
+}

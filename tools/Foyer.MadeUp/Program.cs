@@ -72,7 +72,7 @@ internal static class People
         {
             var me = (await home.PostAsync(name, "mise/v1/people:claim"));
             var id = me["id"]!.GetValue<string>();
-            await home.PutAsync("Alex", $"mise/v1/people/{id}", new { id, name, role = age > 17 ? "HOUSEHOLD_ROLE_PARENT" : "HOUSEHOLD_ROLE_CHILD", portion, age, allergies, dislikes });
+            await home.PutAsync("Alex", $"mise/v1/people/{id}", new { id, name, role = age > 17 ? "HOUSEHOLD_ROLE_PARENT" : "HOUSEHOLD_ROLE_CHILD", portion, age, allergies, allergiesSaid = true, dislikes });
         }
     }
 }

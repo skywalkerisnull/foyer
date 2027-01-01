@@ -94,6 +94,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         AddClient(services, configuration);
         services.AddScoped<ISearch, RecipeSearch>();
         services.AddScoped<IDates, MealDates>();
+        services.AddScoped<ISetup, KitchenSetup>();
         services.AddScoped<IKeepsSettings, WeekStartKept>();
     }
 
@@ -117,6 +118,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<PeopleGrpcService>();
         routes.MapHub<CookHub>("/hubs/cook").RequireAuthorization(Policies.Member);
         routes.MapWebEndpoints();
+        routes.MapKitchenSetup();
         routes.MapCookEndpoints();
         routes.MapCookHelpEndpoints();
         routes.MapRecipePhotoEndpoints();

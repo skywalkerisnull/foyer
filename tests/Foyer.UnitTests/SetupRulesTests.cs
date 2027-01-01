@@ -154,6 +154,10 @@ public sealed class SetupRulesTests
     [InlineData("https://sign-in.home.example/realm", "sign-in.home.example"), InlineData("https://notmicrosoftonline.com", "notmicrosoftonline.com"), InlineData("", "your sign-in provider")]
     public void Who_people_sign_in_with_has_its_name_where_its_known(string authority, string name) => Assert.Equal(name, SetupRules.ProviderName(authority));
 
+    [Theory]
+    [InlineData("/mise/setup", "mise.dinner", "/mise/setup"), InlineData(null, "mise.dinner", "/setup"), InlineData("/potager/setup", "mise.dinner", "/setup"), InlineData("//elsewhere.example/setup", "mise.dinner", "/setup"), InlineData("/mise/setup?x", "mise.dinner", "/setup")]
+    public void An_answer_goes_back_only_to_its_parts_own_page(string? back, string step, string page) => Assert.Equal(page, SetupRules.BackTo(back, step));
+
     /// <summary>Every app there is says what it is to someone who doesn't know its name.</summary>
     [Fact]
     public void Every_app_has_plain_words()

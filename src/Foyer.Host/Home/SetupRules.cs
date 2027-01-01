@@ -87,6 +87,9 @@ internal static class SetupRules
         return answer;
     }
 
+    /// <summary>Where an answer goes back to: setup, or the setup page of the part whose step it is ("/mise/setup"), and nowhere else.</summary>
+    public static string BackTo(string? back, string step) => step.IndexOf('.') is var dot and > 0 && back == $"/{step[..dot]}{Page}" ? back : Page;
+
     /// <summary>Who people sign in with, as it's known: by name where Foyer knows the address, or the address.</summary>
     public static string ProviderName(string? authority) => !Uri.TryCreate(authority, UriKind.Absolute, out var at) ? "your sign-in provider"
         : Is(at, "microsoftonline.com") || Is(at, "microsoftonline.us") || Is(at, "ciamlogin.com") ? "Microsoft Entra"

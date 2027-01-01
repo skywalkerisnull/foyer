@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231225215_RecipePhotos";
+    public override string LastMigrationId => "20270101070006_AllergiesSaid";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1144,6 +1144,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("allergies");
+
+                b.Property<bool>("AllergiesSaid")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("allergies_said");
 
                 b.Property<short>("AvatarColour")
                     .HasColumnType("smallint")

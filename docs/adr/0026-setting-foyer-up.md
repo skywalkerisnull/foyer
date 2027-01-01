@@ -16,6 +16,10 @@ A new home met five apps with names that say nothing, and the questions that mat
 
 **A part speaks for itself.** It registers `ISetup`, which answers with its steps, whether each is settled, and its own page for it. It's asked as the gateway asks for attention: over HTTP, as the person, with a time limit. One that's off, closed to them or silent takes only its own steps away. Setup names no part.
 
+A part's page sends what Foyer keeps to `/setup/step`, with the setting the answer is about (`set:mise.eat_at`) and the page to go back to, which can only be that part's own `/{part}/setup`. The setting is saved first, by the same API as the settings pages.
+
+**"None" isn't "nobody has said".** Mise keeps whether a person's allergies were ever asked about (`allergies_said`). Those who had none written down when this came are asked about, as nobody can tell which it was.
+
 **Nothing is switched by looking.** In a new home no app is ticked. All of them stay on until someone saves, and then what's left out is turned off. Only what was moved on the form is changed, so another adult's change meanwhile stands. Turning one off deletes nothing. Choosing Prospera doesn't open it to anyone, and nothing here allows any AI.
 
 **People come in by the home's own sign-in provider.** Foyer can't send an invitation, so the page says what to do there, in the words the provider has to send.

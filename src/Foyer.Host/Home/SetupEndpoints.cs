@@ -55,16 +55,19 @@ internal static class SetupEndpoints
             }
         }).RequireAuthorization(Policies.Member);
 
-        app.MapPost("/setup/step", async ([FromForm] string id, [FromForm] SetupState state, HomeClient api, CancellationToken ct) =>
+        // What's said of a step. A part's own page posts here too: "set:mise.coles" is a setting its answer changes, saved first, and "back" is the page to go back to.
+        app.MapPost("/setup/step", async ([FromForm] string id, [FromForm] SetupState state, [FromForm] string? back, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
         {
+            var page = SetupRules.BackTo(back, id);
             try
             {
+                foreach (var (key, value) in form.Where(f => f.Key.StartsWith("set:", StringComparison.Ordinal))) await api.ChooseSettingAsync(key["set:".Length..], value[^1] ?? "", null, ct);
                 await api.SaySetupStepAsync(id, state, ct);
-                return Results.LocalRedirect(SetupRules.Page);
+                return Results.LocalRedirect(page == SetupRules.Page ? page : page + "?saved=" + Uri.EscapeDataString(id));
             }
             catch (Exception ex) when (ex is ApiValidationException or ApiNotFoundException)
             {
-                return Results.LocalRedirect(SetupRules.Page + "?error=" + Uri.EscapeDataString(ex is ApiNotFoundException ? "That isn't asked any more." : ex.Message));
+                return Results.LocalRedirect(page + "?error=" + Uri.EscapeDataString(ex is ApiNotFoundException ? "That isn't asked any more." : ex.Message));
             }
         }).RequireAuthorization(Policies.Adult);
 
