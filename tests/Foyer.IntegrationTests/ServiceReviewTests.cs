@@ -388,12 +388,14 @@ public sealed class ServiceReviewTests(Services services)
         var (household, gateway) = (one.Front.Services.GetRequiredService<HouseholdSettings>(), one.Front.Services.GetRequiredService<Gateway>());
         await household.TakeUpAsync(Ct);
         using var api = await one.ApiAsync("parent");
-        await SaveAsync(there, Elsewhere, "another-made-up-word");
 
+        // Saved and taken up inside the hook, so that nothing else can take it up first however slow the machine is.
         var changed = 0;
         gateway.Checked = async () =>
         {
-            if (Interlocked.Exchange(ref changed, 1) == 0) await household.TakeUpAsync(Ct);
+            if (Interlocked.Exchange(ref changed, 1) != 0) return;
+            await SaveAsync(there, Elsewhere, "another-made-up-word");
+            await household.TakeUpAsync(Ct);
         };
         if (chat)
         {
