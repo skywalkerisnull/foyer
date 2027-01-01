@@ -320,12 +320,16 @@ In the [Google Cloud console](https://console.cloud.google.com):
 
 Published but not verified by Google, the app shows each person a warning that Google hasn't verified it before they can agree. For a few people who all know you, Google's documentation says verification isn't needed: go on past the warning. Google limits how many accounts may agree to an unverified app (100).
 
-Then add both to `.env`, run `docker compose up -d`, and each person presses **Connect** under Google Calendar and ticks both permissions:
+Then give both to Foyer, on its page for them: sign in as someone `FOYER_RUN_BY` names, open **Running Foyer**, then **Google Calendar** (or **Set up Google Calendar** on Connections). The page shows the redirect address and the two scopes to copy. It's in use at once, with no restart. The secret is kept encrypted, as people's tokens are, and never shown again.
+
+Or put them in the server's files instead, in `.env`, and run `docker compose up -d`. What the files say wins, and the page then can't change it:
 
 ```
 FOYER_GOOGLE_CLIENT_ID=…apps.googleusercontent.com
 FOYER_GOOGLE_CLIENT_SECRET=…
 ```
+
+Each person then presses **Connect** under Google Calendar and ticks both permissions. If the client ID is changed or removed, everyone connected has to connect again.
 
 A connection also stops if its person removes Foyer at Google, or if it isn't used for six months; Connections then says to connect again. Google deletes a client nothing has used for six months, after emailing a warning. A work or school account may not be allowed by its administrator.
 

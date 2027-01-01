@@ -1,5 +1,6 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Home;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Foyer.Host.Connections;
@@ -37,7 +38,10 @@ internal static class ConnectionEndpoints
             var said = await SayAsync(service, async () => begun = await begin(api, $"{http.Request.Scheme}://{http.Request.Host}{back}", ct));
             if (begun.Address is null) return said;
             http.Response.Cookies.Append(Cookie, begun.Handshake!, Options());
-            return Results.Redirect(begun.Address);
+            // Microsoft is the sign-in provider, which the content policy lets a form lead to.
+            if (service == ConnectionStore.Microsoft365) return Results.Redirect(begun.Address);
+            http.Response.Headers.CacheControl = "no-store";
+            return new RazorComponentResult<Components.Onward>(new { To = begun.Address, Company = company });
         });
 
         // A page: sent here by the service, still signed in. What it brings is good only with this browser's cookie, for this person.

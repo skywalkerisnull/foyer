@@ -1,0 +1,88 @@
+@page "/running/google"
+@attribute [Authorize(Policy = Policies.RunsFoyer)]
+@inject HomeClient Api
+@inject IZones Zones
+<PageTitle>Google Calendar</PageTitle>
+@if (google is not null)
+{
+    <div class="wrap narrow settings-page">
+        <div class="head"><h1>Google Calendar</h1><p class="n"><a href="/running">Back to Running Foyer</a></p></div>
+        @if (Error is { Length: > 0 } wrong) { <p class="note wrong" role="alert">@(wrong.Length > 300 ? wrong[..300] : wrong)</p> }
+        else if (Said is { } said) { <p class="note" role="status">@said</p> }
+        <section aria-labelledby="how-it-is">
+            <h2 id="how-it-is">@(google.Set ? "Set up" : "Not set up")</h2>
+            @if (google.InFiles)
+            {
+                <p>The server's files give it (<code>FOYER_GOOGLE_CLIENT_ID</code> and <code>FOYER_GOOGLE_CLIENT_SECRET</code>), so it can't be changed here.@(google.Set ? "" : " They give only one of the two, so nobody can connect yet.")</p>
+                @if (google.ClientId.Length > 0) { <p class="n over">Client ID <code>@google.ClientId</code></p> }
+            }
+            else if (google.Unreadable) { <p class="note wrong">The secret kept here can't be read any more, as Foyer's keys have changed. Give it again.</p> }
+            else if (google.Set) { <p>People can connect their Google Calendar on <a href="/connections">Connections</a>. The secret is kept encrypted and never shown.</p> }
+            else { <p>Nobody can connect a Google Calendar yet. Foyer needs a client of its own at Google: make one as below, then give it here.</p> }
+            @if (google.ChangedAt is not null) { <p class="n">@SettingsLook.Changed(google.ChangedBy, google.ChangedAt, zone) <a href="/running/changes">Past changes</a></p> }
+        </section>
+        <section aria-labelledby="at-google">
+            <h2 id="at-google">At Google</h2>
+            <ol class="how">
+                <li>In the <a href="https://console.cloud.google.com" rel="noopener noreferrer" target="_blank">Google Cloud console</a>, make a project, and enable the <strong>Google Calendar API</strong> under APIs &amp; Services.</li>
+                <li>Under <strong>Google Auth platform</strong>, fill in Branding, and choose <strong>External</strong> under Audience.</li>
+                <li>Under <strong>Data access</strong>, add these two scopes:
+                    @foreach (var (scope, i) in google.Scopes.Select((s, i) => (s, i))) { <div class="copyable"><code>@scope</code><button type="button" class="btn" data-copy aria-label="@($"Copy scope {i + 1}")">Copy</button></div> }
+                </li>
+                <li>Under <strong>Clients</strong>, create a <strong>Web application</strong> with this authorised redirect URI:
+                    <div class="copyable"><code>@Redirect</code><button type="button" class="btn" data-copy aria-label="Copy the redirect address">Copy</button></div>
+                    <span class="n">It's made from the address you've opened Foyer at, so open Foyer at the one people use.</span>
+                </li>
+                <li>Under Audience, <strong>publish</strong> the app. While it's in Testing, everyone has to connect again every 7 days. Google warns each person that it hasn't verified the app; go on past that.</li>
+                <li>Copy the client ID and secret here. Google shows the secret in full only once.</li>
+            </ol>
+        </section>
+        @if (!google.InFiles)
+        {
+            <section aria-labelledby="client-here">
+                <h2 id="client-here">@(google.ClientId.Length > 0 ? "Change it" : "Give it to Foyer")</h2>
+                @if (google.Connected > 0) { <p class="n">@People(google.Connected) connected. A different client ID, or removing this one, asks @(google.Connected == 1 ? "them" : "everyone") to connect again.</p> }
+                <form method="post" action="/running/google" hx-boost="false">
+                    <AntiforgeryToken />
+                    <div class="field"><label for="google-client">Client ID</label><input class="box" id="google-client" name="client" value="@(Client ?? google.ClientId)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" required /></div>
+                    <div class="field"><label for="google-secret">Client secret</label><input class="box" id="google-secret" name="secret" type="password" autocomplete="off" maxlength="200" required="@(!google.Set)" aria-describedby="google-secret-how" />
+                        <p class="n" id="google-secret-how">@(google.Set ? "Leave it empty to keep the one there is. A different client ID needs its own." : "Foyer keeps it encrypted and never shows it again.")</p></div>
+                    <div class="btns"><button class="btn p">Save</button></div>
+                </form>
+                @if (google.ClientId.Length > 0)
+                {
+                    <p class="n">Removing it stops Google calendars being read. What's been read stays until its owner disconnects, and once there's a client again they connect again.</p>
+                    <form method="post" action="/running/google/remove" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn danger">Remove the client ID and secret</button></div></form>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    /// <summary>The client ID that was typed with what was refused.</summary>
+    [SupplyParameterFromQuery] public string? Client { get; set; }
+    private Contracts.Home.V1.GoogleClient? google;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    /// <summary>As Connections asks Google to send people back to, from the same request's address.</summary>
+    private string Redirect => $"{Context.Request.Scheme}://{Context.Request.Host}/connections/google/callback";
+
+    private string? Said => Done switch
+    {
+        "saved" when google!.Set => "Saved. It's in use now.",
+        "removed" when google!.ClientId.Length == 0 => "Removed. Nobody can connect a Google Calendar until there's a client again.",
+        _ => null,
+    };
+
+    private static string People(int n) => n == 1 ? "One person has" : $"{n} people have";
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        google = await Api.GoogleClientAsync(Context.RequestAborted);
+    }
+}

@@ -72,7 +72,7 @@ internal static class RunningLook
     }
 
     /// <summary>One change that was made. Before the first nothing was chosen here, and after it's put back nothing is.</summary>
-    public static string Said(PastChange c) => (c.Was.Length, c.Became.Length) is (0, 0) ? "Put back" : c.Was.Length == 0 ? $"Set to {c.Became}" : c.Became.Length == 0 ? $"Put back from {c.Was}" : $"From {c.Was} to {c.Became}";
+    public static string Said(PastChange c) => c.Id == Connections.GoogleClients.History ? c.Became : (c.Was.Length, c.Became.Length) is (0, 0) ? "Put back" : c.Was.Length == 0 ? $"Set to {c.Became}" : c.Became.Length == 0 ? $"Put back from {c.Was}" : $"From {c.Was} to {c.Became}";
 
     private static string Of(RunningSetting s, RunningWord says)
     {

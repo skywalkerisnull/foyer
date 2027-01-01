@@ -9,7 +9,8 @@ import "google/protobuf/timestamp.proto";
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // What whoever runs Foyer decides for all of it: its own limits and timings, and how much of the rest is left to those who use it.
-// Only for the adults the server's files name, and no assistant. A secret is never here, only whether it's set.
+// Only for the adults the server's files name. No assistant can use this: it changes how all of Foyer runs, and takes a secret, which isn't given
+// through an assistant. A secret can be given, and is never given back, only whether there's one.
 service RunningService {
   // Lists every setting there is, with what's said of it at each step above the household. Nothing of a part that's closed to the caller.
   rpc ListRunningSettings(ListRunningSettingsRequest) returns (ListRunningSettingsResponse) {
@@ -38,6 +39,30 @@ service RunningService {
   // Lists what has been changed here, the newest first. A change that wasn't kept is there going back, by nobody.
   rpc ListRunningChanges(ListRunningChangesRequest) returns (ListRunningChangesResponse) {
     option (google.api.http) = {get: "/v1/running/changes"};
+  }
+
+  // Says how Foyer's own client at Google is, which each person's Google Calendar is connected through.
+  rpc GetGoogleClient(GetGoogleClientRequest) returns (GetGoogleClientResponse) {
+    option (google.api.http) = {
+      get: "/v1/running/google-client"
+      response_body: "client"
+    };
+  }
+
+  // Keeps the client's id and secret, in use at once. Another id needs its secret given with it, and asks everyone connected to connect again.
+  // INVALID_ARGUMENT when either can't be one of Google's; FAILED_PRECONDITION when the server's files give them.
+  rpc UpdateGoogleClient(UpdateGoogleClientRequest) returns (UpdateGoogleClientResponse) {
+    option (google.api.http) = {
+      put: "/v1/running/google-client"
+      body: "*"
+      response_body: "client"
+    };
+  }
+
+  // Removes the client kept here. Nobody can connect, and everyone connected is asked to connect again once there's one.
+  // FAILED_PRECONDITION when the server's files give it.
+  rpc DeleteGoogleClient(DeleteGoogleClientRequest) returns (DeleteGoogleClientResponse) {
+    option (google.api.http) = {delete: "/v1/running/google-client"};
   }
 }
 
@@ -185,3 +210,42 @@ message ListRunningChangesResponse {
   // The newest hundred.
   repeated PastChange changes = 1;
 }
+
+message GoogleClient {
+  // Empty when there's none. It's no secret: Google shows it to whoever is asked to agree.
+  string client_id = 1;
+  // Whether there's an id and a secret, so that people can connect.
+  bool set = 2;
+  // The server's files give it, or part of it, so nothing can be changed here.
+  bool in_files = 3;
+  // One is kept whose secret can't be read any more, as Foyer's keys have changed. It has to be given again.
+  bool unreadable = 4;
+  // What to give Google's consent screen.
+  repeated string scopes = 5;
+  // How many people have connected their Google Calendar.
+  int32 connected = 6;
+  // Who last changed it here and when. Left out when nobody has.
+  string changed_by = 7;
+  google.protobuf.Timestamp changed_at = 8;
+}
+
+message GetGoogleClientRequest {}
+
+message GetGoogleClientResponse {
+  GoogleClient client = 1;
+}
+
+message UpdateGoogleClientRequest {
+  // Ends in .apps.googleusercontent.com.
+  string client_id = 1;
+  // Left empty, the one there is stays, which only goes for the same id.
+  string client_secret = 2;
+}
+
+message UpdateGoogleClientResponse {
+  GoogleClient client = 1;
+}
+
+message DeleteGoogleClientRequest {}
+
+message DeleteGoogleClientResponse {}

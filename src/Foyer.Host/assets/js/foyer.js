@@ -18,6 +18,17 @@
     say.t = setTimeout(quiet, 8000);
   };
   document.addEventListener('click', event => { if (event.target.id === 'said') quiet(); });
+  // What's to be given to another service, copied as it stands.
+  document.addEventListener('click', async event => {
+    const text = event.target.closest?.('[data-copy]')?.parentElement.querySelector('code');
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text.textContent);
+      say('Copied.');
+    } catch {
+      getSelection().selectAllChildren(text);
+    }
+  });
   const quiet = () => { const p = document.getElementById('said'); if (p?.matches(':popover-open')) p.hidePopover(); };
 
   // Each area remembers its last page on this device, so switching away and back loses nothing. A page that would be out of date by then says

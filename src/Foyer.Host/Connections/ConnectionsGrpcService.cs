@@ -16,13 +16,13 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     public override async Task<ListConnectionsResponse> ListConnections(ListConnectionsRequest request, ServerCallContext context)
     {
         var made = await store.OfAsync(await MeAsync(context), context.CancellationToken);
-        var offered = Offered(context).ToList();
+        var setUp = await OfferedAsync(context);
         // One made while it was set up can still be seen, and removed.
-        offered.AddRange(links.Where(l => !l.IsOffered && made.Any(c => c.Service == l.Service)).Select(l => l.Service));
+        var gone = links.Where(l => !setUp.Contains(l.Service) && made.Any(c => c.Service == l.Service)).Select(l => l.Service).ToList();
         return new()
         {
-            Connections = { offered.Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))) },
-            GoogleNotSetUp = !offered.Contains(ConnectionStore.Google) && ServersOwn.Names(configuration, RunsFoyer.Key, context.GetHttpContext().User),
+            Connections = { setUp.Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))), gone.Select(id => { var c = ToContract(id, made.First(c => c.Service == id)); c.NotOffered = true; return c; }) },
+            GoogleNotSetUp = !setUp.Contains(ConnectionStore.Google) && ServersOwn.Names(configuration, RunsFoyer.Key, context.GetHttpContext().User),
         };
     }
 
@@ -121,17 +121,18 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         }
     }
 
-    private IEnumerable<string> Offered(ServerCallContext context)
+    private async Task<List<string>> OfferedAsync(ServerCallContext context)
     {
-        foreach (var link in links.Where(l => l.IsOffered)) yield return link.Service;
-        if (context.GetHttpContext().User.IsAdult()) yield return ConnectionStore.HomeAssistant;
+        var offered = (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Service).ToList();
+        if (context.GetHttpContext().User.IsAdult()) offered.Add(ConnectionStore.HomeAssistant);
+        return offered;
     }
 
     /// <summary>Whose a service is: null for the household's. One that isn't theirs to touch doesn't exist.</summary>
     /// <param name="made">One connected before its service stopped being set up can still be tried and taken away.</param>
     private async Task<Guid?> WhoseAsync(string service, ServerCallContext context, bool made = false)
     {
-        var offered = Offered(context).Contains(service);
+        var offered = (await OfferedAsync(context)).Contains(service);
         if (!offered && !(made && links.Any(l => l.Service == service))) throw RpcErrors.NotFound("Connection");
         if (service == ConnectionStore.HomeAssistant) return null;
         var me = await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");

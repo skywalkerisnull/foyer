@@ -1,4 +1,5 @@
 using Foyer.Contracts.Home.V1;
+using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
@@ -12,7 +13,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Running Foyer (ADR-0019): what's said of each setting above the household, and how much is left to those below.</summary>
 [Authorize(Policy = Policies.RunsFoyer)]
-internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, IConfiguration configuration) : RunningService.RunningServiceBase
+internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, IConfiguration configuration, GoogleClients google) : RunningService.RunningServiceBase
 {
     public override async Task<ListRunningSettingsResponse> ListRunningSettings(ListRunningSettingsRequest request, ServerCallContext context)
     {
@@ -76,6 +77,47 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     public override async Task<ListRunningChangesResponse> ListRunningChanges(ListRunningChangesRequest request, ServerCallContext context) =>
         new() { Changes = { await SettingChanges.RunningAsync(db, await TheirsAsync(context), request.Id, context.CancellationToken) } };
 
+    public override async Task<GetGoogleClientResponse> GetGoogleClient(GetGoogleClientRequest request, ServerCallContext context) =>
+        new() { Client = await GoogleAsync(context.CancellationToken) };
+
+    public override async Task<UpdateGoogleClientResponse> UpdateGoogleClient(UpdateGoogleClientRequest request, ServerCallContext context)
+    {
+        NotInFiles();
+        var (id, secret) = (request.ClientId.Trim(), request.ClientSecret.Trim());
+        if (GoogleClients.Wrong(id, secret) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
+        if (!await google.SaveAsync(id, secret, await MeAsync(context), context.CancellationToken)) throw RpcErrors.Invalid("client_secret", "Give this client ID's secret too.");
+        return new() { Client = await GoogleAsync(context.CancellationToken) };
+    }
+
+    public override async Task<DeleteGoogleClientResponse> DeleteGoogleClient(DeleteGoogleClientRequest request, ServerCallContext context)
+    {
+        NotInFiles();
+        await google.RemoveAsync(await MeAsync(context), context.CancellationToken);
+        return new();
+    }
+
+    private void NotInFiles()
+    {
+        if (google.InFiles) throw RpcErrors.FailedPrecondition("The server's files give Google's client, so it's changed there.");
+    }
+
+    private async Task<GoogleClient> GoogleAsync(CancellationToken ct)
+    {
+        var state = await google.StateAsync(ct);
+        var client = new GoogleClient
+        {
+            ClientId = state.Id, Set = state.Set, InFiles = state.InFiles, Unreadable = state.Unreadable, Scopes = { GoogleLink.ListScope, GoogleLink.EventsScope },
+            Connected = await db.Connections.CountAsync(c => c.Service == ConnectionStore.Google && c.PersonId != null, ct),
+        };
+        var last = await db.Set<SettingChangeEntity>().Where(c => c.Setting == GoogleClients.History).OrderByDescending(c => c.Id)
+            .Select(c => new { c.At, By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault() }).FirstOrDefaultAsync(ct);
+        if (last is not null) (client.ChangedBy, client.ChangedAt) = (last.By ?? "", Timestamp.FromDateTimeOffset(last.At));
+        return client;
+    }
+
+    private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
+        ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(context.CancellationToken) : null;
+
     /// <summary>Every setting there is, a closed part's apart: what they are says what it does (ADR-0013). Notifications' and features' are here too, as those may be limited or fixed like any other.</summary>
     private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> TheirsAsync(ServerCallContext context)
     {
@@ -91,7 +133,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     private async Task TryAsync(Func<Asker, Task> act, ServerCallContext context)
     {
         var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
-        var me = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
+        var me = await MeAsync(context);
         try
         {
             await act(await Asker.OfAsync(user, me, configuration, parts, ct));

@@ -48,10 +48,10 @@ public class GoogleJourneyTests(Services services, Browser browser)
         }
     }
 
-    private async Task<Journey> StartAsync(BrowserNewContextOptions options)
+    private async Task<Journey> StartAsync(BrowserNewContextOptions options, bool setUp = true)
     {
         var consent = await ConsentAsync();
-        var foyer = await Arrangement.StartAsync(services, false, null, [.. Arrangement.WithGoogle, $"--Google:Authorize={consent.Urls.First()}/auth"]);
+        var foyer = await Arrangement.StartAsync(services, false, null, [.. setUp ? Arrangement.WithGoogle : ["--Foyer:RunBy=alex"], $"--Google:Authorize={consent.Urls.First()}/auth"]);
         var tomorrow = DateTime.UtcNow.AddHours(10).AddDays(1).ToString("yyyy-MM-dd");
         foyer.Outside.Google.Add(("/events?", $$$"""{"items":[{"summary":"Swimming","start":{"dateTime":"{{{tomorrow}}}T09:00:00+10:00"},"end":{"dateTime":"{{{tomorrow}}}T10:00:00+10:00"}}]}"""));
         options.TimezoneId = "Australia/Brisbane";
@@ -95,6 +95,42 @@ public class GoogleJourneyTests(Services services, Browser browser)
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" })).ToBeVisibleAsync();
     }
 
+    private static async Task GiveAsync(IPage page)
+    {
+        await page.GetByRole(AriaRole.Textbox, new() { Name = "Client ID" }).FillAsync("000000000000-made-up.apps.googleusercontent.com");
+        await page.GetByLabel("Client secret").FillAsync("made-up-secret");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.GetByText("Saved. It's in use now.")).ToBeVisibleAsync();
+    }
+
+    [Theory]
+    [InlineData(true, 390)]
+    [InlineData(false, 390)]
+    [InlineData(true, 1440)]
+    [InlineData(false, 1440)]
+    public async Task Whoever_runs_foyer_sets_it_up_on_a_page_and_connects_at_once(bool script, int width)
+    {
+        await using var journey = await StartAsync(new() { JavaScriptEnabled = script, HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 } }, setUp: false);
+        var (foyer, page, _) = journey;
+        await page.Context.GrantPermissionsAsync(["clipboard-read", "clipboard-write"]);
+        // Loaded before there's a client, as a phone's page may be: the button must still reach Google.
+        await page.GotoAsync(foyer.Address + "connections");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Set up Google Calendar" }).ClickAsync();
+        var copy = page.GetByRole(AriaRole.Button, new() { Name = "Copy the redirect address" });
+        if (script)
+        {
+            await copy.ClickAsync();
+            await Expect(page.GetByText("Copied.")).ToBeVisibleAsync();
+            Assert.Equal(foyer.Address + "connections/google/callback", await page.EvaluateAsync<string>("navigator.clipboard.readText()"));
+        }
+        else await Expect(copy).ToBeHiddenAsync();
+
+        await GiveAsync(page);
+        await Expect(page.GetByLabel("Client secret")).ToHaveValueAsync("");
+        await page.GotoAsync(foyer.Address + "connections");
+        await journey.ConnectAsync();
+    }
+
     [Fact]
     public async Task Pictures()
     {
@@ -121,6 +157,20 @@ public class GoogleJourneyTests(Services services, Browser browser)
                 await TakeAsync("calendar-busy");
                 await page.GotoAsync(foyer.Address + "calendar");
                 await TakeAsync("calendar");
+
+                await using var fresh = await StartAsync(new() { HasTouch = width == 390, ViewportSize = new() { Width = width, Height = 900 }, ColorScheme = scheme }, setUp: false);
+                async Task WholeAsync(string what)
+                {
+                    await fresh.Page.EvaluateAsync("document.fonts.ready");
+                    await fresh.Page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"{what}-{name}"), FullPage = true });
+                }
+
+                await fresh.Page.GotoAsync(fresh.Foyer.Address + "connections");
+                await WholeAsync("connections-not-set-up");
+                await fresh.Page.GotoAsync(fresh.Foyer.Address + "running/google");
+                await WholeAsync("running-google-new");
+                await GiveAsync(fresh.Page);
+                await WholeAsync("running-google-set");
             }
         }
     }

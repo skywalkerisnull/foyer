@@ -93,15 +93,14 @@ public sealed class GoogleCalendarTests
         Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=http://localhost:1/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None", .. with], [new Alpha()]);
 
     [Theory]
-    [InlineData(false)]
     [InlineData(true, "--Google:ClientId=made-up", "--Google:ClientSecret=made-up")]
     [InlineData(false, "--Google:ClientId=made-up")]
     [InlineData(false, "--Google:ClientSecret=made-up")]
-    public async Task Its_offered_only_with_both_the_id_and_the_secret(bool offered, params string[] with)
+    public async Task The_files_offer_it_only_with_both_the_id_and_the_secret(bool offered, params string[] with)
     {
         await using var app = App(with);
         await using var scope = app.Services.CreateAsyncScope();
-        Assert.Equal(offered, scope.ServiceProvider.GetRequiredService<GoogleLink>().IsOffered);
+        Assert.Equal(offered, await scope.ServiceProvider.GetRequiredService<GoogleLink>().IsOfferedAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]

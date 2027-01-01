@@ -98,6 +98,8 @@ message Connection {
   google.protobuf.Timestamp connected_at = 8;
   // When it was last known to work, within five minutes.
   google.protobuf.Timestamp worked_at = 9;
+  // Whoever runs Foyer hasn't set the service up any more, so it can't be connected again for now.
+  bool not_offered = 10;
 }
 
 message ListConnectionsRequest {}

@@ -138,6 +138,8 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 .lumen .sees h2{font-size:15px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}.lumen .counts{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:8px}.lumen .counts li{background:var(--sunken);border-radius:99px;padding:5px 12px;font-size:15px}
 .lumen .sees .n{margin-top:12px}.lumen .steps ol{margin:0 0 6px;padding-left:24px}.lumen .put{margin-top:10px}.lumen .put .field{margin-top:10px}.lumen .sees summary,.lumen .went summary,.lumen .steps summary,.lumen .put summary{min-height:44px;display:inline-flex;align-items:center;font-weight:640;text-decoration:underline;text-underline-offset:4px}.lumen .lines{list-style:none;margin:0;padding:0;font-size:15px;max-height:44vh;overflow-y:auto}.lumen .lines li{padding:7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .lumen .went{justify-self:end;max-width:88%;font-size:15px;color:var(--soft)}.lumen .went p{white-space:pre-line;overflow-wrap:anywhere;max-height:44vh;overflow-y:auto}.lumen .off ul{list-style:disc;padding-left:22px;margin:10px 0}.lumen .off li{padding:3px 0}
+/* Copying needs script, and the word that there is one is on the page itself, outside the scope below. */
+.js .settings-page .copyable .btn{display:inline-flex}
 /* Settings and Running Foyer, and only inside their pages: a part has steps, limits and headings of its own. */
 @scope (main:not([data-own]) .settings-page){
 /* Pages of one kind, side by side: as Prospera has them in its own sheet (.subtabs, app.css). */
@@ -148,6 +150,8 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 .steps{margin:8px 0 14px;padding-left:20px;list-style:disc}.limits{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}.limits legend{margin-bottom:6px}.limits .box{width:110px;margin-left:6px}.files-wrong code{overflow-wrap:anywhere}.files{margin:0}.files dt{font-weight:640;margin-top:12px}.files dt code{font-weight:400;overflow-wrap:anywhere}.files dd{margin:2px 0 0;overflow-wrap:anywhere}
 .stopped .btn{margin-top:12px}.running>form+.n,.running>.steps+.n{margin-bottom:14px}.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
 .changes{list-style:none;margin:0;padding:0}
+/* Steps to follow at another service, with what's to be copied there. A tap selects the whole of it where it can't be copied for them. */
+.how{margin:0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px;overflow-wrap:anywhere}.copyable{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.copyable code{flex:1 1 220px;min-width:0;user-select:all;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.copyable .btn{display:none}
 /* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
 .part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
 }

@@ -141,6 +141,26 @@ internal static class HomeEndpoints
         // Back to where it was in the list it was changed in, or to the top with why it wasn't.
         app.MapPost("/running/say", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, RunningLook.Posted(form), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
         app.MapPost("/running/back", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, new(), RunningLook.Seen(form["seen"]), ct), RunningLook.Page, typed: false)).RequireAuthorization(Policies.RunsFoyer);
+        // Google's client, on its own page. The secret goes to the API and nowhere else: what's refused comes back without it.
+        app.MapPost("/running/google", async ([FromForm] string? client, [FromForm] string? secret, HomeClient api, CancellationToken ct) =>
+            await GoogleAsync(() => api.SaveGoogleClientAsync(client ?? "", secret ?? "", ct), "saved", client)).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/google/remove", async ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
+            await GoogleAsync(() => api.RemoveGoogleClientAsync(ct), "removed")).RequireAuthorization(Policies.RunsFoyer);
+
+        static async Task<IResult> GoogleAsync(Func<Task> act, string done, string? typed = null)
+        {
+            const string Page = "/running/google";
+            try
+            {
+                await act();
+                return Results.LocalRedirect($"{Page}?done={done}");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"{Page}?error={Uri.EscapeDataString(ex.Message)}{(typed is { Length: > 0 and <= 200 } ? "&client=" + Uri.EscapeDataString(typed) : "")}");
+            }
+        }
+
         app.MapPost("/running/keep", ([FromForm] string id, [FromForm] string trial, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.KeepRunningAsync(id, trial, ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
 
         static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page, string? row = null, bool typed = true)
