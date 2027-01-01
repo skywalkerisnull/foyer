@@ -46,9 +46,17 @@ public static class LeftoversRules
     /// </summary>
     public static int OrAsFar(int latest, DateOnly sourceDate, DateOnly leftoversDate) => Math.Clamp(leftoversDate.DayNumber - sourceDate.DayNumber, latest, MaxDays);
 
-    /// <summary>Why a meal can't be removed while leftovers on <paramref name="leftoversDate"/> come from it.</summary>
-    public static string InUseMessage(DateOnly leftoversDate) =>
-        $"{leftoversDate.ToString("dddd", AuEnglish)}'s leftovers come from this meal: remove them first.";
+    /// <summary>Why a meal can't be removed by itself while these meals, still to be eaten, are its leftovers.</summary>
+    public static string InUseMessage(IReadOnlyList<(DateOnly Date, MealSlot Slot, bool IsDish)> meals) =>
+        $"{WhoseLeftovers(meals)} Remove them together, or the leftovers first.";
+
+    /// <summary>"Wednesday's dinner is its leftovers.", or "Wednesday's dinner and part of Friday's lunch are its leftovers." when one is a dish of Friday's.</summary>
+    public static string WhoseLeftovers(IReadOnlyList<(DateOnly Date, MealSlot Slot, bool IsDish)> meals)
+    {
+        var names = meals.Select(m => $"{(m.IsDish ? "part of " : "")}{m.Date.ToString("dddd", AuEnglish)}'s {Notifications.NotificationRules.SlotWord(m.Slot)}").Distinct().ToList();
+        var all = names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}";
+        return $"{char.ToUpperInvariant(all[0])}{all[1..]} {(names.Count == 1 && meals[0].Slot != MealSlot.Snacks ? "is" : "are")} its leftovers.";
+    }
 
     /// <summary>"Leftovers: Roast chicken", within the title column's 200 characters.</summary>
     public static string Title(string sourceTitle)

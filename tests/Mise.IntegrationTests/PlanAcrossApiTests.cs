@@ -133,7 +133,7 @@ public class PlanAcrossApiTests(MiseFixture fixture)
         Assert.Equal([false, false, false, false, true], entries.Select(e => e!["leftoversPastFridge"]?.GetValue<bool>() ?? false));
         var delete = await parent.DeleteAsync($"/mise/v1/meal-entries/{Text(entries[0]!, "id")}", Ct);
         Assert.Equal(HttpStatusCode.BadRequest, delete.StatusCode);
-        Assert.Contains("leftovers come from this meal", await delete.Content.ReadAsStringAsync(Ct));
+        Assert.Contains("Tuesday's lunch, Wednesday's lunch, Thursday's lunch and Friday's lunch are its leftovers.", await delete.Content.ReadAsStringAsync(Ct));
     }
 
     [Fact]

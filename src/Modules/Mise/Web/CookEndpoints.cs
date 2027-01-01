@@ -155,6 +155,8 @@ internal static class CookEndpoints
             }
             catch (ApiNotFoundException)
             {
+                // It's over either way, but a meal to mark is still waiting.
+                if (form["cooked"].FirstOrDefault() == "on") error = "That cook isn't there any more, so its meal wasn't marked cooked.";
             }
 
             return Go(http, error is null ? "/mise/cook" : $"/mise/cook?timerError={Uri.EscapeDataString(error.Length > 300 ? error[..300] : error)}");

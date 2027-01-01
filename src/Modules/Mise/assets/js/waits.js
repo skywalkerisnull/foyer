@@ -150,6 +150,14 @@
     { url: /^\/mise\/freezer\/[^/]+$/, label: function (form) { return 'Edit ' + form.elements.name.value.trim(); }, show: null },
   ]);
 
+  // A day's own address opens its panel over the page, and over why something was refused: the week instead, which shows it.
+  document.addEventListener('foyer:back', function (event) {
+    var day = /^(\/mise\/plan\/[\d-]+)\/day\//.exec(location.pathname);
+    if (!day || (document.activeElement && document.activeElement.matches('input:not([type=hidden]), textarea, select')) || !document.querySelector('#sync-bar [role=alert]')) return;
+    event.preventDefault();
+    location.replace(day[1]);
+  });
+
   function vote(button, on) {
     button.setAttribute('aria-pressed', String(on));
     if (button.classList.contains('vote-btn')) { button.classList.toggle('vote-btn--mine', on); return; }
