@@ -203,9 +203,10 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
     {
         var page = await fixture.SignInAsync("aubrey-sweep-tabs", width: 820, height: 600);
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
+        // The page's own counts go, and where they would still come: one that came late was a second count beside this one.
         await page.EvaluateAsync("""
             () => { const shopping = document.querySelector("nav.tabs a[href='/mise/shopping']"), tools = document.querySelector('.tools');
-                    shopping.querySelector('b')?.remove(); shopping.append(Object.assign(document.createElement('b'), { textContent: '32' }));
+                    document.querySelectorAll('nav.tabs em').forEach(e => e.remove()); shopping.append(Object.assign(document.createElement('b'), { textContent: '32' }));
                     while (tools.children.length < 4) tools.prepend(tools.querySelector('.ib').cloneNode(true)); }
             """);
         foreach (var width in new[] { 800, 820, 834, 959, 960, 1024 })
