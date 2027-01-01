@@ -87,7 +87,7 @@ public partial class BoundaryTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task A_link_that_hangs_costs_the_page_a_second_at_most(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30");
+        await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30", "--Home:PartAnswer=1000");
         var alex = await foyer.SignInAsync("alex");
         await alex.GetStringAsync("/alpha/notes", Ct); // the first page also warms things up
         var took = Stopwatch.StartNew();
@@ -427,6 +427,8 @@ public partial class BoundaryTests(Services services)
         using var anyone = new HttpClient { BaseAddress = foyer.Address };
         var manifest = await anyone.GetFromJsonAsync<JsonElement>("/manifest.webmanifest", Ct);
         Assert.Equal("Foyer", manifest.GetProperty("name").GetString());
+        // A link goes to the window that's open, and never navigates it by itself: something could be half typed there (js/foyer.js asks).
+        Assert.Equal(["focus-existing", "auto"], manifest.GetProperty("launch_handler").GetProperty("client_mode").EnumerateArray().Select(m => m.GetString()));
         foreach (var icon in manifest.GetProperty("icons").EnumerateArray())
             Assert.Equal("image/png", (await anyone.GetAsync(icon.GetProperty("src").GetString(), Ct)).Content.Headers.ContentType?.MediaType);
 

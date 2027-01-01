@@ -100,6 +100,28 @@
     setTimeout(function () { button.hidden = false; }, 3000);
   }
 
+  // "Send to my phone" (/send): to the others, so this one's tick comes off while there's another to send to and nobody has chosen.
+  function setUpSend() {
+    var root = document.getElementById('send-page');
+    if (!root || root.hasAttribute('data-ready')) return;
+    root.setAttribute('data-ready', '');
+    if (!supported()) return;
+    var touched = false;
+    root.addEventListener('change', function () { touched = true; });
+    navigator.serviceWorker.ready.then(function (registration) { return registration.pushManager.getSubscription(); }).then(function (subscription) {
+      mark(subscription);
+      var tick = root.querySelector('.push-device[data-mine] input[type=checkbox]');
+      if (tick && !touched) tick.checked = false;
+    }).catch(function () { /* it stays as it came */ });
+  }
+
+  // Lost on the way, it waits and goes once Foyer answers.
+  window.foyer.canWait([{
+    url: /^\/send$/,
+    label: function (form) { return form.getAttribute('data-label'); },
+    show: function () { var waits = document.querySelector('[data-send-waits]'); if (waits) waits.hidden = false; }
+  }]);
+
   // Removing this phone forgets its subscription too, so it isn't posted again by mistake.
   document.addEventListener('submit', function (event) {
     var form = event.target;
@@ -110,7 +132,7 @@
       .then(function (s) { if (s) s.unsubscribe(); }).catch(function () { /* nothing to forget */ });
   });
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setUp);
-  else setUp();
-  document.addEventListener('foyer:page', setUp);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { setUp(); setUpSend(); });
+  else { setUp(); setUpSend(); }
+  document.addEventListener('foyer:page', function () { setUp(); setUpSend(); });
 })();

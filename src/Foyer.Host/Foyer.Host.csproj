@@ -2,7 +2,7 @@
   <PropertyGroup>
     <UserSecretsId>foyer-host</UserSecretsId>
     <!-- A release says its own (Dockerfile, .github/workflows/release.yml). -->
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.0.0-local</InformationalVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">local</InformationalVersion>
     <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
   </PropertyGroup>
   <ItemGroup>
@@ -51,6 +51,13 @@
     <InternalsVisibleTo Include="Foyer.UnitTests" />
     <InternalsVisibleTo Include="Foyer.IntegrationTests" />
     <InternalsVisibleTo Include="Foyer.EndToEndTests" />
+    <!-- Foyer as the parts' tests start it: tests/Support/Arrangement.cs. -->
+    <InternalsVisibleTo Include="Potager.IntegrationTests" />
+    <InternalsVisibleTo Include="Potager.EndToEndTests" />
+    <InternalsVisibleTo Include="Prospera.IntegrationTests" />
+    <InternalsVisibleTo Include="Prospera.EndToEndTests" />
+    <InternalsVisibleTo Include="Tablinum.IntegrationTests" />
+    <InternalsVisibleTo Include="Tablinum.EndToEndTests" />
     <InternalsVisibleTo Include="Mise.UnitTests" />
     <InternalsVisibleTo Include="Mise.IntegrationTests" />
   </ItemGroup>

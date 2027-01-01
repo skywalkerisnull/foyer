@@ -63,7 +63,7 @@
                 @foreach (var part in kinds.GroupBy(k => k.Part))
                 {
                     <section>
-                        <h2>@(Modules.Known.FirstOrDefault(m => m.Id == part.Key)?.Name ?? "Assistants")</h2>
+                        <h2>@(Modules.Known.FirstOrDefault(m => m.Id == part.Key)?.Name ?? "Foyer")</h2>
                         @foreach (var k in part)
                         {
                             <input type="hidden" name="kind" value="@k.Kind" />
