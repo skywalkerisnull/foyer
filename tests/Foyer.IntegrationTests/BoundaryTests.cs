@@ -87,7 +87,7 @@ public partial class BoundaryTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task A_link_that_hangs_costs_the_page_a_second_at_most(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30");
+        await using var foyer = await Arrangement.StartAsync(services, split, null, "--Alpha:Slow=30", "--Home:PartAnswer=1000");
         var alex = await foyer.SignInAsync("alex");
         await alex.GetStringAsync("/alpha/notes", Ct); // the first page also warms things up
         var took = Stopwatch.StartNew();
