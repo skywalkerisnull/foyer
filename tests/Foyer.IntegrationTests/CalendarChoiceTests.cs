@@ -30,7 +30,7 @@ public sealed class CalendarChoiceTests(Services services)
     /// <summary>The calendars' own, a line for each: its day, and why it says only "Busy".</summary>
     private static async Task<List<string>> WhyAsync(HttpClient http) => [.. (await http.GetFromJsonAsync<JsonElement>($"/v1/calendar?first_day={Day(0)}&last_day={Day(6)}", Ct)).GetProperty("entries").EnumerateArray()
         .Where(e => !e.TryGetProperty("part", out var p) || p.GetString() is "")
-        .Select(e => $"{DateOnly.Parse(e.GetProperty("firstDay").GetString()!).DayNumber - Sunday.DayNumber}:{Text(e, "title")}:{Text(e, "hidden").Replace("CALENDAR_HIDDEN_", "")}:{Text(e, "privateIn")}")];
+        .Select(e => $"{DateOnly.Parse(e.GetProperty("firstDay").GetString()!).DayNumber - Sunday.DayNumber}:{Text(e, "title")}:{Text(e, "hidden").Replace("CALENDAR_HIDDEN_", "").Replace("UNSPECIFIED", "")}:{Text(e, "privateIn")}")];
 
     private static string Text(JsonElement from, string name) => from.TryGetProperty(name, out var value) ? value.GetString()! : "";
 
