@@ -9,7 +9,6 @@ using Prospera.Contracts.V1;
 using Prospera.Server;
 using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
-using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -103,6 +102,8 @@ public sealed class CalendarChoiceTests(ProsperaFixture fixture, Services servic
         await RecurAsync(home, account, "ZQPAY", RecurringKind.Income, pay.Id, today.ToProto());
         await RecurAsync(home, account, "ZQSAVE", RecurringKind.Transfer, "", today.ToProto(), savings.Id);
 
+        await RecurAsync(home, account, "ZQLATE", RecurringKind.Bill, water.Id, today.AddDays(-3).ToProto());
+
         var url = $"/v1/calendar?first_day={today:yyyy-MM-dd}&last_day={today.AddDays(5):yyyy-MM-dd}";
         async Task<string> OnAsync(HttpClient http) => string.Join(' ', (IEnumerable<string?>)((await http.GetFromJsonAsync<JsonElement>(url, Ct)).TryGetProperty("entries", out var all) ? all.EnumerateArray().Select(e => e.GetProperty("title").GetString()).Order(StringComparer.Ordinal) : []));
         async Task ChooseAsync(string id, string value) => (await api.PutAsJsonAsync("/v1/people/me/settings/prospera." + id, new { value }, Ct)).EnsureSuccessStatusCode();
@@ -115,9 +116,10 @@ public sealed class CalendarChoiceTests(ProsperaFixture fixture, Services servic
         Assert.Equal("ZQPAY ZQSAVE ZQWATER", await OnAsync(api));
         await HideAsync(home, water.Id);
         Assert.Equal("ZQPAY ZQSAVE", await OnAsync(api));
-        // Hidden here, it's as it was in Prospera's own list, and in search.
-        Assert.Contains(await new ProsperaApiClient(api).ListOccurrencesAsync(new() { From = today.ToProto(), To = today.ToProto() }, Ct), o => o.Name == "ZQWATER");
-        Assert.Contains("ZQWATER", await (await api.PostAsJsonAsync("/v1/search", new { query = "ZQWATER" }, Ct)).Content.ReadAsStringAsync(Ct));
+        // Hidden here, it's as it was in Prospera's own list, in search, and among what needs a look.
+        Assert.Contains("ZQLATE", await api.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
+        Assert.Contains((await home.GetAsync<ListOccurrencesResponse>($"/prospera/v1/recurring/occurrences?from.year={today.Year}&from.month={today.Month}&from.day={today.Day}&to.year={today.Year}&to.month={today.Month}&to.day={today.Day}")).Occurrences, o => o.Name == "ZQWATER");
+        Assert.Contains("ZQWATER", await (await api.PostAsJsonAsync("/v1/search", new { q = "ZQWATER" }, Ct)).Content.ReadAsStringAsync(Ct));
         await home.PutAsync<SetCalendarCategoriesResponse>("/prospera/v1/calendar-categories", new SetCalendarCategoriesRequest { ShowCategoryIds = { water.Id } });
         await ChooseAsync("calendar_bills", "false");
         Assert.Equal("ZQPAY ZQSAVE", await OnAsync(api));

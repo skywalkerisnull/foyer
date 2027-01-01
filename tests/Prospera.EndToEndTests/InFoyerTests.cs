@@ -133,7 +133,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await scene.AddPayAsync();
         var page = await scene.SignInAsync(phone: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
-        await page.Locator("input[value='prospera.calendar_income']").CheckAsync();
+        await page.Locator("input.sw2[value='prospera.calendar_income']").CheckAsync();
         await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar?from=2027-01-01");
 
@@ -169,11 +169,11 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         var cal = page.Locator("#cal");
         await Expect(cal).ToContainTextAsync("Zoo pass");
         await Expect(cal).ToContainTextAsync("Water");
-        await Expect(cal).Not.ToContainTextAsync("Money in");
+        await Expect(cal).Not.ToContainTextAsync("Employer Pay");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "What shows on your calendar" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("What shows on your calendar");
-        await page.Locator("input[value='prospera.calendar_income']").CheckAsync();
+        await page.Locator("input.sw2[value='prospera.calendar_income']").CheckAsync();
         if (!javaScript) await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
         await page.GetByRole(AriaRole.Link, new() { Name = "Choose which bills, by category" }).ClickAsync();
@@ -185,7 +185,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         await page.GotoAsync(month);
         await Expect(cal).ToContainTextAsync("Water");
-        await Expect(cal).ToContainTextAsync("Money in");
+        await Expect(cal).ToContainTextAsync("Employer Pay");
         await Expect(cal).Not.ToContainTextAsync("Zoo pass");
         await Expect(cal).Not.ToContainTextAsync("$");
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
