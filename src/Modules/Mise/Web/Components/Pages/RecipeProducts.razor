@@ -31,7 +31,7 @@
                     else
                     {
                         @if (link is null && Coles.Value.Enabled) { <FindOnColes Ingredient="@name" Recipe="@recipe.Id" /> }
-                        <Button Href="@ProductText.New(name, recipe.Id)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm"
+                        <Button Href="@(link is null ? ProductText.New(name, recipe.Id) : ProductText.Only(name, recipe.Id, Coles.Value.Enabled))" Variant="ButtonVariant.Secondary" Size="UiSize.Sm"
                                 aria-label="@(link is null ? $"Link {name}" : $"Use another product for {name} here")">@(link is null ? "Link" : "Change here")</Button>
                     }
                 </div>
