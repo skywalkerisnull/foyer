@@ -154,6 +154,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.Unconfirmed).HasColumnName("unconfirmed").HasDefaultValue(false);
             e.Property(s => s.LinkedAt).HasColumnName("linked_at");
             e.Property(s => s.LinkedBy).HasColumnName("linked_by").HasMaxLength(40);
+            e.Property(s => s.Username).HasColumnName("username").HasMaxLength(320);
             // One each, as people.subject has room for one.
             e.HasIndex(s => s.PersonId).IsUnique();
             // Two whose issuer isn't known yet can't have the same subject either.
@@ -816,11 +817,16 @@ public sealed class SignInEntity
     public required string Subject { get; set; }
     /// <summary>Entra's "oid", which stays the same when Foyer is registered afresh and the subject doesn't. Null when the provider gives none.</summary>
     public string? ObjectId { get; set; }
-    /// <summary>They said who they were themselves, and no adult has confirmed it.</summary>
+    /// <summary>They said who they were themselves, and no adult has confirmed it: until then nobody can give them more than anyone new has.</summary>
     public bool Unconfirmed { get; set; }
     public DateTimeOffset LinkedAt { get; set; }
-    /// <summary>The adult who linked it, by name so it outlives them. Null when it linked itself.</summary>
+    /// <summary>
+    /// The adult who linked it, by name so it outlives them; null when it linked itself. While <see cref="Unconfirmed"/>, the name the sign-in gives itself, for
+    /// the adults to judge by.
+    /// </summary>
     public string? LinkedBy { get; set; }
+    /// <summary>What they type to sign in, for the adults to judge by. Kept only while <see cref="Unconfirmed"/>.</summary>
+    public string? Username { get; set; }
 }
 
 /// <summary>What an adult has said of one person. Without a row, the part's own starting point holds.</summary>
