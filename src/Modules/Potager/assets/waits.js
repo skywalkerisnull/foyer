@@ -100,10 +100,12 @@
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        const says = held(change), [beds, plantings] = [ticked(change, 'beds'), ticked(change, 'plantings')];
+        const [beds, plantings] = [ticked(change, 'beds'), ticked(change, 'plantings')];
+        // Nothing's picked from a lawn or hedge. How long to keep off one is on its product's page, which may not be on this phone.
+        const says = beds.length + plantings.length ? held(change) : '', off = ticked(change, 'grounds').length ? 'Check the label for how long to keep children and pets off' : '';
         if (GARDEN.test(location.pathname) && !new URLSearchParams(location.search).has('on')) {
           const list = document.createElement('section');
-          list.append(line(change.label, [says, WAITS].filter(Boolean).join(', ')));
+          list.append(line(change.label, [says, off, WAITS].filter(Boolean).join(', ')));
           document.querySelector('main .wrap>.col')?.prepend(list);
         }
         if (!says) return;

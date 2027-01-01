@@ -71,7 +71,7 @@ public partial class MapJourneyTests
         await Button("Save").TapAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Trim Front hedge");
         await Expect(page.Locator("main")).ToContainTextAsync("Every 6 months");
-        await Expect(page.Locator("ol li")).ToHaveCountAsync(2);
+        await Expect(page.Locator("main ol li")).ToHaveCountAsync(2);
 
         // Somebody's coming, and then they aren't.
         await page.GetByText("Somebody's coming to do it").TapAsync();
@@ -115,6 +115,7 @@ public partial class MapJourneyTests
         // Nothing's picked from a lawn.
         if (script) await Expect(page.Locator("[name='Form.Days']")).ToBeHiddenAsync();
         await page.Locator("main form button.p").Last.TapAsync();
+        await page.WaitForURLAsync(u => !u.Contains("/spray/new", StringComparison.Ordinal));
         await phone.GoAsync("jobs");
         await Expect(page.Locator("main")).ToContainTextAsync("Keep children and pets off Back lawn until");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Look: Spray Back lawn" })).ToHaveCountAsync(0);
@@ -145,7 +146,7 @@ public partial class MapJourneyTests
         var state = await phone.Page.Context.StorageStateAsync();
         foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
-            await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 1000 } });
+            await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 2600 } });
             var page = await context.NewPageAsync();
             foreach (var (n, path) in paths.Index())
             {
