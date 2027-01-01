@@ -11,13 +11,14 @@
     <div class="wrap two">
         <div class="head"><h1>@today</h1></div>
         <div class="col">
+            <SignInsToCheck People="toCheck" OnHome="true" />
             <AssistantsWaiting Asks="asks" />
             @if (setup is not null) { <SetupCard Of="setup" /> }
             @Cards(true)
             @* What's left out may be all there was, so the kept page doesn't say that nothing needs a look. *@
             @if (!kept || attention.Items.Count > 0)
             {
-                <AttentionList Found="attention" OnHome="true" Kept="kept" Zone="zone" Asked="asks.Count > 0" />
+                <AttentionList Found="attention" OnHome="true" Kept="kept" Zone="zone" Asked="asks.Count > 0 || toCheck.Count > 0" />
             }
 
             <AroundLine Of="around" />
@@ -38,6 +39,7 @@
     private ListAroundHouseResponse around = new();
     private ListAttentionResponse attention = new();
     private IReadOnlyList<AssistantAsk> asks = [];
+    private IReadOnlyList<Person> toCheck = [];
     private string today = "";
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
     private bool kept;
@@ -52,7 +54,7 @@
         today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
         kept = Context.Request.Headers.ContainsKey(Kept);
-        var toSettle = !kept && Context.User.IsAdult() && Settings.Get(HomeSettings.SetupShown) ? Api.SetupAsync(Context.RequestAborted) : null;
+        var toSettle = !kept && Settings.Get(HomeSettings.SetupShown) && await Context.ManagesAsync() ? Api.SetupAsync(Context.RequestAborted) : null;
         var work = Api.AroundAsync(Context.RequestAborted);
         attention = await Api.AttentionAsync(Context.RequestAborted);
         if (kept)
@@ -64,6 +66,7 @@
         around = await work;
         if (kept) around = AroundLine.ToKeep(around, Modules.Known);
 
+        toCheck = Context.User.IsAdult() ? SignInsToCheck.For(await Api.PeopleAsync(Context.RequestAborted)) : [];
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         if (toSettle is not null) setup = await toSettle;
         cards = [.. Modules.InOrder(await asked, c => c.Part.Id, Settings, Whom.Person(Context.User))];

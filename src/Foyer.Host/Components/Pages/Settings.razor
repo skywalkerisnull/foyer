@@ -3,6 +3,7 @@
 @page "/settings/apps"
 @page "/settings/apps/{App}"
 @attribute [Authorize(Policy = Policies.Member)]
+@inject IAuthorizationService Authorization
 @* Settings, in as many pages as there are kinds of them: one's own, what every app uses, the apps, and each app's. What's looked for is looked for in all of them, and each thing found is a link to where it lives:
    nothing can be changed in two places. Where each is: SettingsPlace. *@
 @inject HomeClient Api
@@ -16,7 +17,7 @@
     <div class="wrap narrow settings-page">
         <div class="head"><h1>Settings</h1></div>
         @if (view.Wrong is not null && !InRow) { <p class="note wrong" role="alert" tabindex="-1">@view.Wrong</p> }
-        <SettingsTop View="view" Page="@(view.IsAll ? page : null)" Changed="changed" />
+        <SettingsTop Adult="adult" View="view" Page="@(view.IsAll ? page : null)" Changed="changed" />
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
         @if (gone) { <p class="note" role="status" tabindex="-1" data-land>That setting isn’t here any more.</p> }
         @if (!view.IsAll)
@@ -210,7 +211,8 @@
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        adult = Context.User.IsAdult();
+        // One nobody has confirmed sees their own, as a child does.
+        adult = (await Authorization.AuthorizeAsync(Context.User, Policies.Adult)).Succeeded;
         page = App is not null ? SettingsPlace.App(App) : Context.Request.Path.Value?.TrimEnd('/').ToLowerInvariant() switch { SettingsPlace.Shared => SettingsPlace.Shared, SettingsPlace.Apps => SettingsPlace.Apps, _ => SettingsPlace.Yours };
         if (!adult && page != SettingsPlace.Yours)
         {

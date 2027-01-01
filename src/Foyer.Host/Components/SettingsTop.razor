@@ -41,7 +41,8 @@
     /// <summary>In place of what was changed for the home.</summary>
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
-    private bool Adult => Context.User.IsAdult();
+    /// <summary>Whether what's for adults is theirs (<see cref="Policies.Adult"/>). Whoever runs Foyer is one.</summary>
+    [Parameter] public bool Adult { get; set; } = true;
     private IEnumerable<(string Address, string Name)> Pages =>
         [(SettingsPlace.Yours, "Yours"), (SettingsPlace.Shared, "Shared"), (SettingsPlace.Apps, "Apps"), .. ServersOwn.Names(Configuration, RunsFoyer.Key, Context.User) ? [(RunningLook.Page, "Running Foyer")] : Array.Empty<(string, string)>()];
 }

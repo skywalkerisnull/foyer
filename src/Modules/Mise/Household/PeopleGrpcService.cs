@@ -353,7 +353,6 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
             SignInName = p.SubjectName,
             IsMe = p.Subject is not null && p.Subject == me,
             CreateTime = Timestamp.FromDateTimeOffset(p.CreatedAt),
-            ClaimableByName = p.ClaimableByName,
             AllergiesSaid = p.AllergiesSaid,
         };
         person.Allergies.AddRange(p.Allergies);

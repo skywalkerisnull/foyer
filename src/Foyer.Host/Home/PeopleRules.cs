@@ -5,8 +5,9 @@ namespace Foyer.Host.Home;
 /// <summary>Who a sign-in is, as far as linking it to a person goes.</summary>
 /// <param name="Subject">Who it is to this registration of Foyer.</param>
 /// <param name="Issuer">The provider that vouches for it.</param>
+/// <param name="Username">What they type to sign in, for people to recognise. Nothing is decided by it, and it's never logged.</param>
 /// <param name="ObjectId">Entra's "oid": the same whatever they sign in to. Null when the provider gives none.</param>
-public sealed record SignIn(string Subject, string FirstName, bool IsAdult, string? Issuer = null, string? ObjectId = null);
+public sealed record SignIn(string Subject, string FirstName, bool IsAdult, string? Issuer = null, string? ObjectId = null, string? Username = null);
 
 public static class PeopleRules
 {
@@ -25,7 +26,7 @@ public static class PeopleRules
     public static SignIn? Read(ClaimsPrincipal user)
     {
         if ((Value(user, "sub") ?? Value(user, ClaimTypes.NameIdentifier)) is not { } subject) return null;
-        return new SignIn(subject, FirstWord(Value(user, "given_name") ?? Value(user, "name") ?? Value(user, "preferred_username") ?? subject), user.IsAdult(), IssuerOf(user), Value(user, "oid"));
+        return new SignIn(subject, FirstWord(Value(user, "given_name") ?? Value(user, "name") ?? Value(user, "preferred_username") ?? subject), user.IsAdult(), IssuerOf(user), Value(user, "oid"), Value(user, "preferred_username") ?? Value(user, "upn") ?? Value(user, "email"));
     }
 
     /// <summary>The session's cookie keeps no "iss" claim, but each claim in it says who issued it.</summary>

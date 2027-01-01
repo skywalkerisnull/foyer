@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, IEnumerable<CalendarLink> links, PersonDirectory people, PartsGateway gateway, ISettings settings, TimeProvider clock, IZones zones, CalendarReach reach, Moving.MovingJobs moving) : CalendarService.CalendarServiceBase
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, IEnumerable<CalendarLink> links, PersonDirectory people, PartsGateway gateway, ISettings settings, TimeProvider clock, IZones zones, CalendarReach reach, Moving.MovingJobs moving, IAuthorizationService authorization) : CalendarService.CalendarServiceBase
 {
     /// <summary>Parts are asked for a day more at each end.</summary>
     private const int Most = IDates.MostDays - 2;
@@ -80,7 +80,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
 
         // The move and its jobs: Foyer's own, and never a child's or an assistant's to know (ADR-0027).
         var caller = context.GetHttpContext();
-        if (caller.User.IsAdult() && !caller.User.IsAssistant() && !caller.Request.Headers.ContainsKey(AssistantCall.Header) && CalendarShown.Shows(CalendarShown.Moving, settings, caller.User))
+        if (!caller.User.IsAssistant() && !caller.Request.Headers.ContainsKey(AssistantCall.Header) && CalendarShown.Shows(CalendarShown.Moving, settings, caller.User) && (await authorization.AuthorizeAsync(caller.User, Policies.Adult)).Succeeded)
         {
             var without = CalendarShown.Without(CalendarShown.Moving, settings, caller.User).ToHashSet(StringComparer.Ordinal);
             entries.AddRange((await moving.OnAsync(first, last, caller.User, ct)).Where(m => m.Kinds?.Any(without.Contains) != true)

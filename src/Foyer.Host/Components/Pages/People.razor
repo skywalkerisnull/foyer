@@ -1,23 +1,36 @@
 @page "/people"
 @inject HomeClient Api
+@inject IAuthorizationService Authorization
 <PageTitle>People</PageTitle>
 @if (people is not null)
 {
     <div class="wrap narrow">
         <div class="head"><h1>People</h1></div>
+        @if (Error is not null) { <p class="wrong" role="alert">That didn't save. @(Error.Length > 300 ? Error[..300] : Error)</p> }
+        @if (people.FirstOrDefault(p => p.IsMe) is { SignInUnconfirmed: true } me)
+        {
+            <section>
+                <h2>@(me.SaysNew ? "You said you're new here" : $"You said you're {me.Name}")</h2>
+                <p>Another adult has yet to confirm it. Until then you can do what anyone new can.</p>
+                @if (me.SaysNew) { <p class="n">If you were here already, ask them to give your sign-in to that person.</p> }
+                else {
+                <form method="post" action="/people/sign-in/move" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@me.Id" /><input type="hidden" name="to" value="new" /><input type="hidden" name="from" value="people" /><div class="btns"><button class="btn">That's a mistake, I'm not</button></div></form>
+                }
+            </section>
+        }
         <section>
             @foreach (var p in people)
             {
                 <div class="li">
                     <span class="av" style="--c:var(--p@(p.Colour))" aria-hidden="true">@p.Name[..1].ToUpperInvariant()</span>
                     <span class="grow"><strong>@p.Name</strong><small>@(p.Role == HouseholdRole.Adult ? "Adult" : "Child")@(p.IsMe ? ", you" : p.HasSignIn ? ", signs in" : "")</small></span>
-                    @if (Context.User.IsAdult())
+                    @if (manages)
                     {
                         <a href="/people/@p.Id" aria-label="Edit @p.Name">Edit</a>
                     }
                 </div>
             }
-            @if (Context.User.IsAdult())
+            @if (manages)
             {
                 <div class="btns"><a class="btn" href="/people/new"><Icon Name="plus" />Add someone</a></div>
             }
@@ -29,5 +42,12 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Person>? people;
 
-    protected override async Task OnInitializedAsync() => people = await Api.PeopleAsync(Context.RequestAborted);
+    private bool manages;
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        manages = (await Authorization.AuthorizeAsync(Context.User, Policies.Adult)).Succeeded;
+        people = await Api.PeopleAsync(Context.RequestAborted);
+    }
 }

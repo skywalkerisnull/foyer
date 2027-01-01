@@ -1,6 +1,6 @@
 # ADR-0014: People, guests and households
 
-28 December 2026. Proposed: nothing here is built, and the four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
+28 December 2026. Accepted, and built as far as step 3 of stage 1's order. The four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
 *(Inferred)* marks what I concluded rather than read or measured.
 
 ## Context
@@ -37,7 +37,7 @@ Decided: one Foyer and one database, kept apart by row-level security; one recor
 1. **Known**, by issuer and `oid`, or issuer and `sub` when there's no `oid`: that person. Today's rows have only `sub`; the next sign-in fills in the rest.
 2. **Not known, and nobody it could be:** a new person.
 3. **Not known, and there are people of the same kind without a sign-in:** "Who are you?" lists them and "someone new". Those who'll never sign in, like a baby, aren't listed. Adults see who was chosen in
-   "Needs a look" and can undo it.
+   "Needs a look" and can undo it. They're shown "someone new" too: it would otherwise be the way round what an adult closed to Sam. Until one says so, they're unconfirmed like anyone who chose.
 
 - **Never by name.** Once babies are people without a sign-in, today's rule would give a baby's record to the next person to sign in with the same first name. **So this ships before Feeding adds its first child.**
 - **Choosing "I'm Sam" gives what anyone new has, and no more**, until an adult confirms: it never opens a part that opens only to those let in, nor carries over a permission an adult gave Sam. Nobody without a sign-in
@@ -51,6 +51,9 @@ Decided: one Foyer and one database, kept apart by row-level security; one recor
   enough, as the others could be removed first: they carry on with what anyone new has, may confirm others, and are confirmed by one of those, or by being named in the server's settings.
 - **Until then they aren't an adult for anything that's for adults**: people, what's open to whom, parts, settings, the house's connections, agreeing to Lumen. That's part of `Policies.Adult`, so a new act can't forget
   it. Where there's no confirmed adult to ask, they may, or nobody could. Giving their own place up is always theirs, a child's too, until it's confirmed.
+- **Who the server's files name** (`Home:FirstIn`, `Foyer:RunBy`) may be written as their `oid`, which is theirs for good: a username can be changed, or given to somebody else. The username still works, so a deploy shuts nobody out.
+- **Mise stops claiming by name.** A sign-in it hasn't met is a new person there, and an adult moves it to the one they are (Mise's People page). Until its people are Foyer's (below), it asks nobody whose a sign-in is now: one moved
+  in Foyer has to be moved in Mise too.
 - **The adults see the username** beside the name the sign-in gives itself, as anyone can call themselves Sam. It's shown to whoever may confirm it, kept only until they do, and never logged.
 - **Only signing in writes a new subject down**, for someone known by `oid`. A session from before is asked to sign in again, and an app's token from before is refused, so two never change it back and forth.
 - **What a phone kept while offline stays there** until its person has answered: it's refused with a 503, which every version of `offline.js` keeps. When the database doesn't answer, nobody is let through on a guess.

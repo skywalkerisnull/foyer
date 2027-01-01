@@ -123,7 +123,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
     }
 
     [Fact]
-    public async Task Signing_in_claims_the_person_with_that_first_name()
+    public async Task Signing_in_makes_a_new_person_and_an_adult_says_who_it_is()
     {
         var name = "Zed" + Tag();
         await AddAsync(name, "Parent", "1");
@@ -137,6 +137,19 @@ public class PeopleJourneyTests(E2eFixture fixture)
         await Row(page, name).ClickAsync();
         await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
         var signIn = Panel(page).Locator(".person-sign-in");
+        await Expect(signIn).ToContainTextAsync("Not linked");
+        // They'd eat twice: the second entry goes into this one.
+        await signIn.GetByRole(AriaRole.Link, new() { Name = $"{name} 2", Exact = true }).ClickAsync();
+        signIn = Panel(page).Locator(".person-sign-in");
+        await Expect(signIn).ToContainTextAsync($"{name} 2 will be removed");
+        await signIn.Locator("#p-merge-into").SelectOptionAsync(new SelectOptionValue { Label = name });
+        await signIn.Locator("label.check-label").ClickAsync();
+        await signIn.GetByRole(AriaRole.Button, new() { Name = "Merge", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync(url => !url.EndsWith("/edit", StringComparison.Ordinal));
+        await Expect(Row(page, $"{name} 2")).ToHaveCountAsync(0);
+        await Row(page, name).ClickAsync();
+        await page.WaitForURLAsync(url => url.EndsWith("/edit", StringComparison.Ordinal));
+        signIn = Panel(page).Locator(".person-sign-in");
         await Expect(signIn).ToContainTextAsync($"Signed in as {name} Smith");
 
         await signIn.GetByRole(AriaRole.Button, new() { Name = "Unlink sign-in" }).ClickAsync();
