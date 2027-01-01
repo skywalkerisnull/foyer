@@ -10,6 +10,7 @@ namespace Foyer.Host.Assistants;
 internal sealed class NotificationTools(HomeClient api)
 {
     private const string DeviceId = "From list_my_devices.";
+    private const string Address = "The page's path and query within Foyer, e.g. /mise/plan.";
     private const string Keys = "The key of each, from needs_a_look.";
 
     [Rpc("GetNotificationPreferences")]
@@ -59,6 +60,33 @@ internal sealed class NotificationTools(HomeClient api)
     [McpServerTool(Name = "send_test_notification", Title = "Send a test", Destructive = false, OpenWorld = true)]
     [Description("Sends a test notification to each of the caller's devices that's on, and says how many it reached.")]
     public async Task<string> Test(CancellationToken ct) => Json.Of(await api.TestAsync(ct));
+
+    [Rpc("ListPageRecipients")]
+    [McpServerTool(Name = "who_can_be_sent_a_page", Title = "Who a page can be sent to", ReadOnly = true, OpenWorld = false)]
+    [Description("The other adults at home one of Foyer's pages can be sent to, with the id of each: those who can open the part it's in.")]
+    public async Task<string> PageRecipients([Description(Address)] string path, CancellationToken ct) => Json.Of(await api.PageRecipientsAsync(path, ct));
+
+    [Rpc("SendPage", "ListPageRecipients")]
+    [AsksFirst(Says = nameof(SaysSend))]
+    [McpServerTool(Name = "send_page_to_phone", Title = "Send a page to a phone", Destructive = false, OpenWorld = true)]
+    [Description("Sends a notification that opens one of Foyer's pages, to the caller's own devices or to another adult at home. Only when they ask for it. Sent to someone else, the caller is asked first. What it says can't be chosen.")]
+    public async Task<string> SendPage([Description(Address)] string path, [Description("From list_my_devices. None for every one that's on. Only for the caller's own.")] string[]? deviceIds = null,
+        [Description("From who_can_be_sent_a_page, for someone else. Left out, it's to the caller.")] string? personId = null, CancellationToken ct = default)
+    {
+        var sent = await api.SendPageAsync(path, deviceIds ?? [], personId, ct);
+        return string.IsNullOrEmpty(personId) ? Json.Of(sent) : "Sent. It's under their bell, and on their phone if they have that on.";
+    }
+
+    [Rpc("ListPageRecipients")]
+    private async Task<string?> SaysSend(IReadOnlyDictionary<string, System.Text.Json.JsonElement> call, CancellationToken ct)
+    {
+        // To their own phone needn't be asked.
+        if (!call.TryGetValue("personId", out var who) || who.ToString() is not { Length: > 0 } id) return null;
+        var path = call.TryGetValue("path", out var at) ? at.ToString() : "";
+        var there = await api.PageRecipientsAsync(path, ct);
+        return there.Recipients.FirstOrDefault(r => r.PersonId == id) is { } one ? $"Send {AsksFirstAttribute.Named(one.Name)} a notification that opens {AsksFirstAttribute.Named(path)}."
+            : throw new ModelContextProtocol.McpException("Not found: check who_can_be_sent_a_page.");
+    }
 
     [Rpc("GetVapidPublicKey", "CreatePushDevice")]
     [McpServerTool(Name = "push_signup_help", Title = "Notifications on a phone", ReadOnly = true, OpenWorld = false)]

@@ -80,6 +80,25 @@ service NotificationService {
       body: "*"
     };
   }
+
+  // Who one of Foyer's pages can be sent to besides the caller: the other adults of the home who may open the part it's in.
+  // INVALID_ARGUMENT for an address SendPage wouldn't take.
+  rpc ListPageRecipients(ListPageRecipientsRequest) returns (ListPageRecipientsResponse) {
+    option (google.api.http) = {get: "/v1/page-recipients"};
+  }
+
+  // Sends a notification that opens one of Foyer's pages: to the caller's own devices, or to another adult of the home. It's
+  // under the bell too. To themselves it's always sent, quiet hours or not. To someone else it follows what they've chosen:
+  // whether they're told of pages, and their quiet hours. What it says is Foyer's own words, never the caller's.
+  // INVALID_ARGUMENT for an address that isn't a page of this Foyer's; NOT_FOUND for a device that isn't the caller's, or a
+  // person who isn't in ListPageRecipients; FAILED_PRECONDITION when the caller has no device turned on;
+  // RESOURCE_EXHAUSTED when they've sent too many.
+  rpc SendPage(SendPageRequest) returns (SendPageResponse) {
+    option (google.api.http) = {
+      post: "/v1/pages:send"
+      body: "*"
+    };
+  }
 }
 
 // A browser that can be sent notifications: a push subscription.
@@ -205,5 +224,43 @@ message SendTestNotificationResponse {
   // How many devices the push services took it for.
   int32 delivered = 1;
   // How many refused it or couldn't be reached (gone ones are removed).
+  int32 failed = 2;
+}
+
+// Someone a page can be sent to.
+message PageRecipient {
+  // Their id in PeopleService (UUID).
+  string person_id = 1;
+  // Their name.
+  string name = 2;
+}
+
+message ListPageRecipientsRequest {
+  // The page, as in SendPageRequest.
+  string path = 1;
+}
+
+message ListPageRecipientsResponse {
+  // By name. Empty when there's nobody else.
+  repeated PageRecipient recipients = 1;
+  // What the page is called in the notification, e.g. "A page in Mise".
+  string title = 2;
+}
+
+message SendPageRequest {
+  // The page's address within Foyer, its path and query: "/mise/plan?view=week". At most 1000 characters. Never another
+  // site's, a piece of a page, the API's, signing in or out, or one with a key or token in it.
+  string path = 1;
+  // Which of the caller's devices; none means every one that's turned on. Only when it's to themselves.
+  repeated string device_ids = 2;
+  // Another adult of the home, from ListPageRecipients. Unset for the caller.
+  string person_id = 3;
+}
+
+message SendPageResponse {
+  // How many of the caller's devices the push services took it for. Zero when it's to someone else: whether their phone
+  // gets it is theirs to know.
+  int32 delivered = 1;
+  // How many refused it or couldn't be reached.
   int32 failed = 2;
 }

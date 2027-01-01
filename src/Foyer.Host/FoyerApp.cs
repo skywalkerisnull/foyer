@@ -70,6 +70,7 @@ public static class FoyerApp
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
+        services.AddSingleton<PagesSent>();
         services.AddScoped<Notices>();
         services.AddHostedService<NoticesTidy>();
         string[] hear = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];

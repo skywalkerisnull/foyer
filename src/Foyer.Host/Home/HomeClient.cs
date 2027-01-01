@@ -161,6 +161,12 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
 
     public Task RemoveDeviceAsync(string id, CancellationToken ct = default) => SendAsync<DeletePushDeviceResponse>(HttpMethod.Delete, "v1/push-devices/" + Uri.EscapeDataString(id), null, ct);
     public Task<SendTestNotificationResponse> TestAsync(CancellationToken ct = default) => SendAsync<SendTestNotificationResponse>(HttpMethod.Post, "v1/push-devices:test", new SendTestNotificationRequest(), ct);
+    public Task<ListPageRecipientsResponse> PageRecipientsAsync(string path, CancellationToken ct = default) =>
+        SendAsync<ListPageRecipientsResponse>(HttpMethod.Get, "v1/page-recipients?path=" + Uri.EscapeDataString(path), null, ct);
+    /// <param name="devices">Which of their own; none for all that are on.</param>
+    /// <param name="person">Another adult, or null for themselves.</param>
+    public Task<SendPageResponse> SendPageAsync(string path, IEnumerable<string> devices, string? person, CancellationToken ct = default) =>
+        SendAsync<SendPageResponse>(HttpMethod.Post, "v1/pages:send", new SendPageRequest { Path = path, DeviceIds = { devices }, PersonId = person ?? "" }, ct);
     public async Task<IReadOnlyList<NotificationKindSetting>> KindsAsync(CancellationToken ct = default) =>
         (await SendAsync<NotificationPreferences>(HttpMethod.Get, "v1/notification-preferences", null, ct)).Kinds;
     public Task ChooseAsync(IEnumerable<NotificationKindSetting> kinds, CancellationToken ct = default) =>

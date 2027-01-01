@@ -14,7 +14,7 @@ namespace Foyer.Host.Notifications;
 
 /// <summary>Each caller's own devices and choices.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, PartsStore parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, IConfiguration configuration, TimeProvider clock)
+internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, PartsStore parts, IFeatures features, VapidKeys vapid, Notifier notifier, PagesSent sent, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, IConfiguration configuration, TimeProvider clock)
     : NotificationService.NotificationServiceBase
 {
     private static readonly NotificationKind Test = new("test", "Test", "", GoodFor: TimeSpan.FromMinutes(10));
@@ -150,6 +150,66 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         return new SendTestNotificationResponse { Delivered = delivered, Failed = failed };
     }
 
+    public override async Task<ListPageRecipientsResponse> ListPageRecipients(ListPageRecipientsRequest request, ServerCallContext context)
+    {
+        var (path, part) = await PageAsync(request.Path, context);
+        var (me, _) = await MeAsync(context);
+        return new ListPageRecipientsResponse { Title = PageAddress.Title(part, modules), Recipients = { (await OthersAsync(me, part, context.CancellationToken)).Select(p => new PageRecipient { PersonId = p.Id.ToString(), Name = p.Name }) } };
+    }
+
+    public override async Task<SendPageResponse> SendPage(SendPageRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var (path, part) = await PageAsync(request.Path, context);
+        var (me, _) = await MeAsync(context);
+        // One page sent again takes the place of the last, on the phone and on the list.
+        Notice Says(string body) => new(PageAddress.Title(part, modules), body, path, "page:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path)))[..32]);
+        if (request.PersonId.Length > 0)
+        {
+            if (request.DeviceIds.Count > 0) throw RpcErrors.Invalid("device_ids", "Only your own devices can be chosen.");
+            // Whoever isn't in the home, is a child or can't open the part is as if they weren't there.
+            if ((await OthersAsync(me, part, ct)).FirstOrDefault(p => p.Id.ToString() == request.PersonId) is not { Name: not null } other) throw RpcErrors.NotFound("Person");
+            Count(me);
+            var mine = await db.People.Where(p => p.Id == me).Select(p => p.Name).FirstAsync(ct);
+            await notifier.SendPageAsync(other.Id, part, Says($"{mine} sent you this."), own: null, ct);
+            return new SendPageResponse();
+        }
+
+        var on = await db.PushDevices.Where(d => d.PersonId == me && d.Enabled).Select(d => d.Id).ToListAsync(ct);
+        if (on.Count == 0) throw RpcErrors.FailedPrecondition("Turn on notifications on your phone first: there's nowhere to send it.");
+        var chosen = request.DeviceIds.Count == 0 ? on : [.. request.DeviceIds.Select(d => Guid.TryParse(d, out var id) ? id : Guid.Empty).Distinct()];
+        if (chosen.Except(on).Any()) throw RpcErrors.NotFound("Device");
+        Count(me);
+        var (delivered, failed) = await notifier.SendPageAsync(me, part, Says("You sent yourself this."), chosen, ct);
+        return new SendPageResponse { Delivered = delivered, Failed = failed };
+    }
+
+    private void Count(Guid me)
+    {
+        if (!sent.Take(me)) throw RpcErrors.TooMany("That's a lot of pages sent in a short time. Wait a while, then try again.");
+    }
+
+    /// <summary>The address as it's sent, and which part it's in; refused when it isn't a page, or is in a part that isn't the caller's to open.</summary>
+    private async Task<(string Path, string Part)> PageAsync(string given, ServerCallContext context)
+    {
+        if (PageAddress.Of(given) is { } path)
+        {
+            var part = PartGate.PartOf(path.Split('?')[0], modules);
+            if (part is null || await parts.StateAsync(part, context.GetHttpContext().User, ct: context.CancellationToken) != PartState.Hidden) return (path, part ?? ModuleSet.Home);
+        }
+
+        throw RpcErrors.Invalid("path", "That isn't a page that can be sent.");
+    }
+
+    /// <summary>The other adults of the home who may open the part, by what's known without their being here.</summary>
+    private async Task<IReadOnlyList<(Guid Id, string Name)>> OthersAsync(Guid me, string part, CancellationToken ct)
+    {
+        var status = part == ModuleSet.Home ? null : (await parts.AllAsync(ct)).GetValueOrDefault(part);
+        var people = await db.People.AsNoTracking().Where(p => p.Id != me && p.Subject != null && p.SignedInAsAdult == true).OrderBy(p => p.Name).ThenBy(p => p.Id)
+            .Select(p => new { p.Id, p.Name, LetIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == part).Select(a => (bool?)a.Allowed).FirstOrDefault() }).ToListAsync(ct);
+        return [.. people.Where(p => part == ModuleSet.Home || status is { On: true } && Notifier.MayOpen(status, true, p.LetIn)).Select(p => (p.Id, p.Name))];
+    }
+
     /// <summary>The kinds of the parts that are on and theirs to open, whether or not they're running just now.</summary>
     private async Task<IReadOnlyList<(string Part, string Key, NotificationKind Kind)>> KindsAsync(ServerCallContext context)
     {
@@ -160,7 +220,8 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
             kinds.AddRange(part.Notifications!.Where(k => k.Feature is null || features.On(k.Feature)).Select(k => (part.Id, Notifier.Key(part.Id, k), k)));
         }
 
-        // Foyer's own, where there are assistants to ask anything.
+        // Foyer's own. An assistant's asking only where there are any.
+        kinds.Add((ModuleSet.Home, Notifier.Key(ModuleSet.Home, PagesSent.Kind), PagesSent.Kind));
         if (assistants.Names.Count > 0) kinds.Add((Assistants.AssistantProof.Home, Notifier.Key(Assistants.AssistantProof.Home, Assistants.AssistantStore.Asking), Assistants.AssistantStore.Asking));
         return kinds;
     }

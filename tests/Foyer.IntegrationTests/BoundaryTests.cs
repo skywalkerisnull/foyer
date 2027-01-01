@@ -427,6 +427,8 @@ public partial class BoundaryTests(Services services)
         using var anyone = new HttpClient { BaseAddress = foyer.Address };
         var manifest = await anyone.GetFromJsonAsync<JsonElement>("/manifest.webmanifest", Ct);
         Assert.Equal("Foyer", manifest.GetProperty("name").GetString());
+        // A link goes to the window that's open, and never navigates it by itself: something could be half typed there (js/foyer.js asks).
+        Assert.Equal(["focus-existing", "auto"], manifest.GetProperty("launch_handler").GetProperty("client_mode").EnumerateArray().Select(m => m.GetString()));
         foreach (var icon in manifest.GetProperty("icons").EnumerateArray())
             Assert.Equal("image/png", (await anyone.GetAsync(icon.GetProperty("src").GetString(), Ct)).Content.Headers.ContentType?.MediaType);
 
