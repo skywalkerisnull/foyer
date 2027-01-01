@@ -1,5 +1,6 @@
 @page "/potager/jobs"
 @inject PotagerClient Api
+@inject GardenClock Clock
 <PageTitle>Garden jobs</PageTitle>
 @if (jobs is not null)
 {
@@ -56,6 +57,14 @@
                 }
             </section>
         }
+        @if (soon.Count > 0)
+        {
+            <section>
+                <h2>Coming up</h2>
+                @foreach (var c in soon) { <ChoreRow Its="c" /> }
+                @if (credit.Length > 0) { <p class="n credit">@if (creditUrl.Length > 0) { <a href="@creditUrl" rel="noreferrer">@credit</a> } else { @credit }</p> }
+            </section>
+        }
         @if (jobs.DoneToday.Count > 0)
         {
             <section>
@@ -80,6 +89,10 @@
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
     private ListJobsResponse? jobs;
     private bool may, maySpray;
+    /// <summary>The home's own chores in the week after today. The rest are on their own page.</summary>
+    private const int SoonDays = 7;
+    private IReadOnlyList<Chore> soon = [];
+    private string credit = "", creditUrl = "";
     private static string Done(Job job) => job.Kind == JobKind.FirstFill ? "Filled today" : job.Kind == JobKind.WaterIn ? "Watered in" : "Done";
 
     private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", JobKind.SprayAgain => "spray", JobKind.Chore => "tool", JobKind.WaterIn => "drop", _ => "box" };
@@ -87,6 +100,9 @@
     protected override async Task OnInitializedAsync()
     {
         (may, maySpray) = (Context.User.May(PotagerPolicies.Jobs), Context.User.May(PotagerPolicies.Spray));
+        var all = await Api.ChoresAsync(ct: Context.RequestAborted);
+        soon = [.. all.Chores.Where(c => GardenText.Day(c.OfferedOn) is { } on && on > Clock.Today && on <= Clock.Today.AddDays(SoonDays))];
+        if (soon.Any(c => c.Says.Length > 0)) (credit, creditUrl) = (all.Credit, all.CreditUrl);
         jobs = await Api.JobsAsync(Context.RequestAborted);
     }
 }

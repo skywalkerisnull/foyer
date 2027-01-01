@@ -79,7 +79,7 @@ else if (ready)
         <p class="n">Worked out at @Here.ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() on @Here.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")).@if (outlook.WeatherAsOf.Length > 0) { @(" ")<a href="/weather">@HomeWeather.Age(DateTimeOffset.Parse(outlook.WeatherAsOf, System.Globalization.CultureInfo.InvariantCulture), Clock.Now, Clock.Zone)</a> }</p>
         <section id="worked-out">
             <details>
-                <summary class="opens">How this is worked out</summary>
+                <summary class="opens"><Icon Name="down" />How this is worked out</summary>
                 <p>The weather looks suitable in an hour when all of these are so.</p>
                 @foreach (var rule in outlook.Rules)
                 {

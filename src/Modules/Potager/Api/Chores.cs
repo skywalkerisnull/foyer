@@ -8,7 +8,8 @@ namespace Potager.Api;
 /// <param name="About">"Back lawn", with its area when there's more than one. Empty for the whole garden.</param>
 /// <param name="Last">The latest record of it, done or skipped.</param>
 /// <param name="Done">The latest time it was done.</param>
-public sealed record ChoreNow(ChoreEntity Its, string About, string Title, Turns Turns, ChoreDue Due, Offer Offer, ChoreRecordEntity? Last, ChoreRecordEntity? Done)
+/// <param name="KeepOff">Said to whoever does it: where it is was sprayed. Empty once that's over.</param>
+public sealed record ChoreNow(ChoreEntity Its, string About, string Title, Turns Turns, ChoreDue Due, Offer Offer, ChoreRecordEntity? Last, ChoreRecordEntity? Done, string KeepOff)
 {
     public ChoreKind Kind => (ChoreKind)Its.Kind;
     /// <summary>Somebody was to come, on a day that's gone by.</summary>
@@ -19,7 +20,7 @@ public sealed record ChoreNow(ChoreEntity Its, string About, string Title, Turns
 public sealed record ChoresNow(IReadOnlyList<ChoreNow> All, string Credit, string CreditUrl);
 
 /// <summary>The home's own chores, each with the day it's offered. Read whole each time: a garden has a dozen.</summary>
-public sealed class Chores(PotagerDbContext db, GardenClock clock, IWeather weather, ISettings settings, IFeatures features, INotifier notifier)
+public sealed class Chores(PotagerDbContext db, GardenClock clock, IWeather weather, ISettings settings, IFeatures features, INotifier notifier, Sprayings sprayings)
 {
     /// <summary>What a chore is, to Foyer: in "Needs a look" and in what people are told of it.</summary>
     public static string AboutOf(Guid chore) => $"chore:{chore}";
@@ -44,7 +45,7 @@ public sealed class Chores(PotagerDbContext db, GardenClock clock, IWeather weat
         var today = clock.Today;
         var home = all.Any(c => c.Wants != 0) ? await weather.GetAsync(today.AddDays(-1), today.AddDays(ForecastDays), ct) : null;
         List<DayForecast> forecast = [.. (home?.Within(HomeWeather.TooOld, clock.Now).Days ?? []).OrderBy(d => d.Day).Select(d => new DayForecast(d.Day, d.RainMm, d.GustKmh))];
-        var (areas, labels) = (await AreaNames.ReadAsync(db, ct), await LabelsAsync(all, ct));
+        var (areas, labels, off) = (await AreaNames.ReadAsync(db, ct), await LabelsAsync(all, ct), await sprayings.KeepOffAsync(ct));
         List<ChoreNow> now = [.. all.Select(c =>
         {
             var last = records[c.Id].OrderByDescending(r => r.DoneOn).ThenByDescending(r => r.RecordedAt).FirstOrDefault();
@@ -52,7 +53,8 @@ public sealed class Chores(PotagerDbContext db, GardenClock clock, IWeather weat
             var due = ChoreRules.Due(new(turns, c.StartedOn, last is null ? null : new(last.DoneOn, last.CountsFrom, last.Skipped, last.RecordedAt),
                 c is { PutOffTo: { } to, PutOffAt: { } at } ? new(to, at) : null, c is { BookedOn: { } on, BookedAt: { } booked } ? new(on, booked) : null));
             var about = AboutOf(c, areas);
-            return new ChoreNow(c, about, ChoreRules.Title((ChoreKind)c.Kind, c.Name, about), turns, due, ChoreRules.Offer(due, (DayWants)c.Wants, forecast, Home, today, labels.TryGetValue(c.Id, out var label) ? label : null), last, records[c.Id].FirstOrDefault(r => !r.Skipped));
+            var kept = (c.GroundId ?? c.BedId) is { } there && off.TryGetValue(there, out var its) ? its.Its : null;
+            return new ChoreNow(c, about, ChoreRules.Title((ChoreKind)c.Kind, c.Name, about), turns, due, ChoreRules.Offer(due, (DayWants)c.Wants, forecast, Home, today, labels.TryGetValue(c.Id, out var label) ? label : null, kept?.Free), last, records[c.Id].FirstOrDefault(r => !r.Skipped), kept?.ForWork ?? "");
         }).OrderBy(c => c.Offer.On ?? DateOnly.MaxValue).ThenBy(c => c.Title, StringComparer.CurrentCulture)];
         var by = home is not null && now.Any(c => c.Offer.ByWeather);
         return new(now, by ? home!.Credit : "", by ? home!.CreditUrl : "");

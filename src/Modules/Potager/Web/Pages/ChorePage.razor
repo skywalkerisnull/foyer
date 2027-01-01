@@ -9,13 +9,19 @@
     <div class="wrap narrow">
         <div class="head"><h1>@chore.Title</h1>@if (may) { <a class="btn" href="/potager/chores/@chore.Id/edit">Edit</a> }</div>
         @if (Kept is not null) { <p class="wrong" role="alert">That wasn't saved. It's changed since: here's how it is now.</p> }
-        @if (ground?.KeepOff.Length > 0) { <p class="marked">@ground.KeepOff</p> }
         <section>
-            <h2>@GardenText.When(chore, Clock.Today)</h2>
+            <h2>@(chore.Booking is null ? GardenText.When(chore, Clock.Today) : chore.DidItHappen ? "Did it happen?" : "Booked")</h2>
+            @if (chore.KeepOff.Length > 0) { <p class="marked">@chore.KeepOff</p> }
             @if (chore.Says.Length > 0) { <p>@chore.Says</p> }
-            @if (chore.Booking is { } b) { @if (b.Phone.Length > 0) { <p><a href="tel:@b.Phone">@b.Phone</a></p> }@if (b.Note.Length > 0) { <p>@b.Note</p> } }
+            @if (chore.Booking is { } b)
+            {
+                <dl class="facts">
+                    <dt>Day</dt><dd>@GardenText.Day(b.On, Clock.Today)@(GardenText.Hours(b) is { Length: > 0 } hours ? ", " + hours : "")</dd>
+                    @if (b.Who.Length > 0 || b.Phone.Length > 0) { <dt>Who</dt><dd>@b.Who@(b.Who.Length > 0 && b.Phone.Length > 0 ? ", " : "")@if (b.Phone.Length > 0) { <a href="tel:@b.Phone">@b.Phone</a> }</dd> }
+                    @if (b.Note.Length > 0) { <dt>First</dt><dd>@b.Note</dd> }
+                </dl>
+            }
             <p class="n">@string.Join(" · ", new[] { chore.HowOften, chore.PersonName.Length > 0 ? chore.PersonName : "Anyone's", chore.Last }.Where(t => t.Length > 0))</p>
-            @if (chore.DidItHappen) { <h3>Did it happen?</h3> }
             @if (chore.Kind == ChoreKind.Spray)
             {
                 <p>It's done once it's recorded, so what its label says of waiting is kept.@if (chore.SprayProductName.Length > 0) { <text> With @chore.SprayProductName.</text> }</p>
@@ -25,7 +31,7 @@
             {
                 <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="chore-@chore.Id" /><input type="hidden" name="at" /><div class="btns"><button class="btn p"><Icon Name="check" />@(chore.DidItHappen ? "Yes, it's done" : "Done")</button></div></form>
                 <details open="@(errors.Count > 0 && Done is not null)">
-                    <summary class="opens">Done another day, or with a note</summary>
+                    <summary class="opens"><Icon Name="down" />Done another day, or with a note</summary>
                     <form method="post" action="/potager/chores/@chore.Id" @formname="done" @onsubmit="DoneAsync" novalidate>
                         <AntiforgeryToken />
                         <Field Id="on" Label="When" Error="@Error("done_on")"><input class="box" type="date" id="on" name="Done.On" value="@(Done?.On ?? Iso(Clock.Today))" max="@Iso(Clock.Today)" aria-describedby="on-error" /></Field>
@@ -73,7 +79,7 @@
                     <form method="post" action="/potager/chores/@chore.Id/skip"><AntiforgeryToken /><input type="hidden" name="due" value="@chore.NextDue" /><div class="btns"><button class="btn">Skip this time</button></div></form>
                 }
                 <details open="@(errors.Count > 0 && Booking is not null)">
-                    <summary class="opens">@(chore.Booking is null ? "Somebody's coming to do it" : "Move the booking")</summary>
+                    <summary class="opens"><Icon Name="down" />@(chore.Booking is null ? "Somebody's coming to do it" : "Move the booking")</summary>
                     <form method="post" action="/potager/chores/@chore.Id" @formname="book" @onsubmit="BookAsync" novalidate>
                         <AntiforgeryToken />
                         <Field Id="day" Label="Day" Error="@Error("booking.on")"><input class="box" type="date" id="day" name="Booking.On" value="@(Booking?.On ?? chore.Booking?.On)" min="@Iso(Clock.Today)" aria-describedby="day-error" /></Field>
@@ -127,7 +133,6 @@
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Chore? chore;
-    private Ground? ground;
     private IReadOnlyList<ChoreRecord> records = [];
     private IReadOnlyList<ChorePerson> people = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
@@ -145,7 +150,6 @@
         if (its.Says.Length > 0) (credit, creditUrl) = (all.Credit, all.CreditUrl);
         records = await Api.ChoreRecordsAsync(its.Id, ct: Context.RequestAborted);
         people = mayDo ? await Api.ChorePeopleAsync(Context.RequestAborted) : [];
-        if (its.About.HasGroundId) ground = (await Api.GroundsAsync(Context.RequestAborted)).FirstOrDefault(g => g.Id == its.About.GroundId);
         chore = its;
     }
 

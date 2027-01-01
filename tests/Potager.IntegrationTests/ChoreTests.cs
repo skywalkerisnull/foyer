@@ -234,6 +234,42 @@ public sealed class ChoreTests(Services services)
         Assert.Empty((await api.ReadAsync(Sprays)).All("noPicking"));
     }
 
+    /// <summary>Mowing a lawn that's to be kept off is said wherever the mowing is. It's never stopped, and one nobody has booked waits.</summary>
+    [Fact]
+    public async Task Mowing_a_sprayed_lawn_says_to_keep_off()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        var lawn = await LawnAsync(api);
+        var mow = await MowAsync(api, lawn, Garden.Day(0));
+        var other = await MowAsync(api, await LawnAsync(api, "Front lawn"), Garden.Day(0));
+        Assert.Equal("", (string)(await OneAsync(api, mow))["keepOff"]!);
+        var product = (string)(await api.AddAsync(Products, new { name = "Shed weeder", keepOffHours = 30 }))["id"]!;
+        await api.AddAsync(Sprays, new { spray = new { productId = product, groundIds = new[] { lawn } } });
+
+        const string says = "It was sprayed: keep off until ";
+        var now = await OneAsync(child, mow);
+        Assert.StartsWith(says, (string)now["keepOff"]!, StringComparison.Ordinal);
+        Assert.Equal(Garden.Day(0), (string)now["nextDue"]!);
+        Assert.True(string.CompareOrdinal((string)now["offeredOn"]!, Garden.Day(1)) > 0);
+        // Only the one that was sprayed.
+        Assert.Equal((Garden.Day(0), ""), ((string)(await OneAsync(api, other))["offeredOn"]!, (string)(await OneAsync(api, other))["keepOff"]!));
+        Assert.Equal("Mow Front lawn", (string)Assert.Single(await JobsAsync(api))["title"]!);
+
+        // Booked, it stays on its day, and whoever looks at it there is told.
+        (await api.PostAsJsonAsync(At(mow, ":book"), new { booking = new { on = Garden.Day(0), who = "Green Edges" } }, Ct)).EnsureSuccessStatusCode();
+        now = await OneAsync(api, mow);
+        Assert.Equal(Garden.Day(0), (string)now["offeredOn"]!);
+        Assert.StartsWith(says, (string)now["keepOff"]!, StringComparison.Ordinal);
+        Assert.Contains(says, (string)(await JobsAsync(api)).Single(j => (string)j["title"]! == "Mow Back lawn")["detail"]!, StringComparison.Ordinal);
+        Assert.Contains((await api.ReadAsync($"/v1/calendar?first_day={Garden.Day(0)}&last_day={Garden.Day(3)}")).All("entries"), e => ((string)e!["detail"]!).Contains(says, StringComparison.Ordinal));
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        // And it can be done all the same.
+        await api.AddAsync(At(mow, ":finish"), new { });
+        Assert.Equal(Garden.Day(0), (string)(await OneAsync(api, mow))["lastDone"]!);
+    }
+
     [Fact]
     public async Task With_spraying_off_its_chores_arent_there_and_the_warning_still_is()
     {

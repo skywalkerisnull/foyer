@@ -48,7 +48,7 @@
                     @if (beds.Any(b => b.Growing.Count > 1))
                     {
                         <details open="@(Ticked("plantings").Count > 0)">
-                            <summary class="opens">Only some of what's in a bed</summary>
+                            <summary class="opens"><Icon Name="down" />Only some of what's in a bed</summary>
                             @foreach (var b in beds.Where(b => b.Growing.Count > 1))
                             {
                                 <fieldset class="field"><legend>@JobRules.In(b.Name, b.AreaName)</legend>@foreach (var g in b.Growing) { <label class="pick"><input type="checkbox" name="plantings" value="@g.PlantingId" checked="@On("plantings", g.PlantingId)" data-name="@g.PlantName" />@GardenText.Named(g.PlantName, g.Variety)</label> }</fieldset>

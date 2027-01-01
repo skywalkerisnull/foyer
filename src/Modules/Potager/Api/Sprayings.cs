@@ -46,7 +46,7 @@ public sealed record SpraysNow(DateOnly Today, ILookup<Guid, Sprayed> ByPlanting
 }
 
 /// <summary>What a label says of walking on something that was sprayed.</summary>
-public sealed record KeptOff(string Name, string Says);
+public sealed record KeptOff(string Name, string Says, KeptOffNow Its);
 
 public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings settings, IFeatures features)
 {
@@ -107,8 +107,8 @@ public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings 
             .SelectMany(s => s.Beds.Select(b => new { Id = b.BedId, b.Bed.Name, Ask = false, s.SprayedAt, Then = s.KeepOffHours, Now = s.Product.KeepOffHours, Dry = s.KeepOffUntilDry || s.Product.KeepOffUntilDry })).ToListAsync(ct);
         // The longer of what the label said that day and says now.
         return grounds.Concat(beds).GroupBy(s => (s.Id, s.Name, s.Ask)).OrderBy(g => g.Key.Name, StringComparer.CurrentCulture)
-            .Select(g => (g.Key.Id, g.Key.Name, Says: KeepOff.Says(g.Select(s => new SprayedThere(s.SprayedAt, s.Then > s.Now ? s.Then : s.Now ?? s.Then, s.Dry)), g.Key.Name, now, clock.Zone, g.Key.Ask)))
-            .Where(g => g.Says is not null).ToDictionary(g => g.Id, g => new KeptOff(g.Name, g.Says!));
+            .Select(g => (g.Key.Id, g.Key.Name, Its: KeepOff.Of(g.Select(s => new SprayedThere(s.SprayedAt, s.Then > s.Now ? s.Then : s.Now ?? s.Then, s.Dry)), now, clock.Zone, g.Key.Ask)))
+            .Where(g => g.Its is not null).ToDictionary(g => g.Id, g => new KeptOff(g.Name, g.Its!.ForAll(g.Name), g.Its));
     }
 
     /// <summary>

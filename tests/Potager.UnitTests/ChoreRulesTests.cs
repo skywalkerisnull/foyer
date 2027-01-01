@@ -159,6 +159,20 @@ public class ChoreRulesTests
         Assert.NotEqual("", ChoreRules.Offer(new(D(3, 15), false, false, false), DayWants.NotWindy, forecast, Of(new Chosen((GardenSettings.ChoreWind, 25))), D(3, 15)).Says);
     }
 
+    /// <summary>One worked out from how often waits until what was sprayed may be walked on. One somebody chose or booked stays, and the warning is beside it.</summary>
+    [Fact]
+    public void A_sprayed_lawn_is_left_until_its_keep_off_is_over()
+    {
+        var due = new ChoreDue(D(3, 15), false, false, false);
+        Assert.Equal(new Offer(D(3, 17), "Due today.", false), ChoreRules.Offer(due, DayWants.None, [], Home, D(3, 15), keptFrom: D(3, 17)));
+        Assert.Equal(new Offer(D(3, 18), "Due today. Rain is likely. Thursday 18 March is the next day that suits.", true),
+            ChoreRules.Offer(due, DayWants.Dry, Forecast((0, 9), (0, 9), (0, 9), (8, 9), (0, 9)), Home, D(3, 15), keptFrom: D(3, 17)));
+        Assert.Equal(D(3, 15), ChoreRules.Offer(due with { Fixed = true }, DayWants.None, [], Home, D(3, 15), keptFrom: D(3, 17)).On);
+        Assert.Equal(D(3, 15), ChoreRules.Offer(due with { Fixed = true, Booked = true }, DayWants.None, [], Home, D(3, 15), keptFrom: D(3, 17)).On);
+        // Not for days yet, it has nothing to wait for.
+        Assert.Equal(new Offer(D(3, 20), "", false), ChoreRules.Offer(due with { Due = D(3, 20) }, DayWants.None, [], Home, D(3, 15), keptFrom: D(3, 17)));
+    }
+
     [Fact]
     public void Its_called_by_what_it_is_and_where()
     {
@@ -183,6 +197,14 @@ public class ChoreRulesTests
         Assert.Null(Says(1, null, false, ask: false));
         // Of two, the longer.
         Assert.Equal("Keep children and pets off until 9 am on Wednesday.", KeepOff.Says([new(sprayed, 48, false), new(sprayed.AddHours(1), 4, false)], "", sprayed.AddHours(2), zone));
+        // For whoever goes on it to do a job, and the first whole day after.
+        (string, DateOnly?) Work(double hoursLater, int? hours, bool dry) => KeepOff.Of([new(sprayed, hours, dry)], sprayed.AddHours(hoursLater), zone) is { } kept ? (kept.ForWork, kept.Free) : ("", null);
+        Assert.Equal(("It was sprayed: keep off until 9 am on Tuesday.", D(3, 17)), Work(1, 24, false));
+        // To the stroke of midnight, the day after is whole.
+        Assert.Equal(D(3, 16), Work(1, 15, false).Item2);
+        Assert.Equal(("It was sprayed: keep off until it's dry.", D(3, 16)), Work(1, null, true));
+        Assert.Equal(("It was sprayed: check the label for how long to keep off.", null), Work(1, null, false));
+        Assert.Equal(("", null), Work(24, 24, false));
         // Sprayed in the evening, it isn't forgotten at midnight.
         Assert.NotNull(KeepOff.Says([new(new(2027, 3, 15, 22, 0, 0, TimeSpan.Zero), null, true)], "", new(2027, 3, 16, 1, 0, 0, TimeSpan.Zero), zone));
     }

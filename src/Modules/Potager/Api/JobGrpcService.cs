@@ -82,7 +82,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         foreach (var c in (await chores.NowAsync(ct)).All.Where(c => c.Offer.On <= today))
         {
             var asks = c.DidItHappen(today);
-            var job = ToContract(new(JobSort.Chore, c.Its.Id), c.Title, string.Join(". ", new[] { everyone.Find(c.Its.PersonId)?.Name ?? "", asks ? $"Booked for {JobRules.Day(c.Due.Due!.Value, today)}. Did it happen?" : c.Due.Booked ? Booked(c.Its) : c.Offer.Says.Length > 0 ? c.Offer.Says.TrimEnd('.') : Due(c, today) }.Where(t => t.Length > 0)), false, c.Offer.On);
+            var job = ToContract(new(JobSort.Chore, c.Its.Id), c.Title, string.Join(". ", new[] { everyone.Find(c.Its.PersonId)?.Name ?? "", asks ? $"Booked for {JobRules.Day(c.Due.Due!.Value, today)}. Did it happen?" : c.Due.Booked ? Booked(c.Its) : c.Offer.Says.Length > 0 ? c.Offer.Says.TrimEnd('.') : Due(c, today), c.KeepOff.TrimEnd('.') }.Where(t => t.Length > 0)), false, c.Offer.On);
             (job.ChoreKind, job.DidItHappen) = (c.Kind, asks);
             jobs.Add(job);
         }

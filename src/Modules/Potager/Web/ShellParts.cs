@@ -62,7 +62,7 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     {
         if (GardenText.Day(c.OfferedOn) is not { } on) return null;
         static TimeOnly? Time(string at) => at.Length == 0 ? null : TimeOnly.ParseExact(at, "HH:mm", CultureInfo.InvariantCulture);
-        var detail = c.Booking is { } b ? string.Join(". ", new[] { b.Who, b.Note, c.PersonName }.Where(t => t.Length > 0)) : string.Join(". ", new[] { c.Says.StartsWith("Due", StringComparison.Ordinal) ? c.Says.TrimEnd('.') : "Due", c.PersonName }.Where(t => t.Length > 0));
+        var detail = c.Booking is { } b ? string.Join(". ", new[] { b.Who, b.Note, c.KeepOff.TrimEnd('.'), c.PersonName }.Where(t => t.Length > 0)) : string.Join(". ", new[] { c.Says.StartsWith("Due", StringComparison.Ordinal) ? c.Says.TrimEnd('.') : "Due", c.KeepOff.TrimEnd('.'), c.PersonName }.Where(t => t.Length > 0));
         return new(on, Time(c.Booking?.From ?? ""), c.Title + (c.Booking is null ? "" : ", booked"), detail, "/potager/chores/" + c.Id, Until: Time(c.Booking?.To ?? ""),
             Around: new(AroundKind.Garden, Guid.TryParse(c.PersonId, out var person) ? person : null, c.Booking is not null, c.MakesWaste));
     }

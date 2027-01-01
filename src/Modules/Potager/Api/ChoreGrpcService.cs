@@ -357,7 +357,7 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
         {
             Id = c.Id.ToString(), Kind = now.Kind, Name = c.Name, About = new() { Name = now.About }, When = ToContract(now.Turns), PersonId = c.PersonId?.ToString() ?? "", Steps = { c.Steps }, Tools = c.Tools, Note = c.Note, MakesWaste = c.MakesWaste, Product = c.Product, WaterIn = c.WaterIn,
             DaysWanted = { Enum.GetValues<DayWanted>().Where(d => d != DayWanted.Unspecified && (c.Wants >> ((int)d - 1) & 1) == 1) }, SprayProductId = c.SprayProductId?.ToString() ?? "", SprayProductName = c.SprayProduct?.Name ?? "", NextDue = now.Due.Due.Day(), Revision = Revisions.Of(c.UpdatedAt),
-            Title = now.Title, HowOften = ChoreRules.Says(now.Turns, today), PersonName = everyone.Find(c.PersonId)?.Name ?? "", IsMine = c.PersonId is not null && c.PersonId == who, OfferedOn = now.Offer.On.Day(), Says = now.Offer.Says, DidItHappen = now.DidItHappen(today), Over = now.Due.Over, Fixed = now.Due.Fixed,
+            Title = now.Title, HowOften = ChoreRules.Says(now.Turns, today), PersonName = everyone.Find(c.PersonId)?.Name ?? "", IsMine = c.PersonId is not null && c.PersonId == who, OfferedOn = now.Offer.On.Day(), Says = now.Offer.Says, KeepOff = now.KeepOff, DidItHappen = now.DidItHappen(today), Over = now.Due.Over, Fixed = now.Due.Fixed,
             Last = now.Done is { } done ? $"Last {ChoreRules.Done(now.Kind)} {JobRules.Day(done.DoneOn, today)}" : "", LastDone = now.Done?.DoneOn.Day() ?? "",
         };
         if (c.GroundId is { } ground) chore.About.GroundId = ground.ToString();

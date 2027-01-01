@@ -43,7 +43,7 @@ public sealed class ChoreNotices(PotagerDbContext db, INotifier notifier, Garden
     internal static Notice Say(ChoreNow c, DateOnly on, DateOnly today)
     {
         var when = c.Due.Booked ? $"Booked for {JobRules.Day(on, today)}" + (c.Its.BookedWho.Length > 0 ? $", with {c.Its.BookedWho}" : "") : $"Due {JobRules.Day(on, today)}";
-        var says = string.Join(" ", new[] { when + ".", c.Due.Booked ? c.Its.BookedNote : c.Offer.Says.StartsWith("Due ", StringComparison.Ordinal) ? c.Offer.Says : c.Done is { } done ? $"Last {ChoreRules.Done(c.Kind)} {JobRules.Day(done.DoneOn, today)}." : "" }.Where(t => t.Length > 0));
+        var says = string.Join(" ", new[] { when + ".", c.KeepOff, c.Due.Booked ? c.Its.BookedNote : c.Offer.Says.StartsWith("Due ", StringComparison.Ordinal) ? c.Offer.Says : c.Done is { } done ? $"Last {ChoreRules.Done(c.Kind)} {JobRules.Day(done.DoneOn, today)}." : "" }.Where(t => t.Length > 0));
         // One said ahead of its day is another time round: cleared, it's still said on the day.
         return new(c.Title, says, Path(c), $"chore-{c.Its.Id}", Chores.AboutOf(c.Its.Id), on.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + (on > today ? " ahead" : ""));
     }

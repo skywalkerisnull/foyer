@@ -104,12 +104,15 @@ public static class ChoreRules
     /// The day it's offered. One worked out from how often goes to the next day that suits by the forecast, and says so. One somebody chose stays, and only says what's against it. When no day in the forecast suits, or there's
     /// none to go by, it stays too. What a label allows comes before all of them.
     /// </summary>
-    public static Offer Offer(ChoreDue due, DayWants wants, IReadOnlyList<DayForecast> forecast, ChoreWeather home, DateOnly today, DateOnly? labelFrom = null)
+    /// <param name="labelFrom">The first day a label allows its product there again.</param>
+    /// <param name="keptFrom">The first whole day what was sprayed there may be walked on. Why is said beside the chore: <see cref="KeptOffNow.ForWork"/>.</param>
+    public static Offer Offer(ChoreDue due, DayWants wants, IReadOnlyList<DayForecast> forecast, ChoreWeather home, DateOnly today, DateOnly? labelFrom = null, DateOnly? keptFrom = null)
     {
         if (due.Due is not { } day) return new(null, "", false);
         if (due.Booked) return new(day, "", false);
         var label = labelFrom > day && labelFrom > today ? $"Its label allows it again from {JobRules.Day(labelFrom.Value, today)}." : "";
         var from = label.Length > 0 ? labelFrom!.Value : day;
+        if (!due.Fixed && keptFrom > from) (from, label) = (keptFrom.Value, label.Length > 0 ? label : $"Due {JobRules.Day(day, today)}.");
         if (wants == DayWants.None) return new(from, label, false);
         var start = from > today ? from : today;
         // Further off than anybody can say.

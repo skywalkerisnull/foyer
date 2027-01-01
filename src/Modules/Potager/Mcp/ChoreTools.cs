@@ -21,7 +21,7 @@ internal sealed class ChoreTools(PotagerClient api)
     private static string Of(IMessage message) => JsonFormatter.Default.Format(message);
 
     [Rpc("ListChores")]
-    [McpServerTool(Name = "list_garden_chores", Title = "Garden chores", ReadOnly = true, OpenWorld = false), Description("The chores the family set up themselves: mowing, trimming, feeding the lawn. When each is due and offered, why that's another day, whose it is, any booking, and when it was last done.")]
+    [McpServerTool(Name = "list_garden_chores", Title = "Garden chores", ReadOnly = true, OpenWorld = false), Description("The chores the family set up themselves: mowing, trimming, feeding the lawn. When each is due and offered, why that's another day, whose it is, any booking, and when it was last done. Pass on keepOff.")]
     public async Task<string> List([Description(GroundTools.FromGrounds)] string? groundId = null, [Description("From list_beds.")] string? bedId = null, [Description("Those that were for once and are over as well.")] bool over = false, CancellationToken ct = default) => Of(await api.ChoresAsync(groundId ?? "", bedId ?? "", over, ct));
 
     [Rpc("ListChorePeople")]

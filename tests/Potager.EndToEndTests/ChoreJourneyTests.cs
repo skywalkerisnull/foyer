@@ -79,14 +79,19 @@ public partial class MapJourneyTests
         await page.Locator("#from").FillAsync("09:00");
         await page.Locator("#who").FillAsync("Green Edges");
         await Button("It's booked").TapAsync();
-        await Expect(page.Locator("h2").First).ToContainTextAsync("Booked for");
+        await Expect(page.Locator("h2").First).ToHaveTextAsync("Booked");
         // Changing something else leaves the booking as it is.
         await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).TapAsync();
         await Expect(page.Locator("#next")).ToHaveCountAsync(0);
         await page.Locator("#tools").FillAsync("Shears");
         await Button("Save").TapAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Shears");
-        await Expect(page.Locator("h2").First).ToContainTextAsync("Booked for");
+        await Expect(page.Locator("h2").First).ToHaveTextAsync("Booked");
+        await Expect(page.Locator(".facts")).ToContainTextAsync("9 am");
+        // Nothing's for today, and what's next is there.
+        await phone.GoAsync("jobs");
+        await Expect(page.Locator("section:has(h2:text-is('Coming up'))").GetByRole(AriaRole.Link, new() { Name = "Trim Front hedge" })).ToContainTextAsync("Booked for");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Trim Front hedge" }).TapAsync();
         await Button("Cancel the booking").TapAsync();
         await Expect(page.Locator("h2").First).ToContainTextAsync("Due today");
 
@@ -126,8 +131,10 @@ public partial class MapJourneyTests
         await phone.GoAsync("jobs");
         await Expect(page.Locator("main")).ToContainTextAsync("Keep children and pets off Back lawn until");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Look: Spray Back lawn" })).ToHaveCountAsync(0);
+        // On Home it's said once.
         await page.GotoAsync(phone.Foyer.Address.ToString());
-        await Expect(page.Locator("main")).ToContainTextAsync("Keep children and pets off Back lawn until");
+        await Expect(page.Locator("h2", new() { HasText = "In the garden" })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Keep children and pets off Back lawn until")).ToHaveCountAsync(1);
         Assert.Empty(phone.Problems);
     }
 

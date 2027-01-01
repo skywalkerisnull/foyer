@@ -241,6 +241,8 @@ message Chore {
   bool fixed = 28;
   // The last day it was done, not counting those skipped. Empty when it never was.
   string last_done = 29;
+  // "It was sprayed: keep off until 4 pm on Saturday." For whoever does it: it stops nobody, and one that's booked or chosen stays on its day. Empty once that's over.
+  string keep_off = 30;
 }
 
 // One time it was done, or left out.

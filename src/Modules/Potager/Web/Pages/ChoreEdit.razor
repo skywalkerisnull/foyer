@@ -41,7 +41,7 @@ else
                     <div class="if-every">
                         <div class="often"><span>Every</span><input class="box" type="number" name="Form.Count" value="@Form.Count" min="1" max="365" aria-label="Every how many" /><select class="box" name="Form.Unit" aria-label="Days, weeks or months">@Units(Form.Unit)</select></div>
                         <details open="@(months.Count > 0)">
-                            <summary class="opens">Only in some months</summary>
+                            <summary class="opens"><Icon Name="down" />Only in some months</summary>
                             <div class="months">@for (var m = 1; m <= 12; m++) { <label class="pick"><input type="checkbox" name="months" value="@m" checked="@months.Contains(m)" />@GardenText.Months[m - 1]</label> }</div>
                             <div class="often"><span>In the other months, every</span><input class="box" type="number" name="Form.OtherCount" value="@Form.OtherCount" min="1" max="365" aria-label="In the other months, every how many" /><select class="box" name="Form.OtherUnit" aria-label="In the other months, days, weeks or months">@Units(Form.OtherUnit)</select></div>
                             <p class="n">Leave that empty for not at all.</p>
