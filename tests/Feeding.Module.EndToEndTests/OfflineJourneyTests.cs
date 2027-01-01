@@ -257,6 +257,22 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
     }
 
+    [Fact]
+    public async Task A_kept_form_still_says_everyone_it_saves_for()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, "async () => !!(await (await caches.open('foyer-pages-v1')).match('/feeding/log/solids?baby=1'))");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save for Wren");
+        await page.Locator("#also-for").GetByLabel("Jay").CheckAsync();
+        await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save for Wren and Jay");
+    }
+
     private static async Task<int> TwoAsync(FeedingApp app)
     {
         using var api = await app.ApiAsync();

@@ -22,7 +22,7 @@
     }
     @ChildContent
     <div class="btns">
-        <button class="btn p saves" style="@(Of.Kind is "baby" or "formula" ? null : Marks.Colour(Marks.LooksLike(Of.Kind)))">@(Save ?? Of.Saves)@if (Since is not null)
+        <button class="btn p saves" data-everyone="@(Save is null ? Of.Everyone : null)" style="@(Of.Kind is "baby" or "formula" ? null : Marks.Colour(Marks.LooksLike(Of.Kind)))">@(Save ?? Of.Saves)@if (Since is not null)
         {
             <text>, save <Since At="Since" /></text>
         }</button>

@@ -40,6 +40,29 @@ public class ColourTests(Containers containers)
         Assert.Equal("blue", (await api.PutAsync<Baby>($"baby?baby_id={second}", jay)).Colour);
     }
 
+    /// <summary>As drawn, which is all there is without the script: one name would be less than a ticked form saves for.</summary>
+    [Fact]
+    public async Task Where_others_may_be_ticked_Save_names_nobody_as_drawn()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await NamedAsync(api, "Wren");
+        var browser = await app.SignInAsync("sam");
+        // With one child there's nobody to tick.
+        Assert.Matches(@"<button class=""btn p saves""[^>]*>Save for Wren</button>", await browser.PageAsync("/feeding/log/solids"));
+        await ChildrenTests.SecondAsync(api, "Jay");
+        await app.SetAsync("feeding.feeds_logged", "food");
+        foreach (var path in (string[])["/feeding/log/solids?baby=1", "/feeding/log/solids/panel?baby=1", "/feeding/solids/plan/2031-05-04/lunch?baby=1"])
+        {
+            var form = await browser.PageAsync(path);
+            Assert.Matches(@"<button class=""btn p saves"" data-everyone=""Save (changes )?for""[^>]*>Save</button>", form);
+            Assert.Equal(!path.Contains("plan", StringComparison.Ordinal), form.Contains("Only Wren has the milk.", StringComparison.Ordinal));
+        }
+
+        // A form no others are offered on goes on naming its child.
+        Assert.Contains("Save for Wren", await browser.PageAsync("/feeding/log/feed?baby=1"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_form_says_and_shows_the_child_it_carries_whatever_was_looked_at_since()
     {

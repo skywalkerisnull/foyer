@@ -354,6 +354,27 @@
   };
   document.addEventListener('change', event => { if (['breast', 'ebm', 'formula', 'other'].includes(event.target.name)) kinds(); });
 
+  // Where others are offered, Save says everyone it saves for, as they're ticked: by name to three, as long as that's one line, and then how many.
+  const everyone = () => {
+    for (const save of document.querySelectorAll('button[data-everyone]')) {
+      const form = save.form;
+      // Milk is only the form's own child's: by itself, it's saved for nobody else, whoever's ticked.
+      const eaten = form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') || [...form.querySelectorAll('[name^=new_food]')].some(box => box.value.trim());
+      const milk = ['breast', 'ebm', 'formula', 'other'].some(name => form.elements[name]?.checked);
+      const also = !eaten && milk ? [] : [...form.querySelectorAll('[name=also_for_ids]:checked')];
+      const names = [form.elements.baby?.dataset.name, ...also.map(one => one.dataset.name)].filter(Boolean);
+      if (!names.length) continue;
+      const say = words => { save.textContent = `${save.dataset.everyone} ${words}`; };
+      say(names.length > 3 ? `${names.length} children` : names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
+      const text = document.createRange();
+      text.selectNodeContents(save);
+      if (names.length > 1 && (new Set([...text.getClientRects()].map(line => Math.round(line.top))).size > 1 || save.scrollWidth > save.clientWidth)) say(`${names.length} children`);
+    }
+  };
+  // After whatever else the press does: a food is taken out by a button of its own.
+  for (const kind of ['input', 'change', 'click']) document.addEventListener(kind, event => { if (event.target.closest?.('form')?.querySelector('button[data-everyone]')) setTimeout(everyone); });
+  window.addEventListener('resize', everyone);
+
   // What's being measured is chosen first, so that Save is in sight. What isn't shown isn't sent. A temperature goes by itself.
   const only = (form, on) => {
     for (const one of form.querySelectorAll('[data-measure]')) {
@@ -490,7 +511,7 @@
     });
   };
 
-  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
+  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); everyone(); arrived(); };
   came();
   back();
   document.addEventListener('foyer:page', () => { came(); back(); });
