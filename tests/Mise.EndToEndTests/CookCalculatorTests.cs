@@ -465,6 +465,75 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    /// <summary>A meal made of parts (ADR-0017): what goes on after the oven, what's for everyone, and several with no size.</summary>
+    [Fact]
+    public async Task The_phone_cooks_a_meal_of_parts_as_the_server_does()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        static Ingredient For(MealPartKind part, Ingredient line, bool atTable = false, string recipe = "", bool make = false)
+        {
+            line.Meal = new MealLine { Part = part, AtTable = atTable, RecipeId = recipe, Make = make };
+            return line;
+        }
+
+        var dough = Recipe("", 0, 0, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 10), Wait("Into the fridge.", 4320, 2880, 4320, "Make the dough"), Step("Add the toppings."), Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250));
+        (dough.Title, dough.Bases, dough.BaseMm) = ("Slow dough", 4, 300);
+        var recipes = new[]
+        {
+            dough, Recipe("", 4, 0, Step("Fry the {onion}.", StepTimingKind.Fixed, 15), Step("Serve.")), Recipe("", 6, 0, Step("Mix."), Wait("Leave it.", 1440, 0, 0, "Marinade")),
+        };
+        PizzaKind[] kinds =
+        [
+            new("House", 2, 300, [Line(80, "g", "mozzarella"), For(MealPartKind.Garnish, Line(6, "", "basil leaves")), For(MealPartKind.Garnish, Line(1, "tbsp", "pesto"), recipe: "pesto", make: true)]),
+            new("Ham", 1, 230, [For(MealPartKind.Sauce, Line(60, "g", "tomato sauce"), recipe: "sauce", make: true), Line(40, "g", "ham")]), new("Plain", 3, 0, []),
+        ];
+        Ingredient[][] all =
+        [
+            [], [For(MealPartKind.Filling, Line(50, "g", "cheese"))], [For(MealPartKind.Garnish, Line(1, "", "lime"))], [For(MealPartKind.Filling, Line(50, "g", "corn"), atTable: true), For(MealPartKind.Garnish, Line(2, "g", "coriander"), atTable: true)],
+            [For(MealPartKind.Side, Line(100, "g", "chips")), For(MealPartKind.Garnish, Line(1, "", "lime")), For(MealPartKind.Sauce, Line(30, "g", "salsa"), atTable: true), For(MealPartKind.Side, Line(1, "", "slaw"), recipe: "slaw", make: true)],
+        ];
+        var cases = (from recipe in recipes from lines in all from size in new int?[] { null, 0, 230 } from each in new[] { "", "burger", "sandwich", "potato" } from own in new[] { true, false }
+            select (Recipe: recipe, Meal: new MealToCook(size, size is null ? [] : kinds, [.. lines.Where(l => !Mise.Server.Plans.MealLines.IsDish(l))], "Our night", each, own, 5), Lines: lines)).ToList();
+
+        var asked = new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject
+        {
+            ["main"] = new JsonObject
+            {
+                ["recipe"] = JsonNode.Parse(Json.Format(c.Recipe)), ["servings"] = 5, ["serve"] = Now.AddMinutes(7200).ToUnixTimeMilliseconds(), ["now"] = Now.ToUnixTimeMilliseconds(), ["earlyAt"] = "18:00",
+            },
+            ["entry"] = new JsonObject
+            {
+                ["recipeTitle"] = "Our night", ["recipeId"] = c.Meal.Own ? "main" : "", ["lines"] = new JsonArray([.. c.Lines.Select(l => JsonNode.Parse(Json.Format(l)))]),
+                ["pizza"] = c.Meal.SizeMm is not { } mm ? null : new JsonObject
+                {
+                    ["sizeMm"] = mm, ["each"] = c.Meal.Each,
+                    ["pizzas"] = new JsonArray([.. c.Meal.Kinds.Select(k => JsonNode.Parse(Json.Format(new Contracts.Plans.V1.Pizza { Name = k.Name, Count = k.Count, WrittenMm = k.WrittenMm, Toppings = { k.Toppings } })))]),
+                },
+            },
+        })]);
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            """
+            ([asked, ways]) => {
+              const c = window.miseCalc;
+              c.use(JSON.parse(ways));
+              return JSON.stringify(JSON.parse(asked).map((x) => { const p = c.plan(c.pizza(x.main, c.mealOf(x.entry, 5))); return { plan: p, scale: c.scaleText(p), on: (x.entry.pizza ? x.entry.pizza.pizzas : []).map((k) => c.onText(k.toppings || [])) }; }));
+            }
+            """, new object[] { asked.ToJsonString(), Ways(HeatingUp.Usual) })).RootElement;
+
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var (recipe, meal, _) = cases[i];
+            var mine = CookPlanner.Plan(PizzaCook.Of(new CookPlanInput(recipe, null, 5, 0, Doneness.Unspecified, Now.AddMinutes(7200), null, Now) { Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }, meal));
+            var phone = JsonParser.Default.Parse<CookPlan>(answered[i].GetProperty("plan").GetRawText());
+            Assert.True(mine.Equals(phone), $"case {i}: {meal.SizeMm} {meal.Each} {recipe.Title}\nserver {mine}\nphone  {phone}");
+            Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
+            Assert.Equal(meal.Kinds.Select(k => MealChoiceText.On(k.Toppings)), Texts(answered[i], "on"));
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     /// <summary>Every size an amount can be, in units that change with it and units that don't.</summary>
     [Fact]
     public async Task Typed_batches_are_read_the_same()

@@ -1,0 +1,202 @@
+@page "/mise/meals/parts"
+@page "/mise/meals/{Id}/parts"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+@inject ISettings Settings
+@inject NavigationManager Nav
+
+@* What a meal is made of: each part a card, with what it can be. Posted whole by every button, like the page that plans one. *@
+<PageTitle>@Heading · Mise</PageTitle>
+
+@if (loaded && Form is not null)
+{
+    <PageHeader Title="@Heading" BackHref="/mise/meals" BackLabel="Back to meals" />
+    <EditForm Model="Form" FormName="parts" OnSubmit="SubmitAsync" id="parts-form" class="form-stack parts-form" Enhance="false">
+        <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save meal</button>
+        @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
+        <TextField Id="mp-name" Name="Form.Name" Label="Name" Value="@Form.Name" maxlength="80" autocomplete="off" placeholder="Tacos" required />
+        <TextField Id="mp-others" Name="Form.Others" Label="Also called" Value="@Form.Others" Hint="Other names to find it by, with commas between." autocomplete="off" maxlength="600" placeholder="Taco night" />
+        <fieldset class="fieldset">
+            <legend class="field__label">How it's made</legend>
+            @foreach (var (value, title, hint) in MakesOptions)
+            {
+                <label class="check-line" for="@($"mp-makes-{value}")"><input type="radio" id="@($"mp-makes-{value}")" name="Form.Makes" value="@value" checked="@(Form.Makes == value)" /><span><b>@title</b><span class="field__hint">@hint</span></span></label>
+            }
+            <div class="field-row parts-several">
+                <TextField Id="mp-one" Name="Form.One" Label="What one is called" Value="@Form.One" maxlength="30" autocomplete="off" placeholder="burger" />
+                <InputStepper Id="mp-count" Name="Form.Count" Label="How many" Hint="When you make several" Value="Form.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One fewer" IncreaseLabel="One more" />
+                <TextField Id="mp-size" Name="Form.Size" Label="Size across" Value="@Form.Size" Unit="@(inches ? "inches" : "cm")" inputmode="decimal" autocomplete="off" Hint="Blank is your usual" />
+            </div>
+            <input type="hidden" name="Form.WrittenMm" value="@Form.WrittenMm" />
+        </fieldset>
+        <h2 class="t-h2">Parts</h2>
+        @if (Form.Parts.Count == 0) { <p class="muted">Nothing in it yet. Add what it's made of: a base, a filling, toppings.</p> }
+        @for (var i = 0; i < Form.Parts.Count; i++)
+        {
+            var (n, part) = (i, Form.Parts[i]);
+            var word = PartKinds.Word((MealPartKind)part.Kind, part.Word ?? "", words);
+            <details class="card card--plain parts-card" open="@(part.Open || part.Choices.Count == 0)" id="@($"part-{n}")">
+                <summary><span class="row__body"><span class="row__title">@word</span><span class="row__sub">@(part.Choices.Count == 0 ? "Nothing to choose yet" : string.Join(", ", part.Choices.Select(c => string.IsNullOrEmpty(c.Recipe) ? IngredientParser.Parse(c.Text ?? "").Name : c.Title)))</span></span></summary>
+                <div class="form-stack">
+                    <div class="field-row">
+                        <SelectField Id="@($"mp-{n}-kind")" Name="@Field(n, "Kind")" Label="What it is" Value="@Number(part.Kind)" Options="Kinds" />
+                        <TextField Id="@($"mp-{n}-word")" Name="@Field(n, "Word")" Label="Your word for it" Value="@part.Word" maxlength="40" autocomplete="off" placeholder="@word" />
+                    </div>
+                    <div class="parts-rules">
+                        @Tick(n, "Many", "Pick several", part.Many)
+                        @Tick(n, "Required", "There has to be one", part.Required)
+                        @Tick(n, "AtTable", "Set out, everyone helps themselves", part.AtTable)
+                        @if (Form.Makes != MealPartsForm.All) { @Tick(n, "Shared", "The same for all of them", part.Shared) }
+                        else { <input type="hidden" name="@Field(n, "Shared")" value="@(part.Shared ? "true" : "false")" /> }
+                    </div>
+                    @if (part.Many)
+                    {
+                        <div class="field-row">
+                            <TextField Id="@($"mp-{n}-least")" Name="@Field(n, "AtLeast")" Label="At least" Type="number" Value="@Blank(part.AtLeast)" min="0" max="30" />
+                            <TextField Id="@($"mp-{n}-most")" Name="@Field(n, "AtMost")" Label="At most" Type="number" Value="@Blank(part.AtMost)" min="0" max="30" />
+                        </div>
+                    }
+                    @for (var j = 0; j < part.Choices.Count; j++)
+                    {
+                        var (c, choice) = (j, part.Choices[j]);
+                        var recipe = !string.IsNullOrEmpty(choice.Recipe);
+                        var called = recipe ? choice.Title! : IngredientParser.Parse(choice.Text ?? "").Name;
+                        <div class="parts-choice" role="group" aria-label="@called">
+                            <input type="hidden" name="@Choice(n, c, "Recipe")" value="@choice.Recipe" />
+                            <input type="hidden" name="@Choice(n, c, "Title")" value="@choice.Title" />
+                            <div class="parts-choice__what">
+                                @if (recipe) { <span class="row__title">@choice.Title</span> }
+                                <TextField Id="@($"mp-{n}-{c}-text")" Name="@Choice(n, c, "Text")" Label="@(recipe ? "How much one has" : "What, and how much for one")" HideLabel="@(!recipe)" Value="@choice.Text" maxlength="200" autocomplete="off" placeholder="@(recipe ? "A serving" : "30 g cheese")" />
+                            </div>
+                            <div class="parts-rules">
+                                <label class="check-line" for="@($"mp-{n}-{c}-usual")"><input type="checkbox" id="@($"mp-{n}-{c}-usual")" name="@Choice(n, c, "Usual")" value="true" checked="@choice.Usual" /><span>Usual</span></label>
+                                @if (recipe)
+                                {
+                                    <label class="check-line" for="@($"mp-{n}-{c}-can")"><input type="checkbox" id="@($"mp-{n}-{c}-can")" name="@Choice(n, c, "CanBuy")" value="true" checked="@choice.CanBuy" /><span>Can be bought</span></label>
+                                    <label class="check-line" for="@($"mp-{n}-{c}-buy")"><input type="checkbox" id="@($"mp-{n}-{c}-buy")" name="@Choice(n, c, "Buy")" value="true" checked="@choice.Buy" /><span>Usually bought</span></label>
+                                }
+                            </div>
+                            <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} out")" name="Form.Command" value="@($"{MealPartsForm.Out}{n}.{c}")" formnovalidate @attributes="Again" />
+                        </div>
+                    }
+                    <div class="parts-add">
+                        <TextField Id="@($"mp-{n}-new")" Name="@Field(n, "New")" Label="@($"Add to {word.ToLowerInvariant()}")" Hint="One on each line, with how much one has." Multiline="true" Rows="2" maxlength="2000" placeholder="30 g grated cheese" />
+                        <SearchSelect Id="@($"mp-{n}-recipe")" Label="Or one of your recipes" Name="@Field(n, "NewRecipe")" Options="recipeOptions" SearchLabel="Search recipes" />
+                        <Button Variant="ButtonVariant.Secondary" Icon="IconName.Plus" name="Form.Command" value="@(MealPartsForm.AddTo + n)" formnovalidate id="@($"mp-{n}-add")" @attributes="Again">Add</Button>
+                    </div>
+                    <div class="form-actions">
+                        @if (n > 0) { <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.ChevronUp" name="Form.Command" value="@(MealPartsForm.Up + n)" formnovalidate @attributes="Again">Move up</Button> }
+                        <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Trash" name="Form.Command" value="@(MealPartsForm.Drop + n)" formnovalidate @attributes="Again">Take @word.ToLowerInvariant() off</Button>
+                    </div>
+                </div>
+            </details>
+        }
+        @if (Form.Parts.Count < SavedMealRules.PartsMax)
+        {
+            <div class="parts-new">
+                <SelectField Id="mp-new-kind" Name="Form.NewKind" Label="Another part" Options="Kinds" Value="@Number(NextKind)" />
+                <Button Variant="ButtonVariant.Secondary" Icon="IconName.Plus" name="Form.Command" value="@MealPartsForm.AddPart" formnovalidate id="mp-new" @attributes="Again">Add a part</Button>
+            </div>
+        }
+        <div class="form-actions"><Button Size="UiSize.Lg">Save meal</Button><Button Href="/mise/meals" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button></div>
+    </EditForm>
+    @if (Id is not null)
+    {
+        <form method="post" action="/mise/meals/@Id/delete" class="form-stack">
+            <AntiforgeryToken />
+            <Button Variant="ButtonVariant.DangerSecondary" Block="true" Icon="IconName.Trash">Delete @saved</Button>
+            <p class="t-small muted">Meals already planned from it stay.</p>
+        </form>
+    }
+}
+
+@code {
+    [Parameter] public string? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "parts")] public MealPartsForm? Form { get; set; }
+
+    private bool loaded, inches;
+    private string saved = "";
+    private string? error;
+    private IReadOnlyDictionary<MealPartKind, string> words = new Dictionary<MealPartKind, string>();
+    private IReadOnlyDictionary<string, string> titles = new Dictionary<string, string>();
+    private IReadOnlyList<SelectOption> recipeOptions = [];
+
+    private static readonly Dictionary<string, object> Again = new()
+    {
+        ["hx-post"] = "", ["hx-include"] = "closest form", ["hx-select"] = "#parts-form", ["hx-target"] = "#parts-form", ["hx-swap"] = "outerHTML show:none",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        inches = Settings.Inches();
+        words = PartKinds.Words(Settings.Get(MiseSettings.PartWords));
+        var recipes = (await Api.ListRecipesAsync(null)).Recipes;
+        titles = recipes.ToDictionary(r => r.Id, r => r.Title, StringComparer.Ordinal);
+        recipeOptions = [new("", "Choose a recipe"), .. recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase).Select(r => new SelectOption(r.Id, r.Title))];
+        var meal = Id is null ? new SavedMeal() : (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == Id);
+        if (meal is null)
+        {
+            Nav.NavigateTo("/mise/meals?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+            return;
+        }
+
+        saved = meal.Name;
+        Form ??= MealPartsForm.From(meal, inches);
+        loaded = true;
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (Form!.Apply(titles)) return;
+        var mm = string.IsNullOrWhiteSpace(Form.Size) || Form.Makes != MealPartsForm.Sized ? 0 : PizzaSize.Parse(Form.Size, inches, Form.WrittenMm, Settings.Get(MiseSettings.PizzaSize));
+        if (mm is not { } size)
+        {
+            error = PizzaRules.SizeProblem;
+            return;
+        }
+
+        if (Form.Parts.Count == 0)
+        {
+            error = "Add a part, with something to choose.";
+            return;
+        }
+
+        try
+        {
+            var meal = Form.ToMeal(Id ?? "", size);
+            if (Id is null) await Api.CreateSavedMealAsync(meal);
+            else await Api.UpdateSavedMealAsync(meal);
+        }
+        catch (ApiValidationException e)
+        {
+            error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values.Distinct()) : e.Message;
+            return;
+        }
+        catch (ApiNotFoundException)
+        {
+            error = "That's no longer there: someone else may have changed it.";
+            return;
+        }
+
+        Nav.NavigateTo("/mise/meals");
+    }
+
+    private string Heading => Id is null ? "A meal with choices" : $"Edit {saved.ToLowerInvariant()}";
+    private static readonly IReadOnlyList<(string, string, string)> MakesOptions =
+    [
+        (MealPartsForm.All, "One meal for everyone", "Tacos, a roast, a curry. Amounts are for one person."),
+        (MealPartsForm.Each, "Several, each with its own", "Burgers, loaded potatoes. Amounts are for one of them."),
+        (MealPartsForm.Sized, "Several of a size, on a dough", "Pizzas. The base is a recipe that says how many bases it makes, and everything goes by area."),
+    ];
+    private IReadOnlyList<SelectOption> Kinds => [.. PartKinds.All.Select(k => new SelectOption(Number((int)k.Kind), PartKinds.Word(k.Kind, "", words)))];
+
+    /// <summary>The first kind there isn't one of.</summary>
+    private int NextKind => (int)(PartKinds.All.FirstOrDefault(k => Form!.Parts.All(p => p.Kind != (int)k.Kind)) ?? PartKinds.All[0]).Kind;
+
+    private RenderFragment Tick(int n, string name, string label, bool on) => @<label class="check-line" for="@($"mp-{n}-{name}")"><input type="checkbox" id="@($"mp-{n}-{name}")" name="@Field(n, name)" value="true" checked="@on" /><span>@label</span></label>;
+
+    private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string? Blank(int? n) => n is { } said ? Number(said) : null;
+    private static string Field(int n, string name) => $"Form.Parts[{n}].{name}";
+    private static string Choice(int n, int c, string name) => $"Form.Parts[{n}].Choices[{c}].{name}";
+}

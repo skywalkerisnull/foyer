@@ -152,8 +152,10 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
             meal.Parts.Add(part = new SavedMealPart { Kind = request.Kind, Word = request.Word.Trim(), PickMany = usual.PickMany, Shared = meal.Several is not null && usual.Shared });
         }
 
-        var name = line.Meal is { RecipeId.Length: > 0 } of ? of.RecipeId : ShoppingListBuilder.Key(line.Name);
-        var there = part.Choices.FirstOrDefault(c => name == (c.Line.Meal is { RecipeId.Length: > 0 } its ? its.RecipeId : ShoppingListBuilder.Key(c.Line.Name)));
+        // The same recipe again, or the same thing by name: a recipe for the guacamole takes the place of the one that's only bought.
+        var recipe = line.Meal?.RecipeId ?? "";
+        var there = part.Choices.FirstOrDefault(c => recipe.Length > 0 && recipe == c.Line.Meal?.RecipeId)
+            ?? part.Choices.FirstOrDefault(c => (recipe.Length == 0 || c.Line.Meal is null or { RecipeId.Length: 0 }) && ShoppingListBuilder.Key(c.Line.Name) == ShoppingListBuilder.Key(line.Name));
         if (there is not null) part.Choices[part.Choices.IndexOf(there)] = request.Choice;
         else part.Choices.Add(request.Choice);
         var saved = await ApplyAsync(entity, meal, ct);

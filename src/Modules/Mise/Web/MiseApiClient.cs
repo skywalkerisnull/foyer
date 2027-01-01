@@ -428,10 +428,10 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
-    public async Task<IReadOnlyList<RecipeMatch>> MatchRecipesAsync(IEnumerable<string> ingredients, CancellationToken ct = default)
+    public async Task<MatchRecipesResponse> MatchRecipesAsync(IEnumerable<string> ingredients, CancellationToken ct = default)
     {
         var query = string.Join('&', ingredients.Select(i => "ingredients=" + Uri.EscapeDataString(i)));
-        return (await SendAsync<MatchRecipesResponse>(HttpMethod.Get, "mise/v1/recipes:match?" + query, null, ct)).Matches;
+        return await SendAsync<MatchRecipesResponse>(HttpMethod.Get, "mise/v1/recipes:match?" + query, null, ct);
     }
 
     public async Task<IReadOnlyList<RoastProfile>> ListRoastProfilesAsync(CancellationToken ct = default) =>

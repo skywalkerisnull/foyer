@@ -106,9 +106,9 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var (slow, _, kept) = await HomeAsync();
         var page = await fixture.SignInAsync("aubrey", width: width, height: height);
 
-        // Beside the other kinds in the add sheet.
+        // Before the home keeps a Pizza meal, the add sheet's own row leads to it.
         await page.GotoAsync(Url($"/plan/{D(Saturday)}/add?date={D(Saturday)}&slot=3"));
-        var pizza = PlanUi.Panel(page).Locator(".kind-picker a", new() { HasText = "Pizza" });
+        var pizza = PlanUi.Panel(page).Locator("#meal-choices a.add-choice--opens", new() { HasText = "Your dough, and the pizzas" });
         await Expect(pizza).ToBeVisibleAsync();
         await ShotsAsync(page, "add");
         await pizza.ClickAsync();
@@ -219,7 +219,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var (slow, _, kept) = await HomeAsync();
         var page = await fixture.SignInAsync("aubrey", javaScript: false, width: 390, height: 844);
         await page.GotoAsync(Url($"/plan/{D(Saturday)}/add?date={D(Saturday)}&slot=3"));
-        await page.Locator(".kind-picker a", new() { HasText = "Pizza" }).ClickAsync();
+        await page.Locator("#meal-choices a.add-choice--opens", new() { HasText = "Your dough, and the pizzas" }).ClickAsync();
         await page.SelectOptionAsync("#pizza-dough", slow.Id);
         await page.FillAsync("#pizza-total", "3");
         await page.FillAsync("#pizza-tonight", "2");

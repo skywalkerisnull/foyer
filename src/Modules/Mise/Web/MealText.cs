@@ -52,13 +52,13 @@ public static class MealText
     /// <summary>The meal's colour: a meal cooked just for the freezer takes the freezer's.</summary>
     public static KindTone Tone(MealEntry entry) => entry.FreezerCook ? KindTone.Freezer : Tone(entry.Kind);
 
-    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is not null ? IconName.PizzaOven : Icon(entry.Kind);
+    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(entry.Kind);
 
     /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, or "Pizza".</summary>
-    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is not null ? "Pizza" : Word(entry.Kind);
+    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? "Cook" : Word(entry.Kind);
 
     /// <summary>What the button to a meal's recipe says: a pizza meal's is its dough's.</summary>
-    public static string RecipeWord(MealEntry entry) => entry.Pizza is not null ? "Dough" : "Recipe";
+    public static string RecipeWord(MealEntry entry) => entry.Pizza is { Each.Length: 0 } ? "Dough" : "Recipe";
 
     /// <summary>"6:00 pm" for a meal's serve time ("18:00"); null when it has none.</summary>
     public static string? ServeClock(MealEntry entry) =>
@@ -80,6 +80,14 @@ public static class MealText
 
     /// <summary>"Friday 25 December".</summary>
     public static string LongDate(DateOnly date) => date.ToString("dddd d MMMM", Au);
+
+    /// <summary>"Mince, tortillas, cheese and 3 more", for a meal with parts that isn't pizza; null for any other.</summary>
+    public static string? Chosen(MealEntry entry)
+    {
+        if (entry.Lines.Count == 0 || entry.Pizza is not null) return null;
+        List<string> names = [.. entry.Lines.OrderByDescending(Plans.MealLines.IsDish).Select(l => l.Name)];
+        return MealChoiceText.Capital(names.Count > 4 ? $"{string.Join(", ", names.Take(3))} and {names.Count - 3} more" : MealChoiceText.Words(names));
+    }
 
     /// <summary>
     /// The line under a meal's title: "Recipe · serves 6 + 4 for Monday, 2 extra to freeze", "Leftovers from Sunday",
@@ -109,12 +117,14 @@ public static class MealText
                 return $"Freezer · {(entry.Servings == 1 ? "1 portion" : $"{entry.Servings} portions")} for {entry.ServingsNeeded}{part}";
             case MealKind.Freezer:
                 return $"Freezer{part}" + (Weeks.TryParse(entry.FrozenOn, out var frozen) ? $" · frozen {frozen.ToString("d MMMM", Au)}" : "");
+            case MealKind.Note when Chosen(entry) is { } things:
+                return $"{things} · serves {entry.Servings}";
             case MealKind.Note:
                 return "Quick · no recipe";
             case MealKind.Takeaway:
                 return entry.Note.Length > 0 ? $"Takeaway · {entry.Note}" : "Takeaway";
             default:
-                var text = $"Recipe · serves {entry.Servings}";
+                var text = $"{Chosen(entry) ?? "Recipe"} · serves {entry.Servings}";
                 var leftovers = entry.Leftovers.Sum(l => l.Servings);
                 if (leftovers > 0)
                 {

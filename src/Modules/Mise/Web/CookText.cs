@@ -127,6 +127,9 @@ public static class CookText
     /// <summary>Whether an ingredient is one of the meal's own lines for everyone, not of any recipe.</summary>
     public static bool IsMealLine(CookPlan plan, int ingredient) => ingredient >= plan.MealLinesFirst && ingredient < plan.MealLinesFirst + plan.MealLinesCount;
 
+    /// <summary>A step Mise adds for what goes on them, or what's set out: its ingredients are listed under each one's name.</summary>
+    public static bool ByPizza(CookStep step) => step.PizzaStep is PizzaStep.GetReady or PizzaStep.Garnish or PizzaStep.SetOut;
+
     /// <summary>"Ham × 2", or its name alone when there's one.</summary>
     public static string PizzaTitle(CookPlanPizza pizza) => pizza.Count > 1 ? $"{pizza.Name} × {pizza.Count}" : pizza.Name;
 
@@ -137,7 +140,7 @@ public static class CookText
 
     /// <summary>The same for some of them, as a step's own.</summary>
     public static IReadOnlyList<(string? Title, IReadOnlyList<int> Lines)> Groups(CookPlan plan, IEnumerable<int> lines) =>
-        [.. lines.GroupBy(i => PizzaOf(plan, i) is { } pizza ? PizzaTitle(pizza) : DishOf(plan, i) is { } dish && !(plan.Pizzas.Count > 0 && dish == plan.Dishes[0]) ? dish.Title : plan.Pizzas.Count > 0 ? "The dough" : null)
+        [.. lines.GroupBy(i => PizzaOf(plan, i) is { } pizza ? PizzaTitle(pizza) : !IsMealLine(plan, i) && DishOf(plan, i) is { } dish && !(plan.Pizzas.Count > 0 && dish == plan.Dishes[0]) ? dish.Title : IsMealLine(plan, i) ? "For everyone" : plan.Pizzas.Count > 0 ? "The dough" : null)
             .Select(g => (g.Key, (IReadOnlyList<int>)[.. g]))];
 
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>

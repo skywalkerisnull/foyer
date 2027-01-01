@@ -79,6 +79,7 @@ service RecipeService {
   // then by how few other ingredients we'd need that aren't on hand (see PantryService).
   // An ingredient matches when all its words appear in a recipe ingredient's name,
   // ignoring case and plurals ("zucchinis" matches "large zucchini, grated").
+  // Meals made of parts are matched too, by what there is to choose from.
   rpc MatchRecipes(MatchRecipesRequest) returns (MatchRecipesResponse) {
     option (google.api.http) = {get: "/v1/recipes:match"};
   }
@@ -520,6 +521,21 @@ message MatchRecipesRequest {
 message MatchRecipesResponse {
   // Recipes using at least one of the ingredients, best first.
   repeated RecipeMatch matches = 1;
+  // The home's meals made of parts that could be made with them, best first: for each part that's needed, something in it is on hand or can be made.
+  repeated MealMatch meals = 2;
+}
+
+// A saved meal that uses some of the requested ingredients.
+message MealMatch {
+  // The saved meal's id, and what it's called.
+  string saved_meal_id = 1;
+  string name = 2;
+  // Which of the requested ingredients it could use, as requested.
+  repeated string used = 3;
+  // The needed parts nothing on hand will do for, as they're called. Empty: it can be made.
+  repeated string missing_parts = 4;
+  // What's on hand for it, across its parts, at most 12.
+  repeated string have = 5;
 }
 
 // A recipe that uses some of the requested ingredients.

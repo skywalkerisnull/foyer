@@ -288,8 +288,11 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>The planned meal's pizzas, when it's a pizza meal; null otherwise.</summary>
     public MealPizza? Pizza => Entry?.Pizza;
 
-    /// <summary>What's being cooked: "Pizza", or the recipe's title.</summary>
-    public string Title => Pizza is null ? Recipe.Title : Plans.PizzaRules.Title;
+    /// <summary>What's being cooked: "Pizza", "Tacos", or the recipe's title.</summary>
+    public string Title => TitleOf(Entry, Recipe);
+
+    /// <summary>A meal planned from one with parts goes by its name, and everything else by its recipe's.</summary>
+    private static string TitleOf(MealEntry? entry, Recipe recipe) => entry?.Pizza is not null || entry is { MealName.Length: > 0 } ? entry.RecipeTitle : recipe.Title;
 
     /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
     public string ServesText => Pizza is { } pizza ? PizzaText.Made(pizza) : CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
@@ -447,6 +450,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     {
         MealKind.Recipe or MealKind.Unspecified => entry.RecipeId,
         MealKind.Freezer => entry.FinishRecipeId,
+        // Nothing of its own, but something made to go with it.
+        MealKind.Note => entry.CookRecipeId,
         _ => "",
     };
 
@@ -743,6 +748,14 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var entry = await FindEntryAsync(api, q, recipe.Id, now, zone, ct);
         IReadOnlyList<MealEntry> dishEntries = entry is null ? []
             : [.. DishText.Order((await api.GetWeekAsync(entry.Date, ct)).Entries.Where(e => e.WithEntryId == entry.Id && e.Kind == MealKind.Recipe && e.RecipeId.Length > 0 && !e.Cooked))];
+        // A meal that's only a name is cooked from one of its dishes: that one's picks and weight are the sheet's, and the others go with it.
+        if (entry?.Kind == MealKind.Note && dishEntries.FirstOrDefault(e => e.RecipeId == recipe.Id) is { } own)
+        {
+            dishEntries = [.. dishEntries.Where(e => e.Id != own.Id)];
+            entry = entry.Clone();
+            (entry.Picks, entry.WeightGrams, entry.Doneness) = (own.Picks, own.WeightGrams, own.Doneness);
+        }
+
         IReadOnlyList<string> dishes = [.. dishEntries.Select(e => e.RecipeTitle)];
         var dishRecipes = new List<(MealEntry, Recipe)>();
         foreach (var dish in dishEntries.Where(e => e.Status == MealEntryStatus.Planned))
@@ -803,7 +816,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
                 plan = await PlanAsync(choices.Part);
                 // Tapped on the plan: its own number there is its place among this recipe's parts in the whole meal's.
                 if (choices.Part == 0 && int.TryParse(q.Early, NumberStyles.None, CultureInfo.InvariantCulture, out var early) && early > 0
-                    && plan.Parts.Where(p => p.WaitEndTime is not null && (p.Dish.Length == 0 || p.Dish == (entry?.Pizza is null ? recipe.Title : Plans.PizzaRules.Title))).ElementAtOrDefault(early - 1) is { } tapped)
+                    && plan.Parts.Where(p => p.WaitEndTime is not null && (p.Dish.Length == 0 || p.Dish == (entry?.Pizza is not null && entry.Kind == MealKind.Recipe ? entry.RecipeTitle : recipe.Title))).ElementAtOrDefault(early - 1) is { } tapped)
                 {
                     choices = choices with { Part = tapped.Number };
                     plan = await PlanAsync(tapped.Number);

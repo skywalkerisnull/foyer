@@ -70,7 +70,7 @@ internal sealed class RecipeTools(MiseApiClient api)
 
     [Rpc("MatchRecipes", "ListPantryItems")]
     [McpServerTool(Name = "find_recipes_for_ingredients", Title = "What can we make?", ReadOnly = true, OpenWorld = false)]
-    [Description("Recipes that use the given ingredients, best match first, with what's missing from each.")]
+    [Description("Recipes that use the given ingredients, best match first, with what's missing from each; and the home's meals made of parts (pizza, tacos) they could go in, with the parts nothing here will do for.")]
     public async Task<string> Match([Description("Ingredient names. Leave out to use what's in the pantry, fridge, freezer and garden.")] string[]? ingredients = null, CancellationToken ct = default)
     {
         if (ingredients is null || ingredients.Length == 0)
@@ -79,7 +79,9 @@ internal sealed class RecipeTools(MiseApiClient api)
                 .Where(i => i.Location != Contracts.Pantry.V1.PantryLocation.Garden || i.InSeason).Select(i => i.Name)];
         }
 
-        return ingredients.Length == 0 ? "The pantry is empty: say which ingredients to use." : McpJson.Of(("matches", await api.MatchRecipesAsync(ingredients, ct)));
+        if (ingredients.Length == 0) return "The pantry is empty: say which ingredients to use.";
+        var found = await api.MatchRecipesAsync(ingredients, ct);
+        return McpJson.Of(("meals", found.Meals), ("matches", found.Matches));
     }
 
     private const string IngredientLines = "One line each, e.g. \"2 cups flour, sifted\". The same amount measured another way goes in brackets, \"500 g flour (4 cups)\", and both grow with the servings. For a choice the cook makes, a line \"Pick from Vegetables:\" starts a group; "

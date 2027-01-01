@@ -10,7 +10,8 @@
 
 @if (meal is not null)
 {
-    <PageHeader Title="@(Id is null ? "Save a meal" : "Edit meal")" BackHref="/mise/meals" BackLabel="Back to saved meals" />
+    <PageHeader Title="@(Id is null ? "Save a meal" : "Edit meal")" BackHref="/mise/meals" BackLabel="Back to meals" />
+    <p class="muted">This one is the same each time. <a class="product-link" href="@(Id is null ? "/mise/meals/parts" : $"/mise/meals/{Id}/parts")">Give it parts to choose from</a>, like a pizza's toppings or a taco's fillings.</p>
     @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
     <form method="post" action="/mise/meals/save" class="form-stack saved-meal">
         <AntiforgeryToken />
@@ -78,6 +79,12 @@
             if (existing is null)
             {
                 Navigation.NavigateTo("/mise/meals?error=" + Uri.EscapeDataString("That's no longer there: someone else may have changed it."));
+                return;
+            }
+
+            if (existing.HasChoices)
+            {
+                Navigation.NavigateTo($"/mise/meals/{Id}/parts");
                 return;
             }
 

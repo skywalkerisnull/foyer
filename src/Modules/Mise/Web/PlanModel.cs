@@ -371,7 +371,7 @@ public static class PlanLoader
         var weeks = new[] { Weeks.StartOf(today.AddDays(-ways.Keeps), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
         var pantry = await api.ListPantryItemsAsync(ct);
         var garden = Shelf.GardenNames(pantry);
-        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);
+        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : (await api.MatchRecipesAsync(garden.Take(20), ct)).Matches;
         var recent = (await Task.WhenAll(weeks)).SelectMany(w => w.Entries).ToList();
         return Shelf.Build(null, today, await freezer, recent, pantry, matches, await places, [], ways);
     }

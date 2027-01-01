@@ -442,6 +442,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         if (saved is null) errors["saved_meal_id"] = "That saved meal doesn't exist.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         if (await db.SavedMealParts.AnyAsync(p => p.SavedMealId == savedId, ct)) return await PlanChosenAsync(request, saved!, date, eaterIds, context);
+        if (request.Preview) return new PlanSavedMealResponse();
         if (request.Chosen is not null) throw RpcErrors.Invalid("chosen", $"{saved!.Name} has nothing to choose.");
 
         static Contracts.Recipes.V1.Course CourseOf(SavedMealDishEntity d) => (Contracts.Recipes.V1.Course)(d.Course != 0 ? d.Course : d.Recipe?.Course ?? 0);

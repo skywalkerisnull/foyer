@@ -237,6 +237,42 @@ public class MealsApiTests(MiseFixture fixture)
         Assert.Equal([$"Roast {tag}"], await FindAsync($"query=roast%20{tag}"));
     }
 
+    /// <summary>A meal can be made when each part that's needed has something that's here, or that can be made from what's here.</summary>
+    [Fact]
+    public async Task What_can_we_make_says_which_meals()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (pizza, dough, _) = await PizzaAsync(parent);
+        // Base and sauce are needed; the rest is as liked.
+        pizza["parts"]![0]!["required"] = true;
+        pizza["parts"]![1]!["required"] = true;
+        await ReadAsync(await parent.PutAsJsonAsync($"{Saved}/{Str(pizza, "id")}", pizza, Ct));
+        async Task<JsonNode> MatchAsync(params string[] have) =>
+            List(await ReadAsync(await parent.GetAsync($"/mise/v1/recipes:match?{string.Join('&', have.Select(h => $"ingredients={h}{tag}"))}", Ct)), "meals").Single(m => Str(m, "name") == $"Pizza {tag}");
+
+        var some = await MatchAsync("cheese", "tomato");
+        Assert.Equal(["Base"], some["missingParts"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal([$"cheese{tag}", $"tomato{tag}"], some["used"]!.AsArray().Select(n => n!.GetValue<string>()));
+        // The dough's flour and the pesto's leaves: both can be made.
+        var all = await MatchAsync("flour", "leaves");
+        Assert.Empty(List(all, "missingParts"));
+        Assert.Equal(2, List(all, "used").Count);
+        Assert.NotEmpty(dough);
+    }
+
+    [Fact]
+    public async Task A_recipe_for_what_was_only_bought_takes_its_place()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (pizza, _, _) = await PizzaAsync(parent);
+        var ham = await RecipeAsync(parent, "Ham", "pork", 500);
+        var more = await MadeAsync(parent, $"{Saved}/{Str(pizza, "id")}:addChoice", new { kind = "MEAL_PART_KIND_TOPPING", choice = new { line = Line("ham", 50, "TOPPING", ham, make: true), canBuy = true } });
+        var choices = List(List(more, "parts")[2], "choices");
+        Assert.Equal(2, choices.Count);
+        Assert.Equal(ham, Str(choices[1]["line"]!["meal"], "recipeId"));
+        Assert.Equal(50, choices[1]["line"]!["quantity"]!.GetValue<double>());
+    }
+
     /// <summary>Every meal that comes with Mise can be added and planned as it is, and adding them again adds nothing.</summary>
     [Fact]
     public async Task The_starter_meals_come_with_their_recipes_and_each_can_be_planned()

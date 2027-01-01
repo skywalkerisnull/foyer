@@ -27,7 +27,7 @@ internal static class WebEndpoints
     {
         // htmx: live search results.
         app.MapGet("/recipes/_results", async (string? q, MiseApiClient api, CancellationToken ct) =>
-            new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q }));
+            new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q, Saved = await api.ListSavedMealsAsync(ct) }));
 
         // htmx: ingredients rescaled to a different number of servings.
         app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, string? makes, string? batches, MiseApiClient api, ISettings settings, CancellationToken ct) =>
@@ -819,6 +819,29 @@ internal static class WebEndpoints
             if (fields.GetValueOrDefault("dishes") is { } dishesError) query.Add("dishesError=" + Uri.EscapeDataString(dishesError));
             if (error is not null) query.Add("error=" + Uri.EscapeDataString(error));
             return Results.Redirect((meal.Id.Length == 0 ? "/mise/meals/new" : $"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit") + "?" + string.Join('&', query));
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        app.MapPost("/meals/starters", async Task<IResult> ([FromForm] string[]? starter, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/meals/starters");
+            var error = await TryAsync(() => api.AddStarterMealsAsync(starter, ct));
+            return Results.Redirect("/mise/meals" + (error is null ? "" : ErrorQuery(error)));
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        app.MapPost("/meals/join", async Task<IResult> ([FromForm] string[]? id, [FromForm] string? name, MiseApiClient api, CancellationToken ct) =>
+        {
+            var error = await TryAsync(() => api.JoinSavedMealsAsync(id ?? [], name ?? "", preview: false, ct));
+            return Results.Redirect(error is null ? "/mise/meals" : $"/mise/meals/join{ErrorQuery(error)}&{string.Join('&', (id ?? []).Select(i => "id=" + Uri.EscapeDataString(i)))}");
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        // From a recipe's page: it goes in as a choice for a part of a meal.
+        app.MapPost("/recipes/{id}/part-of", async Task<IResult> (string id, [FromForm] string? meal, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (await api.GetRecipeAsync(id, ct) is not { } recipe) return Results.NotFound();
+            string? error = "That meal has changed. Add it there.";
+            if (PartOfMeals.Likely(await api.ListSavedMealsAsync(ct), recipe, 50).FirstOrDefault(o => o.Meal.Id == meal) is { } offer)
+                error = await TryAsync(() => api.AddSavedMealChoiceAsync(new AddSavedMealChoiceRequest { Id = offer.Meal.Id, Kind = offer.Part.Kind, Word = offer.Part.Word, Choice = PartOfMeals.Choice(offer, recipe) }, ct));
+            return Results.Redirect($"/mise/recipes/{Uri.EscapeDataString(id)}{(error is null ? "" : ErrorQuery(error))}#part-of");
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/meals/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>

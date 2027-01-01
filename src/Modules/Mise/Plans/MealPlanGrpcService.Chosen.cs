@@ -19,6 +19,7 @@ public sealed partial class MealPlanGrpcService
         var ct = context.CancellationToken;
         var meal = (await SavedMealReader.ReadAsync(db, settings, ct, saved.Id)).Single();
         var chosen = request.Chosen?.Clone() ?? ChosenMeals.Usual(meal, settings.Get(MiseSettings.MealTicks), await LastChosenAsync(saved.Id, ct), settings.Get(MiseSettings.PizzaCount), settings.Get(MiseSettings.PizzaSize));
+        if (request.Preview) return new PlanSavedMealResponse { Chosen = chosen };
         if (meal.Several is { } several != chosen.Several is not null) throw RpcErrors.Invalid("chosen", meal.Several is null ? $"{meal.Name} is the same for everyone." : $"Say what {PizzaRules.Many(PizzaRules.One(ChosenMeals.EachOf(meal.Several)))} to make.");
         if (chosen.Several is { } making)
         {
