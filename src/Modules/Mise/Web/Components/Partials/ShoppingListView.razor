@@ -292,7 +292,7 @@
         <li class="@(dish.Buys ? "row shopping-meal" : "row shopping-meal shopping-meal--none")" data-entry-id="@entry.Id">
             <Magnet Icon="MealText.Icon(entry)" Kind="MealText.Tone(entry)" Size="UiSize.Sm" />
             <div class="row__body">
-                <span class="row__title">@entry.RecipeTitle</span>
+                <span class="row__title">@MealText.Title(entry)</span>
                 <span class="shopping-meal__badges" role="group" aria-label="On">@foreach (var badge in dish.Badges) { <Chip>@badge</Chip> }</span>
                 @if (adds.Length > 0) { <span class="row__sub">@adds</span> }
                 @if (dish.Buys)
@@ -304,7 +304,7 @@
             @if (canChange || !one || FeedsText(entry).Length > 0)
             {
                 <details class="shopping-meal__more" id="@($"dish-{entry.Id}")" data-keep-open>
-                    <summary class="t-small">@(canChange ? "Change serves or freezer" : "Details")<span class="sr-only">: @entry.RecipeTitle</span></summary>
+                    <summary class="t-small">@(canChange ? "Change serves or freezer" : "Details")<span class="sr-only">: @MealText.Title(entry)</span></summary>
                     @foreach (var meal in dish.Meals) { @Day(meal, one) }
                     @if (dish.ToCook.Count > 0 && !dish.Meals.All(m => m.EarlyPartOnly))
                     {
@@ -315,9 +315,9 @@
                             <span class="t-small shopping-meal__freezer-label" id="@($"freeze-{entry.Id}")">@(onlyFreezer ? "To freeze" : "Extra for the freezer")</span>
                             @if (CanPlan)
                             {
-                                <Stepper Label="@($"Extra for the freezer: {entry.RecipeTitle}")" Value="dish.ExtraToFreeze" Min="dish.MinToFreeze" Max="100"
+                                <Stepper Label="@($"Extra for the freezer: {MealText.Title(entry)}")" Value="dish.ExtraToFreeze" Min="dish.MinToFreeze" Max="100"
                                          Action="@MealAction(entry, "freeze")" HxTarget="#shopping-list"
-                                         DecreaseLabel="@($"One fewer portion to freeze of {entry.RecipeTitle}")" IncreaseLabel="@($"One more portion to freeze of {entry.RecipeTitle}")"
+                                         DecreaseLabel="@($"One fewer portion to freeze of {MealText.Title(entry)}")" IncreaseLabel="@($"One more portion to freeze of {MealText.Title(entry)}")"
                                          aria-describedby="@($"freeze-{entry.Id}")" data-freezer-stepper />
                             }
                             <span class="shopping-meal__freezer-value t-num" aria-live="polite" data-freezer-value>@(onlyFreezer ? extra.TrimStart('+') : extra)</span>
@@ -345,7 +345,7 @@
             @if (CanPlan && recipe && !entry.FreezerCook && People.Count > 0)
             {
                 <a href="@PlanLinks.Eaters(EatersWeek(entry), entry.Id, Opener)" data-panel hx-get="@PlanLinks.EatersFragment(EatersWeek(entry), entry.Id, Opener)"
-                   hx-target="#panel-host" hx-swap="innerHTML" aria-label="@($"{feeds}. Change who's eating {entry.RecipeTitle}")">@feeds</a>
+                   hx-target="#panel-host" hx-swap="innerHTML" aria-label="@($"{feeds}. Change who's eating {MealText.Title(entry)}")">@feeds</a>
             }
             else
             {
@@ -362,11 +362,11 @@
         var when = ShoppingMealText.When(entry);
         var changed = entry.Kind == MealKind.Recipe && ShoppingMealText.ServingsChanged(entry);
         // Two days of one dish have the same controls: name the day on each.
-        var named = only ? entry.RecipeTitle : $"{entry.RecipeTitle}, {when}";
+        var named = only ? MealText.Title(entry) : $"{MealText.Title(entry)}, {when}";
         <div class="shopping-meal__day" data-day-entry="@entry.Id">
             @if (!only)
             {
-                <h3 class="shopping-meal__day-title">@when@(entry.Kind == MealKind.Leftovers ? " · Leftovers" : "")</h3>
+                <h3 class="shopping-meal__day-title">@when@(entry.Kind == MealKind.Leftovers ? " · " + MealText.Word(entry) : "")</h3>
             }
             @Feeds(meal)
             @if (changed)

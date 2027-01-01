@@ -6,6 +6,8 @@ namespace Mise.UnitTests.Web;
 public class MakesTextTests
 {
     [Theory]
+    [InlineData(1, "quiches", 1, "Makes 1 quiche")]
+    [InlineData(1, "sandwiches", 1, "Makes 1 sandwich")]
     [InlineData(2, "large tubs (709 ml)", 1, "Makes 2 large tubs (709 ml)")]
     [InlineData(2, "large tubs (709 ml)", 0.5, "Makes 1 large tub (709 ml)")]
     [InlineData(2, "large tubs (709 ml)", 1.25, "Makes 2½ large tubs (709 ml)")]

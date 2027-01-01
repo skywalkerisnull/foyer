@@ -4,7 +4,7 @@
    summary, which is what every other cook's screen swaps to. Another cook's change still re-fetches it, but cook-live.js
    keeps this form's ticks and note through the swap, so a declined freeze or a half-typed note is never lost. *@
 @{
-    var heading = Model.FinishesEarly ? CookText.FinishNow : CookText.ReadyHeading(Model.Slot);
+    var heading = Model.FinishesEarly ? CookText.FinishNow : CookText.ReadyHeading(Model.Slot, Model.Session.CookedAhead);
     var extra = Model.Session.ExtraToFreeze;
     var forLater = Model.FreezeForLater;
     var total = Model.FreezeNow.Sum(f => f.Portions);
@@ -13,7 +13,7 @@
     <StepProgress Session="Model.Session" Current="Model.Step" People="Model.People" MeId="@Model.MeId" />
     <section class="cook-finish__head" aria-labelledby="finish-h">
         <h2 class="t-display" id="finish-h">@heading</h2>
-        @if (Model.FinishesEarly) { <p>@CookText.EatingAt(Model.Plan, Model.Zone)</p> }
+        @if (Model.FinishesEarly) { <p>@CookText.EatingAt(Model.Plan, Model.Zone, Model.Session.CookedAhead)</p> }
         <p class="muted">@CookText.FinishedLine(Model.Session, Model.People)</p>
     </section>
     @if (Model.Finished)

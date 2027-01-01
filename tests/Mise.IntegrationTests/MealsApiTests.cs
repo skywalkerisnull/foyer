@@ -294,6 +294,32 @@ public class MealsApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task A_roast_and_its_sides_can_be_cooked_ahead_and_changed_after()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (friday, (meal, roast, vegetables, mash)) = (saturday.AddDays(-1), await RoastAsync(parent));
+        object[] both = [Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables)];
+        var planned = List(await ReadAsync(await PlanAsync(parent, meal, saturday, new { lines = both, made = new[] { new { recipeId = roast, doneness = "DONENESS_MEDIUM" } } })), "entries");
+        var id = Str(planned[0], "id");
+        await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:cookAhead", new { date = D(friday), startTime = "10:00" }));
+        async Task<JsonNode> Prep() => Assert.Single(List(await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(friday)}", Ct)), "preps"), p => Str(p, "entryId") == id);
+
+        // Nobody has weighed it, so nobody knows when it's ready; off the pack at the shop, they do.
+        Assert.Equal("", Str(await Prep(), "readyTime"));
+        await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:roast", new { weightGrams = 2000, weightOnly = true }));
+        var prep = await Prep();
+        Assert.NotEqual("", Str(prep, "readyTime"));
+        Assert.Equal([$"Vegetables {tag}"], prep["dishes"]!.AsArray().Select(d => d!.GetValue<string>()));
+
+        // Another side is cooked ahead with the rest, and the day, the weight and how it's done stay.
+        var changed = List(await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:chosen", new { chosen = new { lines = (object[])[.. both, Recipe("", "SIDE", mash)] } })), "entries");
+        Assert.Equal((2000, "DONENESS_MEDIUM"), (Int(changed[0], "weightGrams"), Str(changed[0], "doneness")));
+        Assert.All(changed, e => Assert.Equal(D(friday), Str(e["cookAhead"], "date")));
+        Assert.Equal([$"Vegetables {tag}", $"Mash {tag}"], (await Prep())["dishes"]!.AsArray().Select(d => d!.GetValue<string>()));
+    }
+
+    [Fact]
     public async Task What_is_said_of_a_recipe_that_is_not_made_or_has_no_guide_is_refused_and_nothing_is_planned()
     {
         var parent = await fixture.ApiClientAsync("parent");

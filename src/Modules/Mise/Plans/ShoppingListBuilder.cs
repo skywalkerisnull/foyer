@@ -137,6 +137,7 @@ public static class ShoppingListBuilder
         if (word.Length <= 3 || word.EndsWith("sses", StringComparison.Ordinal)) return word; // molasses, glasses
         if (word.EndsWith("ies", StringComparison.Ordinal)) return word[..^3] + "y";
         if (word.EndsWith("oes", StringComparison.Ordinal)) return word[..^2];
+        if (word.EndsWith("iches", StringComparison.Ordinal) && !word.EndsWith("wiches", StringComparison.Ordinal)) return word[..^1]; // quiches, ceviches
         if (word.EndsWith("ches", StringComparison.Ordinal) || word.EndsWith("shes", StringComparison.Ordinal)) return word[..^2];
         if (word.EndsWith('s') && !word.EndsWith("ss", StringComparison.Ordinal) && !word.EndsWith("us", StringComparison.Ordinal))
             return word[..^1];

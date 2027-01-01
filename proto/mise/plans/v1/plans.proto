@@ -226,6 +226,20 @@ service MealPlanService {
     };
   }
 
+  // Cooks a planned meal ahead of the day it's eaten, on a day and at a time of its own, or (no date) on the day after all. It stays where
+  // it is on the plan: nobody eats it on the day it's cooked. It's bought for by that day, told of then, and everything that counts from
+  // when a meal is cooked (how long its leftovers keep) counts from it. Its dishes are cooked with it. A recipe with a long wait has the parts
+  // before its last worked back from here. INVALID_ARGUMENT for a day that isn't before the meal's, is over, or is longer before than the fridge keeps
+  // food (date: mise.fridge_days), and when it would leave its leftovers too long after it (date: mise.leftovers_latest).
+  // FAILED_PRECONDITION for a meal with nothing to cook, one only for the freezer, a dish (say it of its meal), one that isn't planned, and one cooked already.
+  rpc SetMealEntryCookAhead(SetMealEntryCookAheadRequest) returns (SetMealEntryCookAheadResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:cookAhead"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
   // Sets (or, with weight_grams 0, clears) how heavy a planned roast is and how well done it's wanted, so cooking
   // it can work back from its serve time before anyone opens the start sheet. Anyone in the household may, like
   // the serve time. A dish's weight is its own (a dish can be a roast too), not its meal's. INVALID_ARGUMENT when
@@ -387,6 +401,60 @@ message Week {
   google.protobuf.Timestamp shopped_time = 3;
   // The early parts done on this week's days, for meals of this week or a later one, in time order. Output only.
   repeated MealPart early_parts = 4;
+  // The meals cooked ahead on this week's days, for days of this week or a later one, in time order. Output only.
+  repeated MealPrep preps = 5;
+  // Where two things cooked at once on one of this week's days want the oven (or the air fryer) at different heats, one of them being cooked ahead. A
+  // warning, never a refusal. Output only.
+  repeated PrepClash prep_clashes = 6;
+}
+
+// A meal cooked ahead of the day it's eaten (MealEntry.cook_ahead), as the day it's cooked has it. Worked out on read.
+message MealPrep {
+  // The planned meal.
+  string entry_id = 1;
+  // What's cooked.
+  string title = 2;
+  // The day it's cooked, as YYYY-MM-DD.
+  string date = 3;
+  // When cooking it starts, and when it's ready. Ready is unset when nobody has weighed a roast yet.
+  google.protobuf.Timestamp start_time = 4;
+  google.protobuf.Timestamp ready_time = 5;
+  // How many it's cooked for: everyone who eats it on every day, and what's frozen.
+  int32 servings = 6;
+  // What that comes to, as the recipe counts it: "2 quiches". Empty when it doesn't say.
+  string makes = 7;
+  // The meals it's for: its own, then its leftovers, in order.
+  repeated MealDay eaten = 8;
+  // Its other dishes that are cooked with it, by name.
+  repeated string dishes = 9;
+  // Portions to freeze of it, besides any leftovers the fridge doesn't keep long enough.
+  int32 extra_to_freeze = 10;
+  // The recipe that cooks it.
+  string recipe_id = 11;
+  // What it's mainly made in or with.
+  mise.recipes.v1.Equipment equipment = 12;
+  // Whether it's been cooked.
+  bool cooked = 13;
+}
+
+// Two things that want an appliance at different heats at the same time.
+message PrepClash {
+  // The day, as YYYY-MM-DD.
+  string date = 1;
+  // Why, in words: "Zucchini Quiche wants the oven at 200° and Roast Lamb at 180° at the same time."
+  string message = 2;
+  // The two planned meals.
+  repeated string entry_ids = 3;
+}
+
+// When a meal is cooked ahead of the day it's eaten.
+message CookAhead {
+  // The day it's cooked, as YYYY-MM-DD.
+  string date = 1;
+  // When cooking it starts, as HH:mm in the household's time zone. Empty when setting it takes the home's usual time (mise.early_steps_at).
+  string start_time = 2;
+  // When it's ready. Unset when that can't be worked out, and once it's cooked. Output only.
+  google.protobuf.Timestamp ready_time = 3;
 }
 
 // A hands-on part of a planned meal that's done on an earlier day than the rest: its recipe has a long wait
@@ -572,10 +640,17 @@ message MealEntry {
   // When the waits can't be done by its day: the soonest day it could be ready, as YYYY-MM-DD. Empty when there's time.
   // A warning, never a refusal. Output only.
   string ready_from = 47;
-  // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal. Output only.
+  // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal; what it's from, for
+  // leftovers of a meal cooked ahead (as photo is). Output only.
   mise.recipes.v1.Equipment equipment = 48;
   // The main photo of the recipe that recipe_title names, without the picture (RecipePhotoService). Unset when it has none. Output only.
   mise.recipes.v1.RecipePhoto photo = 49;
+  // When it's cooked ahead of its day; unset when it's cooked on the day. Once cooked, the day it really was. A dish reports its meal's. Set with :cookAhead. Output only.
+  CookAhead cook_ahead = 50;
+  // For a LEFTOVERS meal, the day what it's from is cooked, as YYYY-MM-DD: how long it keeps counts from there. Output only.
+  string leftovers_cooked_date = 51;
+  // For a LEFTOVERS meal, whether what it's from has been cooked. Output only.
+  bool leftovers_made = 67;
   // For a RECIPE meal of a dough (Recipe.bases): the pizzas it makes. recipe_title is then "Pizza", dough and toppings are
   // bought and cooked for the number made, and it has no extra_to_freeze and isn't a dish. Set on create (a recipe that
   // doesn't say what bases it makes is refused) or with :pizza.
@@ -1023,6 +1098,20 @@ message SetMealEntryServeTimeResponse {
   MealEntry entry = 1;
 }
 
+message SetMealEntryCookAheadRequest {
+  // The meal's id.
+  string id = 1;
+  // The day to cook it, as YYYY-MM-DD; empty cooks it on the day.
+  string date = 2;
+  // When to start, as HH:mm; empty takes the home's usual time for early steps (mise.early_steps_at).
+  string start_time = 3;
+}
+
+message SetMealEntryCookAheadResponse {
+  // The meal.
+  MealEntry entry = 1;
+}
+
 message SetMealEntryRoastRequest {
   // The meal's id (a dish's id sets the dish's own).
   string id = 1;
@@ -1127,6 +1216,9 @@ message PlanMealAcrossDaysRequest {
   // follow their meal). Absent means the recipe's defaults (picks: as SetMealEntryPicks).
   // A freezer batch has nothing to pick (picks: "Only a recipe meal has anything to pick from.").
   mise.recipes.v1.IngredientPicks picks = 9;
+  // Cook it all on a day before the first of them: the first day's meal is cooked ahead (as :cookAhead) and the rest are its leftovers, so cooking is
+  // COOK_ONCE, and two meals of it may be on one day. A recipe's only (cook_ahead). Unset cooks it on the first day.
+  CookAhead cook_ahead = 10;
 }
 
 message PlanMealAcrossDaysResponse {

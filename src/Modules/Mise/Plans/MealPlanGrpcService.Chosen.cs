@@ -272,7 +272,7 @@ public sealed partial class MealPlanGrpcService
         {
             var dish = new MealEntryEntity
             {
-                Id = Guid.CreateVersion7(), Date = meal.Date, Slot = meal.Slot, Status = meal.Status, ShoppingWeek = meal.ShoppingWeek, WithEntryId = meal.Id, ForChoice = true,
+                Id = Guid.CreateVersion7(), Date = meal.Date, Slot = meal.Slot, Status = meal.Status, ShoppingWeek = meal.ShoppingWeek, CookAheadOn = meal.CookAheadOn, CookAheadAt = meal.CookAheadAt, WithEntryId = meal.Id, ForChoice = true,
                 Kind = choice.Batch is null ? RecipeKind : FreezerKind, RecipeId = choice.Recipe?.Id, FreezerBatchId = choice.Batch, Title = choice.Title, Course = (short)choice.Course,
                 ServingsOverride = choice.Servings, CreatedBy = meal.CreatedBy, CreatedAt = meal.CreatedAt, PlacedAt = meal.PlacedAt,
             };

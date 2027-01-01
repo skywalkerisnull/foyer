@@ -43,11 +43,11 @@
                 var running = Running(dinner);
                 @if (i == 0)
                 {
-                    <h2 class="t-h2" id="tonight-h">@dinner.RecipeTitle</h2>
+                    <h2 class="t-h2" id="tonight-h">@MealText.Title(dinner)</h2>
                 }
                 else
                 {
-                    <p class="t-h3">@dinner.RecipeTitle</p>
+                    <p class="t-h3">@MealText.Title(dinner)</p>
                 }
                 @if (DishText.Line(DishesOf(dinner)) is { } served)
                 {
@@ -91,11 +91,11 @@
             <h2 class="t-h2" id="tonight-h">Nothing to cook tonight</h2>
             @if (tonight is not null)
             {
-                <Chip Kind="MealText.Tone(tonight)" Icon="MealText.Icon(tonight)">@(tonight.Pizza is null ? MealText.Word(tonight) + " · " : "")@tonight.RecipeTitle</Chip>
+                <Chip Kind="MealText.Tone(tonight)" Icon="MealText.Icon(tonight)">@(tonight.Pizza is null ? MealText.Word(tonight) + " · " : "")@MealText.Title(tonight)</Chip>
             }
             @if (next is not null && Weeks.TryParse(next.Date, out var nextDate))
             {
-                <ListRow Sub="@(MealText.DayAndDate(nextDate) + (MealText.Serve(next) is { } nextServe ? " · " + nextServe.ToLowerInvariant() : ""))" Title="@next.RecipeTitle" class="tonight__next">
+                <ListRow Sub="@(MealText.DayAndDate(nextDate) + (MealText.Serve(next) is { } nextServe ? " · " + nextServe.ToLowerInvariant() : ""))" Title="@MealText.Title(next)" class="tonight__next">
                     <Lead><Magnet Icon="MealText.CookIcon(next)" Kind="KindTone.Recipe" /></Lead>
                 </ListRow>
                 @if (nextRoast)
@@ -107,7 +107,7 @@
         }
     </section>
 
-    <AheadToday Parts="ahead" Skip="@sessions.Select(s => s.MealEntryId).ToList()" />
+    <AheadToday Parts="ahead" Preps="preps" Skip="@sessions.Select(s => s.MealEntryId).ToList()" />
 
     @foreach (var session in sessions.Where(s => s.Resting))
     {
@@ -224,6 +224,7 @@
     private IReadOnlyList<CookSession> sessions = [];
     private IReadOnlyList<MealEntry> cookable = [];
     private IReadOnlyList<MealPart> ahead = [];
+    private IReadOnlyList<MealPrep> preps = [];
     private MealEntry? tonight;
     private MealEntry? next;
     private bool nextRoast;
@@ -266,6 +267,7 @@
         var dinners = planned.Where(e => e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner).ToList();
         cookable = Starts(dinners);
         ahead = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(today))];
+        preps = [.. week.Preps.Where(p => p.Date == Weeks.ToText(today))];
         tonightDinners = dinners;
         tonight = dinners.FirstOrDefault();
         // Only tonight's own meals (not their dishes, which the meal's plan already cooks) with a time, so it's one plan each.
@@ -311,7 +313,7 @@
         }
     }
 
-    private static bool IsCookable(MealEntry e) => StartCookingModel.CanCook(e);
+    private static bool IsCookable(MealEntry e) => StartCookingModel.CooksOnItsDay(e);
 
     /// <summary>
     /// Tonight's meals that start cooking on their own: a meal's dishes are cooked with it from its start sheet, so they get

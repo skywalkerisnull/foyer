@@ -91,6 +91,8 @@
     return entry.kind === 'MEAL_KIND_FREEZER' ? entry.finishRecipeId || '' : entry.kind === 'MEAL_KIND_NOTE' ? entry.cookRecipeId || '' : '';
   }
   function toCook(entry) { return entry.status === 'MEAL_ENTRY_STATUS_PLANNED' && !entry.cooked && !!cookRecipeId(entry); }
+  // As StartCookingModel.CooksOnItsDay: one cooked ahead (ADR-0019) is offered on the day it's cooked.
+  function onItsDay(entry) { return toCook(entry) && !entry.cookAhead; }
   function prepUrl(entry) { return '/mise/recipes/' + cookRecipeId(entry) + '/prep?entry=' + entry.id; }
   function withFreezer(entry) {
     return entry && entry.kind === 'MEAL_KIND_FREEZER' ? 'With the ' + entry.recipeTitle + (entry.frozenPart ? ' (' + entry.frozenPart + ')' : '') + ' from the freezer' : '';
@@ -98,7 +100,7 @@
 
   function home() {
     var now = today();
-    var meals = data.entries.filter(function (e) { return toCook(e) && e.date >= now; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    var meals = data.entries.filter(function (e) { return onItsDay(e) && e.date >= now; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
     var tonight = meals.filter(function (e) { return e.date === now; });
     var later = meals.filter(function (e) { return e.date > now; });
     var mine = Object.values(cooks());
@@ -123,6 +125,12 @@
     partsOn(now).forEach(function (p) {
       html += '<section class="ahead"><span class="ahead__what"><span class="t-h3">' + esc(p.title) + '</span><span class="t-small muted">' + esc(calc.clock(Date.parse(p.startTime))) + '</span></span>'
         + link('/mise/recipes/' + p.recipeId + '/prep?entry=' + p.entryId + '&early=' + p.number, 'Start cooking', 'btn--start', 'Flame') + '</section>';
+    });
+    // What's cooked today for meals on later days (MealPrep), less any being cooked here.
+    (data.preps || []).forEach(function (p) {
+      if (p.date !== now || p.cooked || !p.recipeId || mine.some(function (c) { return c.entryId === p.entryId; }) || shared.some(function (s) { return s.mealEntryId === p.entryId; })) return;
+      html += '<section class="ahead"><span class="ahead__what"><span class="t-h3">Meal prep: ' + esc(p.title) + '</span>' + (p.makes ? '<span>' + esc(p.makes) + '</span>' : '') + '<span class="t-small muted">Start at ' + esc(calc.clock(Date.parse(p.startTime))) + '</span></span>'
+        + link('/mise/recipes/' + p.recipeId + '/prep?entry=' + p.entryId, 'Start cooking', 'btn--start', 'Flame') + '</section>';
     });
     html += '<section class="tonight" aria-labelledby="tonight-h"><span class="tonight__label">Tonight · ' + esc(calc.dayName(now)) + '</span>';
     if (tonight.length === 0) html += '<h2 class="t-h2" id="tonight-h">Nothing to cook tonight</h2>';
@@ -184,10 +192,20 @@
         own = dishes.splice(from, 1)[0].entry;
         entry = Object.assign({}, entry, { picks: own.picks, weightGrams: own.weightGrams, doneness: own.doneness });
       }
+      var ahead = !!(entry && entry.cookAhead);
+      if (ahead) {
+        recipe = calc.cookedAhead(recipe);
+        dishes.forEach(function (d) { d.recipe = calc.cookedAhead(d.recipe); });
+      }
       var profile = profileOf(recipe), local = calc.local(Date.now());
       // As StartCookingModel.Resolve: a meal with a serve time, on a day not yet gone, is served then, and "Eat at a set
       // time" is the default until it's past, even after the evening's cut-off. The address still wins.
       var mealDay = entry && /^\d\d:\d\d$/.test(entry.serveTime || '') && entry.date >= local.date ? { date: entry.date, time: entry.serveTime } : null;
+      // Cooked ahead, it's the day it's cooked that counts, and when it's ready.
+      if (ahead && entry.cookAhead.readyTime) {
+        var ready = calc.local(Date.parse(entry.cookAhead.readyTime)), two = function (n) { return ('0' + n).slice(-2); };
+        mealDay = ready.date >= local.date ? { date: ready.date, time: two(ready.hour) + ':' + two(ready.minute) } : null;
+      }
       var mealAhead = mealDay && calc.at(mealDay.date, mealDay.time) > Date.now();
       var typed = Number(query('servings')), wanted = query('doneness');
       wanted = wanted && 'DONENESS_' + wanted.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
@@ -195,17 +213,17 @@
       var keptGrams = entry && calc.needsWeight(recipe) && entry.weightGrams > 0 ? entry.weightGrams : 0;
       if (!(profile && profile.timings.some(function (t) { return t.doneness === wanted; })) && entry) wanted = entry.doneness;
       sheet = {
-        recipe: recipe, profile: profile, entry: entry, own: own, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
+        recipe: recipe, profile: profile, entry: entry, ahead: ahead, own: own, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
         dishes: entry ? dishes.filter(function (d) { return !calc.needsWeight(d.recipe) || kept(d.entry); }) : [], leftOut: entry ? dishes.filter(function (d) { return calc.needsWeight(d.recipe) && !kept(d.entry); }) : [],
         whole: !query('dishes_posted') || query('dishes') === '1',
-        part: Number(query('part')) || 0, early: Number(query('early')) || 0, on: query('on') || (entry && entry.date >= local.date ? entry.date : local.date), long: calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }),
+        part: Number(query('part')) || 0, early: Number(query('early')) || 0, on: query('on') || (ahead ? (mealDay ? mealDay.date : local.date) : entry && entry.date >= local.date ? entry.date : local.date), long: calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }),
         eating: query('eaters_posted') ? new URLSearchParams(location.search).getAll('eater') : entry ? entry.eatingIds : data.people.map(function (p) { return p.id; }),
         // Ticked on the sheet; else the meal's (entry.picks); else the recipe's defaults (null).
         picks: query('picks_posted') ? { names: new URLSearchParams(location.search).getAll('pick') } : entry && entry.picks ? entry.picks : null,
         makes: query('makes') === 'eaters' || (query('makes') !== 'recipe' && entry) ? 'eaters' : 'recipe',
         servings: typed >= 1 && typed <= 100 && !calc.byBatch(recipe) && !(entry && entry.pizza) ? typed : null, extra: entry && entry.pizza ? 0 : Number(query('extra') || (entry ? entry.extraToFreeze : 0)) || 0, kg: query('kg') !== null ? query('kg') : keptGrams ? calc.kg(keptGrams) : '',
         doneness: profile ? (profile.timings.some(function (t) { return t.doneness === wanted; }) ? wanted : calc.defaultDoneness(profile, entry && (entry.likedDoneness || 'DONENESS_UNSPECIFIED'))) : 'DONENESS_UNSPECIFIED',
-        when: query('when') || (mealAhead ? 'at' : calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }) ? (entry ? 'at' : 'now') : ('0' + local.hour).slice(-2) + ':' + ('0' + local.minute).slice(-2) < calc.ways.eatAt ? 'at' : 'now'),
+        when: query('when') || (mealAhead ? 'at' : calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }) ? (entry && !ahead ? 'at' : 'now') : ahead ? 'now' : ('0' + local.hour).slice(-2) + ':' + ('0' + local.minute).slice(-2) < calc.ways.eatAt ? 'at' : 'now'),
         serve: query('serve') || (mealDay ? mealDay.time : entry && USUAL[entry.slot] || calc.ways.eatAt), day: mealDay ? mealDay.date : null,
       };
       // Made only in whole batches: how many, starting at enough for the meal.
@@ -384,8 +402,8 @@
     }
     if (s.long) html += '<fieldset class="field start-sheet__parts" id="oc-parts" aria-labelledby="oc-parts-h"></fieldset>';
     html += '<div class="field"><span class="field__label" id="oc-when">When</span><div class="segmented segmented--radios" role="radiogroup" aria-labelledby="oc-when">'
-      + radio('when', 'at', 'Eat at a set time', s.when === 'at') + radio('when', 'now', 'Start now', s.when === 'now') + '</div>'
-      + '<div class="start-sheet__serve">' + (s.long ? '<span id="oc-on-box"><label for="oc-on" class="t-small muted">Eat on</label> <input id="oc-on" class="input t-num" type="date" name="on" min="' + today() + '" value="' + esc(s.on) + '" /></span>' : '') + '<label for="oc-serve" class="t-small muted">Serve at</label><input id="oc-serve" class="input t-num" type="time" name="serve" value="' + esc(s.serve) + '" /></div></div>'
+      + radio('when', 'at', s.ahead ? 'Ready at a set time' : 'Eat at a set time', s.when === 'at') + radio('when', 'now', 'Start now', s.when === 'now') + '</div>'
+      + '<div class="start-sheet__serve">' + (s.long ? '<span id="oc-on-box"><label for="oc-on" class="t-small muted">' + (s.ahead ? 'Ready on' : 'Eat on') + '</label> <input id="oc-on" class="input t-num" type="date" name="on" min="' + today() + '" value="' + esc(s.on) + '" /></span>' : '') + '<label for="oc-serve" class="t-small muted">' + (s.ahead ? 'Ready at' : 'Serve at') + '</label><input id="oc-serve" class="input t-num" type="time" name="serve" value="' + esc(s.serve) + '" /></div></div>'
       + '</div><section class="start-sheet__preview" id="oc-preview" aria-live="polite" aria-label="Your timeline"></section>'
       + '<div class="actionbar start-sheet__actions"><span class="start-sheet__when" id="oc-times"></span><button type="submit" class="btn btn--start btn--lg" id="oc-start">' + icon('Flame') + 'Start cooking</button></div></form>';
     draw(html);
@@ -450,16 +468,16 @@
     if (result.error) html = '<div class="alert alert--error" role="alert">' + icon('Warning') + '<span>' + esc(result.error) + '</span></div>';
     else if (!plan) html = '<p class="muted">Enter the weight to see the timeline and what you\'ll need.</p>';
     else {
-      var late = s.when === 'at' && calc.lateWarning(plan, now);
+      var late = s.when === 'at' && calc.lateWarning(plan, now, s.ahead);
       html = late ? '<div class="alert alert--warn" role="status">' + icon('Warning') + '<span>' + esc(late) + '</span></div>'
-        : note('<b>' + esc(calc.scaleText(plan)) + '</b><br />' + esc(calc.summary(plan, now)));
+        : note('<b>' + esc(calc.scaleText(plan)) + '</b><br />' + esc(calc.summary(plan, now, s.ahead)));
       (plan.clashes || []).forEach(function (c) { html += '<div class="alert alert--warn" role="status">' + icon('Warning') + '<span>' + esc(calc.clashText(c)) + '</span></div>'; });
       if (s.whole && s.leftOut.length) html += '<div class="alert alert--warn" role="status">' + icon('Warning') + '<span>' + esc(s.leftOut.map(function (d) { return d.recipe.title; }).join(', ')) + ': start separately, with its own weight.</span></div>';
       html += needs(plan);
-      if (plan.roast || plan.dishes || (plan.heat && plan.heat.length) || (plan.parts && plan.parts.length)) html += '<div class="card card--plain start-sheet__timeline"><div class="section-head"><h3 class="t-h3">Your timeline</h3>' + (plan.roast ? '<span class="rule">' + icon('Timer', 14) + esc(s.profile.name) + '</span>' : '') + '</div>' + timeline(calc.rows(plan, s.profile)) + '</div>';
+      if (plan.roast || plan.dishes || (plan.heat && plan.heat.length) || (plan.parts && plan.parts.length)) html += '<div class="card card--plain start-sheet__timeline"><div class="section-head"><h3 class="t-h3">Your timeline</h3>' + (plan.roast ? '<span class="rule">' + icon('Timer', 14) + esc(s.profile.name) + '</span>' : '') + '</div>' + timeline(calc.rows(plan, s.profile, s.ahead)) + '</div>';
     }
     document.getElementById('oc-preview').innerHTML = html;
-    document.getElementById('oc-times').textContent = plan && !(s.when === 'at' && calc.lateWarning(plan, now)) ? calc.summary(plan, now) : '';
+    document.getElementById('oc-times').textContent = plan && !(s.when === 'at' && calc.lateWarning(plan, now, s.ahead)) ? calc.summary(plan, now, s.ahead) : '';
     document.getElementById('oc-start').disabled = !plan;
   }
   // As CookNeeds: everything the plan uses, by dish for a whole meal.
@@ -571,7 +589,7 @@
       }
     }
     cook = {
-      id: 'phone-' + Date.now().toString(36), sessionId: null, title: cookTitle(), recipeId: s.recipe.id, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
+      id: 'phone-' + Date.now().toString(36), sessionId: null, title: cookTitle(), recipeId: s.recipe.id, ahead: s.ahead, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
       slot: s.entry ? s.entry.slot : null, profile: s.profile, plan: plan, servings: s.pizza ? s.pizza.eatenTonight : s.servings || ownServings(), extra: s.extra, later: s.pizza ? s.pizza.plannedLater : s.own ? 0 : laterOf(s.entry, (s.servings || ownServings()) + s.extra), done: {}, taken: {}, ticks: {}, timers: [],
       freeze: s.dishes.reduce(function (all, d) { return s.entry ? all.concat(freezeOf(d.recipe.title, d.entry, d.entry.extraToFreeze || 0)) : all; }, freezeOf(cookTitle(), s.entry, s.extra).concat(s.own ? freezeOf(s.recipe.title, s.own, s.own.extraToFreeze || 0) : [])),
     };
@@ -616,7 +634,7 @@
     if (!session && !kept) return missing("This phone hasn't seen this cook. You can start from the recipe instead.");
     if (session) {
       cook = {
-        id: 'session-' + id, sessionId: id, title: session.title, recipeId: session.recipeId, entryId: session.mealEntryId || null, date: null, slot: null, plan: session.plan,
+        id: 'session-' + id, sessionId: id, title: session.title, ahead: !!session.cookedAhead, recipeId: session.recipeId, entryId: session.mealEntryId || null, date: null, slot: null, plan: session.plan,
         profile: session.plan.roast ? data.profiles.find(function (p) { return p.id === session.plan.roast.profileId; }) || null : null,
         servings: session.servings, extra: session.extraToFreeze, later: session.laterServings || 0, freeze: session.freezeNow || [], done: {}, taken: {}, ticks: {},
         timers: kept ? kept.timers : session.timers.filter(function (t) { return t.state === 'COOK_TIMER_STATE_RUNNING' || t.state === 'COOK_TIMER_STATE_PAUSED' || t.state === 'COOK_TIMER_STATE_DONE'; }).map(function (t) {
@@ -758,8 +776,8 @@
       return (g.title && ((cook.plan.pizzas || []).length || cook.plan.mealLinesCount) ? '<h2 class="cook-pizza__title">' + esc(g.title) + '</h2>' : '') + g.lines.map(tick).join('');
     }).join('') + '</div>' + single(); }
   function timelineView() {
-    return '<div class="cook-body"><p class="muted">Serve ' + esc((cook.plan.parts && cook.plan.parts.length ? calc.dated(Date.parse(cook.plan.serveTime)) + ', ' : '') + calc.clock(Date.parse(cook.plan.serveTime))) + (cook.plan.roast ? ' · probe ' + cook.plan.roast.targetCoreC + ' °C' : '') + '</p>'
-      + '<p class="t-h2" id="oc-next"></p>' + timeline(calc.rows(cook.plan, cook.profile), Date.now()) + '</div>' + single();
+    return '<div class="cook-body"><p class="muted">' + (cook.ahead ? 'Ready ' : 'Serve ') + esc((cook.plan.parts && cook.plan.parts.length ? calc.dated(Date.parse(cook.plan.serveTime)) + ', ' : '') + calc.clock(Date.parse(cook.plan.serveTime))) + (cook.plan.roast ? ' · probe ' + cook.plan.roast.targetCoreC + ' °C' : '') + '</p>'
+      + '<p class="t-h2" id="oc-next"></p>' + timeline(calc.rows(cook.plan, cook.profile, cook.ahead), Date.now()) + '</div>' + single();
   }
 
   // As CookSessionModel.CanFinishNow: the last step leaves nothing to ask, so its button finishes the cook.
@@ -837,7 +855,7 @@
     });
     var line = document.getElementById('oc-next');
     if (line) {
-      var rows = calc.rows(cook.plan, cook.profile), next = rows.find(function (r) { return r.start > now; });
+      var rows = calc.rows(cook.plan, cook.profile, cook.ahead), next = rows.find(function (r) { return r.start > now; });
       line.textContent = next ? next.title + ' in ' + (next.start - now >= 129600000 ? 'about ' + Math.round((next.start - now) / 86400000) + ' days' : calc.countdown(Math.ceil((next.start - now) / 1000))) : 'Time to eat.';
       if (rows.some(function (r) { return r.start > lastLook && r.start <= now; })) { if (window.miseCook) window.miseCook.chime(); lastLook = now; cookDraw(); }
     }

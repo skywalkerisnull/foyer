@@ -28,7 +28,7 @@
                     <line class="cook-strip__now" x1="@now" x2="@now" y1="0" y2="100%" data-strip-now />
                 </svg>
             }
-            <span class="cook-strip__end"><b>@(strip.Eats ? "Eat" : "Then wait")</b><span>@Clock(strip.To)</span></span>
+            <span class="cook-strip__end"><b>@(strip.Eats ? CookText.EatWord(Model.Session) : "Then wait")</b><span>@Clock(strip.To)</span></span>
         </div>
     </section>
 }

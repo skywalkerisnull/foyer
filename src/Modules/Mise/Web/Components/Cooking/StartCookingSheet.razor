@@ -294,16 +294,16 @@
         <div class="field">
             <span class="field__label" id="start-when">When</span>
             <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-when">
-                <label><input type="radio" id="when-at" name="when" value="at" checked="@(Model.Choices.When == "at")" />Eat at a set time</label>
+                <label><input type="radio" id="when-at" name="when" value="at" checked="@(Model.Choices.When == "at")" />@(Model.IsAhead ? "Ready at a set time" : "Eat at a set time")</label>
                 <label><input type="radio" id="when-now" name="when" value="now" checked="@(Model.Choices.When == "now")" />Start now</label>
             </div>
             <div class="start-sheet__serve">
                 @if (Model.Choices.OverDays)
                 {
-                    <label for="serve-on" class="t-small muted">Eat on</label>
+                    <label for="serve-on" class="t-small muted">@(Model.IsAhead ? "Ready on" : "Eat on")</label>
                     <input id="serve-on" class="input t-num" type="date" name="on" value="@Weeks.ToText(Model.Choices.On)" min="@Weeks.ToText(Model.Today)" />
                 }
-                <label for="serve" class="t-small muted">@(Model.Choices.OverDays ? "at" : "Serve at")</label>
+                <label for="serve" class="t-small muted">@(Model.Choices.OverDays ? "at" : Model.IsAhead ? "Ready at" : "Serve at")</label>
                 <input id="serve" class="input t-num" type="time" name="serve" value="@Model.Choices.Serve"
                        aria-invalid="@(Model.Errors.ContainsKey("serve") ? "true" : null)" />
             </div>
