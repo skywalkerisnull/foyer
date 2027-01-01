@@ -94,6 +94,8 @@ Things you own, their manuals, receipts and warranties, and the jobs that keep t
 
 - A job has its steps, who does it, and what to buy first.
 - Who was called last time, what they did, and what it cost.
+- Somebody booked to come, in the calendar with its times, and the certificate they leave.
+- Smoke alarms and sensors room by room: a round ticked as you walk it, and a low battery said in one press.
 
 "Potager" and "Tablinum" are working names.
 

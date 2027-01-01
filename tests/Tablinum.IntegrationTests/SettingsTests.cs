@@ -65,4 +65,38 @@ public class SettingsTests(Services services)
         var found = await (await alex.SendFormAsync("/search", "/search", ("_handler", "search"), ("q", "wipe"))).Content.ReadAsStringAsync(Ct);
         Assert.Equal(2, found.Split("/tablinum/upkeep/").Length - 1);
     }
+
+    [Fact]
+    [Setting("tablinum.visit_notice")]
+    [Setting("tablinum.visit_notice_at")]
+    public async Task A_booked_visit_is_said_when_the_home_chose()
+    {
+        await using var foyer = await WithAsync(false, "VisitNotice=3", "VisitNoticeAt=08:30");
+        using var adult = await foyer.ApiAsync("parent");
+        await adult.MeAsync();
+        await FoyerTests.SignUpAsync(adult);
+        await adult.PostItAsync("jobs", new { name = "Pest control", schedule = new { once = new { } }, booking = new { on = House.In(5), from = "09:00" } });
+        var at = new DateTimeOffset(House.Today.AddDays(2).ToDateTime(new TimeOnly(8, 30)), TimeSpan.FromHours(10)).ToUniversalTime();
+        Assert.Equal(0, await FoyerTests.RoundAsync(foyer, at.AddMinutes(-1)));
+        Assert.Equal(1, await FoyerTests.RoundAsync(foyer, at));
+    }
+
+    [Fact]
+    [Setting("tablinum.spare_battery")]
+    [Setting("tablinum.done_shows")]
+    public async Task No_spare_battery_and_less_of_what_was_done()
+    {
+        foreach (var off in new[] { false, true })
+        {
+            await using var foyer = await WithAsync(false, off ? ["SpareBattery=false", "DoneShows=2"] : []);
+            using var adult = await foyer.ApiAsync("parent");
+            var thing = await adult.ThingAsync("Sensors");
+            await adult.PostItAsync($"things/{thing}/rooms", new { names = new[] { "Study", "Hallway" }, batteryName = "AAA battery", batteryCount = 2 });
+            Assert.Equal(off ? [] : ["2"], (await adult.GetItAsync("overview")).All("toBuy").Select(b => b.Say("shortBy")));
+            for (var i = 0; i < 7; i++) await adult.PostItAsync("work", new { what = $"Wiped {i}", doneOn = House.In(-i) });
+            using var alex = await foyer.SignInAsync("alex");
+            Assert.Equal(off ? 2 : 5, (await alex.GetStringAsync("/tablinum/upkeep", Ct)).Split("<strong>Wiped ").Length - 1);
+            Assert.Equal(7, (await alex.GetStringAsync("/tablinum/upkeep/done", Ct)).Split("<strong>Wiped ").Length - 1);
+        }
+    }
 }

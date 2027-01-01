@@ -16,11 +16,16 @@ public sealed class DoneInput
     public string? Cost { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>What was booked, when somebody has been: the day, who and what it was to cost.</summary>
+    public static DoneInput For(Job job, DateOnly today) => job.Booking is { } b && Text.Date(b.On) <= today
+        ? new() { Round = job.Round, On = b.On, Who = b.TradeId.Length > 0 ? $"trade:{b.TradeId}" : "", Cost = BookingInput.Of(job).Cost }
+        : new() { Round = job.Round };
+
     /// <summary>As the API takes it.</summary>
     public Work Read(bool costs)
     {
         var cents = costs ? Text.Cents(Cost) : 0;
-        if (cents is null) throw new ApiValidationException("Check the cost.", new Dictionary<string, string> { ["costCents"] = "Enter dollars, with a point before any cents: 240, 38.50 or 1,149." });
+        if (cents is null) throw new ApiValidationException("Check the cost.", new Dictionary<string, string> { ["costCents"] = Text.NoCost });
         return new Work { DoneOn = On ?? "", Note = Note ?? "", CostCents = cents.Value, PersonId = After("person:"), TradeId = After("trade:") };
     }
 

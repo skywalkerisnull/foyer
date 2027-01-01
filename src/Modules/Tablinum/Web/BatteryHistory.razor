@@ -1,0 +1,10 @@
+@* When batteries were changed, and how long each lasted. Only what happened. *@
+@foreach (var c in Changes)
+{
+    <div class="li"><span class="grow"><strong>@(ShowRoom ? $"{c.RoomName}: " : "")@Text.Full(c.On)</strong><small>@(c.LastedDays > 0 ? $"The one before lasted {Text.Lasted(c.LastedDays)}" : c.Since.Length > 0 ? "Changed twice that day" : "The first that was written down")</small></span></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<BatteryChange> Changes { get; set; } = [];
+    [Parameter] public bool ShowRoom { get; set; }
+}

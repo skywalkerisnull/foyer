@@ -1,0 +1,52 @@
+@page "/tablinum/low"
+@attribute [Authorize(Policy = TablinumPermissions.Done)]
+@inject TablinumClient Api
+@* From the home card and search: which room says its battery is low. One press makes the job. *@
+<PageTitle>Low battery</PageTitle>
+@if (rooms is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>Low battery</h1></div>
+        @if (Error is not null) { <section role="alert"><p class="note">@Error</p></section> }
+        @if (rooms.Count == 0)
+        {
+            <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="tool" /></span><h2>No batteries yet</h2><p>Open a thing that's in several rooms, such as the smoke alarms, and add its rooms with the battery each takes.</p>
+                <div class="btns"><a class="btn p" href="/tablinum/things">See things</a></div></section>
+        }
+        else
+        {
+            <form method="post" action="/tablinum/low">
+                <AntiforgeryToken />
+                <section><p class="n">Press the room that says so. It makes a job for today, and doing it takes the battery off how many you have.</p>
+                    <ChoiceField Label="Whose job" Name="person" Options="people" /></section>
+                @foreach (var of in rooms.GroupBy(r => r.ThingId))
+                {
+                    <section>
+                        <div class="sh"><h2>@of.First().ThingName</h2><a href="/tablinum/things/@of.Key" aria-label="Open @of.First().ThingName">Open</a></div>
+                        @foreach (var r in of)
+                        {
+                            <div class="li" id="r-@r.Id"><span class="grow"><strong>@r.Name</strong><small>@Text.Battery(r)</small></span>
+                                @if (r.LowJobId.Length > 0) { <a class="short" href="/tablinum/upkeep/@r.LowJobId" aria-label="Low, see the job: @r.Name">Low, see the job</a> }
+                                else { <button class="btn" name="room" value="@r.Id" aria-label="Low battery: @r.Name">Low battery</button> }
+                            </div>
+                        }
+                    </section>
+                }
+            </form>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    private IReadOnlyList<Room>? rooms;
+    private IReadOnlyList<(string, string)> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        people = [("", "Anyone's"), .. (await Api.PeopleAsync(ct)).Select(p => (p.Id, p.IsMe ? $"{p.Name} (you)" : p.Name))];
+        rooms = [.. (await Api.RoomsAsync(ct)).Where(r => r.BatteryCount > 0)];
+    }
+}

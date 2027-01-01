@@ -1,0 +1,12 @@
+@* What can be added on a day. Not on one that has gone. *@
+@if (Of.Adds.Count > 0 && Day >= Of.Today)
+{
+    <div class="btns">
+        @foreach (var add in Of.Adds) { <a class="btn" href="@add.Path?on=@CalendarLook.Key(Day)"><Icon Name="plus" />@add.Title</a> }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CalendarLook Of { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Day { get; set; }
+}

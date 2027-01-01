@@ -25,11 +25,20 @@ public static class TablinumSettings
 
     public static readonly Setting<TimeOnly> LateUntil = Own(Setting.TimeOfDay("tablinum.late_until", "Tablinum:LateUntil", "Late news of what to buy, until", "The same time as it starts is any time of day.", new TimeOnly(20, 0))) with { Group = Jobs, Takes = Takes.NextRound };
 
+    /// <summary>With the next, when people are told of a booked visit. The home's, and not each person's: everybody has to have cleared the benches by then.</summary>
+    public static readonly Setting<int> VisitNotice = Homes(Setting.Number("tablinum.visit_notice", "Tablinum:VisitNotice", "Say that a booked visit is coming", "To whoever's job it is, or to everyone when it's anyone's. With 0 it's on the day.", 1, 0, 7)) with { Measure = "days before", Group = Jobs, Takes = Takes.NextRound, Everyday = true };
+
+    public static readonly Setting<TimeOnly> VisitNoticeAt = Homes(Setting.TimeOfDay("tablinum.visit_notice_at", "Tablinum:VisitNoticeAt", "Say that a booked visit is coming, at", "The time of day.", new TimeOnly(17, 0))) with { Group = Jobs, Takes = Takes.NextRound };
+
+    public static readonly Setting<bool> SpareBattery = Homes(Setting.Flag("tablinum.spare_battery", "Tablinum:SpareBattery", "Keep a spare battery in the house", "Batteries of rooms that run low without warning, such as a sensor's, are on the list to buy when there aren't enough for one more change.", on: true)) with { Group = Jobs };
+
     // What's shown
 
     public static readonly Setting<int> SearchShows = Homes(Setting.Number("tablinum.search_shows", "Tablinum:SearchShows", "House results shown in a search", "The most from the house in Foyer's search.", 12, 1, 30)) with { Group = Shown };
 
     public static readonly Setting<int> CardShows = Homes(Setting.Number("tablinum.card_shows", "Tablinum:CardShows", "House jobs shown on Home", "The most that are named. The rest are counted.", 3, 1, 30)) with { Measure = "jobs", Group = Shown };
+
+    public static readonly Setting<int> DoneShows = Homes(Setting.Number("tablinum.done_shows", "Tablinum:DoneShows", "House work shown under Done", "The latest, on the Upkeep page. All of it is a page further.", 5, 1, 30)) with { Measure = "records", Group = Shown };
 
     // For whoever runs Foyer
 
@@ -50,7 +59,7 @@ public static class TablinumSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        WarrantyNotice, BuyNotice, EarlyCounts, NewJobEvery, LateFrom, LateUntil, SearchShows, CardShows, PaperSize, PapersEach, UploadsAtOnce, WorkPage, StillWorth, RemindersLook,
+        WarrantyNotice, BuyNotice, EarlyCounts, NewJobEvery, LateFrom, LateUntil, VisitNotice, VisitNoticeAt, SpareBattery, SearchShows, CardShows, DoneShows, PaperSize, PapersEach, UploadsAtOnce, WorkPage, StillWorth, RemindersLook,
     ];
 
     /// <summary>What it is until somebody says otherwise.</summary>
