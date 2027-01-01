@@ -108,7 +108,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `PantryAndRoasting` migration. A recipe links one via `roast_profile_id`. `/mise/recipes/{id}/prep` is the start sheet
   (who's eating, servings, weight, doneness, serve time), opened by "Start cooking" on the recipe and the plan, lists everything needed at the amounts being cooked, by dish (`CookNeeds`, mirrored in `offline-cook.js`);
   `GetCookPlan` (`CookPlanner`) times each step from its rule and `RoastCalculator`, worked back from the serve time
-  (or forward from now); `start=1` is "Ready to start", a POST that starts a cook session. A planned roast keeps its weight and doneness
+  (or forward from now); `start=1` is "Ready to start", a POST that starts a cook session. Started now, nothing is timed before now: what needs the oven waits for it (`CookPlanner.HeatsFor`, mirrored in `cook-calc.js`).
+  The sheet's bar (`.start-sheet__actions`) is always in sight. Times follow every change by htmx; "Update the times" shows only without JavaScript or after a failed update, and `panel.js` keeps an update from replacing what's being typed or pressed. A planned roast keeps its weight and doneness
   (`MealEntry.weight_grams`/`doneness`, `:roast`, the day sheet's "Meat weight"; a dish's is its own): the start sheet defaults to them and
   starting saves the weight used back, and the Cook tab, start-by reminders and `CookPlanner.Together` (a weighed roast dish) plan from them. `assets/js/roast-timer.js`
   only adds countdowns and chimes (shared with cook mode through `cook-sound.js`); bench time is capped at 2 hours (FSANZ).
@@ -149,6 +150,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `needed_by`, and the kind `early_steps` reminds. Too late says `ready_from` and never blocks. A cook session **rests** between parts (`CookSession.resting`, `CookResting`): it isn't "Cooking now",
   and claiming the next part's first step wakes it. One with no planned meal is timed by `CookPlanner.TogetherWhenReady` (its serve time gives way to its waits, counted from what's done so it stays put)
   and reminded of by `NotificationScheduler.RestingAsync`, once per part; one with a meal only by its meal. `reminds_me` says whether the page may promise it. `LongWaitPhrases` only offers "Make it a long wait" in the editor.
+- **Cook ahead** — ADR-0019. A planned meal may be cooked on an earlier day (`cook_ahead_on`/`cook_ahead_at`, `:cookAhead`, `SetMealEntryCookAhead`; `cook_ahead` on `:planAcross`). Only the day and start time are
+  stored; **ask `MealEntryEntity.CookedOn`, never `Date`, for the day something is cooked** (leftovers' age, shopping, reminders, calendar). `CookAheads` has the rules (which days, moving, why none sooner),
+  `MealPreps` works out `Week.preps` (the prep day's cards) and `prep_clashes` (oven heats; warns, never blocks), `CookedAhead.Of` folds away waits after the cooking (mirrored in `cook-calc.js`), `PrepText` has the words.
 - **Two measures** — ADR-0010. "500 g flour (4 cups)": a line's `second_quantity`/`second_unit` are the first amount measured another way. The line decides which is first: no setting.
   `SecondMeasure` reads one from brackets only when sure (not each, pack, per, range, drained or "made from"). Both scale (`AmountText.Scaled`); shopping, packs and the pantry use the first only.
   A recipe's `makes_quantity`/`makes_unit` ("2 large tubs") scale too: `MakesText`.

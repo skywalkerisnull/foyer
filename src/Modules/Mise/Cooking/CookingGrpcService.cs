@@ -84,6 +84,9 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         if (request.MealEntryId.Length > 0 && !Guid.TryParse(request.MealEntryId, out entryId)) throw RpcErrors.NotFound("Meal");
         // Picks given win; else the meal's; else the recipe's defaults.
         var meal = entryId == Guid.Empty ? null : await db.MealEntries.AsNoTracking().Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines).Include(m => m.FreezerBatch).AsSplitQuery().FirstOrDefaultAsync(m => m.Id == entryId, ct);
+        // Cooked ahead, all its cooking is done on the day chosen.
+        var ahead = meal?.CookAheadOn is not null;
+        if (ahead) recipe = CookedAhead.Of(recipe);
         // For a meal that's only a name, the dish it's cooked from.
         var dish = meal?.Kind == (short)Contracts.Plans.V1.MealKind.Note && await CookPlanSource.OwnAsync(db, mealCooking, meal, ct) is { } first && first.RecipeId == recipeId ? first : null;
         var entry = dish ?? (meal?.RecipeId == recipeId ? meal : null);
@@ -104,6 +107,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         if (request.DishServings is < 0 or > 100) errors["dish_servings"] = "Servings must be between 1 and 100.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
         var (dishes, leftOut) = request.MealEntryId.Length == 0 || request.OnlyThisRecipe ? ([], []) : await CookPlanSource.DishesAsync(db, servings, entryId, liked, ct, request.DishPicks, dish?.Id);
+        if (ahead) dishes = [.. dishes.Select(d => d with { Recipe = CookedAhead.Of(d.Recipe) })];
         var each = request.DishServings > 0 ? request.DishServings : request.Servings > 0 ? request.Servings : recipe.Servings;
         // What the meal has had done, and when somebody said the rest would be.
         var known = await CookOverDays.KnownAsync(db, [dish?.Id ?? entryId, .. dishes.Select(d => d.EntryId)], ct);

@@ -23,7 +23,7 @@
     {
         <h2 class="t-label" id="d-next-h">Up next</h2>
         <p class="t-h3">That's the last step.</p>
-        @if (Model.Plan.ServeTime is { } serve){<p class="t-small muted">Eat @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</p>}
+        @if (Model.Plan.ServeTime is { } serve){<p class="t-small muted">@CookText.EatWord(Model.Session) @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</p>}
     }
 </section>
 

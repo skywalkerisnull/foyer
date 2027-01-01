@@ -34,12 +34,12 @@ public static class MealBatches
         _ => null,
     };
 
-    /// <summary>Each of the <paramref name="ordered"/> days and what it is, where the fridge keeps leftovers for <paramref name="keeps"/> days.</summary>
-    public static IReadOnlyList<BatchPlanDay> Plan(MealKind kind, bool cookOnce, IReadOnlyList<BatchDay> ordered, int keeps)
+    /// <summary>Each of the <paramref name="ordered"/> days and what it is, where the fridge keeps leftovers for <paramref name="keeps"/> days; cooked <paramref name="ahead"/> of the first when that's said.</summary>
+    public static IReadOnlyList<BatchPlanDay> Plan(MealKind kind, bool cookOnce, IReadOnlyList<BatchDay> ordered, int keeps, DateOnly? ahead = null)
     {
         if (kind == MealKind.Freezer) return ordered.Select(d => new BatchPlanDay(d, BatchRole.Freezer, false)).ToList();
         if (!cookOnce || ordered.Count == 0) return ordered.Select(d => new BatchPlanDay(d, BatchRole.Cook, false)).ToList();
-        var cooked = ordered[0].Date;
+        var cooked = ahead ?? ordered[0].Date;
         return ordered.Select((d, i) => i == 0
             ? new BatchPlanDay(d, BatchRole.Cook, false)
             : new BatchPlanDay(d, BatchRole.Leftovers, LeftoversRules.PastFridge(cooked, d.Date, keeps))).ToList();
@@ -47,13 +47,13 @@ public static class MealBatches
 
     /// <summary>
     /// Null when the <paramref name="ordered"/> days can be cooked once on the first: every other day comes after it
-    /// (leftovers never share the cooking day) and at most <paramref name="latest"/> days on. Else why not.
+    /// (leftovers never share the cooking day) and at most <paramref name="latest"/> days on. Cooked <paramref name="ahead"/> of them all, they may share a day. Else why not.
     /// </summary>
-    public static string? CookOnceProblem(IReadOnlyList<BatchDay> ordered, int latest)
+    public static string? CookOnceProblem(IReadOnlyList<BatchDay> ordered, int latest, DateOnly? ahead = null)
     {
         if (ordered.Count < 2) return null;
-        var cooked = ordered[0].Date;
-        if (ordered.Skip(1).Any(d => d.Date == cooked))
+        var cooked = ahead ?? ordered[0].Date;
+        if (ahead is null && ordered.Skip(1).Any(d => d.Date == cooked))
         {
             return $"Cook once: the other days have to come after the day it's cooked ({cooked.ToString("dddd", Au)}). Pick other days or cook each time.";
         }

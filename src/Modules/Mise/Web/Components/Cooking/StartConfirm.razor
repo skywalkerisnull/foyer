@@ -11,7 +11,7 @@
     <ul class="start-confirm__lines">
         <li>@(Model.Pizza is null ? "Serves " : "")@Model.ServesText</li>
         @if (plan.Dishes.Count > 0) { <li>Cooking @HomeText.JoinAnd(plan.Dishes.Select(d => d.Title))</li> }
-        <li>@CookPlanText.Summary(plan, Model.Zone, Model.Today)</li>
+        <li>@CookPlanText.Summary(plan, Model.Zone, Model.Today, Model.IsAhead)</li>
         @if (Model.Parts.FirstOrDefault(p => p.Number == Model.StartsAt) is { } part) { <li>Starting at: @StartCookingModel.PartLabel(part)</li> }
         @if (roast)
         {
@@ -24,10 +24,10 @@
     </ul>
     @if (roast || plan.Dishes.Count > 0 || plan.Parts.Count > 0)
     {
-        <CookTimeline Rows="CookPlanText.Rows(plan, Model.Profile, Model.Zone)" />
+        <CookTimeline Rows="CookPlanText.Rows(plan, Model.Profile, Model.Zone, Model.IsAhead)" />
     }
     <CookNeeds Plan="plan" />
-    <form method="post" action="/mise/cook/sessions" class="start-confirm__actions">
+    <form method="post" action="/mise/cook/sessions" class="actionbar start-confirm__actions">
         <AntiforgeryToken />
         <input type="hidden" name="recipe" value="@Model.Recipe.Id" />
         @foreach (var field in Model.Fields())

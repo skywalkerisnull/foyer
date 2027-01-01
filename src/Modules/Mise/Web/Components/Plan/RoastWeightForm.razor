@@ -11,17 +11,17 @@
         </span>
         @if (Profile is { Timings.Count: > 1 } guide)
         {
-            <select class="input input--sm roast-weight__doneness" name="doneness" aria-label="@($"How well done for {Entry.RecipeTitle}")">
+            <select class="input input--sm roast-weight__doneness" name="doneness" aria-label="@($"How well done for {MealText.Title(Entry)}")">
                 @foreach (var t in guide.Timings)
                 {
                     <option value="@t.Doneness" selected="@(t.Doneness == Chosen)">@RoastCalculator.DonenessName(t.Doneness)</option>
                 }
             </select>
         }
-        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save meat weight for {Entry.RecipeTitle}")">Save</Button>
+        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save meat weight for {MealText.Title(Entry)}")">Save</Button>
         @if (Entry.WeightGrams > 0)
         {
-            <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="clear" value="1" aria-label="@($"Clear meat weight for {Entry.RecipeTitle}")">Clear</Button>
+            <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="clear" value="1" aria-label="@($"Clear meat weight for {MealText.Title(Entry)}")">Clear</Button>
         }
     </PlanForm>
 }

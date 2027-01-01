@@ -3,7 +3,14 @@ using Mise.Contracts.Plans.V1;
 namespace Mise.Server.Plans;
 
 /// <summary>An entry on the plan, as much as moving it needs.</summary>
-public sealed record PlanItem(Guid Id, DateOnly Date, MealSlot Slot, MealKind Kind, MealEntryStatus Status, Guid? LeftoversOf);
+public sealed record PlanItem(Guid Id, DateOnly Date, MealSlot Slot, MealKind Kind, MealEntryStatus Status, Guid? LeftoversOf)
+{
+    /// <summary>The day it's cooked when it's eaten on a given one, for a meal cooked ahead (ADR-0019).</summary>
+    public Func<DateOnly, DateOnly> CookedFor { get; init; } = static date => date;
+
+    /// <summary>The day it's cooked as it is now.</summary>
+    public DateOnly? CookedNow { get; init; }
+}
 
 /// <summary>Where an entry ends up.</summary>
 public sealed record Relocation(Guid Id, DateOnly Date, MealSlot Slot);
@@ -60,7 +67,7 @@ public static class MovePlanner
             var item = byId[move.Id];
             if (item.Kind != MealKind.Leftovers || item.LeftoversOf is not { } sourceId || !byId.TryGetValue(sourceId, out var source)) continue;
             var sourceDate = moves.FirstOrDefault(m => m.Id == sourceId)?.Date ?? source.Date;
-            if (LeftoversRules.CheckSource(source.Kind, source.Status, sourceDate, move.Date, LeftoversRules.OrAsFar(latest, source.Date, item.Date)) is not null) throw new MoveRefusedException(LeftoversRules.Window(latest));
+            if (LeftoversRules.CheckSource(source.Kind, source.Status, source.CookedFor(sourceDate), move.Date, LeftoversRules.OrAsFar(latest, source.CookedNow ?? source.Date, item.Date)) is not null) throw new MoveRefusedException(LeftoversRules.Window(latest));
         }
 
         var landings = moves.Where(m => byId[m.Id].Status == MealEntryStatus.Planned).Select(m => (m.Date, m.Slot)).ToHashSet();

@@ -20,7 +20,7 @@ namespace Mise.Server.Cooking;
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore store, PersonDirectory people, MealServings servings,
-    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IZones zones, TimeProvider clock, ISettings settings) : CookSessionService.CookSessionServiceBase
+    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IZones zones, TimeProvider clock, ISettings settings, MealPreps preps) : CookSessionService.CookSessionServiceBase
 {
     private const int MaxCooks = 20;
     private const int MaxFreezePortions = 100;
@@ -60,6 +60,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
         var id = recipeId!.Value;
         var (recipe, profile) = await CookPlanSource.LoadAsync(db, id, ct) ?? throw RpcErrors.NotFound("Recipe");
+        var ahead = entry?.CookAheadOn is not null;
+        if (ahead) recipe = CookedAhead.Of(recipe);
 
         // 0 servings: the meal's (when anyone is eating it), else the recipe's. Unset extra: the meal's, else none.
         var eating = request.Servings;
@@ -98,6 +100,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (cooks is null) errors["cook_person_ids"] = "Choose cooks from the household.";
         // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
         IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, servings, entry.Id, liked, ct, request.DishPicks, dish?.Id)).Dishes : [];
+        if (ahead) mealDishes = [.. mealDishes.Select(d => d with { Recipe = CookedAhead.Of(d.Recipe) })];
         List<PlanDish> dishes = [.. mealDishes, .. extraDishes];
 
         // Over days: which part it starts at, and what's over by then.
@@ -112,7 +115,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             {
                 Days = days with { Known = [.. known[own?.Id ?? Guid.Empty]] },
                 // An early part of a planned meal is for when that's eaten, whether or not they said.
-                ServeTime = serve ?? (entry is null ? null : ServeTimes.At(entry.Date, MealParts.ServedAt(entry, settings), zones.Home).ToUniversalTime()),
+                ServeTime = serve ?? (entry is null ? null : ahead ? (await preps.ReadyAsync([entry.Id], ct)).GetValueOrDefault(entry.Id, preps.StartOf(entry)) : ServeTimes.At(entry.Date, MealParts.ServedAt(entry, settings), zones.Home).ToUniversalTime()),
             };
             List<CookPlanInput> others = [.. dishes.Select(d => CookPlanSource.Input(input, d, eating) with { Days = days with { Known = d.EntryId == Guid.Empty ? [] : [.. known[d.EntryId]] } })];
             if (CookOverDays.Plan(input, others, request.StartPart, start ?? now) is not var (plan, from)) errors["start_part"] = "It hasn't that many parts.";
@@ -436,8 +439,16 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 var finishingFreezer = marking && entry is { Kind: (short)MealKind.Freezer, Cooked: false };
                 if (marking)
                 {
+                    // However it was planned, it's cooked when it was: how long it keeps counts from then.
+                    if (!entry!.Cooked && MealCooking.IsCooked(entry))
+                    {
+                        // Somebody may only say it's finished a day later.
+                        var last = await db.CookSessionSteps.Where(s => s.SessionId == id && s.DoneAt != null).MaxAsync(s => s.DoneAt, ct);
+                        await cooking.SetCookedOnAsync(entry, last is { } at ? Weeks.LocalDate(at, zones) : today, ct);
+                    }
+
                     // The same code as CookMealEntry. A meal the plan already marked cooked is left alone: nothing more frozen.
-                    batch = await cooking.MarkCookedAsync(entry!, request.FreezePortions, today, ct, freezeLater: !request.LaterNotFrozen);
+                    batch = await cooking.MarkCookedAsync(entry, request.FreezePortions, today, ct, freezeLater: !request.LaterNotFrozen);
                     session.MarkedCooked = true;
                 }
 

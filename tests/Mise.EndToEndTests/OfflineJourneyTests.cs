@@ -439,6 +439,8 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.Locator("#oc-preview .start-needs h3")).ToHaveTextAsync("What you'll need");
         await Expect(page.Locator("#oc-preview .ing", new() { HasText = mince })).ToContainTextAsync("800 g");
         await ShotAsync(page, "prep");
+        await Expect(page.Locator("#oc-start")).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Expect(page.Locator("#oc-times")).ToHaveTextAsync(new Regex("^Start .+ · eat "));
         await page.ClickAsync("#oc-start");
 
         // The Cook tab goes back to it, rather than starting it again.

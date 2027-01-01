@@ -271,6 +271,9 @@ internal static class WebEndpoints
                     };
                     request.Days.AddRange(bulk.Select(b => new MealDay { Date = Weeks.ToText(b.Date), Slot = b.Slot }));
                     request.EaterIds.AddRange(template.EaterIds);
+                    // Only for a recipe cooked once; without script the choice may still be there from before that was changed.
+                    if (form.AheadOn is { Length: > 0 } ahead && bulk.Count > 1 && entries[0].Kind == MealKind.Recipe && form.Cooking != "each")
+                        request.CookAhead = new CookAhead { Date = ahead, StartTime = form.AheadAt ?? "" };
                     bulkError = await TryAsync(() => api.PlanMealAcrossDaysAsync(request, ct));
                 }
 
@@ -487,6 +490,11 @@ internal static class WebEndpoints
             return await PlanActionAsync(http, api, form.Date,
                 () => api.SetMealEntryServeTimeAsync(id, form.Clear == "1" ? "" : form.Serve ?? "", ct), ct);
         });
+
+        // "Cook ahead" on a planned meal (ADR-0019): the day and when to start; usual=1 cooks it on its own day after all.
+        app.MapPost("/plan/entries/{id}/cook-ahead", async (string id, [FromForm] PartForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => api.SetMealEntryCookAheadAsync(id, form.Usual == "1" ? "" : form.On ?? "", form.Usual == "1" ? "" : form.At ?? "", ct), ct))
+            .RequireAuthorization(MisePolicies.Plan);
 
         // An early part of a meal over several days ("Make the dough"): when it's done, and that it is (or, with undo, isn't). Anyone in the
         // household may (the API checks), so these need only the fallback policy.
@@ -1190,7 +1198,7 @@ internal static class WebEndpoints
     {
         Date = form.Date, Slot = form.Slot, Kind = form.Kind, Pick = form.Pick, Servings = form.Servings,
         ExtraToFreeze = form.ExtraToFreeze, Note = form.Note, Error = error, Eaters = form.Eaters, EatersPosted = form.EatersPosted,
-        Days = form.Days, DaysPosted = form.DaysPosted, BulkWeek = form.BulkWeek, Cooking = form.Cooking,
+        Days = form.Days, DaysPosted = form.DaysPosted, BulkWeek = form.BulkWeek, Cooking = form.Cooking, AheadOn = form.AheadOn, AheadAt = form.AheadAt,
         FreezerCook = form.FreezerCook, FreezerPortions = form.FreezerPortions, With = form.With, Course = form.Course, Separate = form.Separate,
     };
 
@@ -1224,6 +1232,8 @@ internal static class WebEndpoints
         if (form.DaysPosted) Add("daysPosted", "true");
         Add("bulkWeek", form.BulkWeek);
         Add("cooking", form.Cooking);
+        Add("aheadOn", form.AheadOn);
+        Add("aheadAt", form.AheadAt);
         Add("with", form.With);
         Add("course", form.Course);
         if (form.Separate) Add("separate", "true");
@@ -1392,6 +1402,9 @@ internal static class WebEndpoints
         [FromQuery] public string? DaysPosted { get; set; }
         [FromQuery] public string? BulkWeek { get; set; }
         [FromQuery] public string? Cooking { get; set; }
+        // "Cook it all on…": the day, and when to start.
+        [FromQuery] public string? AheadOn { get; set; }
+        [FromQuery] public string? AheadAt { get; set; }
         // "Just for the freezer" and its portions.
         [FromQuery] public string? FreezerCook { get; set; }
         [FromQuery] public string? FreezerPortions { get; set; }
@@ -1403,7 +1416,7 @@ internal static class WebEndpoints
         public AddMealRequest ToRequest() => new()
         {
             Date = Date, Slot = Slot, Kind = Kind, Q = Q, Pick = Pick, Servings = Number(Servings), ExtraToFreeze = Number(ExtraToFreeze), Note = Note,
-            Eaters = Eaters, EatersPosted = EatersPosted == "true", Days = Days, DaysPosted = DaysPosted == "true", BulkWeek = BulkWeek, Cooking = Cooking,
+            Eaters = Eaters, EatersPosted = EatersPosted == "true", Days = Days, DaysPosted = DaysPosted == "true", BulkWeek = BulkWeek, Cooking = Cooking, AheadOn = AheadOn, AheadAt = AheadAt,
             FreezerCook = FreezerCook == "true", FreezerPortions = Number(FreezerPortions), With = With, Course = Course, Separate = Separate == "true",
         };
 
@@ -1438,6 +1451,10 @@ internal static class WebEndpoints
         public string? BulkWeek { get; set; }
         /// <summary>"once" or "each"; empty follows the recipe.</summary>
         public string? Cooking { get; set; }
+        /// <summary>"Cook it all on…" a day before the first ticked; empty cooks it on that one.</summary>
+        public string? AheadOn { get; set; }
+        /// <summary>When to start then (HH:mm).</summary>
+        public string? AheadAt { get; set; }
         /// <summary>"Just for the freezer": nobody eats it; it cooks <see cref="FreezerPortions"/> to freeze.</summary>
         public bool FreezerCook { get; set; }
         public int? FreezerPortions { get; set; }

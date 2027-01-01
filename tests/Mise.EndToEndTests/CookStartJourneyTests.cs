@@ -166,7 +166,7 @@ public class CookStartJourneyTests(E2eFixture fixture)
             await other.GotoAsync(fixture.BaseUrl + "/mise/cook");
             await Expect(other.Locator(".tonight form[action$='/join'] button")).ToHaveTextAsync(new Regex("^Join ", RegexOptions.IgnoreCase));
             await other.GotoAsync(fixture.BaseUrl + href);
-            await Expect(Sheet(other).Locator(".start-sheet__actions .alert")).ToContainTextAsync("is already cooking this.");
+            await Expect(Sheet(other).Locator(".start-sheet__running")).ToContainTextAsync("is already cooking this.");
             await Expect(Sheet(other).Locator("button[name=start]")).ToHaveCountAsync(0);
             await HtmxIdleAsync(other);
             await Sheet(other).GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Join ", RegexOptions.IgnoreCase) }).ClickAsync();

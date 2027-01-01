@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -354,5 +355,131 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("main, .cook-body").First).ToContainTextAsync("carrots");
         await Expect(page.Locator("main, .cook-body").First).Not.ToContainTextAsync("pumpkin");
         await page.Context.CloseAsync();
+    }
+
+    private async Task<string> CreateLongBakeAsync()
+    {
+        using var api = await fixture.ApiClientAsync("parent");
+        var made = await api.PostAsJsonAsync("mise/v1/recipes", new
+        {
+            title = $"Long bake {Tag()}", servings = 4, ingredients = Enumerable.Range(1, 30).Select(n => new { name = $"thing {n}", quantity = n, unit = "g" }),
+            method = new object[]
+            {
+                new { text = "Chop it all.", timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 5 } },
+                new { text = "Bake.", appliance = "APPLIANCE_OVEN", celsius = 180, timing = new { kind = "STEP_TIMING_KIND_FIXED", minutes = 40 } },
+            },
+        });
+        return System.Text.Json.Nodes.JsonNode.Parse(await made.EnsureSuccessStatusCode().Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+    }
+
+    private static async Task PictureAsync(IPage page, string name)
+    {
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is not { Length: > 0 } folder) return;
+        foreach (var dark in new[] { false, true })
+        {
+            await page.EmulateMediaAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
+            await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"{name}-{(dark ? "dark" : "light")}.png") });
+        }
+    }
+
+    [Theory]
+    [InlineData(390, 844, true)]
+    [InlineData(320, 640, true)]
+    [InlineData(1440, 900, true)]
+    [InlineData(390, 844, false)]
+    [InlineData(320, 640, false)]
+    public async Task Start_cooking_is_always_in_sight(int width, int height, bool javaScript)
+    {
+        var id = await CreateLongBakeAsync();
+        var page = await fixture.SignInAsync("aubrey-start-bar", javaScript: javaScript, width: width, height: height);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now");
+        var bar = Sheet(page).Locator(".start-sheet__actions");
+        var start = bar.GetByRole(AriaRole.Button, new() { Name = "Start cooking" });
+        await Expect(start).ToBeInViewportAsync(new() { Ratio = 1 });
+        await PictureAsync(page, $"bar-{width}-{(javaScript ? "js" : "nojs")}");
+        if (javaScript) await Expect(bar.Locator(".start-sheet__update")).ToBeHiddenAsync();
+        else await Expect(bar.Locator(".start-sheet__update")).ToBeInViewportAsync(new() { Ratio = 1 });
+        // One row, inside the screen.
+        var box = (await bar.BoundingBoxAsync())!;
+        Assert.InRange(box.Height, 40, 90);
+        if (width == 320) await Expect(bar.Locator(".start-sheet__when")).ToBeHiddenAsync();
+        else if (javaScript) await Expect(bar.Locator(".start-sheet__when")).ToHaveTextAsync(new Regex("^Start .+ · eat "));
+
+        // Every field reached with Tab stops clear of it, and so does the end of what scrolls.
+        var covered = new List<string>();
+        for (var i = 0; i < 40; i++)
+        {
+            await page.Keyboard.PressAsync("Tab");
+            if (!javaScript) continue;
+            if (await page.EvaluateAsync<string?>("""
+                () => { const e = document.activeElement, bar = document.querySelector('.start-sheet__actions'); if (!e.closest('.start-sheet__fields')) return null;
+                        const box = (e.matches('.sr-only, [type=radio]') && e.closest('label') || e).getBoundingClientRect(); return box.bottom > bar.getBoundingClientRect().top + 1 ? e.id + ' ' + box.bottom : null; }
+                """) is { } id2) covered.Add(id2);
+        }
+
+        Assert.Empty(covered);
+        var last = Sheet(page).Locator("#prep-preview .cook-timeline li").Last;
+        await last.HoverAsync();
+        await page.Mouse.WheelAsync(0, 9000);
+        await Expect(last).ToBeInViewportAsync();
+        var end = (await last.BoundingBoxAsync())!;
+        Assert.True(end.Y + end.Height <= (await bar.BoundingBoxAsync())!.Y + 1, "The bar covers the end of the timeline.");
+        await Expect(start).ToBeInViewportAsync(new() { Ratio = 1 });
+        await PictureAsync(page, $"bar-{width}-{(javaScript ? "js" : "nojs")}-end");
+        if (javaScript) return;
+
+        await start.ClickAsync();
+        await Expect(page.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" })).ToBeInViewportAsync(new() { Ratio = 1 });
+        await PictureAsync(page, $"bar-{width}-confirm");
+    }
+
+    [Fact]
+    public async Task What_was_just_changed_is_what_starts()
+    {
+        var id = await CreateLongBakeAsync();
+        var page = await fixture.SignInAsync("aubrey-start-mid");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now");
+        await HtmxIdleAsync(page);
+
+        // A time being typed keeps its place, and the answer's shown around it.
+        await Sheet(page).Locator("label", new() { HasTextString = "Eat at a set time" }).ClickAsync();
+        await HtmxIdleAsync(page);
+        var when = Sheet(page).Locator(".start-sheet__when");
+        await Sheet(page).Locator("#serve").EvaluateAsync("e => { e.focus(); e.dataset.same = '1'; e.value = '23:58'; e.dispatchEvent(new Event('change', { bubbles: true })); }");
+        await Expect(when).ToContainTextAsync("eat 11:58 pm");
+        await Expect(Sheet(page).Locator("#serve[data-same]")).ToBeFocusedAsync();
+        await Sheet(page).Locator("label", new() { HasTextString = "Start now" }).ClickAsync();
+        await Expect(when).Not.ToContainTextAsync("11:58");
+
+        // Updates that take a while: one's out and one's still to go when Start is pressed.
+        var asked = new TaskCompletionSource();
+        await page.RouteAsync("**/_prep-sheet*", async route => { asked.TrySetResult(); await Task.Delay(1500, TestContext.Current.CancellationToken); try { await route.ContinueAsync(); } catch (PlaywrightException) { } });
+        var servings = Sheet(page).Locator("#servings");
+        await servings.FillAsync("6");
+        await servings.DispatchEventAsync("change");
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await servings.FillAsync("7");
+        await Sheet(page).GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
+        await page.WaitForURLAsync("**/mise/cook/sessions/**");
+
+        using var api = await fixture.ApiClientAsync("parent");
+        var session = System.Text.Json.Nodes.JsonNode.Parse(await api.GetStringAsync("mise/v1/cook-sessions/" + new Uri(page.Url).Segments[4].Trim('/'), TestContext.Current.CancellationToken))!;
+        Assert.Equal(7, session["servings"]!.GetValue<int>());
+        // Started now, the oven goes on now.
+        Assert.Equal(session["plan"]!["startTime"]!.GetValue<string>(), session["plan"]!["heat"]![0]!["time"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_failed_update_can_be_asked_for()
+    {
+        var id = await CreateLongBakeAsync();
+        var page = await fixture.SignInAsync("aubrey-start-fail");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=now");
+        await HtmxIdleAsync(page);
+        await page.RouteAsync("**/_prep-sheet*", route => route.FulfillAsync(new() { Status = 500 }));
+        await Sheet(page).Locator("#servings").FillAsync("8");
+        await Sheet(page).Locator("#servings").DispatchEventAsync("change");
+        await Sheet(page).GetByRole(AriaRole.Button, new() { Name = "Update the times" }).ClickAsync();
+        await Expect(Sheet(page).Locator("#prep-preview .alert b").First).ToHaveTextAsync("Ingredients scaled ×2");
     }
 }
