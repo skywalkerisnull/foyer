@@ -1,0 +1,24 @@
+@page "/tablinum/upkeep/done"
+@inject TablinumClient Api
+@inject HomeClock Clock
+@* All that was done about the house, whatever it was for. *@
+<PageTitle>Done</PageTitle>
+@if (work is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><p><a href="/tablinum/upkeep">Upkeep</a></p><h1>Done</h1></div>
+        <section>
+            @if (work.Count == 0) { <p class="n">Nothing recorded yet.</p> }
+            <WorkList Work="work" Today="Clock.Today" Back="@(("list", "done"))" ShowThing="true" />
+            @if (work.Count == Most) { <p class="n">The latest @Most. Anything older is with what it was for.</p> }
+        </section>
+    </div>
+}
+
+@code {
+    private const int Most = 200;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<Work>? work;
+
+    protected override async Task OnInitializedAsync() => work = await Api.WorkAsync(Context.RequestAborted, limit: Most);
+}

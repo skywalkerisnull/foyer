@@ -17,6 +17,11 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     public DbSet<WorkEntity> Work => Set<WorkEntity>();
     public DbSet<WorkUseEntity> WorkUses => Set<WorkUseEntity>();
     public DbSet<TradeEntity> Trades => Set<TradeEntity>();
+    public DbSet<BookingEntity> Bookings => Set<BookingEntity>();
+    public DbSet<JobThingEntity> JobThings => Set<JobThingEntity>();
+    public DbSet<RoomEntity> Rooms => Set<RoomEntity>();
+    public DbSet<RoomCheckEntity> RoomChecks => Set<RoomCheckEntity>();
+    public DbSet<BatteryChangeEntity> BatteryChanges => Set<BatteryChangeEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -34,7 +39,8 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.ToTable("papers");
             e.Property(p => p.Name).HasMaxLength(120);
             e.Property(p => p.ContentType).HasMaxLength(40);
-            e.HasOne(p => p.Thing).WithMany(t => t.Papers).HasForeignKey(p => p.ThingId);
+            e.HasOne(p => p.Thing).WithMany(t => t.Papers).HasForeignKey(p => p.ThingId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Work).WithMany().HasForeignKey(p => p.WorkId).OnDelete(DeleteBehavior.SetNull);
         });
         // Apart from the paper, so listing papers never reads a file.
         model.Entity<PaperFileEntity>(e =>
@@ -45,11 +51,17 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
         });
         model.Entity<JobEntity>(e =>
         {
-            e.ToTable("jobs", t => t.HasCheckConstraint("ck_jobs_schedule", "(every_weeks IS NOT NULL)::int + (every_months IS NOT NULL)::int + (year_month IS NOT NULL AND year_day IS NOT NULL)::int = 1"));
+            e.ToTable("jobs", t => t.HasCheckConstraint("ck_jobs_schedule", "(every_weeks IS NOT NULL)::int + (every_months IS NOT NULL)::int + (year_month IS NOT NULL AND year_day IS NOT NULL)::int + once::int + when_needed::int = 1"));
             e.Ignore(j => j.Rhythm);
+            e.Ignore(j => j.Booking);
+            e.Ignore(j => j.Day);
+            e.Ignore(j => j.IsOver);
+            e.Ignore(j => j.IsRound);
+            e.Property(j => j.Place).HasMaxLength(60).HasDefaultValue("");
+            e.HasOne<RoomEntity>().WithMany().HasForeignKey(j => j.RoomId).OnDelete(DeleteBehavior.SetNull);
             e.Property(j => j.Name).HasMaxLength(80);
             e.Property(j => j.Tools).HasMaxLength(300);
-            e.HasOne(j => j.Thing).WithMany(t => t.Jobs).HasForeignKey(j => j.ThingId);
+            e.HasOne(j => j.Thing).WithMany(t => t.Jobs).HasForeignKey(j => j.ThingId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(j => j.NextDue);
             e.HasIndex(j => j.PersonId);
         });
@@ -59,6 +71,46 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.HasKey(u => new { u.JobId, u.ConsumableId });
             e.HasOne(u => u.Job).WithMany(j => j.Uses).HasForeignKey(u => u.JobId);
             e.HasOne(u => u.Consumable).WithMany(c => c.Uses).HasForeignKey(u => u.ConsumableId);
+        });
+        model.Entity<BookingEntity>(e =>
+        {
+            e.ToTable("bookings", t => t.HasCheckConstraint("ck_bookings_times", "until IS NULL OR (\"from\" IS NOT NULL AND until >= \"from\")"));
+            e.Property(b => b.Note).HasMaxLength(300);
+            e.HasOne(b => b.Job).WithMany(j => j.Bookings).HasForeignKey(b => b.JobId);
+            e.HasOne<WorkEntity>().WithMany().HasForeignKey(b => b.WorkId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(b => b.Trade).WithMany().HasForeignKey(b => b.TradeId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<JobThingEntity>(e =>
+        {
+            e.ToTable("job_things");
+            e.HasKey(a => new { a.JobId, a.ThingId });
+            e.HasOne(a => a.Job).WithMany(j => j.Also).HasForeignKey(a => a.JobId);
+            e.HasOne(a => a.Thing).WithMany().HasForeignKey(a => a.ThingId);
+        });
+        model.Entity<RoomEntity>(e =>
+        {
+            e.ToTable("rooms", t => t.HasCheckConstraint("ck_rooms_battery_count", "battery_count >= 0"));
+            e.Property(r => r.Name).HasMaxLength(60);
+            e.Property(r => r.Note).HasMaxLength(200);
+            e.HasOne(r => r.Thing).WithMany(t => t.Rooms).HasForeignKey(r => r.ThingId);
+            e.HasOne(r => r.Battery).WithMany(c => c.Rooms).HasForeignKey(r => r.BatteryId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<RoomCheckEntity>(e =>
+        {
+            e.ToTable("room_checks");
+            e.Property(c => c.Note).HasMaxLength(60);
+            e.HasOne<JobEntity>().WithMany().HasForeignKey(c => c.JobId);
+            e.HasOne<RoomEntity>().WithMany().HasForeignKey(c => c.RoomId);
+            e.HasOne<WorkEntity>().WithMany().HasForeignKey(c => c.WorkId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<JobEntity>().WithMany().HasForeignKey(c => c.MadeJobId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<BatteryChangeEntity>(e =>
+        {
+            e.ToTable("battery_changes");
+            e.HasOne(c => c.Room).WithMany(r => r.Changes).HasForeignKey(c => c.RoomId);
+            e.HasOne<WorkEntity>().WithMany().HasForeignKey(c => c.WorkId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<RoomCheckEntity>().WithMany().HasForeignKey(c => c.CheckId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<ConsumableEntity>().WithMany().HasForeignKey(c => c.ConsumableId).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<ConsumableEntity>(e =>
         {
@@ -81,7 +133,9 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.Property(w => w.PersonName).HasMaxLength(40);
             e.Property(w => w.TradeName).HasMaxLength(80);
             e.Property(w => w.Note).HasMaxLength(1000);
-            e.HasOne(w => w.Thing).WithMany().HasForeignKey(w => w.ThingId);
+            e.Property(w => w.Place).HasMaxLength(60).HasDefaultValue("");
+            e.Property(w => w.RoomsLeft).HasDefaultValueSql("'{}'::text[]");
+            e.HasOne(w => w.Thing).WithMany().HasForeignKey(w => w.ThingId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<JobEntity>().WithMany(j => j.Work).HasForeignKey(w => w.JobId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<TradeEntity>().WithMany(t => t.Work).HasForeignKey(w => w.TradeId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(w => w.DoneOn);
@@ -111,6 +165,9 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     /// as deleting it does, or the two would each wait for the other.
     /// </summary>
     public async Task<bool> HoldThingAsync(Guid id, CancellationToken ct) => await Things.Where(t => t.Id == id).ForKeyShare().Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct) is not null;
+
+    /// <summary>The same for several, in one order for everybody; those that are still there.</summary>
+    public Task<List<Guid>> HoldThingsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => Things.Where(t => ids.Contains(t.Id)).OrderBy(t => t.Id).ForKeyShare().Select(t => t.Id).ToListAsync(ct);
 
     /// <summary>All of them, for what reaches across things.</summary>
     public Task HoldThingsAsync(CancellationToken ct) => Things.OrderBy(t => t.Id).ForKeyShare().Select(t => t.Id).ToListAsync(ct);

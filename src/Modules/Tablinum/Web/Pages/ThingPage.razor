@@ -15,7 +15,7 @@
                 @if (jobs.Count == 0) { <p class="n">No jobs set up for it.</p> }
                 @foreach (var job in jobs)
                 {
-                    <div class="li"><span class="grow"><a href="/tablinum/upkeep/@job.Id">@job.Name</a><small>@Text.Often(job.Schedule). @Text.Due(job.NextDue, today)</small></span>@if (MayDone) { <DoneButton Job="job" OnThing="true" /> }</div>
+                    <div class="li"><span class="grow"><a href="/tablinum/upkeep/@job.Id">@job.Name</a><small>@(job.RoomId.Length > 0 ? job.Place : Text.Often(job.Schedule)). @Text.When(job, today)</small></span>@if (MayDone && !(job.Booking is not null && Text.On(job) > today)) { <DoneButton Job="job" OnThing="true" /> }</div>
                 }
                 @if (MayUpkeep) { <div class="btns"><a class="btn" href="/tablinum/upkeep/new?thing=@thing.Id"><Icon Name="plus" />Add a job</a></div> }
             </section>
@@ -40,6 +40,36 @@
             </section>
         </div>
         <div class="col">
+            @if (rooms.Count > 0 || MayThings)
+            {
+                <section id="rooms">
+                    <div class="sh"><h2>Rooms</h2></div>
+                    @if (rooms.Count == 0) { <p class="n">If there's one in several rooms, such as smoke alarms or sensors, add the rooms. A job for it then goes from room to room, and each has its own battery.</p> }
+                    @foreach (var r in rooms)
+                    {
+                        <div class="li" id="r-@r.Id"><span class="grow">@if (MayThings) { <a href="/tablinum/rooms/@r.Id">@r.Name</a> } else { <strong>@r.Name</strong> }<small>@string.Join(". ", new[] { r.Note, Text.Battery(r), r.BatteryCount > 0 && r.BatteryChanged.Length > 0 ? $"Changed {Text.Day(r.BatteryChanged, today)}" : "" }.Where(s => s.Length > 0))</small></span>
+                            @if (r.LowJobId.Length > 0) { <a class="short" href="/tablinum/upkeep/@r.LowJobId" aria-label="Low, see the job: @r.Name">Low, see the job</a> }
+                            else if (r.BatteryCount > 0 && MayDone) { <form method="post" action="/tablinum/low"><AntiforgeryToken /><input type="hidden" name="room" value="@r.Id" /><button class="words" aria-label="Low battery: @r.Name">Low battery</button></form> }
+                        </div>
+                    }
+                    @if (MayThings)
+                    {
+                        <details class="more" open="@(roomErrors.Count > 0)">
+                            <summary><Icon Name="down" />Add rooms</summary>
+                            <form method="post" @onsubmit="AddRoomsAsync" @formname="rooms" novalidate>
+                                <AntiforgeryToken />
+                                <TextField Label="Rooms, one on each line" Name="Rooms.Name" Rows="5" Value="@Rooms!.Name" Error="@roomErrors.GetValueOrDefault("names")" />
+                                <RoomFields Prefix="Rooms" Said="Rooms" Errors="roomErrors" Batteries="batteries" />
+                                <button class="btn p">Add</button>
+                            </form>
+                        </details>
+                    }
+                    @if (changes.Count > 0)
+                    {
+                        <details class="more"><summary><Icon Name="down" />How long the batteries lasted</summary><BatteryHistory Changes="changes" ShowRoom="true" /></details>
+                    }
+                </section>
+            }
             <section id="papers">
                 <div class="sh"><h2>Papers</h2></div>
                 @if (thing.Papers.Count == 0) { <p class="n">No manual, receipt or warranty kept yet.</p> }
@@ -58,13 +88,8 @@
                             <AntiforgeryToken />
                             <input type="hidden" name="Paper.Id" value="@Paper!.Id" />
                             @if (paperErrors.GetValueOrDefault("id") is { } again) { <p class="wrong" role="alert">@again Choose the file again first.</p> }
-                            <div class="field">
-                                <label for="paper-file">File</label>
-                                <input class="box" id="paper-file" type="file" name="file" data-most="@Most" data-too-big="@TooBig" accept="application/pdf,image/jpeg,image/png,image/webp" aria-describedby="paper-hint paper-error" />
-                                <p class="n" id="paper-hint">A PDF or a photo, up to @Text.Size(Most).</p>
-                                <p class="wrong" id="paper-error">@paperErrors.GetValueOrDefault("content")</p>
-                            </div>
-                            <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="PaperKinds" />
+                            <FileField Most="Most" Error="@paperErrors.GetValueOrDefault("content")" />
+                            <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper.Kind.ToString(CultureInfo.InvariantCulture)" Error="@paperErrors.GetValueOrDefault("kind")" Options="FileField.Kinds(MayCosts)" />
                             <TextField Label="Name, if it needs one" Name="Paper.Name" Value="@Paper.Name" Max="120" Error="@paperErrors.GetValueOrDefault("name")" />
                             <button class="btn p">Add</button>
                         </form>
@@ -99,19 +124,22 @@
     [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
     [SupplyParameterFromForm(FormName = "work")] private DoneInput? Record { get; set; }
     [SupplyParameterFromForm(FormName = "paper")] private PaperInput? Paper { get; set; }
+    [SupplyParameterFromForm(FormName = "rooms")] private RoomFields.Input? Rooms { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Thing? thing;
     private IReadOnlyList<Job> jobs = [];
+    private IReadOnlyList<Room> rooms = [];
+    private IReadOnlyList<BatteryChange> changes = [];
+    private IReadOnlyList<(string, string)> batteries = [];
     private IReadOnlyList<Work> work = [];
     private IReadOnlyList<(string, string)> who = [];
-    private IReadOnlyDictionary<string, string> workErrors = new Dictionary<string, string>(), paperErrors = new Dictionary<string, string>();
+    private IReadOnlyDictionary<string, string> workErrors = new Dictionary<string, string>(), paperErrors = new Dictionary<string, string>(), roomErrors = new Dictionary<string, string>();
     private DateOnly today;
 
     private bool MayThings => Context.User.May(TablinumPermissions.Things);
     private bool MayUpkeep => Context.User.May(TablinumPermissions.Upkeep);
     private bool MayDone => Context.User.May(TablinumPermissions.Done);
     private bool MayCosts => Context.User.May(TablinumPermissions.Costs);
-    private IEnumerable<(string, string)> PaperKinds => Enum.GetValues<PaperKind>().Where(k => k != PaperKind.Unspecified && (k != PaperKind.Receipt || MayCosts)).Select(k => (((int)k).ToString(CultureInfo.InvariantCulture), Text.Of(k)));
 
     private IEnumerable<(string Name, string Value)> Facts =>
     [
@@ -130,7 +158,11 @@
         Paper.Id ??= NewId();
         var id = Id.ToString();
         var found = await Api.ThingAsync(id, ct);
-        jobs = await Api.JobsAsync(ct, id);
+        jobs = [.. (await Api.JobsAsync(ct, id, all: true)).Where(j => !j.IsOver)];
+        rooms = await Api.RoomsAsync(ct, id);
+        changes = await Api.BatteryChangesAsync(ct, id);
+        Rooms ??= new();
+        if (MayThings) batteries = await RoomFields.BatteriesAsync(Api, ct);
         work = await Api.WorkAsync(ct, id, limit: 20);
         if (MayDone) who = await DoneInput.WhoAsync(Api, ct);
         thing = found;
@@ -156,6 +188,21 @@
         }
 
         Nav.NavigateTo($"/tablinum/things/{thing.Id}");
+    }
+
+    private async Task AddRoomsAsync()
+    {
+        try
+        {
+            await Api.AddRoomsAsync(new AddRoomsRequest { ThingId = thing!.Id, Names = { (Rooms!.Name ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) }, BatteryId = Rooms.Kept, BatteryName = Rooms.New ?? "", BatteryCount = Rooms.Takes }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            roomErrors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/things/{thing.Id}#rooms");
     }
 
     private async Task AddPaperAsync()

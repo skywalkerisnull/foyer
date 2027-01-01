@@ -15,7 +15,8 @@ service UpkeepService {
     option (google.api.http) = {get: "/v1/overview"};
   }
 
-  // Lists jobs, the soonest due first: all of them, one thing's, or those due between two days.
+  // Lists jobs, the soonest first by the day each is on (the day it's booked for, or else next_due): all that have one, one thing's, or those
+  // on between two days.
   rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {
     option (google.api.http) = {get: "/v1/jobs"};
   }
@@ -28,7 +29,8 @@ service UpkeepService {
     };
   }
 
-  // Adds a job to a thing. With no next_due it's worked out: one interval from today, or the next time that day of the year comes.
+  // Adds a job: for a thing, for a place, or for the whole house when neither is given. With no next_due it's worked out: one interval from
+  // today, the next time that day of the year comes, or the day it's booked for when it's done once. It can be booked as it's added.
   rpc CreateJob(CreateJobRequest) returns (CreateJobResponse) {
     option (google.api.http) = {
       post: "/v1/jobs"
@@ -37,7 +39,7 @@ service UpkeepService {
     };
   }
 
-  // Replaces what's said of a job; its thing stays the same. When next_due is empty, or the schedule changes and next_due is as it
+  // Replaces what's said of a job; its thing stays the same, and so does its booking (BookJob, CancelBooking). When next_due is empty, or the schedule changes and next_due is as it
   // was, it's worked out again from when the job was last done.
   rpc UpdateJob(UpdateJobRequest) returns (UpdateJobResponse) {
     option (google.api.http) = {
@@ -47,15 +49,44 @@ service UpkeepService {
     };
   }
 
-  // Removes a job. The record of when it was done stays with the thing.
+  // Removes a job. The record of when it was done stays.
   rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse) {
     option (google.api.http) = {delete: "/v1/jobs/{id}"};
   }
 
-  // Records that a job was done, uses up its consumables and sets when it's next due.
+  // Records that a job was done, uses up its consumables and sets when it's next due. One done once is over. Rooms of a round that nobody had
+  // looked at are named in the record.
   rpc FinishJob(FinishJobRequest) returns (FinishJobResponse) {
     option (google.api.http) = {
       post: "/v1/jobs/{id}:finish"
+      body: "*"
+    };
+  }
+
+  // Says when somebody is coming to do a job, or moves that. While it's booked it's on that day, and not on the day it's due. Needs the
+  // permission tablinum.upkeep.
+  rpc BookJob(BookJobRequest) returns (BookJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:book"
+      body: "*"
+      response_body: "job"
+    };
+  }
+
+  // Takes the booking off a job: it's due when it was. Cancelling one that isn't booked changes nothing. Needs the permission tablinum.upkeep.
+  rpc CancelBooking(CancelBookingRequest) returns (CancelBookingResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:cancelBooking"
+      body: "*"
+      response_body: "job"
+    };
+  }
+
+  // Says how one room was on a round, or takes that back. It's kept as it's said, whoever says it. When the last room is said, the job is
+  // finished. Needs the permission tablinum.done.
+  rpc CheckRoom(CheckRoomRequest) returns (CheckRoomResponse) {
+    option (google.api.http) = {
+      post: "/v1/jobs/{id}:checkRoom"
       body: "*"
     };
   }
@@ -65,7 +96,7 @@ service UpkeepService {
     option (google.api.http) = {get: "/v1/work"};
   }
 
-  // Records something done to a thing that isn't one of its jobs, such as a repair.
+  // Records something done that isn't one of the jobs, such as a repair: to a thing, a place, or the whole house when neither is given.
   rpc RecordWork(RecordWorkRequest) returns (RecordWorkResponse) {
     option (google.api.http) = {
       post: "/v1/work"
@@ -107,12 +138,74 @@ message Yearly {
   int32 day = 2;
 }
 
+// Done one time, on next_due. Finished, the job is over.
+message Once {}
+
+// Never due: done only when somebody sees that it's wanted.
+message WhenNeeded {}
+
 message Schedule {
   // One is needed.
   oneof when {
     Every every = 1;
     Yearly yearly = 2;
+    Once once = 3;
+    WhenNeeded when_needed = 4;
   }
+}
+
+// Somebody is coming to do a job.
+message Booking {
+  // The day. It can't have gone.
+  string on = 1;
+  // By the house's clock, as 24 hours: "09:00". Empty when it isn't known. There's no until without a from.
+  string from = 2;
+  string until = 3;
+  // Who's coming, by the household's trades. Empty, with a trade_name, is the trade of that name, added when there's none.
+  string trade_id = 4;
+  // Set by the server when there's a trade_id.
+  string trade_name = 5;
+  string trade_phone = 6;
+  // What to do first: up to 300 characters.
+  string note = 7;
+  // What it's expected to cost, in cents; 0 when it isn't known or isn't yours to see.
+  int32 cost_cents = 8;
+}
+
+// Another thing a round covers.
+message OtherThing {
+  string thing_id = 1;
+  // Set by the server.
+  string thing_name = 2;
+}
+
+message OtherThings {
+  // Up to 20.
+  repeated OtherThing things = 1;
+}
+
+enum RoomResult {
+  // Nobody has said.
+  ROOM_RESULT_UNSPECIFIED = 0;
+  ROOM_RESULT_FINE = 1;
+  // The battery was changed: it's recorded, and what it took comes off how many are left.
+  ROOM_RESULT_BATTERY_CHANGED = 2;
+  // It makes a job for that room, done once.
+  ROOM_RESULT_NEEDS_SOMETHING = 3;
+}
+
+// One room of a round, and what was said of it this time.
+message RoomCheck {
+  string room_id = 1;
+  string room_name = 2;
+  string thing_id = 3;
+  string thing_name = 4;
+  RoomResult result = 5;
+  // What it needs.
+  string note = 6;
+  // The room's own note.
+  string about = 7;
+  bool has_battery = 8;
 }
 
 // How much of a consumable a job uses each time.
@@ -129,9 +222,12 @@ message Use {
 message Job {
   // Set by the server.
   string id = 1;
+  // Empty when it isn't for a thing.
   string thing_id = 2;
   // Set by the server.
   string thing_name = 3;
+  // The thing's, set by the server; the room, for a job one room made; or the job's own when it has no thing: up to 60 characters, and empty for
+  // the whole house.
   string place = 4;
   // 1 to 80 characters: "Clean the filter".
   string name = 5;
@@ -149,6 +245,7 @@ message Job {
   // Set by the server.
   string person_name = 12;
   bool is_mine = 13;
+  // Empty for one that's done only when it's needed, and for one done once that's over: ListJobs leaves those out unless it's asked for all.
   string next_due = 14;
   // When it was last done. Set by the server.
   string last_done = 15;
@@ -158,12 +255,25 @@ message Job {
   string revision = 17;
   // Another each time it's finished, even when its dates stay the same. Set by the server.
   string round = 18;
+  // Left out when it isn't booked. Taken as a job is added; BookJob and CancelBooking change it, and an update doesn't.
+  Booking booking = 19;
+  // It was to be done once, and has been. Set by the server.
+  bool is_over = 20;
+  // Other things the same round covers. Left out on an update, they stay as they are; with none in it, there are none.
+  OtherThings also = 21;
+  // For a job on things that are in several rooms: every room, by thing and then in the order they were added. Set by the server.
+  repeated RoomCheck rooms = 22;
+  // The room this job is for, when one made it. Set by the server.
+  string room_id = 23;
+  // That room's battery is low, and finishing this records that it was changed. Set by the server.
+  bool is_battery_change = 24;
 }
 
 // Something done to a thing: a job finished, or a repair.
 message Work {
   // A UUID. Empty on create, or the client's own, so that sending the same record twice keeps it once.
   string id = 1;
+  // Empty when it wasn't to a thing.
   string thing_id = 2;
   // Set by the server.
   string thing_name = 3;
@@ -187,6 +297,11 @@ message Work {
   int32 cost_cents = 12;
   // Whether the caller may take it back. Set by the server.
   bool can_undo = 13;
+  // The room, or where it was when it wasn't to a thing: up to 60 characters. Empty for the whole house.
+  string place = 14;
+  // For a round: how many rooms were looked at, and the names of those that weren't. Set by the server.
+  int32 rooms_checked = 15;
+  repeated string rooms_left = 16;
 }
 
 // A warranty with little time left.
@@ -203,7 +318,7 @@ message ToBuy {
   string size = 3;
   // How many more are needed.
   int32 short_by = 4;
-  // The first day there won't be enough, and the job then.
+  // The first day there won't be enough, and the job then. The day is empty when nothing says when: it's for the next battery that runs low.
   string needed_by = 5;
   string needed_for = 6;
 }
@@ -213,7 +328,7 @@ message GetOverviewRequest {}
 message GetOverviewResponse {
   // The household's day, which everything here is worked out from.
   string today = 1;
-  // Due today or before, and the caller's own or anyone's.
+  // On today or before, by the day it's booked for or else due, and the caller's own or anyone's.
   repeated Job due = 2;
   // The first one after today that's the caller's own or anyone's.
   Job next = 3;
@@ -223,14 +338,18 @@ message GetOverviewResponse {
   repeated ToBuy to_buy = 5;
   int32 things = 6;
   int32 jobs = 7;
+  // Rooms with a battery, which can be said to be low.
+  int32 batteries = 8;
 }
 
 message ListJobsRequest {
   // Empty for every thing.
   string thing_id = 1;
-  // The first and last day of when they're due; either can be empty.
+  // The first and last day of when they're on; either can be empty.
   string due_from = 2;
   string due_to = 3;
+  // Those with no next_due too: done only when needed, or done once and over.
+  bool all = 4;
 }
 
 message ListJobsResponse {
@@ -282,6 +401,49 @@ message FinishJobRequest {
 message FinishJobResponse {
   // As it is now, with when it's next due.
   Job job = 1;
+  Work work = 2;
+}
+
+message BookJobRequest {
+  string id = 1;
+  // The job's, as the caller saw it. Empty means whatever is there.
+  string revision = 2;
+  // All of it: what's left out is gone.
+  Booking booking = 3;
+}
+
+message BookJobResponse {
+  Job job = 1;
+}
+
+message CancelBookingRequest {
+  string id = 1;
+  // As in BookJobRequest.
+  string revision = 2;
+}
+
+message CancelBookingResponse {
+  Job job = 1;
+}
+
+message CheckRoomRequest {
+  // The job's.
+  string id = 1;
+  // Required: the job's round as the caller saw it. When it's another by now, the round was finished since and nothing is kept.
+  string round = 2;
+  string room_id = 3;
+  // Unspecified takes back what was said: batteries go back to those left, and a job it made goes unless it's been done.
+  RoomResult result = 4;
+  // What it needs, up to 60 characters. It's the name of the job it makes.
+  string note = 5;
+  // The day it was looked at. Empty is today. It can't be ahead.
+  string on = 6;
+}
+
+message CheckRoomResponse {
+  // As it is now.
+  Job job = 1;
+  // Set when that was the last room, and the job is finished.
   Work work = 2;
 }
 

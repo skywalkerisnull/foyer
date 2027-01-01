@@ -1,0 +1,31 @@
+@* What battery a room has: one that's kept already, or a new one. *@
+@if (Batteries.Count > 1) { <ChoiceField Label="Its battery" Name="@(Prefix + ".Battery")" Value="@Said.Battery" Options="Batteries" Error="@Errors.GetValueOrDefault("batteryId")" /> }
+<div class="pair">
+    <TextField Label="@(Batteries.Count > 1 ? "Or a new one" : "Its battery")" Name="@(Prefix + ".New")" Value="@Said.New" Max="80" Hint="Such as: AA battery" Error="@Errors.GetValueOrDefault("batteryName")" />
+    <TextField Label="How many it takes" Name="@(Prefix + ".Count")" Type="number" Least="0" Most="20" Value="@Said.Count" Hint="0 for none." Error="@Errors.GetValueOrDefault("batteryCount")" />
+</div>
+
+@code {
+    public class Input
+    {
+        public string? Revision { get; set; }
+        /// <summary>One room's name, or several, one on each line.</summary>
+        public string? Name { get; set; }
+        public string? Note { get; set; }
+        public string? Battery { get; set; }
+        public string? New { get; set; }
+        public string? Count { get; set; } = "1";
+        public string? Changed { get; set; }
+
+        // What isn't a number is one the API refuses, with its own words for it. None is none.
+        public int Takes => string.IsNullOrWhiteSpace(Count) ? 0 : int.TryParse(Count, CultureInfo.InvariantCulture, out var n) ? n : -1;
+        public string Kept => string.IsNullOrWhiteSpace(New) ? Battery ?? "" : "";
+    }
+
+    public static async Task<IReadOnlyList<(string, string)>> BatteriesAsync(TablinumClient api, CancellationToken ct) => [("", "None chosen"), .. (await api.ConsumablesAsync(ct)).Select(c => (c.Id, Text.Sized(c.Name, c.Size)))];
+
+    [Parameter, EditorRequired] public string Prefix { get; set; } = "";
+    [Parameter, EditorRequired] public Input Said { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Errors { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<(string, string)> Batteries { get; set; } = [];
+}

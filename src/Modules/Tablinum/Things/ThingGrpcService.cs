@@ -19,8 +19,8 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock, INot
         var thing = await FindAsync(request.Id, context.CancellationToken);
         var answer = ToContract(thing);
         var receipts = context.GetHttpContext().User.May(TablinumPermissions.Costs);
-        var papers = await db.Papers.AsNoTracking().Where(p => p.ThingId == thing.Id && (receipts || p.Kind != (short)PaperKind.Receipt)).OrderByDescending(p => p.AddedAt).ToListAsync(context.CancellationToken);
-        answer.Papers.AddRange(papers.Select(p => PaperGrpcService.ToContract(p, thing.Name, clock)));
+        var papers = await db.Papers.AsNoTracking().Include(p => p.Work).Where(p => p.ThingId == thing.Id && (receipts || p.Kind != (short)PaperKind.Receipt)).OrderByDescending(p => p.AddedAt).ToListAsync(context.CancellationToken);
+        answer.Papers.AddRange(papers.Select(p => PaperGrpcService.ToContract(p, clock, thing.Name)));
         return new GetThingResponse { Thing = answer };
     }
 
@@ -52,8 +52,23 @@ public sealed class ThingGrpcService(TablinumDbContext db, HomeClock clock, INot
     public override async Task<DeleteThingResponse> DeleteThing(DeleteThingRequest request, ServerCallContext context)
     {
         var id = Checks.Known(request.Id, "Thing");
-        var jobs = await db.Jobs.Where(j => j.ThingId == id).Select(j => j.Id).ToListAsync(context.CancellationToken);
-        if (await db.Things.Where(t => t.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Checks.NotFound("Thing");
+        var ct = context.CancellationToken;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.Things.Where(t => t.Id == id).ForUpdate().Select(t => (Guid?)t.Id).FirstOrDefaultAsync(ct) is null) throw Checks.NotFound("Thing");
+        // A round of several things goes on without this one, with its history.
+        foreach (var round in await db.Jobs.Where(j => j.ThingId == id && j.RoomId == null && j.Also.Any()).OrderBy(j => j.Id).ForUpdate().ToListAsync(ct))
+        {
+            var next = await db.JobThings.Where(a => a.JobId == round.Id).OrderBy(a => a.Thing.Name).ThenBy(a => a.ThingId).FirstAsync(ct);
+            round.ThingId = next.ThingId;
+            round.Revision++;
+            db.JobThings.Remove(next);
+            await db.Work.Where(w => w.JobId == round.Id).ExecuteUpdateAsync(w => w.SetProperty(x => x.ThingId, next.ThingId), ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+        var jobs = await db.Jobs.Where(j => j.ThingId == id).Select(j => j.Id).ToListAsync(ct);
+        await db.Things.Where(t => t.Id == id).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         foreach (var job in jobs) await notifier.WithdrawAsync(TablinumModule.Id, Upkeep.Reminders.About(job.ToString()), ct: CancellationToken.None);
         return new DeleteThingResponse();
     }
