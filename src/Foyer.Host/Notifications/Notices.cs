@@ -76,8 +76,9 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
         return Open(notice.Words)?.Path;
     }
 
-    private async Task<bool> MayAsync(NoticeEntity notice, ClaimsPrincipal user, CancellationToken ct) =>
-        modules.Known.FirstOrDefault(m => m.Id == notice.Part) is { } part && modules.IsInstalled(part.Id) && await parts.StateAsync(part.Id, user, ct: ct) != PartState.Hidden
+    // Foyer's own is anybody's in the home: a page that was sent to them. The page asks for itself as it's opened.
+    private async Task<bool> MayAsync(NoticeEntity notice, ClaimsPrincipal user, CancellationToken ct) => notice.Part == ModuleSet.Home ? user.IsMember()
+        : modules.Known.FirstOrDefault(m => m.Id == notice.Part) is { } part && modules.IsInstalled(part.Id) && await parts.StateAsync(part.Id, user, ct: ct) != PartState.Hidden
         && !(part.Notifications?.FirstOrDefault(k => k.Id == notice.Kind)?.Feature is { } needs && !features.On(needs));
 }
 

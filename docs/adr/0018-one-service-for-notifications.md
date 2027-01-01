@@ -109,6 +109,18 @@ A notice can name a medicine or an amount.
 - Closing it there is a nicety, and nothing relies on it. It's supported on iPhone from 16.4, but WebKit bug 258922 has reports of `close()` doing nothing on 17.1, and of a later fix that isn't confirmed.
 - **Tapping one counts as opening it.** The service worker opens the page as it does now, and tells Foyer separately, so a tap with no connection still opens the saved page.
 
+### 10. A page sent to a phone
+
+Added 1 January 2027. An iPhone never opens a link in an app on its Home Screen, and a tapped notification does. So everyone's menu has "Send to my phone", for the page they're on.
+
+- **It opens that very page**, path and query. `PageAddress` refuses anything that isn't a page of this Foyer's: another site, `//`, the API, a file, a piece of a page, signing in or out, and an address with a key or token in it. So does a page in a part the sender can't open.
+- **It says "A page in Mise" and no more.** The page's own title could name a medicine or an account on a locked phone, or to someone who can't open that page. Nothing in it comes from the request.
+- **To oneself it's always sent**, "off" and quiet hours or not: it was pressed a moment ago. With more than one device the sender chooses, and the one in their hand starts unticked.
+- **To another adult of the home**, only one who may open the part, asked on the server. The page asks again as it's opened. It's a kind of Foyer's own (`home.page_sent`) that each person can have off, and it waits for their quiet hours. Whoever sent it isn't told which. Children are sent nothing, and may send to adults.
+- **It's under the bell** in the page's part, for 3 days. Foyer's own pages are the first notices that belong to no part.
+- `home.pages_sent` is how many one person may send in an hour. An assistant's count as its person's, and it asks first when it's to someone else.
+- **A tap asks the open page to go there** (`foyer.open` in `js/foyer.js`), so something half typed or a cook under way is asked about, not lost. A page that doesn't answer in a second and a half is taken there, and when that fails a new window opens.
+
 ## Mise's kitchen timer, the first to use it
 
 - The notice is about `timer:{id}`, and its occasion is when the timer ended.
