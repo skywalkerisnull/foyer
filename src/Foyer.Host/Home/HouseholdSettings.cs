@@ -103,7 +103,7 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
 /// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
 /// </summary>
-internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
+internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, Services.ServiceStore outside, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";
@@ -152,6 +152,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
         await TakeUpAsync(ct);
         // Last, so that nothing given to the container is over it.
         ((IConfigurationBuilder)configuration).Add(live);
+        ((IConfigurationBuilder)configuration).Add(outside.Overlay);
     }
 
     /// <summary>Takes up what the old places say that isn't kept here: what an older version was told.</summary>
@@ -262,6 +263,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
             people = signIns;
             live.Apply(InConfiguration());
+            await outside.TakeUpAsync(db, ct);
         }
 
         if (lapsed) return old;
@@ -539,6 +541,37 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
 
         await AfterwardsAsync([]);
     }
+
+    /// <summary>
+    /// A change to something besides settings that every container goes by, such as a service outside Foyer: all of it or none, and then taken up here at once and everywhere within seconds.
+    /// </summary>
+    /// <param name="change">Does it, and says which rows of <c>home.settings</c> no longer hold; those go too, each noted. Null for no change after all.</param>
+    public async Task ChangeAsync(Func<HomeDbContext, CancellationToken, Task<IReadOnlyList<string>?>> change, Guid? by, CancellationToken ct)
+    {
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // First, so that two changes take turns.
+            await NextAsync(db, ct);
+            if (await change(db, ct) is not { } drop) return;
+            var at = clock.GetUtcNow();
+            foreach (var id in drop)
+            {
+                var before = await db.Set<SettingEntity>().Where(s => s.Id == id).Select(s => s.Value).FirstOrDefaultAsync(ct);
+                await NoteAsync(db, new(id, From.Household, null, "", new(null)), before, by, at, ct);
+                await db.Set<SettingEntity>().Where(s => s.Id == id).ExecuteDeleteAsync(ct);
+            }
+
+            // Begun, it isn't stopped by a phone that's gone away.
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        await AfterwardsAsync([]);
+    }
+
+    /// <summary>Says for the home what already holds of a switch, where nobody has said, so that it goes on holding when what made it usual is gone.</summary>
+    public Task KeepOnAsync(Setting<bool> setting, CancellationToken ct) => WriteAsync([SettingChange.Value(setting.Id, From.Household, "true")], null, ct);
 
     /// <summary>The next version. Its row is held until the transaction ends, so whoever sees a version sees everything up to it.</summary>
     private static async Task<long> NextAsync(HomeDbContext db, CancellationToken ct)

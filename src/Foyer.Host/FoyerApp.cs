@@ -106,7 +106,9 @@ public static class FoyerApp
             .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
         services.AddHostedService<WeatherWorker>();
         services.AddScoped<Microsoft365Link>();
-        services.AddScoped<GoogleClients>();
+        services.AddSingleton<Services.ServiceStore>();
+        services.AddScoped<Services.ServiceChanges>();
+        Services.ServiceTriesSetup.AddServiceTries(services);
         services.AddScoped<GoogleLink>();
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<Microsoft365Link>());
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<GoogleLink>());

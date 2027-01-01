@@ -14,7 +14,7 @@ internal sealed record Model(string Alias, string Title, string SentTo);
 internal static class ModelList
 {
     public const string Section = "Lumen:Models";
-    private const int Most = 200;
+    internal const int Most = 200;
 
     /// <summary>One that doesn't say who receives it isn't offered. Nor is one said to be two companies': nobody could tell which is so.</summary>
     public static IReadOnlyList<Model> Offered(IConfiguration configuration)

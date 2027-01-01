@@ -416,7 +416,7 @@ public class MiseSettingsTests
     public async Task A_product_search_is_waited_for_as_long_as_was_chosen()
     {
         using var client = new HttpClient(new Silent()) { Timeout = Timeout.InfiniteTimeSpan };
-        var search = new ProductSearch(client, new SearchToken(), Options.Create(new ColesOptions { SearchPartner = "someone" }), new Chosen().With(MiseSettings.SearchWait, TimeSpan.FromMilliseconds(50)));
+        var search = new ProductSearch(client, new SearchToken(), new Said<ColesOptions>(new ColesOptions { SearchPartner = "someone" }), new Chosen().With(MiseSettings.SearchWait, TimeSpan.FromMilliseconds(50)));
         await Assert.ThrowsAnyAsync<TaskCanceledException>(() => search.SearchAsync("salt", Ct));
     }
 
@@ -643,7 +643,7 @@ public class MiseSettingsTests
     }
 
     private static ProductSearch Search(HttpMessageHandler shop, Chosen settings) =>
-        new(new HttpClient(shop), new SearchToken(), Options.Create(new ColesOptions { Enabled = true, SearchPartner = "someone" }), settings);
+        new(new HttpClient(shop), new SearchToken(), new Said<ColesOptions>(new ColesOptions { Enabled = true, SearchPartner = "someone" }), settings);
 
     /// <summary>Says what it's told to; nothing is its own error.</summary>
     private sealed class Answers(Func<HttpRequestMessage, string?> says) : HttpMessageHandler

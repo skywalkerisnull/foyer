@@ -1,0 +1,190 @@
+using System.Net;
+using System.Net.Sockets;
+using Foyer.Host.Connections;
+using Foyer.Host.Data;
+using Foyer.Host.Home;
+using Foyer.Host.Lumen;
+using Foyer.Host.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Foyer.Host.Services;
+
+/// <summary>What changing a service does: what may be kept, what has to be given again, and what no longer holds once it's changed.</summary>
+internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings settings, SettingsReader reader, IConfiguration configuration)
+{
+    /// <summary>
+    /// Keeps what was given. A secret left empty stays, for the address it was given with and no other. Null when it's done; otherwise what's wrong, and nothing is changed.
+    /// </summary>
+    public async Task<Wrong?> SaveAsync(ServiceKind kind, ServiceValues given, Guid? by, CancellationToken ct)
+    {
+        Wrong? wrong = null;
+        if (kind.Address is { } field && kind != ServiceKind.Google && await AddressRefusedAsync(given[field], ct) is { } refused) return new(field, refused);
+        await settings.ChangeAsync(async (db, cancel) =>
+        {
+            var row = await store.RowAsync(db, kind, cancel);
+            var before = store.Kept(kind, row);
+            var values = Merge(kind, given, before, out wrong);
+            if (wrong is not null || (wrong = kind.Check(values)) is not null) return null;
+            if (before is not null && Same(before, values)) return null;
+            await store.WriteAsync(db, kind, values, cancel);
+            var drop = await NoLongerAsync(db, kind, before, values, cancel);
+            var secretOnly = before is not null && kind.Address is { } at && before[at] == values[at] && kind.Secrets.Any(s => before[s] != values[s]);
+            await store.NoteAsync(db, kind, before is null ? null : "set", before is null ? "set" : secretOnly ? "secret" : "changed", by, cancel);
+            return drop;
+        }, by, ct);
+        if (wrong is null && kind == ServiceKind.Gateway) await SayOnAsync(ct);
+        return wrong;
+    }
+
+    public Task RemoveAsync(ServiceKind kind, Guid? by, CancellationToken ct) => settings.ChangeAsync(async (db, cancel) =>
+    {
+        var row = await store.RowAsync(db, kind, cancel);
+        var before = store.Kept(kind, row);
+        if (row is null || (before is not null && kind.Removed is not null && !kind.IsSet(before))) return null;
+        // What has to be told to stop is left an empty one to hear it from.
+        if (kind.Removed is { } left) await store.WriteAsync(db, kind, left, cancel);
+        else await db.Connections.Where(c => c.Id == row.Id).ExecuteDeleteAsync(cancel);
+        var drop = await NoLongerAsync(db, kind, before, ServiceValues.None, cancel);
+        await store.NoteAsync(db, kind, "set", null, by, cancel);
+        return drop;
+    }, by, ct);
+
+    /// <summary>
+    /// Copies what the server's files say into Foyer's own keeping, secrets and all, without showing any. It's the same service, so what was agreed and chosen holds. The files go on winning until they're
+    /// taken out of them.
+    /// </summary>
+    public async Task<Wrong?> KeepFromFilesAsync(ServiceKind kind, Guid? by, CancellationToken ct)
+    {
+        if (!store.InFiles(kind)) return new("", "The server's files don't give it.");
+        var values = store.FileValues(kind);
+        if (kind.Check(values) is { } wrong) return new("", "What the server's files say can't be kept here as it is. " + wrong.Says);
+        await settings.ChangeAsync(async (db, cancel) =>
+        {
+            var before = store.Kept(kind, await store.RowAsync(db, kind, cancel));
+            if (before is not null && Same(before, values)) return null;
+            await store.WriteAsync(db, kind, values, cancel);
+            await store.NoteAsync(db, kind, before is null ? null : "set", "kept", by, cancel);
+            return [];
+        }, by, ct);
+        if (kind == ServiceKind.Gateway) await SayOnAsync(ct);
+        return null;
+    }
+
+    /// <summary>
+    /// The switch for all of AI is on by default only where the server's files give a gateway, so for one given here it's said outright, unless somebody has already said. Nothing is sent by that: each app
+    /// still has to be agreed to.
+    /// </summary>
+    private async Task SayOnAsync(CancellationToken ct)
+    {
+        if (reader.Kept.Says(LumenSettings.On.Id, From.Household) is not null) return;
+        try
+        {
+            await settings.KeepOnAsync(LumenSettings.On, ct);
+        }
+        catch (SettingRefusedException)
+        {
+            // The server's files hold it as it is.
+        }
+    }
+
+    private static bool Same(ServiceValues a, ServiceValues b) =>
+        a.Models.SequenceEqual(b.Models) && a.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key).SequenceEqual(b.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key));
+
+    private static ServiceValues Merge(ServiceKind kind, ServiceValues given, ServiceValues? before, out Wrong? wrong)
+    {
+        wrong = null;
+        var fields = given.Fields.ToDictionary(f => f.Key, f => f.Value.Trim(), StringComparer.Ordinal);
+        foreach (var secret in kind.Secrets)
+        {
+            if (fields.GetValueOrDefault(secret) is { Length: > 0 } || before is null || before[secret].Length == 0) continue;
+            if (ServiceKind.SamePlace(before[kind.Address!], fields.GetValueOrDefault(kind.Address!) ?? "")) fields[secret] = before[secret];
+            else wrong = new(secret, kind == ServiceKind.Google ? "Give this client ID's secret too." : $"Give the {secret} again: it's only ever sent to the address it was given with.");
+        }
+
+        var models = given.Models.Select(m => new ModelLine(m.Alias.Trim(), m.Title.Trim(), m.SentTo.Trim())).ToList();
+        if (kind == ServiceKind.Gateway)
+        {
+            // The usual one is never made by a page: one the files had stays while it's still the model it was.
+            var usual = before?["usual"] ?? "";
+            var still = before is not null && before.Models.FirstOrDefault(m => m.Alias == usual) is { } was && models.Any(m => m.Alias == was.Alias && m.SentTo == was.SentTo)
+                && ServiceKind.SamePlace(before["address"], fields.GetValueOrDefault("address") ?? "");
+            fields["usual"] = still ? usual : "";
+        }
+
+        return new(fields, models);
+    }
+
+    /// <summary>
+    /// What was chosen or agreed that no longer holds (ADR-0011). A gateway somewhere else, and what's sent goes another way: nothing agreed holds. A model that's new, gone or sends elsewhere is chosen
+    /// nowhere, and a yes to a recipient no model has any more goes with it.
+    /// </summary>
+    private static async Task<IReadOnlyList<string>> NoLongerAsync(HomeDbContext db, ServiceKind kind, ServiceValues? before, ServiceValues now, CancellationToken ct)
+    {
+        if (kind == ServiceKind.Google)
+        {
+            if (before is not null && before["client_id"] != now["client_id"])
+            {
+                await db.Connections.Where(c => c.Service == ConnectionStore.Google && c.PersonId != null).ExecuteUpdateAsync(c => c.SetProperty(x => x.State, ConnectionEntity.NeedsAgain), ct);
+            }
+
+            return [];
+        }
+
+        if (kind != ServiceKind.Gateway) return [];
+        var rows = await db.Set<SettingEntity>().AsNoTracking().Where(s => s.Id.StartsWith(ModelChoices.Choice) || s.Id.StartsWith(ModelChoices.Agreement)).Select(s => new { s.Id, s.Value }).ToListAsync(ct);
+        var elsewhere = before is null || !ServiceKind.SamePlace(before["address"], now["address"]);
+        var (had, has) = (before?.Models ?? [], now.Models);
+        var changed = had.Where(m => !has.Any(n => n.Alias == m.Alias && n.SentTo == m.SentTo)).Concat(has.Where(n => !had.Any(m => m.Alias == n.Alias && m.SentTo == n.SentTo))).Select(m => m.Alias).ToHashSet(StringComparer.Ordinal);
+        var unheld = had.Select(m => m.SentTo).Where(to => !has.Any(n => n.SentTo == to)).Select(to => ":" + ModelChoices.KeyOf(to)).ToList();
+        return [.. rows.Where(r => ModelChoices.IsAgreement(r.Id) ? elsewhere || unheld.Any(k => r.Id.EndsWith(k, StringComparison.Ordinal)) : r.Value is { } alias && changed.Contains(alias)).Select(r => r.Id)];
+    }
+
+    /// <summary>Why an address can't be called, or null. One that can't be looked up just now is taken: it's looked at again each time something connects.</summary>
+    private async Task<string?> AddressRefusedAsync(string address, CancellationToken ct)
+    {
+        const string Refused = "Foyer can't call that address: it's this server itself, one of Foyer's own containers, or a link-local one.";
+        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var at) || at.Host.Length == 0) return null;
+        var host = at.IdnHost.TrimEnd('.').ToLowerInvariant();
+        var ours = Ours(configuration);
+        if (ours.Contains(host) || host.EndsWith(".localhost", StringComparison.Ordinal)) return Refused;
+        var addresses = await LookUpAsync(host, ct);
+        if (addresses.Any(HomeAddress.IsNever)) return Refused;
+        foreach (var name in ours)
+        {
+            var theirs = await LookUpAsync(name, ct);
+            if (addresses.Any(a => theirs.Contains(a))) return Refused;
+        }
+
+        return null;
+    }
+
+    private static async Task<IPAddress[]> LookUpAsync(string host, CancellationToken ct)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        wait.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            return await Dns.GetHostAddressesAsync(host, wait.Token);
+        }
+        catch (Exception e) when (e is SocketException or ArgumentException || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return [];
+        }
+    }
+
+    /// <summary>The containers Foyer has for itself, which nothing given on a page is to reach: by the names its own configuration calls them, and the usual ones.</summary>
+    internal static IReadOnlySet<string> Ours(IConfiguration configuration)
+    {
+        var ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", "postgres", "foyer" };
+        var database = configuration.GetConnectionString("foyer") is { } said ? new Npgsql.NpgsqlConnectionStringBuilder(said).Host : null;
+        foreach (var host in (database ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) ours.Add(host.Split(':')[0]);
+        var addresses = configuration.GetSection("Remote").AsEnumerable().Concat(configuration.GetSection("Self").AsEnumerable()).Select(c => c.Value)
+            .Append(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]).Append(configuration["Files:Endpoint"]);
+        foreach (var address in addresses)
+        {
+            if (Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0) ours.Add(at.IdnHost);
+        }
+
+        return ours;
+    }
+}
