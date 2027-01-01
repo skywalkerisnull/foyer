@@ -1,6 +1,5 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using Foyer.EndToEndTests;
 using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -223,12 +222,12 @@ public partial class MapJourneyTests(Services services, Browser browser)
     public async Task Nine_boxes_with_two_turned_are_drawn_with_one_thumb()
     {
         await using var phone = await StartAsync(drawn: false);
-        var (page, taps, scrolls) = (phone.Page, 0, 0);
+        var (page, taps, scrolls) = (phone.Page, 0, new List<string>());
         async Task TapAsync(ILocator what)
         {
             await what.WaitForAsync();
             await phone.StillAsync();
-            if (!await InReachAsync(what)) scrolls++;
+            if (!await InReachAsync(what)) scrolls.Add(what.ToString()!);
             taps++;
             await what.TapAsync();
         }
@@ -294,7 +293,7 @@ public partial class MapJourneyTests(Services services, Browser browser)
         await Expect(page.Locator(".map .b")).ToHaveCountAsync(9);
         await phone.PictureAsync("done");
         // The two scrolls are to say it has a float.
-        Assert.Equal((19, 2), (taps, scrolls));
+        Assert.True((taps, scrolls.Count) == (19, 2), $"{taps} taps, and scrolled to {string.Join(", ", scrolls)}");
         Assert.Empty(phone.Problems);
     }
 
@@ -706,7 +705,14 @@ public partial class MapJourneyTests(Services services, Browser browser)
     }
 
     /// <summary>Whether all of it can be seen, with nothing over it.</summary>
-    private static Task<bool> InReachAsync(ILocator what) => what.EvaluateAsync<bool>("e => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight && (hit === e || e.contains(hit)); }");
+    /// <summary>One a redraw has just replaced is nowhere: the new one is looked at.</summary>
+    private static async Task<bool> InReachAsync(ILocator what)
+    {
+        bool? reached = null;
+        for (var tries = 0; reached is null && tries < 20; tries++)
+            reached = await what.EvaluateAsync<bool?>("e => { if (!e.isConnected) return null; const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.top >= 0 && r.bottom <= innerHeight && (hit === e || e.contains(hit)); }");
+        return reached == true;
+    }
 
     [Theory]
     [InlineData(true)]

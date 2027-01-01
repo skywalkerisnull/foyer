@@ -10,5 +10,6 @@ declare -A F=([integration]=Feeding.Module.Tests [e2e]=Feeding.Module.EndToEndTe
 code=0; for t in "$@"; do for tests in {Foyer,Mise,Potager,Prospera,Tablinum}."${P[$t]:?unknown tier $t}" ${F[$t]:-}; do
   # By far the longest, so it runs as six processes side by side.
   if [ "$tests" = Prospera.IntegrationTests ]; then scripts/test-side-by-side.sh "tests/$tests" 6 3 || code=1
+  elif [[ $tests == *.EndToEndTests ]]; then scripts/browser-suite.sh "tests/$tests" -v q || code=1
   else dotnet test "tests/$tests" --no-build --nologo -v q || code=1; fi
 done; done; exit $code
