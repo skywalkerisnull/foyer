@@ -453,13 +453,112 @@ public class CookCalculatorTests(E2eFixture fixture)
             Assert.Equal(mine.Ingredients.Select((_, n) => CookText.ScaleOf(mine, n).ToString("R", System.Globalization.CultureInfo.InvariantCulture)), Texts(answered[i], "scales"));
         }
 
-        // A dough by itself: its own size, and as many bases as the servings come to.
+        // A dough by itself: its own size, and as many bases as the servings come to. Its ways are said again: the page reads the home's as it
+        // opens (offline-cook.js), and on a busy machine they arrive between the two.
         var alone = (from dough in doughs from servings in new[] { 0, 1, 3, 4, 7, 10 }
             select new CookPlanInput(dough, null, servings, 0, Doneness.Unspecified, Now.AddMinutes(5 * day), null, Now) { Inches = inches, Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }).ToList();
-        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("asked => JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text)))",
-            new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString())).RootElement;
+        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("([asked, ways]) => { window.miseCalc.use(JSON.parse(ways)); return JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text))); }",
+            new object[] { new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString(), ways.ToJsonString() })).RootElement;
         for (var i = 0; i < alone.Count; i++)
             Assert.Equal(CookPlanner.Plan(alone[i]).Steps.Select(s => s.Text), said[i].EnumerateArray().Select(t => t.GetString()));
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>A meal made of parts (ADR-0017): what goes on after the oven, what's for everyone, and several with no size.</summary>
+    [Fact]
+    public async Task The_phone_cooks_a_meal_of_parts_as_the_server_does()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        static Ingredient For(MealPartKind part, Ingredient line, bool atTable = false, string recipe = "", bool make = false)
+        {
+            line.Meal = new MealLine { Part = part, AtTable = atTable, RecipeId = recipe, Make = make };
+            return line;
+        }
+
+        var dough = Recipe("", 0, 0, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 10), Wait("Into the fridge.", 4320, 2880, 4320, "Make the dough"), Step("Add the toppings."), Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250));
+        (dough.Title, dough.Bases, dough.BaseMm) = ("Slow dough", 4, 300);
+        // The oven heated in a step of its own, and a bake that doesn't name it.
+        var heated = Recipe("", 0, 0, Step("Mix.", StepTimingKind.Fixed, 10), Heat(Step("Heat the oven."), Appliance.Oven, 250), Step("Add the toppings."), Step("Into the oven until it's brown.", StepTimingKind.Fixed, 10), Step("Out of the oven, slice."));
+        (heated.Title, heated.Bases, heated.BaseMm) = ("Quick dough", 4, 300);
+        var recipes = new[]
+        {
+            heated, dough, Recipe("", 4, 0, Step("Fry the {onion}.", StepTimingKind.Fixed, 15), Step("Serve.")), Recipe("", 6, 0, Step("Mix."), Wait("Leave it.", 1440, 0, 0, "Marinade")),
+        };
+        PizzaKind[] kinds =
+        [
+            new("House", 2, 300, [Line(80, "g", "mozzarella"), For(MealPartKind.Garnish, Line(6, "", "basil leaves")), For(MealPartKind.Garnish, Line(1, "tbsp", "pesto"), recipe: "pesto", make: true)]),
+            new("Ham", 1, 230, [For(MealPartKind.Sauce, Line(60, "g", "tomato sauce"), recipe: "sauce", make: true), Line(40, "g", "ham")]), new("Plain", 3, 0, []),
+        ];
+        Ingredient[][] all =
+        [
+            [], [For(MealPartKind.Filling, Line(50, "g", "cheese"))], [For(MealPartKind.Garnish, Line(1, "", "lime"))], [For(MealPartKind.Filling, Line(50, "g", "corn"), atTable: true), For(MealPartKind.Garnish, Line(2, "g", "coriander"), atTable: true)],
+            [For(MealPartKind.Side, Line(100, "g", "chips")), For(MealPartKind.Garnish, Line(1, "", "lime")), For(MealPartKind.Sauce, Line(30, "g", "salsa"), atTable: true), For(MealPartKind.Side, Line(1, "", "slaw"), recipe: "slaw", make: true)],
+        ];
+        var cases = (from recipe in recipes from lines in all from size in new int?[] { null, 0, 230 } from each in new[] { "", "burger", "sandwich", "potato" } from own in new[] { true, false }
+            select (Recipe: recipe, Meal: new MealToCook(size, size is null ? [] : kinds, [.. lines.Where(l => !Mise.Server.Plans.MealLines.IsDish(l))], "Our night", each, own, 5), Lines: lines)).ToList();
+
+        var asked = new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject
+        {
+            ["main"] = new JsonObject
+            {
+                ["recipe"] = JsonNode.Parse(Json.Format(c.Recipe)), ["servings"] = 5, ["serve"] = Now.AddMinutes(7200).ToUnixTimeMilliseconds(), ["now"] = Now.ToUnixTimeMilliseconds(), ["earlyAt"] = "18:00",
+            },
+            ["entry"] = new JsonObject
+            {
+                ["recipeTitle"] = "Our night", ["recipeId"] = c.Meal.Own ? "main" : "", ["lines"] = new JsonArray([.. c.Lines.Select(l => JsonNode.Parse(Json.Format(l)))]),
+                ["pizza"] = c.Meal.SizeMm is not { } mm ? null : new JsonObject
+                {
+                    ["sizeMm"] = mm, ["each"] = c.Meal.Each,
+                    ["pizzas"] = new JsonArray([.. c.Meal.Kinds.Select(k => JsonNode.Parse(Json.Format(new Contracts.Plans.V1.Pizza { Name = k.Name, Count = k.Count, WrittenMm = k.WrittenMm, Toppings = { k.Toppings } })))]),
+                },
+            },
+        })]);
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            """
+            ([asked, ways]) => {
+              const c = window.miseCalc;
+              c.use(JSON.parse(ways));
+              return JSON.stringify(JSON.parse(asked).map((x) => { const p = c.plan(c.pizza(x.main, c.mealOf(x.entry, 5))); return { plan: p, scale: c.scaleText(p), on: (x.entry.pizza ? x.entry.pizza.pizzas : []).map((k) => c.onText(k.toppings || [])) }; }));
+            }
+            """, new object[] { asked.ToJsonString(), Ways(HeatingUp.Usual) })).RootElement;
+
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var (recipe, meal, _) = cases[i];
+            var mine = CookPlanner.Plan(PizzaCook.Of(new CookPlanInput(recipe, null, 5, 0, Doneness.Unspecified, Now.AddMinutes(7200), null, Now) { Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }, meal));
+            var phone = JsonParser.Default.Parse<CookPlan>(answered[i].GetProperty("plan").GetRawText());
+            Assert.True(mine.Equals(phone), $"case {i}: {meal.SizeMm} {meal.Each} {recipe.Title}\nserver {mine}\nphone  {phone}");
+            Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
+            Assert.Equal(meal.Kinds.Select(k => MealChoiceText.On(k.Toppings)), Texts(answered[i], "on"));
+        }
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>How many a planned meal, and what's for everyone at it, is cooked for.</summary>
+    [Fact]
+    public async Task A_planned_meal_is_cooked_for_as_many_on_the_phone()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        var cases = (from asked in new[] { 4, 16 } from extra in new[] { 0, 4 } from later in new[] { 0, 2, 97 } from batch in new[] { false, true } from eaters in new[] { 4, 5 } from own in new int?[] { null, 0, 2, 98 }
+            select (asked, extra, later, batch, eaters, own)).ToList();
+        // own 0: a dish with no servings of its own.
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            "asked => JSON.stringify(JSON.parse(asked).map((m) => { const a = window.miseCalc.cookedFor(m); return [a.servings, a.lines]; }))",
+            new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject
+            {
+                ["asked"] = c.asked, ["extra"] = c.extra, ["later"] = c.later, ["byBatch"] = c.batch, ["eaters"] = c.eaters,
+                ["own"] = c.own is not { } own ? null : new JsonObject { ["servings"] = own == 0 ? null : own, ["extra"] = 3, ["later"] = 1 },
+            })]).ToJsonString())).RootElement;
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var c = cases[i];
+            Assert.Equal(c.own is not { } own ? c.asked + c.extra + c.later : CookedFor.Dish(own == 0 ? null : own, c.asked, 3, 1), answered[i][0].GetInt32());
+            Assert.Equal(CookedFor.Lines(c.asked, c.batch, c.eaters, c.later), answered[i][1].GetInt32());
+        }
 
         await page.Context.CloseAsync();
     }

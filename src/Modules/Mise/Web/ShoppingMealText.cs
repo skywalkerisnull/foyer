@@ -39,7 +39,7 @@ public static class ShoppingMealText
 
     /// <summary>"+3 for leftovers Wed" for each planned leftovers meal made from it, joined; empty with none.</summary>
     public static string Leftovers(MealEntry entry) => string.Join(" · ", entry.Leftovers.Select(l =>
-        l.Pizzas.Count > 0 ? $"{PizzaRules.Pizzas(l.Pizzas.Sum(p => p.Count))} reheated{(Weeks.TryParse(l.Date, out var on) ? " " + on.ToString("ddd", Au) : "")}" : Weeks.TryParse(l.Date, out var day) ? $"+{l.Servings} for leftovers {day.ToString("ddd", Au)}" : $"+{l.Servings} for leftovers"));
+        l.Pizzas.Count > 0 ? $"{PizzaRules.Pizzas(l.Pizzas.Sum(p => p.Count), l.Pizzas[0].Each)} reheated{(Weeks.TryParse(l.Date, out var on) ? " " + on.ToString("ddd", Au) : "")}" : Weeks.TryParse(l.Date, out var day) ? $"+{l.Servings} for leftovers {day.ToString("ddd", Au)}" : $"+{l.Servings} for leftovers"));
 
     /// <summary>Whether a parent typed servings that differ from what who's eating works out to.</summary>
     public static bool ServingsChanged(MealEntry entry) => entry.Pizza is null && entry.ServingsFixed && entry.Servings != entry.ServingsNeeded;

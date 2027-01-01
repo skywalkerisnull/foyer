@@ -1,0 +1,40 @@
+@* The meals a recipe is part of, each a way to plan it, and one it might well go in: offered, never added by itself. *@
+@if (Of.Count > 0 || Likely.Count > 0 || Error is not null)
+{
+    <section class="recipe-meals" id="part-of" aria-label="Meals it's part of">
+        @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+        @if (Of.Count > 0)
+        {
+            <p>Part of @MealChoiceText.Words([.. Of.Select(m => m.Name)]).</p>
+            <AuthorizeView Policy="@MisePolicies.Plan">
+                <div class="form-actions">
+                    @foreach (var m in Of.Where(m => m.HasChoices).Take(3))
+                    {
+                        <Button Href="@MealChoiceText.PlanUrl(Weeks.ToText(Today), m.Id, null, PlanWays.NewMealOf(Settings, HttpContext))" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Calendar">Plan as @m.Name</Button>
+                    }
+                </div>
+            </AuthorizeView>
+        }
+        <AuthorizeView Policy="@MisePolicies.Plan">
+            @foreach (var offer in Likely)
+            {
+                <form method="post" action="/mise/recipes/@Recipe.Id/part-of" class="recipe-meals__offer">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="meal" value="@offer.Meal.Id" />
+                    <span>@(offer.Instead is null ? $"Is this a {offer.Part.ShownWord.ToLowerInvariant()} for {offer.Meal.Name}?" : $"{offer.Meal.Name} has {offer.Instead.Line.Name}. Is this how you make it?")</span>
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Plus">Add to @offer.Meal.Name</Button>
+                </form>
+            }
+        </AuthorizeView>
+    </section>
+}
+
+@code {
+    [Inject] public ISettings Settings { get; set; } = null!;
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<SavedMeal> Of { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<PartOfMeals.Offer> Likely { get; set; } = [];
+    [Parameter] public string? Error { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+}

@@ -124,7 +124,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
     public IEnumerable<MealPart> Contract(PartsOfMeal meal)
     {
         var today = DayOf(clock.GetUtcNow());
-        var title = meal.Entry.Kind == (short)MealKind.Freezer ? meal.Recipe.Title : meal.Entry.PizzaMm is not null ? PizzaRules.Title : meal.Entry.Recipe?.Title ?? meal.Recipe.Title;
+        var title = meal.Entry.Kind == (short)MealKind.Freezer ? meal.Recipe.Title : meal.Entry.PizzaMm is not null ? PizzaRules.TitleOf(meal.Entry) : meal.Entry.Recipe?.Title ?? meal.Recipe.Title;
         for (var i = 0; i < meal.Early; i++)
         {
             var time = meal.Times.Parts[i];

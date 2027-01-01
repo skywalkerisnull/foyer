@@ -101,7 +101,7 @@
                     <div class="cook-board__ticks" data-keep-scroll="uses-@Model.Step">
                         @foreach (var (title, lines) in CookText.Groups(Model.Plan, uses))
                         {
-                            @if (step?.PizzaStep == PizzaStep.GetReady && title is not null) { <h3 class="cook-pizza__title">@title</h3> }
+                            @if (step is not null && CookText.ByPizza(step) && title is not null) { <h3 class="cook-pizza__title">@title</h3> }
                             @foreach (var i in lines) { <CookTickForm Model="Model" Index="i" Id="@($"d-use-{i}")" Row="true" /> }
                         }
                     </div>

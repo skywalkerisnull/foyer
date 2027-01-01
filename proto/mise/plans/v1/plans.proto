@@ -67,7 +67,8 @@ service MealPlanService {
     };
   }
 
-  // Plans a saved meal (SavedMealService): its main as a planned meal and the rest as dishes served with it.
+  // Plans a saved meal (SavedMealService): its main as a planned meal and the rest as dishes served with it. One with choices is
+  // planned as it was chosen.
   // All of it or none.
   rpc PlanSavedMeal(PlanSavedMealRequest) returns (PlanSavedMealResponse) {
     option (google.api.http) = {
@@ -188,6 +189,16 @@ service MealPlanService {
       post: "/v1/meal-entries/{id}:picks"
       body: "*"
       response_body: "entry"
+    };
+  }
+
+  // Changes what was chosen for a meal planned from a saved one with choices, or for any pizza meal. Dishes that were made for a
+  // choice follow it; others stay. Needs the plan permission. Refused (FAILED_PRECONDITION) once it's cooked or skipped, or its
+  // base is being made and another is chosen.
+  rpc SetMealEntryChosen(SetMealEntryChosenRequest) returns (SetMealEntryChosenResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:chosen"
+      body: "*"
     };
   }
 
@@ -570,6 +581,17 @@ message MealEntry {
   // For a LEFTOVERS meal of a pizza meal: which pizzas are reheated, no more than are left. Empty on create takes servings
   // of them, or with no servings either, as many as who's eating needs of what's left. Set on create only.
   repeated LeftoverPizza leftover_pizzas = 61;
+  // For a meal planned from a saved one with choices: that meal, while it's kept, and what it was called. Output only.
+  string saved_meal_id = 62;
+  string meal_name = 63;
+  // What was chosen for everyone, each line for one person: bought for the meal's servings, or for each one made when it makes
+  // several. Each says which part it's for (Ingredient.meal). One that's made, or from the freezer, is the meal or a dish of it, and
+  // nothing is bought for its line. Set with PlanSavedMeal or :chosen. Output only.
+  repeated mise.recipes.v1.Ingredient lines = 64;
+  // For a NOTE meal with a recipe among its dishes: the one to cook it from, the others with it. Empty when there's nothing to cook. Output only.
+  string cook_recipe_id = 65;
+  // For a dish: it's here because it was chosen to be made for the meal (a pizza's pesto), so it changes with what's chosen. Output only.
+  bool for_choice = 66;
 }
 
 // A planned leftovers meal made from a cooked meal.
@@ -1064,9 +1086,43 @@ message PlanSavedMealRequest {
   repeated string eater_ids = 5;
   // Extra portions of the main to cook and freeze (0 to 100), when the main is a recipe.
   int32 extra_to_freeze = 6;
+  // For a meal with choices, what was chosen. Left out, its usual ones are (mise.meal_ticks).
+  MealChosen chosen = 7;
+  // Puts it up for a vote rather than planning it.
+  bool as_option = 8;
+  // Plans nothing, and answers what would be chosen: what to show ticked to begin with.
+  bool preview = 9;
+  // A UUID of your own for the meal, so that asking again with the same one (a button pressed twice) finds what's planned
+  // rather than planning it again. Left out, it's given one.
+  string entry_id = 10;
+}
+
+// What was chosen for a meal that has choices.
+message MealChosen {
+  // What's for everyone: each a line, saying its part (Ingredient.meal). A recipe that's made (or a batch from the freezer) is
+  // the meal or a dish served with it; anything else is bought for who's eating, its amount for one. At most 40.
+  repeated mise.recipes.v1.Ingredient lines = 1;
+  // For a meal that makes several: how many, how big, and each kind with its own lines.
+  MealPizza several = 2;
+}
+
+message SetMealEntryChosenRequest {
+  // The meal's id.
+  string id = 1;
+  // What's chosen now, replacing what was there.
+  MealChosen chosen = 2;
+}
+
+message SetMealEntryChosenResponse {
+  // The meal, then the dishes served with it.
+  repeated MealEntry entries = 1;
 }
 
 message PlanSavedMealResponse {
   // The meal planned, then the dishes served with it.
   repeated MealEntry entries = 1;
+  // With preview, what would be chosen. Unset for a meal with no choices.
+  MealChosen chosen = 2;
+  // It was planned already, by the same entry_id.
+  bool already = 3;
 }

@@ -89,8 +89,9 @@ else
                             <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} off")" name="Form.Command" value="@(PizzaForm.Remove + n)" formnovalidate @attributes="Again" />
                         </div>
                         <InputStepper Id="@($"pizza-{n}-count")" Name="@Field(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {called} fewer")" IncreaseLabel="@($"One {called} more")" @attributes="Recount" />
+                        @if (row.ToppingsLine is { Length: > 0 } on) { <p class="t-small pizza-card__line">@on</p> }
                         <details class="pizza-card__on" open="@(string.IsNullOrWhiteSpace(row.Toppings))">
-                            <summary><span class="t-small">@(row.ToppingsLine is { Length: > 0 } on ? on : "What's on it")</span></summary>
+                            <summary class="btn btn--secondary btn--sm"><Icon Name="IconName.Edit" Size="16" />@(string.IsNullOrWhiteSpace(row.Toppings) ? "Choose toppings" : "Change toppings")</summary>
                             <TextField Id="@($"pizza-{n}-toppings")" Name="@Field(n, "Toppings")" Label="Toppings for one" Value="@row.Toppings" Multiline="true" Rows="5" maxlength="4000"
                                        Hint="@($"One on each line, with how much one {PizzaSize.Text(row.WrittenMm > 0 ? row.WrittenMm : usualMm, inches)} pizza has. Another size has more or less, by its area.")" placeholder="80 g tomato passata" />
                             <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Book" name="Form.Command" value="@(PizzaForm.Keep + n)" formnovalidate @attributes="Again">@(KeptAs(row) is null ? "Save this one" : "Change the saved one")</Button>
@@ -192,7 +193,7 @@ else
     /// <summary>A number changed: only what's said of them is swapped, so the box being typed in is left alone.</summary>
     private static readonly Dictionary<string, object> Recount = new()
     {
-        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{PizzaForm.Look}}"}""",
+        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{PizzaForm.Look}}"}""", ["hx-sync"] = "closest form:queue last",
         ["hx-select"] = "#pizza-chosen", ["hx-target"] = "#pizza-chosen", ["hx-swap"] = "outerHTML show:none", ["hx-select-oob"] = "#pizza-left,#pizza-do",
     };
 
@@ -334,7 +335,7 @@ else
     /// <summary>How many are for that night when nobody says.</summary>
     private int Tonight => PizzaAmounts.Tonight(serves, Form!.Chosen, SizeMm ?? usualMm, usualMm);
     private int Spare => Form!.Spare(Tonight) - (entry?.Pizza?.PlannedLater ?? 0);
-    private string TonightSays => $"Left blank, it's {Tonight}: who's eating comes to {(serves == 1 ? "1 portion" : $"{serves} portions")}.";
+    private string TonightSays => $"{Tonight} unless you change it.";
     private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
 
     private Recipe? DoughOf => doughs.FirstOrDefault(d => d.Id == Form!.DoughId);

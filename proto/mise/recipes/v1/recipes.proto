@@ -79,6 +79,7 @@ service RecipeService {
   // then by how few other ingredients we'd need that aren't on hand (see PantryService).
   // An ingredient matches when all its words appear in a recipe ingredient's name,
   // ignoring case and plurals ("zucchinis" matches "large zucchini, grated").
+  // Meals made of parts are matched too, by what there is to choose from.
   rpc MatchRecipes(MatchRecipesRequest) returns (MatchRecipesResponse) {
     option (google.api.http) = {get: "/v1/recipes:match"};
   }
@@ -102,6 +103,53 @@ enum Course {
   COURSE_SAUCE = 3;
   COURSE_SIDE = 4;
   COURSE_DESSERT = 5;
+}
+
+// What a part of a meal is for (SavedMealPart): it says the usual word for it, whether one or several are picked, when it goes
+// on in a cook, and the course its recipes are served as.
+enum MealPartKind {
+  // Nobody has said. On a pizza's line it's a topping.
+  MEAL_PART_KIND_UNSPECIFIED = 0;
+  // What the rest goes on or with: pizza dough, rice, pasta, potatoes, noodles.
+  MEAL_PART_KIND_BASE = 1;
+  // The meat, the fish or the like.
+  MEAL_PART_KIND_MAIN = 2;
+  // Goes inside: sandwiches, sushi, wraps, tacos, omelettes.
+  MEAL_PART_KIND_FILLING = 3;
+  // Goes on top: pizza, loaded potatoes, burgers, nachos.
+  MEAL_PART_KIND_TOPPING = 4;
+  // Served beside it.
+  MEAL_PART_KIND_SIDE = 5;
+  // Also a gravy, dip or dressing.
+  MEAL_PART_KIND_SAUCE = 6;
+  MEAL_PART_KIND_SALAD = 7;
+  // Stirred through: gelato, fried rice, muffins.
+  MEAL_PART_KIND_MIX_IN = 8;
+  // Ramen, hot pot, soup.
+  MEAL_PART_KIND_BROTH = 9;
+  // A bun, a roll, a wrap.
+  MEAL_PART_KIND_BREAD = 10;
+  // A rub or a marinade: done ahead.
+  MEAL_PART_KIND_SEASONING = 11;
+  // To finish, once it's cooked: herbs, sesame, pickles.
+  MEAL_PART_KIND_GARNISH = 12;
+}
+
+// Which part of a meal a line is for, and where it comes from, on a meal's own lines: SavedMealChoice.line, Pizza.toppings and
+// MealEntry.lines. Nothing on a recipe's ingredients.
+message MealLine {
+  // What the part is for. It decides when the line goes on: a garnish once it's out of the oven, anything else before.
+  MealPartKind part = 1;
+  // The household's own word for the part, at most 40 characters. Empty is the kind's usual word.
+  string word = 2;
+  // Set out for everyone to help themselves: nothing is put on for them.
+  bool at_table = 3;
+  // The recipe it can be made from, or is. Empty for a plain ingredient. Once the recipe is deleted it's a plain ingredient.
+  string recipe_id = 4;
+  // With a recipe: cooked with the meal, and the recipe's ingredients bought. Otherwise the one thing itself is bought.
+  bool make = 5;
+  // Comes out of the freezer: this batch, in place of a recipe. Only when planning; refused anywhere else.
+  string freezer_batch_id = 6;
 }
 
 // How much of a recipe can be made.
@@ -370,6 +418,8 @@ message Ingredient {
   // second_quantity's unit, as unit is written, at most 32 characters. Required with a
   // second_quantity, and empty without one.
   string second_unit = 10;
+  // On a meal's own lines: which part of the meal it's for. Ignored on a recipe's.
+  MealLine meal = 60;
 }
 
 // Which lines of a recipe's pick groups were picked. Absent wherever it's used means the
@@ -471,6 +521,21 @@ message MatchRecipesRequest {
 message MatchRecipesResponse {
   // Recipes using at least one of the ingredients, best first.
   repeated RecipeMatch matches = 1;
+  // The home's meals made of parts that could be made with them, best first: for each part that's needed, something in it is on hand or can be made.
+  repeated MealMatch meals = 2;
+}
+
+// A saved meal that uses some of the requested ingredients.
+message MealMatch {
+  // The saved meal's id, and what it's called.
+  string saved_meal_id = 1;
+  string name = 2;
+  // Which of the requested ingredients it could use, as requested.
+  repeated string used = 3;
+  // The needed parts nothing on hand will do for, as they're called. Empty: it can be made.
+  repeated string missing_parts = 4;
+  // What's on hand for it, across its parts, at most 12.
+  repeated string have = 5;
 }
 
 // A recipe that uses some of the requested ingredients.

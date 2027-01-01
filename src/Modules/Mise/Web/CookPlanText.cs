@@ -28,7 +28,7 @@ public static partial class CookPlanText
 
     /// <summary>"Ingredients scaled ×1.25", or "Ingredients as written" at the recipe's own servings; "3 dishes, ready together" for a meal.</summary>
     public static string Scale(CookPlan plan) =>
-        plan.Pizzas.Count > 0 ? $"{Plans.PizzaRules.Pizzas(plan.Pizzas.Sum(p => p.Count))}, {plan.PizzaSize}"
+        plan.Pizzas.Count > 0 ? (plan.PizzaWord.Length > 0 ? $"{plan.Pizzas.Sum(p => p.Count)} {plan.PizzaWord}" : Plans.PizzaRules.Pizzas(plan.Pizzas.Sum(p => p.Count))) + (plan.PizzaSize.Length > 0 ? $", {plan.PizzaSize}" : "")
         : plan.Dishes.Count > 0 ? $"{plan.Dishes.Count} dishes, ready together"
         : Math.Abs(plan.Scale - 1) < 0.0001 || plan.Scale <= 0
             ? "Ingredients as written"

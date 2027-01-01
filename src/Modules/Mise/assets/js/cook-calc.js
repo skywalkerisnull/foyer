@@ -188,7 +188,7 @@
   // { from (the part being started), known: [{ number, doneAt, movedTo }], earlyAt }, and now.
   function plan(input) {
     var servings = input.servings > 0 ? input.servings : input.recipe.servings;
-    var scale = input.pizza ? doughScale(pizzasMade(input.pizza.pizzas), input.pizza.sizeMm, input.recipe.bases, input.recipe.baseMm)
+    var scale = several(input) ? doughScale(pizzasMade(input.pizza.pizzas), input.pizza.sizeMm, input.recipe.bases, input.recipe.baseMm, input.recipe.servings)
       : input.recipe.servings > 0 && servings > 0 ? servings / input.recipe.servings : 1;
     var grams = needsWeight(input.recipe) ? input.grams || 0 : 0;
     var p;
@@ -341,59 +341,134 @@
   function scaleOf(p, index) {
     if ((p.weighedIngredients || []).indexOf(index) >= 0) return 1;
     // Toppings are worked out from their own size, not the dough's amounts.
-    if ((p.pizzas || []).some(function (z) { return index >= z.firstIngredient && index < z.firstIngredient + z.ingredientCount; })) return 1;
+    if (isMealLine(p, index) || (p.pizzas || []).some(function (z) { return index >= z.firstIngredient && index < z.firstIngredient + z.ingredientCount; })) return 1;
     var dish = (p.dishes || []).find(function (d) { index -= d.ingredientCount; return index < 0; });
     return dish ? dish.scale : p.scale;
   }
 
   // ---- Pizza (PizzaAmounts, PizzaSize, PizzaCook) ----
 
-  var READY = 'Get the toppings ready.', BAKES = /\b(?:bake|baked|baking|cook|cooked|grill|oven|barbecue)\b/i,
+  var READY = 'Get the toppings ready.', GARNISH = 'Out of the oven, put on what goes on last.', REST = 'Get the rest ready.', FINISH = 'Finish it with what goes on last.',
+    SET_OUT = 'Put everything on the table, and everyone makes their own.', BAKES = /\b(?:bake|baked|baking|cook|cooked|grill|oven|barbecue)\b/i,
+    BAKE_IT = /\b(?:bake|grill|barbecue|cook)\b/i, IN_THE_OVEN = /\b(?:in|into|to) (?:the|a|your) (?:\w+ )?oven\b/i,
     TOPS = /\b(?:toppings?|topped|top (?:it|them|each|the|with|your|and))\b/i;
-  function doughScale(made, sizeMm, bases, baseMm) { return !(made > 0 && sizeMm > 0 && bases > 0 && baseMm > 0) ? 1 : (made * sizeMm * sizeMm) / (bases * baseMm * baseMm); }
+  function doughScale(made, sizeMm, bases, baseMm, servings) {
+    if (sizeMm === 0 && made > 0 && (bases > 0 ? bases : servings) > 0) return made / (bases > 0 ? bases : servings);
+    return !(made > 0 && sizeMm > 0 && bases > 0 && baseMm > 0) ? 1 : (made * sizeMm * sizeMm) / (bases * baseMm * baseMm);
+  }
   function toppingScale(sizeMm, writtenMm) { return !(sizeMm > 0 && writtenMm > 0) ? 1 : (sizeMm * sizeMm) / (writtenMm * writtenMm); }
   function pizzasMade(kinds) { return kinds.reduce(function (n, k) { return n + k.count; }, 0); }
   function sizeNumber(mm, inches) { return text(Math.round(mm / (inches ? 25.4 : 10) * 2) / 2, 1); }
   function sizeText(mm, inches) { return inches ? sizeNumber(mm, true) + '"' : sizeNumber(mm, false) + ' cm'; }
   function sizeBoth(mm, inches) { return sizeText(mm, inches) + ' (' + sizeText(mm, !inches) + ')'; }
   // For a dough, how big each pizza is, as the home says it.
-  function sizeOf(input) { var mm = input.pizza ? input.pizza.sizeMm : input.recipe.baseMm; return mm > 0 ? sizeText(mm, ways.inches) : null; }
+  function sizeOf(input) { var mm = input.pizza && input.pizza.sizeMm !== null ? input.pizza.sizeMm : input.recipe.baseMm; return mm > 0 ? sizeText(mm, ways.inches) : null; }
   function basesAt(bases, scale) { return !(bases > 0) ? 0 : Math.max(1, Math.floor(bases * (scale > 0 ? scale : 1) + 0.5)); }
-  function basesOf(input, scale) { return input.pizza ? pizzasMade(input.pizza.pizzas) : basesAt(input.recipe.bases, scale); }
+  function basesOf(input, scale) { return several(input) ? pizzasMade(input.pizza.pizzas) : basesAt(input.recipe.bases, scale); }
   function topOf(method) {
     var first = 0, bake = -1, i;
     method.forEach(function (s, n) { if (waitOf(s.timing)) first = n + 1; });
     var says = function (s) { return s.written || s.text; };
-    for (i = first; i < method.length; i++) if (method[i].appliance && method[i].appliance !== 'APPLIANCE_UNSPECIFIED') bake = i;
+    for (i = first; i < method.length; i++) if (method[i].appliance && method[i].appliance !== 'APPLIANCE_UNSPECIFIED' || (bake >= 0 && bakesNow(method[i]))) bake = i;
     for (i = method.length - 1; bake < 0 && i >= first; i--) if (BAKES.test(says(method[i]))) bake = i;
     if (bake < 0) bake = Math.max(first, method.length - 1);
-    for (i = Math.min(bake, method.length - 1); i >= first; i--) if (TOPS.test(says(method[i]))) return i;
-    return bake;
+    for (i = Math.min(bake, method.length - 1); i >= first; i--) if (TOPS.test(says(method[i]))) return { top: i, bake: bake };
+    return { top: bake, bake: bake };
   }
-  // The dough cooked as a meal's pizzas: { sizeMm, pizzas: [{ name, count, writtenMm, toppings }] }.
-  function pizzaCook(input, pizza) {
-    var at = topOf(input.recipe.method), method = input.recipe.method.slice();
-    method.splice(at, 0, { text: READY, timing: { kind: 'STEP_TIMING_KIND_NONE' }, appliance: 'APPLIANCE_UNSPECIFIED', celsius: 0 });
+  // As PizzaCook.BakesNow: a bake that doesn't name the oven a step before it heated.
+  function bakesNow(s) {
+    var t = s.timing || {}, says = s.written || s.text;
+    return (t.kind === 'STEP_TIMING_KIND_ROAST_GUIDE' && t.roastStage === 'ROAST_STAGE_OVEN') || BAKE_IT.test(says) || (t.minutes > 0 && IN_THE_OVEN.test(says));
+  }
+  // As CookedFor: what a meal is cooked for. asked: the servings said; own: the dish it's cooked from, when the meal is only a name ({ servings, null for the meal's; extra, later });
+  // byBatch: made only in whole batches; eaters: who the meal feeds; later: its leftovers.
+  function cookedFor(m) {
+    function within(n) { return Math.min(100, Math.max(1, n)); }
+    return { servings: m.own ? within((m.own.servings === null ? m.asked : m.own.servings) + m.own.extra + m.own.later) : m.asked + m.extra + m.later, lines: within((m.asked > 0 && !m.byBatch ? m.asked : m.eaters) + m.later) };
+  }
+  function part(line) { return line.meal || {}; }
+  function isDish(line) { var m = part(line); return !!m.freezerBatchId || !!(m.make && m.recipeId); }
+  function isGarnish(line) { return part(line).part === 'MEAL_PART_KIND_GARNISH'; }
+  function isMealLine(p, index) { return index >= (p.mealLinesFirst || 0) && index < (p.mealLinesFirst || 0) + (p.mealLinesCount || 0); }
+  // Made for how many there are, rather than for who's eating.
+  function several(input) { return !!input.pizza && input.pizza.sizeMm !== null && input.pizza.own; }
+  // As PizzaRules.Many: "burgers", "sandwiches", "potatoes".
+  function many(one) { return /(s|x|ch|sh|ato)$/i.test(one) ? one + 'es' : /y$/i.test(one) && !/[aeou]y$/i.test(one) ? one.slice(0, -1) + 'ies' : one + 's'; }
+  // As MealChoiceText.On: "Mozzarella, ham; then basil leaves".
+  function onText(lines) {
+    function names(after) { return lines.filter(function (l) { return isGarnish(l) === after; }).map(function (l) { return l.name; }).join(', '); }
+    var on = names(false), after = names(true), all = on + (after ? (on ? '; ' : '') + 'then ' + after : '');
+    return all.charAt(0).toUpperCase() + all.slice(1);
+  }
+  // As MealToCook.Of: a planned meal as pizzaCook takes it, eating: how many it's cooked for.
+  function mealOf(entry, eating) {
+    return { sizeMm: entry.pizza ? entry.pizza.sizeMm || 0 : null, pizzas: entry.pizza ? entry.pizza.pizzas || [] : [], lines: entry.lines || [], title: entry.recipeTitle, each: entry.pizza ? entry.pizza.each || '' : '',
+      own: !!entry.recipeId, eating: eating };
+  }
+  // A meal's recipe as it's cooked. meal: { sizeMm (0: several of no size; null: an ordinary meal), pizzas: [{ name, count, writtenMm, toppings }], lines, title, each,
+  // own (false: the recipe is one of its dishes), eating }.
+  function pizzaCook(input, meal) {
+    var size = meal.sizeMm === undefined ? null : meal.sizeMm, kinds = size === null ? [] : meal.pizzas || [], lines = (meal.lines || []).filter(function (l) { return !isDish(l); }), own = meal.own !== false;
+    if (size === null && !lines.length) return input;
+    var method = input.recipe.method.slice(), at = { ready: -1, top: -1, garnish: -1, setOut: -1 }, added = [];
+    function put(i, text) { method.splice(i, 0, { text: text, timing: { kind: 'STEP_TIMING_KIND_NONE' }, appliance: 'APPLIANCE_UNSPECIFIED', celsius: 0 }); added.push(i); return i; }
+    if (size > 0) {
+      var of = topOf(method);
+      at.ready = put(of.top, READY);
+      at.top = of.top + 1 < method.length ? of.top + 1 : -1;
+      if (lines.some(isGarnish) || kinds.some(function (k) { return (k.toppings || []).some(isGarnish); })) at.garnish = put(Math.min(of.bake + 2, method.length), GARNISH);
+    } else {
+      if (size !== null || lines.some(function (l) { return !isGarnish(l) && !part(l).atTable; }))
+        at.ready = put(method.length && !waitOf(method[method.length - 1].timing) ? method.length - 1 : method.length, REST);
+      if (size !== null) at.top = put(method.length, 'Put each ' + (meal.each || 'pizza') + ' together.');
+      if (lines.some(function (l) { return isGarnish(l) && !part(l).atTable; })) at.garnish = put(method.length, FINISH);
+    }
+    if (lines.some(function (l) { return part(l).atTable; })) at.setOut = put(method.length, SET_OUT);
     return Object.assign({}, input, {
-      recipe: Object.assign({}, input.recipe, { title: 'Pizza', method: method }),
-      pizza: { sizeMm: pizza.sizeMm, pizzas: pizza.pizzas, ready: at, top: at + 1 },
+      recipe: Object.assign({}, input.recipe, { title: size !== null && own ? meal.title || 'Pizza' : input.recipe.title, method: method }),
+      pizza: { sizeMm: size, pizzas: kinds, lines: lines, own: own, each: meal.each || '', eating: meal.eating || 0, added: added, at: at },
     });
   }
-  function withPizzas(pizza, p) {
+  // The recipe's own number for a step; 0 for one put in.
+  function ownStep(pizza, number) {
+    if (!pizza) return number;
+    return pizza.added.indexOf(number - 1) >= 0 ? 0 : number - pizza.added.filter(function (a) { return a < number - 1; }).length;
+  }
+  function withPizzas(pizza, p, servings) {
     if (!pizza) return p;
-    p.pizzaMm = pizza.sizeMm;
-    p.pizzaSize = sizeBoth(pizza.sizeMm, ways.inches);
-    p.pizzas = pizza.pizzas.map(function (k) {
-      var by = toppingScale(pizza.sizeMm, k.writtenMm), first = p.ingredients.length, toppings = k.toppings || [];
-      p.ingredients = p.ingredients.concat(toppings.map(function (t) { return scaled(t, k.count * by); }));
-      p.steps[pizza.ready].ingredientIndexes = p.steps[pizza.ready].ingredientIndexes.concat(toppings.map(function (_, i) { return first + i; }));
-      return { name: k.name, count: k.count, firstIngredient: first, ingredientCount: toppings.length, each: toppings.map(function (t) { return scaled(t, by); }) };
+    var size = pizza.sizeMm, at = pizza.at;
+    function goes(step, first, count) { for (var i = 0; i < count; i++) p.steps[step].ingredientIndexes = p.steps[step].ingredientIndexes.concat([first + i]); }
+    function out(l) { return !isDish(l); }
+    if (size !== null) {
+      p.pizzaMm = size;
+      p.pizzaSize = size > 0 ? sizeBoth(size, ways.inches) : '';
+      p.pizzaWord = !pizza.each ? '' : pizzasMade(pizza.pizzas) === 1 ? pizza.each : many(pizza.each);
+      p.pizzas = pizza.pizzas.map(function (k) {
+        var by = toppingScale(size, k.writtenMm), first = p.ingredients.length, toppings = k.toppings || [];
+        function last(t) { return size > 0 && isGarnish(t); }
+        var on = toppings.filter(function (t) { return !last(t); }), after = toppings.filter(last), got = on.filter(out), put = after.filter(out);
+        p.ingredients = p.ingredients.concat(got.concat(put).map(function (t) { return scaled(t, k.count * by); }));
+        goes(at.ready, first, got.length);
+        if (put.length) goes(at.garnish, first + got.length, put.length);
+        return { name: k.name, count: k.count, firstIngredient: first, ingredientCount: got.length + put.length, garnishCount: put.length,
+          each: on.map(function (t) { return scaled(t, by); }), garnish: after.map(function (t) { return scaled(t, by); }) };
+      });
+    }
+    var times = size !== null ? Math.max(1, pizzasMade(pizza.pizzas)) : pizza.eating > 0 ? pizza.eating : Math.max(1, servings);
+    p.mealLinesFirst = pizza.lines.length ? p.ingredients.length : 0;
+    p.mealLinesCount = pizza.lines.length;
+    pizza.lines.forEach(function (l) {
+      goes(part(l).atTable ? at.setOut : isGarnish(l) && at.garnish >= 0 ? at.garnish : at.ready, p.ingredients.length, 1);
+      p.ingredients = p.ingredients.concat([scaled(l, times)]);
     });
-    p.steps[pizza.ready].pizzaStep = 'PIZZA_STEP_GET_READY';
-    if (p.steps[pizza.top]) p.steps[pizza.top].pizzaStep = 'PIZZA_STEP_TOP';
+    function is(step, kind) { if (step >= 0) p.steps[step].pizzaStep = 'PIZZA_STEP_' + kind; }
+    is(at.ready, 'GET_READY');
+    is(at.top, 'TOP');
+    is(at.garnish, 'GARNISH');
+    is(at.setOut, 'SET_OUT');
     return p;
   }
-  function madeText(p) { var n = pizzasMade(p.pizzas); return (n === 1 ? '1 pizza' : n + ' pizzas') + ', ' + p.pizzaSize; }
+  function madeText(p) { var n = pizzasMade(p.pizzas); return (p.pizzaWord ? n + ' ' + p.pizzaWord : n === 1 ? '1 pizza' : n + ' pizzas') + (p.pizzaSize ? ', ' + p.pizzaSize : ''); }
 
   // ---- Over days (CookPlannerOverDays, PartSchedule) ----
 
@@ -659,19 +734,19 @@
   function made(input, servings, scale, grams, meat, begins, serve, steps, starts) {
     var recipe = input.recipe;
     var lines = used(recipe.ingredients, input.picks);
-    var uses = stepIngredients(lines, recipe.method.map(function (s, i) { return input.pizza && input.pizza.ready === i ? '' : named(s.written || s.text, said); }));
+    var uses = stepIngredients(lines, recipe.method.map(function (s, i) { return input.pizza && input.pizza.added.indexOf(i) >= 0 ? '' : named(s.written || s.text, said); }));
     return withPizzas(input.pizza, {
       recipeId: recipe.id, servings: servings, scale: scale,
       ingredients: lines.map(function (line) { return scaled(line, scale); }), weighedIngredients: input.weighed && lines.indexOf(input.weighed) >= 0 ? [lines.indexOf(input.weighed)] : [],
       steps: steps.map(function (s, n) { return Object.assign(s.step, { startTime: iso(starts[n]), ingredientIndexes: uses[n] }); }),
       roast: meat, startTime: iso(begins), serveTime: iso(serve), totalMinutes: round((serve - begins) / MINUTE),
-      weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED', parts: [], readyTime: null, pizzas: [], pizzaMm: 0, pizzaSize: '',
-    });
+      weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED', parts: [], readyTime: null, pizzas: [], pizzaMm: 0, pizzaSize: '', pizzaWord: '', mealLinesFirst: 0, mealLinesCount: 0,
+    }, servings);
   }
 
   function time(number, source, words, input, profile, meat, grams) {
-    // The recipe's own number for it: none for the step a pizza meal puts in, and one less after that.
-    var recipe = input.recipe, added = input.pizza ? input.pizza.ready + 1 : 0, own = !added || number < added ? number : number === added ? 0 : number - 1;
+    // The recipe's own number for it: none for a step its meal puts in.
+    var recipe = input.recipe, own = ownStep(input.pizza, number);
     var timing = source.timing || { kind: 'STEP_TIMING_KIND_NONE', minutes: 0, minutesPerKg: 0, plusMinutes: 0, roastStage: 'ROAST_STAGE_UNSPECIFIED' };
     var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null,
       recipeId: own ? recipe.id || '' : '', recipeStepNumber: own, photos: (recipe.photos || []).filter(function (p) { return own && p.stepNumber === own; }) };
@@ -890,7 +965,7 @@
   }
 
   window.miseCalc = {
-    plan: plan, pizza: pizzaCook, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
+    plan: plan, pizza: pizzaCook, mealOf: mealOf, cookedFor: cookedFor, many: many, onText: onText, isMealLine: isMealLine, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, batchServings: batchServings, wholeBatches: wholeBatches, quantity: quantity, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },

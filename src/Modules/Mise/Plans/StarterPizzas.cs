@@ -22,5 +22,13 @@ public static class StarterPizzas
 
     /// <summary>As they'd be added, in the order they're best shown.</summary>
     public static IReadOnlyList<(string Id, SavedPizza Pizza)> All { get; } =
-        [.. Written.Select(w => (w.Id, new SavedPizza { Name = w.Name, WrittenMm = WrittenMm, Toppings = { w.Toppings.Select(IngredientParser.Parse) } }))];
+        [.. Written.Select(w => (w.Id, new SavedPizza { Name = w.Name, WrittenMm = WrittenMm, Toppings = { w.Toppings.Select(Line) } }))];
+
+    private static Ingredient Line(string text)
+    {
+        var line = IngredientParser.Parse(text);
+        // Basil burns in a hot oven: it goes on once the pizza's out.
+        if (line.Name.Contains("basil", StringComparison.OrdinalIgnoreCase)) line.Meal = new MealLine { Part = MealPartKind.Garnish };
+        return line;
+    }
 }

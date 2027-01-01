@@ -1,20 +1,20 @@
-@* In the step that tops the pizzas, what goes on each: one at a time, at the size being made. *@
-@if (Step.PizzaStep == PizzaStep.Top && Plan.Pizzas.Count > 0)
+@* In the step that tops the pizzas, what goes on each, and in the one after the oven what each is finished with: one at a time, at the size being made. *@
+@if (Step.PizzaStep is PizzaStep.Top or PizzaStep.Garnish && Plan.Pizzas.Count > 0)
 {
     <section class="cook-pizzas" aria-labelledby="@($"{Prefix}pizzas-h")">
-        <h2 class="section-title" id="@($"{Prefix}pizzas-h")">On each pizza</h2>
+        <h2 class="section-title" id="@($"{Prefix}pizzas-h")">@(After ? $"To finish each {Word}" : $"On each {Word}")</h2>
         <ul class="cook-pizzas__list">
-            @foreach (var pizza in Plan.Pizzas)
+            @foreach (var pizza in Plan.Pizzas.Where(p => !After || p.Garnish.Count > 0))
             {
                 <li class="cook-pizza"><b class="cook-pizza__title">@CookText.PizzaTitle(pizza)</b>
-                    @if (pizza.Each.Count == 0)
+                    @if (On(pizza).Count == 0)
                     {
                         <span class="muted">Nothing on it</span>
                     }
                     else
                     {
                         <ul class="ingredient-list">
-                            @foreach (var line in pizza.Each)
+                            @foreach (var line in On(pizza))
                             {
                                 <li class="ing"><span class="ing__qty"><Amounts Line="line" /></span><span class="ing__name">@CookText.IngredientName(line)</span></li>
                             }
@@ -30,4 +30,8 @@
     [Parameter, EditorRequired] public CookPlan Plan { get; set; } = null!;
     [Parameter, EditorRequired] public CookStep Step { get; set; } = null!;
     [Parameter] public string Prefix { get; set; } = "";
+
+    private bool After => Step.PizzaStep == PizzaStep.Garnish;
+    private string Word => Plan.PizzaWord.Length > 0 ? "one" : PizzaRules.Pizza;
+    private IReadOnlyList<Ingredient> On(CookPlanPizza pizza) => After ? pizza.Garnish : pizza.Each;
 }

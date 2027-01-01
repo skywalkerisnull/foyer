@@ -1,14 +1,30 @@
-@* A pizza meal on the day sheet: its pizzas, who gets how many, and what's left over with a day to plan it for. Nothing is shown for
-   any other meal. Changing the pizzas is a page of its own (PlanPizza). *@
+@inject ISettings Settings
+@* A meal with parts on the day sheet: what was chosen and, when it makes several, each of them, who gets how many, and what's left over with a day
+   to plan it for. Nothing is shown for any other meal. Changing it is a page of its own (PlanMeal, or PlanPizza for one from no saved meal). *@
+@if (Entry.MealName.Length > 0 && (Entry.Lines.Count > 0 || Entry.Pizza is null))
+{
+    <section class="pizza-section" data-chosen="@Entry.Id" aria-label="What's in it">
+        <ul class="pizza-list">
+            @foreach (var part in Entry.Lines.GroupBy(l => (Kind: PartKinds.Of(l.Meal?.Part ?? 0).Kind, Word: l.Meal?.Word ?? "")))
+            {
+                <li><b>@PartKinds.Word(part.Key.Kind, part.Key.Word, PartKinds.Words(Settings.Get(MiseSettings.PartWords)))</b><span class="muted">@MealChoiceText.Capital(string.Join(", ", part.Select(MealChoiceText.How)))</span></li>
+            }
+        </ul>
+        @if (CanPlan && !Entry.Cooked && Entry.Pizza is null)
+        {
+            <Button Href="@MealChoiceText.EditUrl(Entry)" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Change what's in it</Button>
+        }
+    </section>
+}
 @if (Entry.Pizza is { } meal)
 {
-    <section class="pizza-section" data-pizza="@Entry.Id" aria-label="Pizzas">
+    <section class="pizza-section" data-pizza="@Entry.Id" aria-label="@MealChoiceText.Capital(PizzaRules.Many(PizzaRules.One(meal.Each)))">
         <PizzaList Meal="meal" />
-        <p class="t-small muted">@PizzaText.Made(meal): @PizzaText.Shared(meal). Dough: @(meal.DoughTitle.Length > 0 ? meal.DoughTitle : "its recipe is gone, so only the toppings are bought").</p>
+        <p class="t-small muted">@PizzaText.Made(meal): @PizzaText.Shared(meal).@(meal.Each.Length > 0 ? "" : meal.DoughTitle.Length > 0 ? $" Dough: {meal.DoughTitle}." : " Dough: its recipe is gone, so only the toppings are bought.")</p>
         @if (PizzaText.Short(meal) is { } tooFew) { <Alert Tone="AlertTone.Warn">@tooFew</Alert> }
         @if (CanPlan && !Entry.Cooked)
         {
-            <Button Href="@PizzaText.EditUrl(Entry)" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Change pizzas</Button>
+            <Button Href="@MealChoiceText.EditUrl(Entry)" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">@(Entry.MealName.Length > 0 ? "Change what's in it" : "Change pizzas")</Button>
         }
         @if (CanPlan && meal.Spare > 0 && Entry.Status == MealEntryStatus.Planned)
         {

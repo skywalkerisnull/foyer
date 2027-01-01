@@ -69,6 +69,15 @@ public static class MiseSettings
 
     public static readonly Setting<string> PizzaSizesIn = Homes(Setting.Choice("mise.pizza_sizes_in", "Mise:PizzaSizesIn", "Pizza sizes in", "The other is beside it where there's room.", "cm", [("cm", "Centimetres"), ("inches", "Inches")])) with { Group = Recipes };
 
+    /// <summary>What's ticked when a meal with choices is opened. Read by <c>ChosenMeals.Usual</c>.</summary>
+    public static readonly Setting<string> MealTicks = Homes(Setting.Choice("mise.meal_ticks", "Mise:MealTicks", "A meal with choices starts with", "What's ticked when you open Pizza, Tacos or the like to plan it.", "usual", [("usual", "Its usual ones"), ("last", "What you had last time"), ("none", "Nothing ticked")])) with { Group = Planning };
+
+    /// <summary>Where a search puts meals. Read by <c>MealSearch</c>.</summary>
+    public static readonly Setting<string> MealsFirst = Homes(Setting.Choice("mise.meals_first", "Mise:MealsFirst", "Meals in a search", "“Pizza” finds the meal and its dough.", "first", [("first", "Above recipes"), ("mixed", "Among recipes, best match first")])) with { Group = Planning };
+
+    /// <summary>The home's own words for a meal's parts. Read by <c>PartKinds.Words</c>.</summary>
+    public static readonly Setting<string> PartWords = Homes(Setting.Words("mise.part_words", "Mise:PartWords", "Your words for a meal's parts", "As “Sauce = Gravy; Garnish = To finish”. The rest keep ours.", "", 400)) with { Group = Planning };
+
     public static readonly Setting<int> ServesWhenUnknown = Homes(Setting.Number("mise.serves_when_unknown", "Mise:ServesWhenUnknown", "Serves when nobody is named", "For leftovers, takeaway and freezer meals, while nobody is listed under Who eats here.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
 
     public static readonly Setting<int> NewRecipeServes = Homes(Setting.Number("mise.new_recipe_serves", "Mise:NewRecipeServes", "A new recipe serves", "And one brought in from a page that doesn't say.", 4, 1, 12)) with { Measure = "serves", Group = Recipes };
@@ -204,7 +213,7 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,

@@ -364,14 +364,15 @@ public static class PlanLoader
         if (q is not null)
         {
             var recipes = api.ListRecipesAsync(q, ct);
-            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways);
+            var meals = api.ListSavedMealsAsync(ct);
+            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways, await meals);
         }
 
         // Meals the fridge still keeps, which may sit in last week.
         var weeks = new[] { Weeks.StartOf(today.AddDays(-ways.Keeps), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
         var pantry = await api.ListPantryItemsAsync(ct);
         var garden = Shelf.GardenNames(pantry);
-        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);
+        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : (await api.MatchRecipesAsync(garden.Take(20), ct)).Matches;
         var recent = (await Task.WhenAll(weeks)).SelectMany(w => w.Entries).ToList();
         return Shelf.Build(null, today, await freezer, recent, pantry, matches, await places, [], ways);
     }
