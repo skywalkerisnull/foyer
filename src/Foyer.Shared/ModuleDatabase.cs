@@ -29,7 +29,7 @@ public static class ModuleDatabase
         return services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(schema), n => n.MigrationsHistoryTable("__EFMigrationsHistory", schema)).AddInterceptors(RowLockInterceptor.Instance));
     }
 
-    /// <summary>ARCH-025/026: an explicit pool and a client timeout, unless the settings give their own.</summary>
+    /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>
     public static NpgsqlConnectionStringBuilder Limited(string said, int pool)
     {
         // Its ContainsKey is true for anything it knows, so ask for what was written.
@@ -37,6 +37,8 @@ public static class ModuleDatabase
         var c = new NpgsqlConnectionStringBuilder(said);
         if (!written.ContainsKey("Maximum Pool Size")) c.MaxPoolSize = pool;
         if (!written.ContainsKey("Command Timeout")) c.CommandTimeout = 15;
+        // Every pool fills in a burst at a start. Npgsql keeps what isn't used for five minutes, which can use up a PostgreSQL that's shared.
+        if (!written.ContainsKey("Connection Idle Lifetime")) c.ConnectionIdleLifetime = 60;
         return c;
     }
 
