@@ -51,7 +51,10 @@
         {
             <section>
                 <h2>Services</h2>
-                <a class="li" href="/running/google"><span class="grow"><strong>Google Calendar</strong><small>@(google!.Set ? (google.InFiles ? "Set up in the server's files" : "Set up") : "Not set up")</small></span></a>
+                @foreach (var s in services)
+                {
+                    <a class="li" href="@(s.Id == "google" ? "/running/google" : "/running/services/" + s.Id)"><span class="grow"><strong>@s.Title</strong><small>@(s.Set ? (s.InFiles ? "Set up in the server's files" : "Set up") : "Not set up")</small></span></a>
+                }
             </section>
             <section>
                 <h2>Only in the server's files</h2>
@@ -81,7 +84,7 @@
     /// <summary>Too long to show at once: each group is closed until it's asked for, but one with something being tried in it.</summary>
     private bool closed;
     private ListRunningSettingsResponse? all;
-    private GoogleClient? google;
+    private IReadOnlyList<OutsideService> services = [];
     private IReadOnlyList<RunningLook.Group> groups = [];
     private HashSet<string> shown = [];
     private ILookup<string, HiddenSettings> hidden = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part);
@@ -93,7 +96,7 @@
         zone = await Zones.OfAsync(Context.User, ct);
         view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page, At = At, Typed = Wrong is null ? null : TypedSetting.Of(Typed, Least, Most) };
         var found = await Api.RunningAsync(ct);
-        google = await Api.GoogleClientAsync(ct);
+        services = await Api.ServicesAsync(ct);
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);
         groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new RunningLook.Group(h.Key, []))];

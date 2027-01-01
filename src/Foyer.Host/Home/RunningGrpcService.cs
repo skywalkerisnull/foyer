@@ -1,5 +1,6 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Connections;
+using Foyer.Host.Models;
 using Foyer.Host.Services;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
@@ -168,7 +169,11 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
         }
 
         service.Models.AddRange(state.Values.Models.Select(m => new ServiceModel { Alias = m.Alias, Title = m.Title, SentTo = m.SentTo }));
-        if (state.InFiles) service.FileLines.AddRange(kind.Files.Where(f => !string.IsNullOrWhiteSpace(configuration[f.Key])).Select(f => f.Line));
+        if (state.InFiles)
+        {
+            service.FileLines.AddRange(kind.Files.Where(f => !string.IsNullOrWhiteSpace(configuration[f.Key])).Select(f => f.Line));
+            if (kind == ServiceKind.Gateway && configuration.GetSection(ModelList.Section).GetChildren().Any()) service.FileLines.Add("Lumen__Models__…");
+        }
         return service;
     }
 
