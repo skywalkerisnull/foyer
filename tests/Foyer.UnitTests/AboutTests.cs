@@ -37,12 +37,13 @@ public class AboutTests
     }
 
     [Theory]
-    [InlineData("1.2.0+72585ad9", "1.2.0", "72585ad9")]
-    [InlineData("1.2.0-beta.1+72585ad9", "1.2.0-beta.1", "72585ad9")]
-    [InlineData("0.0.0-72585ad9", "", "72585ad9")]
-    [InlineData("0.0.0-local", "", "")]
-    [InlineData("0.0.0-local+72585ad9aabbccddeeff00112233445566778899", "", "72585ad9")]
-    [InlineData("1.0.0+72585ad9aabbccddeeff00112233445566778899", "1.0.0", "72585ad9")]
-    [InlineData(null, "", "")]
-    public void What_is_running_is_said_plainly(string? said, string release, string from) => Assert.Equal((release, from), Libraries.Running(said));
+    [InlineData("0.1.170+72585ad9.20270101T0715Z", "0.1.170", "72585ad9", "2027-01-01T07:15:00Z")]
+    [InlineData("0.1.170+72585ad9", "0.1.170", "72585ad9", null)]
+    [InlineData("local", "", "", null)]
+    [InlineData("local+72585ad9aabbccddeeff00112233445566778899", "", "72585ad9", null)]
+    [InlineData("1.0.0+72585ad9aabbccddeeff00112233445566778899", "1.0.0", "72585ad9", null)]
+    [InlineData("0.1.170+72585ad9.20271301T0715Z", "0.1.170", "72585ad9", null)]
+    [InlineData(null, "", "", null)]
+    public void What_is_running_is_said_plainly(string? said, string number, string from, string? at) =>
+        Assert.Equal(new Build(number, from, at is null ? null : DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture)), Libraries.Running(said));
 }
