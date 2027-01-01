@@ -73,5 +73,5 @@
         unread = weeks.SelectMany(w => Enumerable.Range(0, 7).Select(w.First.AddDays)).Any(d => !Host.Calendar.CalendarReader.Covers(d, Of.Today));
     }
 
-    private string? Class(DateOnly day) => string.Join(' ', new[] { day.Month != Of.First.Month ? "dim" : "", day == Of.Today ? "today" : "", day == Of.Day ? "chosen" : "", Host.Calendar.CalendarReader.Covers(day, Of.Today) ? "" : "far" }.Where(c => c.Length > 0)) is { Length: > 0 } said ? said : null;
+    private string? Class(DateOnly day) => string.Join(' ', new[] { day.Month != Of.First.Month ? "dim" : "", day < Of.Today ? "past" : "", day == Of.Today ? "today" : "", day == Of.Day ? "chosen" : "", Host.Calendar.CalendarReader.Covers(day, Of.Today) ? "" : "far" }.Where(c => c.Length > 0)) is { Length: > 0 } said ? said : null;
 }

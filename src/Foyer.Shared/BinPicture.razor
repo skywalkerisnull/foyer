@@ -19,6 +19,11 @@ else
 
     private string Said => Of.Name.EndsWith("bin", StringComparison.OrdinalIgnoreCase) ? Of.Name : Of.Name + " bin";
 
-    /// <summary>Too near black to be seen on a dark page without a light outline.</summary>
-    private static string Deep(string? colour) => colour is { Length: 7 } && int.TryParse(colour.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var c) && (c >> 16) * 2 + (c >> 8 & 255) * 7 + (c & 255) < 800 ? " deep" : "";
+    /// <summary>Too dark to be seen on a dark page without a light outline: twice as light as the page or less, by how light it looks. Red isn't.</summary>
+    private static string Deep(string? colour)
+    {
+        if (colour is not { Length: 7 } || !int.TryParse(colour.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out var c)) return "";
+        static double Light(int part) => part / 255d is var of && of <= 0.04045 ? of / 12.92 : Math.Pow((of + 0.055) / 1.055, 2.4);
+        return 0.2126 * Light(c >> 16) + 0.7152 * Light(c >> 8 & 255) + 0.0722 * Light(c & 255) < 0.1 ? " deep" : "";
+    }
 }
