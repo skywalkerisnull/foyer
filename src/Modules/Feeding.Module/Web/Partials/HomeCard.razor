@@ -15,7 +15,7 @@
         {
             <p>Last feed</p>
             <div class="hero small">@Home.Time(feed.Time)</div>
-            <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<Since At="feed.Time" /> ago</p>
+            <p class="lead">@Words.Of(feed), @Words.Before(Home.Day(DateOnly.FromDateTime(Home.Local(feed.Time))))<FeedSince At="feed.Time" /> ago <Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" /></p>
         }
         else
         {
@@ -36,7 +36,7 @@
         @* This card is about one of them, and nobody chose which here. *@
         @foreach (var (id, called, fed) in others)
         {
-            <p><a href="/feeding/today?@CurrentBaby.Field=@id">@called</a> @if (fed is not null) {<text>last feed <Since At="fed.Time" /> ago</text>} else {<text>no feeds yet</text>}</p>
+            <p><a href="/feeding/today?@CurrentBaby.Field=@id">@called</a> @if (fed is not null) {<text>last feed <FeedSince At="fed.Time" /> ago <Overdue At="fed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" /></text>} else {<text>no feeds yet</text>}</p>
         }
     </section>
 }

@@ -36,11 +36,11 @@
                     @* With food, being fed is either: whichever was later. *@
                     @if (food && ate is { } meal && (today.LastFeed is null || meal.Time.ToDateTime() > today.LastFeed.Time.ToDateTime()))
                     {
-                        <b><Since At="meal.Time" /></b><small>@Home.When(meal.Time), @meal.Title</small><Overdue At="meal.Time" Amber="3" Red="4" />
+                        <b><FeedSince At="meal.Time" /></b><small>@Home.When(meal.Time), @meal.Title</small><Overdue At="meal.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
                     }
                     else if (today.LastFeed is { } feed)
                     {
-                        <b><Since At="feed.Time" /></b><small>@Home.When(feed.Time), @Words.Of(feed)</small><Overdue At="feed.Time" Amber="3" Red="4" />
+                        <b><FeedSince At="feed.Time" /></b><small>@Home.When(feed.Time), @Words.Of(feed)</small><Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
                     }
                     else
                     {

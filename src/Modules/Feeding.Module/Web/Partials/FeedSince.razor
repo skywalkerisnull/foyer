@@ -1,0 +1,15 @@
+@inject Household Home
+@inject Ways Ways
+@* How long since a feed, amber once it's due and red once it's overdue, unless whoever is looking has taken the colour off. The words are Overdue's, beside it. feeding.js keeps both true. *@
+@if (Ways.Mine(FeedingSettings.SinceFeedColour))
+{
+    <span class="long" data-of="@At.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-amber="@Overdue.FeedAmber" data-red="@Overdue.FeedRed" data-band="@Overdue.BandOf(Home.MinutesSince(At), Overdue.FeedAmber, Overdue.FeedRed)"><Since At="At" /></span>
+}
+else
+{
+    <Since At="At" />
+}
+
+@code {
+    [Parameter, EditorRequired] public Timestamp At { get; set; } = null!;
+}

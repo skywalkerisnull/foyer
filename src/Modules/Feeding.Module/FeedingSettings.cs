@@ -35,6 +35,9 @@ public static class FeedingSettings
     public static readonly Setting<IReadOnlyList<string>> QuickTiles = Own(Setting.Order("feeding.quick_tiles", "Feeding:QuickTiles", "Order of the baby's log buttons", "On Today, behind the plus, and the first six over each page.",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
+    public static readonly Setting<bool> SinceFeedColour = Own(Setting.Flag("feeding.since_feed_colour", "Feeding:SinceFeedColour", "Colour a long time since the baby's last feed",
+        "Amber after 3 hours and red after 4. It's said in words whether or not it's coloured.", on: true)) with { Group = Today, Everyday = true, Feature = Module.Switches.Feeds };
+
     public static readonly Setting<string> CardButton = Own(Setting.Choice("feeding.card_button", "Feeding:CardButton", "Baby's button on Home", "What the button on Feeding's card logs.", "feed",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
@@ -171,7 +174,7 @@ public static class FeedingSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        FeedsLogged, NappyLogging, ChildColour, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
+        FeedsLogged, NappyLogging, ChildColour, QuickTiles, CardButton, SinceFeedColour, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,

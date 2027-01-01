@@ -8,12 +8,16 @@
         <Icon Name="feeding" />
         <span>@if (feed is not null)
         {
-            <text>@Whose("Last feed", "last feed") <Since At="feed.Time" /> ago</text>
+            <text>@Whose("Last feed", "last feed") <FeedSince At="feed.Time" /> ago</text>
         }
         else
         {
             <text>@Whose("No feeds yet", "no feeds yet")</text>
         }</span>
+        @if (feed is not null)
+        {
+            <Overdue At="feed.Time" Amber="Overdue.FeedAmber" Red="Overdue.FeedRed" />
+        }
     }
 </p>
 

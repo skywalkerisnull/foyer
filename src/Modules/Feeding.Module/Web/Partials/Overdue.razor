@@ -2,9 +2,13 @@
 <small class="band" data-band="@Band" data-of="@At.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-amber="@Amber" data-red="@Red"><Icon Name="clock" /><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 21 20H3zM12 10v5M12 17.5v.5" /></svg><span>@(Band == "red" ? $"Over {Red}h" : Band == "amber" ? $"Over {Amber}h" : "")</span></small>
 
 @code {
+    /// <summary>When a feed is due, and when it's overdue, in hours: today's app's.</summary>
+    public const int FeedAmber = 3, FeedRed = 4;
+    /// <summary>The one rule, for the words and for the colour of the time itself (<see cref="FeedSince"/>).</summary>
+    public static string? BandOf(double minutes, int amber, int red) => minutes >= red * 60 ? "red" : minutes >= amber * 60 ? "amber" : null;
     [Parameter, EditorRequired] public Timestamp At { get; set; } = null!;
     [Parameter, EditorRequired] public int Amber { get; set; }
     [Parameter, EditorRequired] public int Red { get; set; }
     [Inject] private Household Home { get; set; } = null!;
-    private string? Band => Home.MinutesSince(At) is var minutes && minutes >= Red * 60 ? "red" : minutes >= Amber * 60 ? "amber" : null;
+    private string? Band => BandOf(Home.MinutesSince(At), Amber, Red);
 }

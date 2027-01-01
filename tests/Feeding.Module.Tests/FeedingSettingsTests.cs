@@ -31,6 +31,7 @@ public class FeedingSettingsTests(Containers containers)
     [InlineData("feeding.child_colour", "always")]
     [InlineData("feeding.quick_tiles", "feed,nappy,sleep,solids,dose,measurement,event,reaction")]
     [InlineData("feeding.card_button", "feed")]
+    [InlineData("feeding.since_feed_colour", "true")]
     [InlineData("feeding.still_feeding", "180")]
     [InlineData("feeding.latest_shown", "15")]
     [InlineData("feeding.latest_days", "3")]
@@ -93,6 +94,8 @@ public class FeedingSettingsTests(Containers containers)
     public void Nothing_that_keeps_a_child_safe_is_here()
     {
         Assert.All(FeedingSettings.All, s => Assert.DoesNotMatch("interval|most_doses|limit|over_|overdue|too_warm|band|weight|percentile", s.Id));
+        // The colour of a long time since a feed is a person's to take off. Its hours aren't theirs, nor the words.
+        Assert.Contains("said in words whether or not", FeedingSettings.SinceFeedColour.Description, StringComparison.Ordinal);
         // The only ones that name a medicine, or feeding as such, say what they don't do.
         Assert.Contains("isn't advice", FeedingSettings.ExpressedStarts.Description, StringComparison.Ordinal);
         Assert.Contains("isn't advice", FeedingSettings.FormulaStarts.Description, StringComparison.Ordinal);
@@ -299,6 +302,42 @@ public class FeedingSettingsTests(Containers containers)
         await using var one = await FeedingApp.StartAsync(containers, usual.Database, "--Feeding:LatestDays=1");
         Assert.Contains("Nothing in the last 3 days.", await (await usual.SignInAsync("sam")).PageAsync("/feeding/today"), StringComparison.Ordinal);
         Assert.Contains("Nothing in the last 1 day.", await (await one.SignInAsync("sam")).PageAsync("/feeding/today"), StringComparison.Ordinal);
+    }
+
+    /// <summary>The time since the last feed, wherever it shows: amber from three hours and red from four, each person's to take the colour off. It's said in words either way.</summary>
+    [Theory, Setting("feeding.since_feed_colour")]
+    [InlineData(1, null, ""), InlineData(3.5, "amber", "Over 3h"), InlineData(5, "red", "Over 4h")]
+    public async Task The_time_since_a_feed_is_coloured_once_its_been_long_and_always_said(double hours, string? band, string words)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, Time = Rest.Ago(hours) });
+        var (sam, alex) = (await app.SignInAsync("test-parent"), await app.SignInAsync("alex"));
+        string[] places = ["/feeding/today", "/feeding/last-feed", "/"];
+        foreach (var place in places)
+        {
+            var page = await sam.PageAsync(place);
+            // Today has it twice: in its tile, and in the line over the page where there's room for one.
+            var numbers = Regex.Matches(page, "<span class=\"long\"[^>]*>").Select(m => m.Value).ToList();
+            Assert.NotEmpty(numbers);
+            Assert.All(numbers, number =>
+            {
+                Assert.Equal(band, Regex.Match(number, "data-band=\"(\\w+)\"") is { Success: true } said ? said.Groups[1].Value : null);
+                Assert.Contains("data-amber=\"3\" data-red=\"4\"", number, StringComparison.Ordinal);
+            });
+            if (words.Length > 0) Assert.Contains(words, Browsing.Words(page), StringComparison.Ordinal);
+            else Assert.DoesNotContain("Over ", Browsing.Words(page), StringComparison.Ordinal);
+        }
+
+        await app.SetAsync("feeding.since_feed_colour", "false", own: true);
+        foreach (var place in places)
+        {
+            var page = await sam.PageAsync(place);
+            Assert.DoesNotContain("class=\"long\"", page, StringComparison.Ordinal);
+            if (words.Length > 0) Assert.Contains(words, Browsing.Words(page), StringComparison.Ordinal);
+            // The other's is still theirs.
+            Assert.Contains("class=\"long\"", await alex.PageAsync(place), StringComparison.Ordinal);
+        }
     }
 
     [Fact, Setting("feeding.quick_tiles"), Setting("feeding.card_button"), Setting("feeding.timeline_view"), Setting("feeding.timeline_days"), Setting("feeding.chart_days"), Setting("feeding.picker_opens"),
