@@ -52,9 +52,9 @@ internal static class GardenEndpoints
             RemoveAsync(() => api.RemoveGroundAsync(id, ct), "/potager/garden", $"/potager/grounds/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/chores/{id:guid}/skip", (Guid id, [FromForm] string? due, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.SkipChoreAsync(id.ToString(), due ?? "", ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
-        routes.MapPost("/chores/{id:guid}/cancel", (Guid id, PotagerClient api, CancellationToken ct) =>
+        routes.MapPost("/chores/{id:guid}/cancel", (Guid id, [FromForm] IFormCollection _, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.CancelChoreBookingAsync(id.ToString(), ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
-        routes.MapPost("/chores/{id:guid}/delete", (Guid id, PotagerClient api, CancellationToken ct) =>
+        routes.MapPost("/chores/{id:guid}/delete", (Guid id, [FromForm] IFormCollection _, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemoveChoreAsync(id.ToString(), ct), "/potager/chores", "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/chores/{id:guid}/undo", (Guid id, [FromForm] string record, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemoveChoreRecordAsync(record, ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Jobs);
