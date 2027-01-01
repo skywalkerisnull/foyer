@@ -7,7 +7,7 @@ namespace Mise.EndToEndTests;
 [Collection(E2eCollection.Name)]
 public class ShopTodayJourneyTests(E2eFixture fixture)
 {
-    private async Task<string> PlanTomorrowAsync(IPage page)
+    private async Task<string> PlanTomorrowAsync(IPage page, int slot = 3)
     {
         var tag = Guid.NewGuid().ToString("N")[..6];
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
@@ -17,7 +17,7 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync($"Noodles {tag}");
         var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).AddDays(1);
-        await PlanUi.PlanAsync(page, fixture.BaseUrl, tomorrow.ToString("yyyy-MM-dd"), "recipe", $"Noodles {tag}");
+        await PlanUi.PlanAsync(page, fixture.BaseUrl, tomorrow.ToString("yyyy-MM-dd"), "recipe", $"Noodles {tag}", slot);
         return $"noodles{tag}";
     }
 
@@ -39,7 +39,7 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.GetByRole(AriaRole.Link, new() { Name = "5 days" }).ClickAsync();
         await Expect(page.Locator("#shop-days a[aria-current]")).ToContainTextAsync("5 days");
         var row = page.Locator(".shopping-item", new() { HasText = noodles });
-        await row.GetByRole(AriaRole.Button).First.ClickAsync();
+        await row.GetByRole(AriaRole.Checkbox).ClickAsync();
         await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
 
         await page.Locator("#start-again > summary").ClickAsync();
@@ -59,21 +59,29 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
     public async Task A_tick_made_with_no_connection_is_sent_when_its_back()
     {
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
-        var noodles = await PlanTomorrowAsync(page);
+        var noodles = await PlanTomorrowAsync(page, slot: 2);
         await page.GotoAsync(fixture.BaseUrl + "/mise/shopping/today");
         var row = page.Locator(".shopping-item", new() { HasText = noodles });
         await Expect(row).ToHaveCountAsync(1);
 
         await page.Context.SetOfflineAsync(true);
-        await row.GetByRole(AriaRole.Button).First.ClickAsync();
+        await row.GetByRole(AriaRole.Checkbox).ClickAsync();
         await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
         // Everything answered folds to one line, here too.
         await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Have (them all|the rest)") }).ClickAsync();
         await Expect(page.Locator("details#shopping-check > summary")).ToContainTextAsync("All checked");
-        var sent = page.WaitForResponseAsync(r => r.Request.Method == "POST" && r.Url.EndsWith("/check", StringComparison.Ordinal));
         await page.Context.SetOfflineAsync(false);
-        await sent;
-        await page.ReloadAsync();
-        await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+
+        // The page sends them and draws itself again when it likes, so it's Mise that's asked.
+        using var api = await fixture.ApiClientAsync("parent");
+        var (ticked, tries) = (0, 0);
+        while (ticked < 2 && tries++ < 60)
+        {
+            await Task.Delay(250, TestContext.Current.CancellationToken);
+            var list = System.Text.Json.Nodes.JsonNode.Parse(await api.GetStringAsync("mise/v1/shopping-days", TestContext.Current.CancellationToken))!;
+            ticked = list["items"]!.AsArray().Count(i => ((string)i!["name"]!) is var name && (name == noodles || name == noodles.Replace("noodles", "salt ")) && i["checked"]?.GetValue<bool>() == true);
+        }
+
+        Assert.Equal(2, ticked);
     }
 }
