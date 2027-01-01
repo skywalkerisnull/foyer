@@ -36,10 +36,10 @@ public static class FeedingSettings
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
     public static readonly Setting<int> SinceFeedAmber = EachChilds(Setting.Number("feeding.since_feed_amber", "Feeding:SinceFeedAmber", "Hours until a feed is due",
-        "Then the time since the last one is marked in amber, and said to be over. It isn't advice on how often to feed.", 3, 1, 12)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds };
+        "The time since the last one turns amber, in words too. It isn't advice on how often to feed.", 3, 1, 12)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds };
 
     public static readonly Setting<int> SinceFeedRed = EachChilds(Setting.Number("feeding.since_feed_red", "Feeding:SinceFeedRed", "Hours until a feed is overdue",
-        "Then it's marked in red. It's more than the hours until it's due. It isn't advice on how often to feed.", 4, 2, 24)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds, MoreThan = "feeding.since_feed_amber" };
+        "It turns red. More than the hours until it's due. It isn't advice on how often to feed.", 4, 2, 24)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds, MoreThan = "feeding.since_feed_amber" };
 
     public static readonly Setting<bool> SinceFeedColour = Own(Setting.Flag("feeding.since_feed_colour", "Feeding:SinceFeedColour", "Colour a long time since the baby's last feed",
         "Amber after {feeding.since_feed_amber} and red after {feeding.since_feed_red}, or a child's own hours. It's said in words whether or not it's coloured.", on: true)) with { Group = Today, Everyday = true, Feature = Module.Switches.Feeds };
