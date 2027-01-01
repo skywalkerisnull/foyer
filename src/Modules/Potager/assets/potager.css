@@ -16,7 +16,8 @@
 .map svg text{font-family:inherit;text-anchor:middle;fill:var(--ink);text-decoration:none}
 .map .ground>rect:first-child{fill:color-mix(in srgb,var(--good) 12%,var(--surface));stroke:var(--strong);stroke-width:1.5px;vector-effect:non-scaling-stroke}
 .map pattern path{fill:none;stroke:color-mix(in srgb,var(--strong) 45%,transparent);stroke-width:1px;vector-effect:non-scaling-stroke}
-.map .lawn .shape{fill:color-mix(in srgb,var(--good) 30%,var(--surface));stroke:var(--good);stroke-width:2px;stroke-dasharray:3 4}.map .lawn .words text{fill:var(--ink)}.map a.lawn:focus-visible .shape,.map .lawn.chosen .shape{stroke:var(--warn);stroke-width:5px;stroke-dasharray:none}
+.map .lawn .shape{fill:color-mix(in srgb,var(--good) 30%,var(--surface));stroke:var(--good);stroke-width:2px;stroke-dasharray:3 4}.map .lawn.drawn .shape{fill-opacity:.35}.map .lawn .words text{fill:var(--ink)}.map a.lawn:focus-visible .shape,.map .lawn.chosen .shape{stroke:var(--warn);stroke-width:5px;stroke-dasharray:none}
+textarea.box{padding:12px 14px;line-height:1.4;font-family:inherit;resize:vertical}
 .map .hedge path{fill:none;stroke-linecap:round;vector-effect:non-scaling-stroke;stroke:var(--ink);stroke-width:18px}.map .hedge path.ln{stroke:color-mix(in srgb,var(--good) 62%,var(--surface));stroke-width:13px;stroke-dasharray:1 9}.map a.hedge:focus-visible .edge,.map .hedge.chosen .edge{stroke:var(--warn);stroke-width:22px}
 .map .near circle{fill:transparent}.map .reach{fill:none;stroke:transparent;stroke-width:36px;stroke-linecap:round;vector-effect:non-scaling-stroke}
 /* Something to climb: a solid line where no light gets through, else dotted, with a pale edge so it's told from a bed's own. */

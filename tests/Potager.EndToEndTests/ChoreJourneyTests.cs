@@ -80,6 +80,13 @@ public partial class MapJourneyTests
         await page.Locator("#who").FillAsync("Green Edges");
         await Button("It's booked").TapAsync();
         await Expect(page.Locator("h2").First).ToContainTextAsync("Booked for");
+        // Changing something else leaves the booking as it is.
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).TapAsync();
+        await Expect(page.Locator("#next")).ToHaveCountAsync(0);
+        await page.Locator("#tools").FillAsync("Shears");
+        await Button("Save").TapAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Shears");
+        await Expect(page.Locator("h2").First).ToContainTextAsync("Booked for");
         await Button("Cancel the booking").TapAsync();
         await Expect(page.Locator("h2").First).ToContainTextAsync("Due today");
 

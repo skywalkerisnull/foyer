@@ -52,7 +52,10 @@ else
                     <label class="pick"><input type="radio" name="Form.How" value="wanted" checked="@(Form.How == "wanted")" />Only when it's needed</label>
                     <p class="wrong" id="often-error">@string.Join(" ", errors.Where(e => e.Key == "when" || e.Key.StartsWith("when.", StringComparison.Ordinal)).Select(e => e.Value).Distinct())</p>
                 </fieldset>
+                @if (chore?.Booking is not null) { <p class="n">It's booked. Move or cancel the booking on <a href="/potager/chores/@Id">its own page</a>.</p> }
+                else {
                 <div class="if-next"><Field Id="next" Label="Next due" Hint="@(Id is null ? "Leave it empty to count from today. In months of its own, that's the first day in them." : "Change it to put it off. Empty works it out again from when it was last done.")" Error="@Error("next_due")"><input class="box" type="date" id="next" name="Form.Next" value="@Form.Next" aria-describedby="next-hint next-error" /></Field></div>
+                }
                 <fieldset aria-describedby="wants-hint">
                     <legend>It wants</legend>
                     @foreach (var (value, name) in GardenText.DaysWanted) { <label class="pick"><input type="checkbox" name="wants" value="@value" checked="@wants.Contains(value)" />@name</label> }
@@ -208,7 +211,7 @@ else
         }
 
         // Left alone, it's as it is now, so that a new "how often" is counted again.
-        if (Form.How != "once") said.NextDue = Id is not null && Form.Next == Form.NextWas ? chore!.NextDue : Form.Next ?? "";
+        if (Form.How != "once") said.NextDue = Id is not null && (Form.Next ?? "") == (Form.NextWas ?? "") ? chore!.NextDue : Form.Next ?? "";
         try
         {
             var saved = Id is null ? await Api.AddChoreAsync(said, Context.RequestAborted) : await Api.SaveChoreAsync(said, Context.RequestAborted);

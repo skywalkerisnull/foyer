@@ -54,9 +54,9 @@
                             </Field>
                         }
                         <div class="numbers">
-                            <Field Id="x1" Label="@(lawn ? "One corner, across, m" : "One end, across, m")" Error="@Error("place.x1_cm")"><input class="box" id="x1" name="Form.X1" value="@Form.X1" inputmode="decimal" autocomplete="off" aria-describedby="x1-error" /></Field>
+                            <Field Id="x1" Label="@(lawn ? "Corner, across, m" : "One end, across, m")" Error="@Error("place.x1_cm")"><input class="box" id="x1" name="Form.X1" value="@Form.X1" inputmode="decimal" autocomplete="off" aria-describedby="x1-error" /></Field>
                             <Field Id="y1" Label="Down, m"><input class="box" id="y1" name="Form.Y1" value="@Form.Y1" inputmode="decimal" autocomplete="off" /></Field>
-                            <Field Id="x2" Label="@(lawn ? "Opposite corner, across, m" : "Other end, across, m")" Error="@Error("place.x2_cm")"><input class="box" id="x2" name="Form.X2" value="@Form.X2" inputmode="decimal" autocomplete="off" aria-describedby="x2-error" /></Field>
+                            <Field Id="x2" Label="@(lawn ? "Opposite, across, m" : "Other end, across, m")" Error="@Error("place.x2_cm")"><input class="box" id="x2" name="Form.X2" value="@Form.X2" inputmode="decimal" autocomplete="off" aria-describedby="x2-error" /></Field>
                             <Field Id="y2" Label="Down, m"><input class="box" id="y2" name="Form.Y2" value="@Form.Y2" inputmode="decimal" autocomplete="off" /></Field>
                         </div>
                         @if (lawn) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Round" value="true" checked="@Form.Round" />It's round</label></div> }
