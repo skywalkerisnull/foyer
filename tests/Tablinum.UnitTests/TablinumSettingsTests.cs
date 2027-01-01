@@ -23,6 +23,10 @@ public class TablinumSettingsTests
     [InlineData("tablinum.buy_notice", "14")]
     [InlineData("tablinum.late_from", "08:00")]
     [InlineData("tablinum.late_until", "20:00")]
+    [InlineData("tablinum.visit_notice", "1")]
+    [InlineData("tablinum.visit_notice_at", "17:00")]
+    [InlineData("tablinum.spare_battery", "true")]
+    [InlineData("tablinum.done_shows", "5")]
     [InlineData("tablinum.search_shows", "12")]
     [InlineData("tablinum.card_shows", "3")]
     [InlineData("tablinum.paper_size", "10485760")]
@@ -31,6 +35,14 @@ public class TablinumSettingsTests
     [InlineData("tablinum.work_page", "50")]
     [InlineData("tablinum.still_worth", "43200")]
     [InlineData("tablinum.reminders_look", "60")]
+    [InlineData("tablinum.bins_day", "Monday")]
+    [InlineData("tablinum.bins_holidays", "usual")]
+    [InlineData("tablinum.bins_never", "")]
+    [InlineData("tablinum.bins_remind", "true")]
+    [InlineData("tablinum.bins_remind_at", "18:00")]
+    [InlineData("tablinum.bins_bring_in", "false")]
+    [InlineData("tablinum.bins_bring_in_at", "17:00")]
+    [InlineData("tablinum.bins_calendar", "day")]
     public void Until_its_set_Tablinum_does_as_it_always_has(string id, string usual) =>
         Assert.Equal(usual, TablinumSettings.All.Single(s => s.Id == id).Usual);
 

@@ -2,35 +2,50 @@
 @inject TablinumClient Api
 @inject HomeClock Clock
 @inject NavigationManager Nav
+@inject ISettings Settings
 <PageTitle>@(job?.Name)</PageTitle>
 @if (job is not null)
 {
     <div class="wrap two tablinum">
-        <div class="head act"><div><p><a href="/tablinum/things/@job.ThingId">@job.ThingName</a></p><h1>@job.Name</h1></div>@if (MayUpkeep) { <a class="btn" href="/tablinum/upkeep/@job.Id/edit">Edit</a> }</div>
+        <div class="head act"><div><p>@if (job.ThingId.Length > 0) { <a href="/tablinum/things/@job.ThingId">@Text.For(job)</a> } else { @Text.For(job) }</p><h1>@job.Name</h1></div>@if (MayUpkeep) { <a class="btn" href="/tablinum/upkeep/@job.Id/edit">Edit</a> }</div>
+        @if (Error is not null || cancelled is not null) { <section role="alert"><p class="note">@(Error ?? cancelled)</p></section> }
         <div class="col">
-            <section>
-                <p class="n">@string.Join(", ", ((string[])[Text.Due(job.NextDue, today), Text.Minutes(job.Minutes)]).Where(s => s.Length > 0))</p>
-                @if (job.Steps.Count == 0 && job.Tools.Length == 0 && job.Uses.Count == 0) { <p class="empty-line">No steps written down yet.</p> }
+            @if (job.Rooms.Count > 0) { <RoundRooms Job="job" May="MayDone" /> }
+            <section id="finish">
+                <p class="n">@string.Join(", ", ((string[])[Text.When(job, today), Text.Minutes(job.Minutes)]).Where(s => s.Length > 0))</p>
+                @if (past) { <h2>Did it happen?</h2> }
+                @if (job.Steps.Count == 0 && job.Tools.Length == 0 && job.Uses.Count == 0 && job.Booking is null && job.Rooms.Count == 0 && !job.IsOver) { <p class="empty-line">No steps written down yet.</p> }
                 <JobHow Job="job" />
                 @if (manual is not null)
                 {
                     <a class="link" href="/tablinum/papers/@manual.Id/file" target="_blank" rel="noopener"><Icon Name="book" /><span class="grow"><strong>@(job.ManualPage > 0 ? $"{manual.Name}, page {job.ManualPage}" : manual.Name)</strong></span><Icon Name="right" /></a>
                 }
-                @if (MayDone)
+                @if (MayDone && !job.IsOver)
                 {
                     @if (errors.ContainsKey("round")) { <p class="wrong" role="alert">Somebody has already said this is done. This is how things are now.</p> }
-                    <div class="btns"><DoneButton Job="job" Round="@Finish!.Round" Main="true" /></div>
-                    <details class="more" open="@(errors.Count > 0 && !errors.ContainsKey("round"))">
-                        <summary><Icon Name="down" />Done another day, by somebody else, or with a cost</summary>
-                        <form method="post" @onsubmit="FinishAsync" @formname="finish" novalidate>
+                    @if (!past)
+                    {
+                        <div class="btns"><DoneButton Job="job" Round="@Finish!.Round" Main="true" /></div>
+                        @if (job.Rooms.Where(r => r.Result == RoomResult.Unspecified).ToList() is { Count: > 0 } left && left.Count < job.Rooms.Count) { <p class="n">Not looked at yet: @string.Join(", ", left.Select(r => r.RoomName))</p> }
+                    }
+                    <details class="more" open="@(past || errors.Count > 0 && !errors.ContainsKey("round"))">
+                        <summary><Icon Name="down" />@(past ? "Yes: when, who and what it cost" : "Done another day, by somebody else, or with a cost or a paper")</summary>
+                        <form method="post" enctype="multipart/form-data" @onsubmit="FinishAsync" @formname="finish" novalidate>
                             <AntiforgeryToken />
-                            <input type="hidden" name="Finish.Round" value="@Finish.Round" />
+                            <input type="hidden" name="Finish.Round" value="@Finish!.Round" />
                             <DoneFields Prefix="Finish" Said="Finish" Errors="errors" Who="who" Costs="MayCosts" Today="today" />
+                            @if (MayThings)
+                            {
+                                <FileField Label="A paper to keep, such as a certificate or the invoice" Most="Most" Error="@errors.GetValueOrDefault("content")" />
+                                <ChoiceField Label="What the paper is" Name="Paper.Kind" Value="@Paper!.Kind.ToString(CultureInfo.InvariantCulture)" Options="FileField.Kinds(MayCosts)" Error="@errors.GetValueOrDefault("kind")" />
+                                <TextField Label="Its name" Name="Paper.Name" Value="@Paper.Name" Max="120" Hint="Such as: Certificate" Error="@errors.GetValueOrDefault("name")" />
+                            }
                             <button class="btn p">Save as done</button>
                         </form>
                     </details>
                 }
             </section>
+            @if (job.Booking is not null && !job.IsOver) { @Booking(job) }
             <section>
                 <div class="sh"><h2>Done</h2></div>
                 @if (work.Count == 0) { <p class="n">Not done yet.</p> }
@@ -42,10 +57,42 @@
                 <h2>When</h2>
                 <dl class="facts">
                     <dt>How often</dt><dd>@Text.Often(job.Schedule)</dd>
-                    <dt>Next due</dt><dd>@Text.Capital(Text.Day(job.NextDue, today))</dd>
+                    @if (job.NextDue.Length > 0) { <dt>@(job.Schedule.Once is null ? "Next due" : "On")</dt><dd>@Text.Capital(Text.Day(job.NextDue, today))</dd> }
+                    @if (job.Also is { Things.Count: > 0 } also) { <dt>Also covers</dt><dd>@string.Join(", ", also.Things.Select(t => t.ThingName))</dd> }
                     <dt>Whose job</dt><dd>@(job.PersonId.Length == 0 ? "Anyone's" : job.IsMine ? "Yours" : job.PersonName)</dd>
                 </dl>
             </section>
+            @if (job.Booking is null && !job.IsOver && MayUpkeep) { @Booking(job) }
+            @if (papers.Count > 0 || (MayThings && work.Count > 0))
+            {
+                <section id="papers">
+                    <h2>Papers</h2>
+                    @if (papers.Count == 0) { <p class="n">No certificate or invoice kept yet.</p> }
+                    @foreach (var p in papers)
+                    {
+                        <div class="li"><span class="tile s" style="--k:var(--t-tablinum)"><Icon Name="book" /></span>
+                            <span class="grow"><a href="/tablinum/papers/@p.Id/file" target="_blank" rel="noopener">@p.Name</a><small>@(work.FirstOrDefault(w => w.Id == p.WorkId) is { } of ? $"{Text.Capital(Text.Day(of.DoneOn, today))}. " : "")@Text.TypeOf(p)</small></span>
+                            @if (MayThings) { <form method="post" action="/tablinum/papers/@p.Id/delete"><AntiforgeryToken /><input type="hidden" name="job" value="@job.Id" /><button class="words" aria-label="Remove @p.Name">Remove</button></form> }
+                        </div>
+                    }
+                    @if (MayThings && work.Count > 0)
+                    {
+                        <details class="more" open="@(paperErrors.Count > 0)">
+                            <summary><Icon Name="down" />Add a paper</summary>
+                            <form method="post" enctype="multipart/form-data" @onsubmit="AddPaperAsync" @formname="paper" novalidate>
+                                <AntiforgeryToken />
+                                <input type="hidden" name="Paper.Id" value="@Paper!.Id" />
+                                @if (paperErrors.GetValueOrDefault("id") is { } again) { <p class="wrong" role="alert">@again Choose the file again first.</p> }
+                                <ChoiceField Label="From which time" Name="Paper.Work" Value="@Paper.Work" Options="@work.Select(w => (w.Id, Text.About(w, today)))" />
+                                <FileField Most="Most" Error="@paperErrors.GetValueOrDefault("content")" />
+                                <ChoiceField Label="What it is" Name="Paper.Kind" Value="@Paper.Kind.ToString(CultureInfo.InvariantCulture)" Options="FileField.Kinds(MayCosts)" Error="@paperErrors.GetValueOrDefault("kind")" />
+                                <TextField Label="Name, if it needs one" Name="Paper.Name" Value="@Paper.Name" Max="120" Error="@paperErrors.GetValueOrDefault("name")" />
+                                <button class="btn p">Add</button>
+                            </form>
+                        </details>
+                    }
+                </section>
+            }
             <section id="uses">
                 <h2>What it uses</h2>
                 @if (job.Uses.Count == 0) { <p class="n">Nothing. Add a filter, a battery or the like, and Foyer says when to buy more.</p> }
@@ -82,6 +129,37 @@
 }
 
 @code {
+    /// <summary>Near the top when somebody is coming.</summary>
+    private RenderFragment Booking(Job job) => @<section id="booking">
+            <h2>@(job.Booking is null ? "Nobody is booked" : "Booked")</h2>
+            @if (job.Booking is { } b)
+            {
+                <dl class="facts">
+                    <dt>Day</dt><dd>@Text.Capital(Text.Day(b.On, today))@(Text.Times(b) is { Length: > 0 } times ? $", {times}" : "")</dd>
+                    @if (b.TradeName.Length > 0) { <dt>Who</dt><dd>@b.TradeName@(b.TradePhone.Length > 0 ? ", " : "")@if (b.TradePhone.Length > 0) { <a class="ring" href="tel:@UpkeepPage.Ring(b.TradePhone)">@b.TradePhone</a> }</dd> }
+                    @if (b.CostCents > 0) { <dt>Expected</dt><dd>@Text.Money(b.CostCents)</dd> }
+                </dl>
+                @if (b.Note.Length > 0) { <p class="with"><strong>First</strong></p><p class="words-of">@b.Note</p> }
+            }
+            @if (MayUpkeep)
+            {
+                <details class="more" open="@(bookErrors.Count > 0)">
+                    <summary><Icon Name="down" />@(job.Booking is null ? "Somebody is booked to come" : "Move it")</summary>
+                    <form method="post" @onsubmit="BookAsync" @formname="book" novalidate>
+                        <AntiforgeryToken />
+                        <input type="hidden" name="Book.Revision" value="@Book!.Revision" />
+                        <Changed Error="@bookErrors.GetValueOrDefault("revision")" />
+                        <BookingFields Prefix="Book" Said="Book" Errors="bookErrors" Trades="trades" Today="today" Costs="MayCosts" />
+                        <button class="btn p">Save</button>
+                    </form>
+                </details>
+                @if (job.Booking is not null)
+                {
+                    <form method="post" action="/tablinum/upkeep/@job.Id/booking/cancel"><AntiforgeryToken /><input type="hidden" name="revision" value="@job.Revision" /><div class="btns"><button class="btn">Cancel the booking</button></div></form>
+                }
+            }
+        </section>;
+
     public sealed class UseInput
     {
         public string? Id { get; set; }
@@ -91,7 +169,21 @@
         public string? Left { get; set; } = "0";
     }
 
+    public sealed class PaperInput
+    {
+        /// <summary>So one sent twice is kept once.</summary>
+        public string? Id { get; set; }
+        public string? Work { get; set; }
+        public int Kind { get; set; } = (int)PaperKind.Other;
+        public string? Name { get; set; }
+    }
+
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "paper")] private string? Lost { get; set; }
+    [SupplyParameterFromForm(FormName = "book")] private BookingInput? Book { get; set; }
+    // Two forms have one: what was done, and a paper for a time before.
+    [SupplyParameterFromForm(Name = "Paper")] private PaperInput? Paper { get; set; }
     [SupplyParameterFromForm(FormName = "finish")] private DoneInput? Finish { get; set; }
     [SupplyParameterFromForm(FormName = "use")] private UseInput? Uses { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -99,9 +191,15 @@
     private Paper? manual;
     private IReadOnlyList<Work> work = [];
     private IReadOnlyList<(string, string)> who = [], others = [];
-    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>(), useErrors = new Dictionary<string, string>();
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>(), useErrors = new Dictionary<string, string>(), bookErrors = new Dictionary<string, string>(), paperErrors = new Dictionary<string, string>();
+    private IReadOnlyList<Trade> trades = [];
+    private IReadOnlyList<Paper> papers = [];
+    private string? cancelled;
+    private bool past;
     private DateOnly today;
     private bool MayUpkeep => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayThings => Context.User.May(TablinumPermissions.Things);
+    private int Most => Settings.Get(TablinumSettings.PaperSize, Whom.Platform);
     private bool MayDone => Context.User.May(TablinumPermissions.Done);
     private bool MayCosts => Context.User.May(TablinumPermissions.Costs);
 
@@ -112,8 +210,16 @@
         Uses ??= new UseInput();
         var found = await Api.JobAsync(Id.ToString(), ct);
         // A form sent back for something else keeps the round it was opened on, or it would be about a time somebody has done since.
-        Finish ??= new DoneInput { Round = found.Round };
-        manual = (await Api.ThingAsync(found.ThingId, ct)).Papers.FirstOrDefault(p => p.Kind == PaperKind.Manual);
+        Finish ??= DoneInput.For(found, today);
+        Book ??= BookingInput.Of(found);
+        Paper ??= new();
+        Paper.Id ??= Guid.CreateVersion7().ToString();
+        past = found.Booking is not null && Text.On(found) < today;
+        // What was done is saved, and only the paper isn't.
+        if (Lost is not null) cancelled = "It's saved as done, but the paper couldn't be kept. Add it under Papers.";
+        papers = [.. (await Api.PapersAsync(ct)).Where(p => p.JobId == found.Id)];
+        if (MayUpkeep) trades = await Api.TradesAsync(ct);
+        manual = found.ThingId.Length == 0 ? null : (await Api.ThingAsync(found.ThingId, ct)).Papers.FirstOrDefault(p => p.Kind == PaperKind.Manual);
         work = await Api.WorkAsync(ct, job: found.Id, limit: 20);
         if (MayDone) who = await DoneInput.WhoAsync(Api, ct);
         if (MayUpkeep && (await Api.ConsumablesAsync(ct)).Where(c => found.Uses.All(u => u.ConsumableId != c.Id)).Select(c => (c.Id, Text.Sized(c.Name, c.Size))).ToList() is { Count: > 0 } kept) others = [("", "Choose"), .. kept];
@@ -122,10 +228,25 @@
 
     private async Task FinishAsync()
     {
+        var file = MayThings ? Context.Request.Form.Files["file"] : null;
+        if (file is { Length: 0 }) file = null;
+        // Before it's said to be done, so that putting the file right doesn't say it twice.
+        if (file is not null && await FileField.WrongAsync(file, Most, Context.RequestAborted) is { } wrong)
+        {
+            errors = new Dictionary<string, string> { ["content"] = wrong };
+            return;
+        }
+
         try
         {
             var said = Finish!.Read(MayCosts);
             var done = await Api.FinishAsync(new FinishJobRequest { Id = job!.Id, Round = Finish.Round ?? "", DoneOn = said.DoneOn, PersonId = said.PersonId, TradeId = said.TradeId, Note = said.Note, CostCents = said.CostCents }, Context.RequestAborted);
+            if (file is not null && !await KeepAsync(file, done.Work.Id))
+            {
+                Nav.NavigateTo($"/tablinum/upkeep/{job.Id}?paper=lost");
+                return;
+            }
+
             Nav.NavigateTo($"/tablinum/upkeep?done={done.Work.Id}");
         }
         catch (ApiValidationException ex)
@@ -134,6 +255,50 @@
             // It says so, and shows how things are now. From here it's meant.
             if (errors.ContainsKey("round")) Finish!.Round = (job = await Api.JobAsync(job!.Id, Context.RequestAborted)).Round;
         }
+    }
+
+    private async Task<bool> KeepAsync(IFormFile file, string work)
+    {
+        try
+        {
+            await using var from = file.OpenReadStream();
+            await Api.AddPaperAsync(new AddPaperRequest { Id = Paper!.Id ?? "", WorkId = work, Kind = (PaperKind)Paper.Kind, Name = Paper.Name ?? "" }, from, Context.RequestAborted);
+            return true;
+        }
+        catch (ApiValidationException ex)
+        {
+            paperErrors = ex.Fields;
+            return false;
+        }
+    }
+
+    private async Task AddPaperAsync()
+    {
+        var file = Context.Request.Form.Files["file"];
+        if ((file is null or { Length: 0 } ? "Choose a file." : await FileField.WrongAsync(file, Most, Context.RequestAborted)) is { } wrong)
+        {
+            paperErrors = new Dictionary<string, string> { ["content"] = wrong };
+            return;
+        }
+
+        if (await KeepAsync(file!, Paper!.Work ?? "")) Nav.NavigateTo($"/tablinum/upkeep/{job!.Id}#papers");
+        else if (paperErrors.ContainsKey("id")) Paper.Id = Guid.CreateVersion7().ToString();
+    }
+
+    private async Task BookAsync()
+    {
+        try
+        {
+            await Api.BookAsync(new BookJobRequest { Id = job!.Id, Revision = Book!.Revision ?? "", Booking = Book.Read(MayCosts) }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            bookErrors = ex.Fields;
+            if (bookErrors.ContainsKey("revision")) Book!.Revision = (job = await Api.JobAsync(job!.Id, Context.RequestAborted)).Revision;
+            return;
+        }
+
+        Nav.NavigateTo($"/tablinum/upkeep/{job.Id}");
     }
 
     private async Task UseAsync()

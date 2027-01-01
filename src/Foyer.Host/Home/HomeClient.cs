@@ -101,6 +101,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task FinishGoogleAsync(string handshake, string state, string code, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, "v1/connections/google/finish", new FinishGoogleRequest { Handshake = handshake, State = state, Code = code }, ct);
 
+    /// <summary>Work about the home from every part. No days said is a week.</summary>
+    public Task<ListAroundHouseResponse> AroundAsync(CancellationToken ct = default, int days = 0, bool mine = false) => SendAsync<ListAroundHouseResponse>(HttpMethod.Get, $"v1/around?days={days}&mine={(mine ? "true" : "false")}", null, ct);
     public Task<ListCalendarEntriesResponse> CalendarEntriesAsync(string first, string last, CancellationToken ct = default) =>
         SendAsync<ListCalendarEntriesResponse>(HttpMethod.Get, $"v1/calendar?first_day={Uri.EscapeDataString(first)}&last_day={Uri.EscapeDataString(last)}", null, ct);
     public Task<ListCalendarsResponse> CalendarsAsync(CancellationToken ct = default) => SendAsync<ListCalendarsResponse>(HttpMethod.Get, "v1/calendars", null, ct);

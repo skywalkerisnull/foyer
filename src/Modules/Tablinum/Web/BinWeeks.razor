@@ -1,0 +1,28 @@
+@* The next weeks as they'd be, to look over before they're saved. *@
+<div class="bin-weeks" id="weeks">
+    @foreach (var week in weeks)
+    {
+        var its = Of.Days.Where(d => Week(d.Day) == week).ToList();
+        var off = Of.Off.Where(d => Week(d.Day) == week).ToList();
+        foreach (var d in its)
+        {
+            <div class="li"><span class="bins">@foreach (var b in d.Bins) { <BinPicture Of="BinParts.Drawn(b)" Silent="true" /> }</span><span class="grow"><strong>@BinParts.Long(d.Day)</strong><small>@BinWords.Which(d.Names, d.IfFull)</small></span></div>
+        }
+
+        foreach (var d in off) { <div class="li"><span class="grow"><strong>@BinParts.Long(d.Day)</strong><small>@d.Names: not collected</small></span></div> }
+        if (its.Count + off.Count == 0) { <div class="li"><span class="grow"><strong>Week of @Text.PlainDay(week.Iso())</strong><small>Nothing collected</small></span></div> }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PreviewBinsResponse Of { get; set; } = null!;
+    private List<DateOnly> weeks = [];
+
+    private static DateOnly Week(string iso) => BinRules.WeekOf(Text.Date(iso)!.Value);
+
+    protected override void OnParametersSet()
+    {
+        weeks = [];
+        for (var week = Week(Of.FirstDay); week <= Week(Of.LastDay); week = week.AddDays(7)) weeks.Add(week);
+    }
+}

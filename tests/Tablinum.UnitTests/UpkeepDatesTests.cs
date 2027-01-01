@@ -194,7 +194,7 @@ public class UpkeepDatesTests
             var (rest, dates) = UpkeepDates.Without(weeks, [a, b], first.Id, now, Early);
             dates = UpkeepDates.Without(weeks, rest, last.Id, dates, Early).Dates;
             Assert.Null(dates.Done);
-            Assert.InRange(dates.Due, D("2027-01-28"), D("2027-02-04"));
+            Assert.InRange(dates.Due!.Value, D("2027-01-28"), D("2027-02-04"));
         }
     }
 

@@ -81,10 +81,11 @@ public class FoyerTests(Services services)
         var thing = await adult.ThingAsync("Dish<b>washer</b>");
         var job = await adult.JobAsync(thing);
         var filter = (await adult.PostItAsync("consumables", new { name = "Filter", left = 1 })).Id();
+        var room = (await adult.PostItAsync($"things/{thing}/rooms", new { names = new[] { "Hallway" }, batteryName = "AA battery", batteryCount = 2 })).All("rooms")[0].Id();
         var trade = (await adult.PostItAsync("trades", new { name = "Pip's Plumbing", phone = "07 5550 0100" })).Id();
         await adult.PaperAsync(thing);
-        string[] looked = ["things", $"things/{thing}", "papers", "upkeep", $"upkeep/{job.Id()}", "consumables", "trades"];
-        string[] changing = ["things/new", $"things/{thing}/edit", "upkeep/new", $"upkeep/{job.Id()}/edit", "consumables/new", $"consumables/{filter}", "trades/new", $"trades/{trade}"];
+        string[] looked = ["things", $"things/{thing}", "papers", "upkeep", $"upkeep/{job.Id()}", "consumables", "trades", "upkeep/done", "low"];
+        string[] changing = [$"rooms/{room}", "things/new", $"things/{thing}/edit", "upkeep/new", $"upkeep/{job.Id()}/edit", "consumables/new", $"consumables/{filter}", "trades/new", $"trades/{trade}"];
         foreach (var page in (string[])[.. looked, .. changing])
         {
             var answer = await alex.GetAsync("/tablinum/" + page, Ct);
@@ -166,19 +167,19 @@ public class FoyerTests(Services services)
 
     private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
 
-    private static async Task<string> SignUpAsync(HttpClient who)
+    internal static async Task<string> SignUpAsync(HttpClient who)
     {
         var endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N");
         (await who.PostAsJsonAsync("/v1/push-devices", new { endpoint, p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
         return endpoint;
     }
 
-    private sealed class At(DateTimeOffset now) : TimeProvider
+    internal sealed class At(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
+    internal static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
     {
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var given = scope.ServiceProvider;
@@ -208,7 +209,13 @@ public class FoyerTests(Services services)
         await adult.MeAsync();
         await using var helper = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.AssistantAsync("parent"), ownsHttpClient: true), cancellationToken: Ct);
         Assert.StartsWith("Asked.", await CallAsync("ask_for_access", new() { ["part"] = "tablinum", ["change"] = true }));
+        // What's about the home is in no list for it until it's let look at the part that has it.
+        await adult.PostItAsync("bins", new { name = "Red", lid = "#d5224f", count = 1, schedule = new { weekdays = new { days = new[] { "BIN_WEEKDAY_" + House.Today.AddDays(1).DayOfWeek.ToString().ToUpperInvariant() } } } });
+        Assert.DoesNotContain("Bins", await CallAsync("around_the_house", []));
         await AnswerAsync();
+        Assert.Contains("Bins collected", await CallAsync("around_the_house", []));
+        await CallAsync("bins_are_out", new() { ["day"] = House.In(1) });
+        Assert.Contains("\"out\":true", (await CallAsync("list_bin_days", [])).Replace(" ", ""));
 
         await CallAsync("add_thing", new() { ["name"] = "Smoke alarms", ["place"] = "Hall" });
         var thing = (await adult.GetItAsync("things")).All("things").Single().Id();

@@ -1,0 +1,199 @@
+@page "/tablinum/bins/new"
+@page "/tablinum/bins/{Id:guid}"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject BinClient Api
+@inject ISettings Settings
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>@title</h1></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="bin" novalidate>
+                <AntiforgeryToken />
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <input type="hidden" name="Form.New" value="@Form.New" />
+                <input type="hidden" name="Form.Checked" value="@Form.Checked" />
+                <Changed Error="@(Wrong("revision") ?? Wrong("id"))" Now="@(one is null ? null : [("Name", one.Name, Form.Name), ("What goes in it", one.Holds, Form.Holds), ("Yes", string.Join('\n', one.Yes), Form.Yes), ("No", string.Join('\n', one.No), Form.No)])" />
+                <TextField Label="Name" Name="Form.Name" Value="@Form.Name" Max="40" Hint="What you call it, such as Red." Error="@Wrong("name")" />
+                <TextField Label="What's collected in it" Name="Form.Holds" Value="@Form.Holds" Max="60" Hint="Such as general waste, recycling or food scraps." Error="@Wrong("holds")" />
+                <fieldset data-colours><legend>Lid</legend>
+                    <div class="lids">
+                        @foreach (var (value, name) in BinColours.Lids) { <label><input type="radio" name="Form.Lid" value="@value" checked="@(Form.Lid == value && string.IsNullOrWhiteSpace(Form.LidTyped))" /><BinPicture Of="@(new(name, value))" Silent="true" />@name</label> }
+                    </div>
+                    @Typed("Form.LidTyped", "Another colour for the lid", Form.LidTyped, Form.Lid, Wrong("lid"))
+                </fieldset>
+                <fieldset data-colours><legend>The rest of it</legend>
+                    <div class="lids">
+                        <label><input type="radio" name="Form.Body" value="" checked="@(string.IsNullOrEmpty(Form.Body) && string.IsNullOrWhiteSpace(Form.BodyTyped))" /><BinPicture Of="@(new("Usual", Lid))" Silent="true" />The usual green</label>
+                        <label><input type="radio" name="Form.Body" value="lid" checked="@(Form.Body == "lid" && string.IsNullOrWhiteSpace(Form.BodyTyped))" /><BinPicture Of="@(new("Same", Lid, Lid))" Silent="true" />As its lid</label>
+                        <label><input type="radio" name="Form.Body" value="#2b2e30" checked="@(Form.Body == "#2b2e30" && string.IsNullOrWhiteSpace(Form.BodyTyped))" /><BinPicture Of="@(new("Black", Lid, "#2b2e30"))" Silent="true" />Black</label>
+                    </div>
+                    @Typed("Form.BodyTyped", "Another colour for the rest", Form.BodyTyped, null, Wrong("body"))
+                </fieldset>
+                <TextField Label="How many there are" Name="Form.Count" Type="number" Least="1" Most="9" Value="@Form.Count" Error="@Wrong("count")" />
+                <div class="pair">
+                    <TextField Label="Yes, one on each line" Name="Form.Yes" Rows="4" Value="@Form.Yes" Hint="What goes in it." Error="@Wrong("yes")" />
+                    <TextField Label="No, one on each line" Name="Form.No" Rows="4" Value="@Form.No" Hint="What doesn't." Error="@Wrong("no")" />
+                </div>
+                <label class="pick"><input type="checkbox" name="Form.Garden" value="true" checked="@Form.Garden" />It takes garden waste</label>
+                <label class="pick"><input type="checkbox" name="Form.IfFull" value="true" checked="@Form.IfFull" />It only goes out when it's full</label>
+                <fieldset><legend>When it's collected</legend>
+                    <label class="pick"><input type="radio" name="Form.How" value="every" checked="@(Form.How is not ("weekdays" or "dates"))" />Every week, or every few</label>
+                    <div class="often">
+                        <label for="weeks">Every</label><input class="box" type="number" id="weeks" name="Form.Weeks" value="@Form.Weeks" min="1" max="12" /><span>week(s)</span>
+                        <select class="box" name="Form.Day" aria-label="On">@foreach (var (value, name) in Days(Settings)) { <option value="@value" selected="@(value == (Form.Day ?? ""))">@name</option> }</select>
+                        <div class="field"><label for="known">A day it was, or will be, collected</label><input class="box" type="date" id="known" name="Form.Known" value="@Form.Known" style="width:auto!important" aria-describedby="known-error" /><p class="wrong" id="known-error">@(Wrong("known") ?? Wrong("weeks"))</p></div>
+                    </div>
+                    <label class="pick"><input type="radio" name="Form.How" value="weekdays" checked="@(Form.How == "weekdays")" />On these days, every week</label>
+                    <div class="often wdays">@foreach (var day in Enum.GetValues<BinWeekday>().Skip(1)) { <label class="pick"><input type="checkbox" name="Form.Weekdays" value="@((int)day)" checked="@Form.Weekdays.Contains((int)day)" />@day</label> }</div>
+                    <p class="wrong">@Wrong("weekdays")</p>
+                    <label class="pick"><input type="radio" name="Form.How" value="dates" checked="@(Form.How == "dates")" />Only on days you give</label>
+                    <TextField Label="Days, one on each line" Name="Form.Dates" Rows="3" Value="@Form.Dates" Hint="Such as 2026-03-14." Error="@Wrong("dates")" />
+                </fieldset>
+                @if (weeks is not null)
+                {
+                    <h2>The next six weeks</h2>
+                    @if (look) { <p role="status"><strong>These are the days it would be. Save if they're right.</strong></p> }
+                    <BinWeeks Of="weeks" />
+                }
+                <div class="btns"><button class="btn p">@(weeks is null ? "See the next six weeks" : "Save")</button><a class="btn" href="/tablinum/bins">Cancel</a></div>
+            </form>
+        </section>
+        @if (one is not null)
+        {
+            <section><h2>Remove this bin</h2><p class="n">It goes from the calendar too, with the changes made to its days.</p>
+                <form method="post" action="/tablinum/bins/@one.Id/delete"><AntiforgeryToken /><label class="pick"><input type="checkbox" name="sure" value="true" required />Yes, remove it</label><div class="btns"><button class="btn danger">Remove</button></div></form></section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        /// <summary>Which state of it the form was filled in from.</summary>
+        public string? Revision { get; set; }
+        /// <summary>The id of one that's new, so a form sent twice is saved once.</summary>
+        public string? New { get; set; }
+        /// <summary>The days that were shown: others are shown before they're saved.</summary>
+        public string? Checked { get; set; }
+        public string? Name { get; set; }
+        public string? Holds { get; set; }
+        public string? Lid { get; set; }
+        public string? LidTyped { get; set; }
+        public string? Body { get; set; }
+        public string? BodyTyped { get; set; }
+        public string? Count { get; set; } = "1";
+        public string? Yes { get; set; }
+        public string? No { get; set; }
+        public bool Garden { get; set; }
+        public bool IfFull { get; set; }
+        public string? How { get; set; } = "every";
+        public string? Weeks { get; set; } = "1";
+        public string? Day { get; set; }
+        public string? Known { get; set; }
+        public int[] Weekdays { get; set; } = [];
+        public string? Dates { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "bin")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Bin? one;
+    private PreviewBinsResponse? weeks;
+    private bool look;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Add a bin";
+    private string? Wrong(string field) => errors.GetValueOrDefault(field);
+
+    /// <summary>"The usual day, Monday", then each.</summary>
+    internal static IEnumerable<(string, string)> Days(ISettings settings) => [("", $"The usual day, {settings.Get(BinSettings.Day)}"), .. Enum.GetValues<BinWeekday>().Skip(1).Select(d => (d.ToString(), d.ToString()))];
+    internal static BinWeekday DayOf(string? said) => Enum.TryParse<BinWeekday>(said, out var day) ? day : BinWeekday.Unspecified;
+
+    private static int Number(string? typed) => int.TryParse(typed, CultureInfo.InvariantCulture, out var n) && n != 0 ? n : -1;
+    private static IEnumerable<string> Lines(string? typed) => (typed ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    private string Lid => Said(Form!.LidTyped, Form.Lid) is { Length: 7 } lid ? lid : "#d5224f";
+    // "4060a0" is as good as "#4060a0".
+    private static string Said(string? typed, string? chosen) => typed?.Trim() is { Length: > 0 } own ? own[0] == '#' ? own : "#" + own : chosen ?? "";
+
+    private RenderFragment Typed(string name, string label, string? value, string? now, string? wrong) => @<text>
+        <div class="field"><label for="@name">@label</label>
+            <div class="typed"><input class="box" type="text" id="@name" name="@name" value="@value" maxlength="7" placeholder="#4060a0" autocomplete="off" spellcheck="false" aria-describedby="@name-error" aria-invalid="@(wrong is null ? null : "true")" /><input type="color" aria-label="Pick it" value="@(string.IsNullOrWhiteSpace(value) ? now is { Length: 7 } ? now : "#4060a0" : Said(value, null))" /></div>
+            <p class="n">Leave it empty to use one above.</p><p class="wrong" id="@name-error">@wrong</p></div>
+    </text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Id is { } id)
+        {
+            one = (await Api.BinsAsync(Context.RequestAborted)).FirstOrDefault(b => b.Id == id.ToString()) ?? throw new ApiNotFoundException();
+            title = BinWords.Bin(one.Name);
+        }
+
+        if (Form is not null) return;
+        Form = one is null ? new() { New = Guid.CreateVersion7().ToString() } : From(one);
+        if (one is not null) weeks = await Api.PreviewAsync([one], Context.RequestAborted);
+    }
+
+    private static Input From(Bin b)
+    {
+        var known = BinColours.Lids.Any(l => l.Value == b.Lid);
+        var form = new Input
+        {
+            Revision = b.Revision, Checked = Key(b), Name = b.Name, Holds = b.Holds, Lid = b.Lid, LidTyped = known ? "" : b.Lid, Body = b.Body.Length > 0 && b.Body == b.Lid ? "lid" : b.Body, BodyTyped = b.Body is "" or "#2b2e30" || b.Body == b.Lid ? "" : b.Body,
+            Count = b.Count.ToString(CultureInfo.InvariantCulture), Yes = string.Join('\n', b.Yes), No = string.Join('\n', b.No), Garden = b.GardenWaste, IfFull = b.OnlyIfFull,
+        };
+        if (b.Schedule.Every is { } e) (form.Weeks, form.Known, form.Day) = (e.Weeks.ToString(CultureInfo.InvariantCulture), e.Known, e.Day == BinWeekday.Unspecified ? "" : e.Day.ToString());
+        else if (b.Schedule.Weekdays is { } w) (form.How, form.Weekdays) = ("weekdays", [.. w.Days.Select(d => (int)d)]);
+        else (form.How, form.Dates) = ("dates", string.Join('\n', b.Schedule.Dates.Days));
+        return form;
+    }
+
+    /// <summary>What decides its days.</summary>
+    private static string Key(Bin b) => b.Schedule.ToString();
+
+    private Bin Said()
+    {
+        var form = Form!;
+        var lid = Said(form.LidTyped, form.Lid);
+        return new()
+        {
+            Id = one?.Id ?? form.New ?? "", Revision = form.Revision ?? "", Name = form.Name ?? "", Holds = form.Holds ?? "", Lid = lid, Body = Said(form.BodyTyped, form.Body == "lid" ? lid : form.Body), Count = Number(form.Count),
+            Yes = { Lines(form.Yes) }, No = { Lines(form.No) }, GardenWaste = form.Garden, OnlyIfFull = form.IfFull,
+            Schedule = form.How switch
+            {
+                "weekdays" => new() { Weekdays = new() { Days = { form.Weekdays.Order().Select(d => (BinWeekday)d) } } },
+                "dates" => new() { Dates = new() { Days = { Lines(form.Dates) } } },
+                _ => new() { Every = new() { Weeks = Number(form.Weeks), Known = form.Known ?? "", Day = DayOf(form.Day) } },
+            },
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        var ct = Context.RequestAborted;
+        var bin = Said();
+        try
+        {
+            weeks = await Api.PreviewAsync([bin], ct);
+            if (Form!.Checked != Key(bin))
+            {
+                (Form.Checked, look) = (Key(bin), true);
+                return;
+            }
+
+            await Api.SaveAsync(bin, one is null, ct);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (errors.ContainsKey("revision")) Form!.Revision = (one = (await Api.BinsAsync(ct)).FirstOrDefault(b => b.Id == one!.Id) ?? throw new ApiNotFoundException()).Revision;
+            // It's there already: saving again is another.
+            if (errors.ContainsKey("id")) Form!.New = Guid.CreateVersion7().ToString();
+            return;
+        }
+
+        Nav.NavigateTo("/tablinum/bins");
+    }
+}

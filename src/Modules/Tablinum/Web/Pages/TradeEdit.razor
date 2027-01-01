@@ -28,7 +28,7 @@
                 @if (work.Count == 0) { <p class="n">Nothing recorded yet. Choose them under "Who did it" when a job is done.</p> }
                 @foreach (var w in work)
                 {
-                    <a class="li" href="/tablinum/things/@w.ThingId"><span class="grow"><strong>@w.What</strong><small>@w.ThingName, @Text.Day(w.DoneOn, Clock.Today)@(w.CostCents > 0 ? $", {Text.Money(w.CostCents)}" : "")</small></span><Icon Name="right" /></a>
+                    <a class="li" href="@(w.JobId.Length > 0 ? $"/tablinum/upkeep/{w.JobId}" : w.ThingId.Length > 0 ? $"/tablinum/things/{w.ThingId}" : "/tablinum/upkeep/done")"><span class="grow"><strong>@w.What</strong><small>@Text.For(w), @Text.Day(w.DoneOn, Clock.Today)@(w.CostCents > 0 ? $", {Text.Money(w.CostCents)}" : "")</small></span><Icon Name="right" /></a>
                 }
             </section>
             <section><h2>Delete @one.Name</h2><p class="n">What they've done stays in each thing's history, with their name.</p>

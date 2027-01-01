@@ -22,13 +22,18 @@ public sealed class ThingEntity
     public int Revision { get; set; }
     public List<PaperEntity> Papers { get; } = [];
     public List<JobEntity> Jobs { get; } = [];
+    public List<RoomEntity> Rooms { get; } = [];
 }
 
 public sealed class PaperEntity
 {
     public Guid Id { get; set; }
-    public Guid ThingId { get; set; }
-    public ThingEntity Thing { get; set; } = null!;
+    /// <summary>Null for one about work that was done to no thing.</summary>
+    public Guid? ThingId { get; set; }
+    public ThingEntity? Thing { get; set; }
+    /// <summary>What was done that it's about. Taken back, the paper stays.</summary>
+    public Guid? WorkId { get; set; }
+    public WorkEntity? Work { get; set; }
     /// <summary>As PaperKind in the API.</summary>
     public short Kind { get; set; }
     public string Name { get; set; } = "";
@@ -48,9 +53,20 @@ public sealed class PaperFileEntity
 public sealed class JobEntity
 {
     public Guid Id { get; set; }
-    public Guid ThingId { get; set; }
-    public ThingEntity Thing { get; set; } = null!;
+    /// <summary>Null for a place, or for the whole house when there's no place either.</summary>
+    public Guid? ThingId { get; set; }
+    public ThingEntity? Thing { get; set; }
+    /// <summary>Its own: where it is when there's no thing, or the room it's for.</summary>
+    public string Place { get; set; } = "";
+    /// <summary>The room that made it.</summary>
+    public Guid? RoomId { get; set; }
+    /// <summary>That room's battery is low: finishing it is changing it.</summary>
+    public bool ForBattery { get; set; }
     public string Name { get; set; } = "";
+    /// <summary>To be done one time. With nothing due any more, it has been.</summary>
+    public bool Once { get; set; }
+    /// <summary>Never due: done when somebody sees it's wanted.</summary>
+    public bool WhenNeeded { get; set; }
     public int? EveryWeeks { get; set; }
     public int? EveryMonths { get; set; }
     public short? YearMonth { get; set; }
@@ -61,7 +77,8 @@ public sealed class JobEntity
     public int ManualPage { get; set; }
     /// <summary>In <c>home.people</c>; null for anyone.</summary>
     public Guid? PersonId { get; set; }
-    public DateOnly NextDue { get; set; }
+    /// <summary>Null when nothing is due: see <see cref="Once"/> and <see cref="WhenNeeded"/>.</summary>
+    public DateOnly? NextDue { get; set; }
     /// <summary>What made it due then.</summary>
     public DueBy DueBy { get; set; }
     public DateOnly? LastDone { get; set; }
@@ -72,18 +89,108 @@ public sealed class JobEntity
     public int Round { get; set; }
     public List<JobUseEntity> Uses { get; } = [];
     public List<WorkEntity> Work { get; } = [];
+    public List<BookingEntity> Bookings { get; } = [];
+    /// <summary>The other things its round covers.</summary>
+    public List<JobThingEntity> Also { get; } = [];
+
+    /// <summary>The one that's still to come, of those that were read.</summary>
+    public BookingEntity? Booking => Bookings.FirstOrDefault(b => b.WorkId is null);
+    /// <summary>The day it's on: booked, it's only on that day.</summary>
+    public DateOnly? Day => Booking?.On ?? NextDue;
+    public bool IsOver => Once && NextDue is null;
+    /// <summary>Whether it goes to all its things' rooms, when they have any. One with a thing and a place of its own is for that room alone.</summary>
+    public bool IsRound => ThingId is not null && Place.Length == 0;
 
     public Rhythm Rhythm
     {
-        get => EveryWeeks is { } w ? new Rhythm.Weeks(w) : EveryMonths is { } m ? new Rhythm.Months(m) : new Rhythm.Yearly(YearMonth!.Value, YearDay!.Value);
-        set => (EveryWeeks, EveryMonths, YearMonth, YearDay) = value switch
+        get => Once ? new Rhythm.Once() : WhenNeeded ? new Rhythm.WhenNeeded() : EveryWeeks is { } w ? new Rhythm.Weeks(w) : EveryMonths is { } m ? new Rhythm.Months(m) : new Rhythm.Yearly(YearMonth!.Value, YearDay!.Value);
+        set
         {
-            Rhythm.Weeks w => (w.Count, null, null, null),
-            Rhythm.Months m => (null, m.Count, null, null),
-            Rhythm.Yearly y => ((int?)null, (int?)null, (short?)y.Month, (short?)y.Day),
-            _ => throw new ArgumentOutOfRangeException(nameof(value)),
-        };
+            (Once, WhenNeeded) = (value is Rhythm.Once, value is Rhythm.WhenNeeded);
+            (EveryWeeks, EveryMonths, YearMonth, YearDay) = value switch
+            {
+                Rhythm.Weeks w => (w.Count, null, null, null),
+                Rhythm.Months m => (null, m.Count, null, null),
+                Rhythm.Yearly y => ((int?)null, (int?)null, (short?)y.Month, (short?)y.Day),
+                _ => (null, null, null, null),
+            };
+        }
     }
+}
+
+/// <summary>Somebody coming to do a job. Once it's done it stays with the record, so taking that back brings it back too.</summary>
+public sealed class BookingEntity
+{
+    public Guid Id { get; set; }
+    public Guid JobId { get; set; }
+    public JobEntity Job { get; set; } = null!;
+    /// <summary>The record of its being done; null while it's still to come.</summary>
+    public Guid? WorkId { get; set; }
+    public DateOnly On { get; set; }
+    public TimeOnly? From { get; set; }
+    public TimeOnly? Until { get; set; }
+    public Guid? TradeId { get; set; }
+    public TradeEntity? Trade { get; set; }
+    public string Note { get; set; } = "";
+    public int CostCents { get; set; }
+}
+
+/// <summary>Another thing a job's round covers.</summary>
+public sealed class JobThingEntity
+{
+    public Guid JobId { get; set; }
+    public JobEntity Job { get; set; } = null!;
+    public Guid ThingId { get; set; }
+    public ThingEntity Thing { get; set; } = null!;
+}
+
+/// <summary>One of several alike: where it is, and its battery.</summary>
+public sealed class RoomEntity
+{
+    public Guid Id { get; set; }
+    public Guid ThingId { get; set; }
+    public ThingEntity Thing { get; set; } = null!;
+    public string Name { get; set; } = "";
+    public string Note { get; set; } = "";
+    public Guid? BatteryId { get; set; }
+    public ConsumableEntity? Battery { get; set; }
+    public int BatteryCount { get; set; }
+    /// <summary>The order they were added in.</summary>
+    public int Position { get; set; }
+    public int Revision { get; set; }
+    public List<BatteryChangeEntity> Changes { get; } = [];
+}
+
+/// <summary>What was said of a room on a round: kept as it's said, and with the record once the round is finished.</summary>
+public sealed class RoomCheckEntity
+{
+    public Guid Id { get; set; }
+    public Guid JobId { get; set; }
+    public Guid RoomId { get; set; }
+    /// <summary>Null while the round is going.</summary>
+    public Guid? WorkId { get; set; }
+    /// <summary>As RoomResult in the API.</summary>
+    public short Result { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>The job it made, for what the room needs.</summary>
+    public Guid? MadeJobId { get; set; }
+}
+
+/// <summary>A room's battery was changed, or was known to have been.</summary>
+public sealed class BatteryChangeEntity
+{
+    public Guid Id { get; set; }
+    public Guid RoomId { get; set; }
+    public RoomEntity Room { get; set; } = null!;
+    public DateOnly On { get; set; }
+    /// <summary>The job it was done by: taken back, so is this.</summary>
+    public Guid? WorkId { get; set; }
+    /// <summary>The round it was said on.</summary>
+    public Guid? CheckId { get; set; }
+    /// <summary>What it took off a consumable on a round, to put back.</summary>
+    public Guid? ConsumableId { get; set; }
+    public int Took { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
 }
 
 public sealed class JobUseEntity
@@ -106,6 +213,8 @@ public sealed class ConsumableEntity
     public string Note { get; set; } = "";
     public int Revision { get; set; }
     public List<JobUseEntity> Uses { get; } = [];
+    /// <summary>The rooms whose battery it is.</summary>
+    public List<RoomEntity> Rooms { get; } = [];
 }
 
 /// <summary>Something bought, by the id its form had, so a button pressed twice adds it once.</summary>
@@ -120,8 +229,14 @@ public sealed class PurchaseEntity
 public sealed class WorkEntity
 {
     public Guid Id { get; set; }
-    public Guid ThingId { get; set; }
-    public ThingEntity Thing { get; set; } = null!;
+    /// <summary>Null when it wasn't to a thing.</summary>
+    public Guid? ThingId { get; set; }
+    public ThingEntity? Thing { get; set; }
+    /// <summary>As the job's own place.</summary>
+    public string Place { get; set; } = "";
+    /// <summary>For a round: how many rooms were looked at, and those that weren't, by name as they were then.</summary>
+    public int RoomsChecked { get; set; }
+    public List<string> RoomsLeft { get; set; } = [];
     public Guid? JobId { get; set; }
     public string What { get; set; } = "";
     public DateOnly DoneOn { get; set; }

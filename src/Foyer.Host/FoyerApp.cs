@@ -210,6 +210,7 @@ public static class FoyerApp
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
             app.MapGrpcService<Calendar.CalendarGrpcService>();
+            app.MapGrpcService<Calendar.AroundGrpcService>();
             app.MapGrpcService<WeatherGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();

@@ -10,7 +10,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock) : ConsumableService.ConsumableServiceBase
+public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock, ISettings settings) : ConsumableService.ConsumableServiceBase
 {
     public const int Most = 9999;
 
@@ -86,7 +86,13 @@ public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock)
         return new DeleteConsumableResponse();
     }
 
-    private IQueryable<ConsumableEntity> All => db.Consumables.AsNoTracking().Include(c => c.Uses).ThenInclude(u => u.Job);
+    private IQueryable<ConsumableEntity> All => WithNeeds(db);
+
+    /// <summary>With the jobs that use them, when those are on, and the rooms whose battery they are.</summary>
+    internal static IQueryable<ConsumableEntity> WithNeeds(TablinumDbContext db) => db.Consumables.AsNoTracking().Include(c => c.Uses).ThenInclude(u => u.Job).ThenInclude(j => j.Bookings.Where(b => b.WorkId == null)).Include(c => c.Rooms);
+
+    internal static Shortage? ShortageOf(ConsumableEntity c, bool spare) => Shortages.Of(c.Remaining, Needs(c), spare ? c.Rooms.Select(r => r.BatteryCount).DefaultIfEmpty().Max() : 0);
+    private static IEnumerable<Need> Needs(ConsumableEntity c) => c.Uses.Where(u => u.Job.Day is not null).Select(u => new Need(u.Job.Name, u.Job.Day!.Value, u.Amount));
 
     private async Task<ConsumableEntity> LockAsync(Guid id, CancellationToken ct) =>
         await db.Consumables.Where(c => c.Id == id).ForUpdate().FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Consumable");
@@ -117,13 +123,13 @@ public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock)
         }
     }
 
-    private static Consumable ToContract(ConsumableEntity c)
+    private Consumable ToContract(ConsumableEntity c)
     {
-        var needs = c.Uses.Select(u => new Need(u.Job.Name, u.Job.NextDue, u.Amount)).OrderBy(n => n.Due).ToList();
-        var shortage = Shortages.Of(c.Remaining, needs);
+        var needs = Needs(c).OrderBy(n => n.Due).ToList();
+        var shortage = ShortageOf(c, settings.Get(TablinumSettings.SpareBattery));
         return new Consumable
         {
-            Id = c.Id.ToString(), Name = c.Name, Size = c.Size, Left = c.Remaining, Note = c.Note, Revision = c.Revision.ToString(CultureInfo.InvariantCulture), UsedFor = { needs.Select(n => n.Job) },
+            Id = c.Id.ToString(), Name = c.Name, Size = c.Size, Left = c.Remaining, Note = c.Note, Revision = c.Revision.ToString(CultureInfo.InvariantCulture), UsedFor = { needs.Select(n => n.Job).Concat(c.Uses.Where(u => u.Job.WhenNeeded && u.Job.Day is null).Select(u => u.Job.Name)) },
             ShortBy = shortage?.ShortBy ?? 0, NeededBy = (shortage?.By).Iso(), NeededFor = shortage?.For ?? "",
         };
     }

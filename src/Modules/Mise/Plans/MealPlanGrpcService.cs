@@ -73,7 +73,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     {
         if (request.Id.Length > 0 == request.RecipeId.Length > 0) throw RpcErrors.Invalid("id", "Give an id or a recipe_id.");
         var id = Guid.TryParse(request.Id.Length > 0 ? request.Id : request.RecipeId, out var one) ? one : Guid.Empty;
-        var entries = await (request.Id.Length > 0 ? ReadAsync(m => m.Id == id || m.WithEntryId == id, context) : ReadAsync(m => m.RecipeId == id, context));
+        var entries = await (request.Id.Length > 0 ? ReadAsync(await PartsAsync(id, request.WithLeftovers, context.CancellationToken), context) : ReadAsync(m => m.RecipeId == id, context));
         return new ListMealEntriesResponse { Entries = { entries.OrderBy(e => e.Date, StringComparer.Ordinal).ThenBy(e => e.Slot).ThenBy(e => e.WithEntryId.Length > 0) } };
     }
 
@@ -490,20 +490,16 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var entry = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
         var dishes = await DishesAsync(id, ct);
-        await RefuseIfLeftoversAsync([id, .. dishes.Select(d => d.Id)], ct);
-        var ended = await cooks.EndRestingAsync([id], ct);
-        // The dishes first: they point at the meal.
-        await db.MealEntries.Where(m => m.WithEntryId == id).ExecuteDeleteAsync(ct);
-        if (await db.MealEntries.Where(m => m.Id == id).ExecuteDeleteAsync(ct) == 0) throw RpcErrors.NotFound("Meal");
+        var leftovers = await LeftoversToGoAsync([id, .. dishes.Select(d => d.Id)], request.WithLeftovers, ct);
+        List<MealEntryEntity> going = [entry, .. dishes, .. leftovers];
+        var ended = await cooks.EndRestingAsync([.. going.Select(m => m.Id)], ct);
+        await RemoveAsync(going, ct);
 
-        // Planned freezer meals that weren't eaten go back in the freezer.
-        await PutBackAsync([entry, .. dishes], ct);
-
-        // Its eaters go back to the others in the slot.
-        await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
+        // Their eaters go back to the others in each slot.
+        await servings.ReconcileFreezerAsync(going.Select(m => (m.Date, m.Slot)), ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(ended);
-        await listeners.WithdrawMealsAsync([id, .. dishes.Select(d => d.Id)]);
+        await listeners.WithdrawMealsAsync(going.Select(m => m.Id));
         return new DeleteMealEntryResponse();
     }
 
@@ -791,7 +787,9 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var locked = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
         if (locked.Status != Planned) throw RpcErrors.FailedPrecondition("Only planned meals can be skipped.");
         var dishes = await DishesAsync(id, ct);
-        await RefuseIfLeftoversAsync([id, .. dishes.Select(d => d.Id)], ct);
+        var leftovers = await LeftoversToGoAsync([id, .. dishes.Select(d => d.Id)], request.WithLeftovers, ct);
+        var ended = await cooks.EndRestingAsync([id, .. leftovers.Select(m => m.Id)], ct);
+        await RemoveAsync(leftovers, ct);
 
         // Freezer meals that weren't had go back in the freezer, as they do when removed.
         await PutBackAsync([locked, .. dishes], ct);
@@ -806,11 +804,10 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
 
         await db.SaveChangesAsync(ct);
         // A skipped meal is nobody's dinner: its eaters go back to the others in the slot.
-        await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
-        var ended = await cooks.EndRestingAsync([id], ct);
+        await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot), .. leftovers.Select(m => (m.Date, m.Slot))], ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(ended);
-        await listeners.WithdrawMealsAsync([id, .. dishes.Select(d => d.Id)]);
+        await listeners.WithdrawMealsAsync([id, .. dishes.Concat(leftovers).Select(d => d.Id)]);
         return new SkipMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -941,12 +938,62 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     private async Task<List<MealEntryEntity>> DishesAsync(Guid id, CancellationToken ct) =>
         await db.MealEntries.Where(m => m.WithEntryId == id).OrderBy(m => m.PlacedAt).ThenBy(m => m.Id).ToListAsync(ct);
 
-    private async Task RefuseIfLeftoversAsync(List<Guid> ids, CancellationToken ct)
+    /// <summary>What has to go with these: <see cref="LeftoversOfAsync"/>, locked. Without <paramref name="asked"/>, that there are any is refused.</summary>
+    private async Task<List<MealEntryEntity>> LeftoversToGoAsync(List<Guid> from, bool asked, CancellationToken ct)
     {
-        // Leftovers that are themselves part of the meal go with it.
-        var leftoversOn = await db.MealEntries.Where(m => m.LeftoversOfEntryId != null && ids.Contains(m.LeftoversOfEntryId.Value) && !ids.Contains(m.Id))
-            .OrderBy(m => m.Date).Select(m => (DateOnly?)m.Date).FirstOrDefaultAsync(ct);
-        if (leftoversOn is { } day) throw RpcErrors.FailedPrecondition(LeftoversRules.InUseMessage(day));
+        var going = await LeftoversOfAsync(from, true, ct);
+        if (going.Count == 0 || asked) return going;
+        throw RpcErrors.FailedPrecondition(LeftoversRules.InUseMessage([.. going.Where(m => m.LeftoversOfEntryId is { } of && from.Contains(of))
+            .OrderBy(m => m.Date).ThenBy(m => m.Slot).Select(m => (m.Date, (MealSlot)m.Slot, m.WithEntryId is not null))]));
+    }
+
+    /// <summary>
+    /// The leftovers still to be eaten that come from these, with what's served with them, and any made from those in turn. Leftovers that
+    /// are themselves part of the meal go with it anyway, and eaten or skipped ones are what happened: they stay.
+    /// </summary>
+    private async Task<List<MealEntryEntity>> LeftoversOfAsync(List<Guid> from, bool hold, CancellationToken ct)
+    {
+        List<MealEntryEntity> going = [];
+        List<Guid> seen = [.. from];
+        async Task<List<Guid>> AddAsync(IQueryable<MealEntryEntity> more)
+        {
+            more = more.AsNoTracking().OrderBy(m => m.Id);
+            var found = await (hold ? more.ForUpdate() : more).ToListAsync(ct);
+            going.AddRange(found);
+            List<Guid> ids = [.. found.Select(m => m.Id)];
+            seen = [.. seen, .. ids];
+            return ids;
+        }
+
+        for (var next = from; next.Count > 0;)
+        {
+            var (sources, known) = (next, seen);
+            var meals = await AddAsync(db.MealEntries.Where(m =>
+                m.LeftoversOfEntryId != null && sources.Contains(m.LeftoversOfEntryId.Value) && !known.Contains(m.Id) && !m.Cooked && m.Status != Skipped));
+            known = seen;
+            next = [.. meals, .. await AddAsync(db.MealEntries.Where(m => m.WithEntryId != null && meals.Contains(m.WithEntryId.Value) && !known.Contains(m.Id)))];
+        }
+
+        return going;
+    }
+
+    /// <summary>A meal and its dishes, and the leftovers that would go with them if asked for.</summary>
+    private async Task<System.Linq.Expressions.Expression<Func<MealEntryEntity, bool>>> PartsAsync(Guid id, bool withLeftovers, CancellationToken ct)
+    {
+        if (!withLeftovers) return m => m.Id == id || m.WithEntryId == id;
+        var own = await db.MealEntries.Where(m => m.Id == id || m.WithEntryId == id).Select(m => m.Id).ToListAsync(ct);
+        List<Guid> all = [.. own, .. (await LeftoversOfAsync(own, false, ct)).Select(m => m.Id)];
+        return m => all.Contains(m.Id);
+    }
+
+    /// <summary>Takes these off the plan. Planned freezer meals that weren't eaten go back in the freezer.</summary>
+    private async Task RemoveAsync(IReadOnlyList<MealEntryEntity> going, CancellationToken ct)
+    {
+        List<Guid> ids = [.. going.Select(m => m.Id)];
+        // The dishes first: they point at the meals.
+        await db.MealEntries.Where(m => m.WithEntryId != null && ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
+        await db.MealEntries.Where(m => ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
+        await PutBackAsync(going, ct);
     }
 
     /// <summary>Puts back the portions planned, uneaten freezer meals took.</summary>

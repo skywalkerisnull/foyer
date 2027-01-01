@@ -72,7 +72,8 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
                 entries.Add((at is null ? 2 : 1, TimeOnly.FromDateTime(local), new()
                 {
                     FirstDay = Say(day), LastDay = Say(day), Title = item.Title, Detail = item.Detail, Part = part.Part.Id, Path = item.Path,
-                    StartTime = at?.ToTimestamp(),
+                    StartTime = at?.ToTimestamp(), EndTime = item is { Time: { } begins, Until: { } ends } && ends >= begins ? At(item.Day, ends, home).ToTimestamp() : null,
+                    Bins = { AroundGrpcService.Bins(item) },
                 }));
             }
         }

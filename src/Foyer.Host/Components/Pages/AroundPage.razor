@@ -1,0 +1,59 @@
+@page "/around"
+@inject HomeClient Api
+@inject ShellData Shell
+<PageTitle>Around the house</PageTitle>
+@if (found is not null)
+{
+    <div class="wrap narrow" id="around">
+        <div class="head"><h1>Around the house</h1><p class="n"><a href="/calendar">Back to the calendar</a></p></div>
+        <nav class="btns" aria-label="Whose"><a class="btn" href="/around" aria-current="@(mine ? null : "page")">Everyone's</a><a class="btn" href="/around?who=me" aria-current="@(mine ? "page" : null)">Yours</a></nav>
+        @foreach (var part in gone) { <CalendarGone Of="part" /> }
+        @foreach (var day in found.Entries.GroupBy(e => e.Late ? "" : e.Day))
+        {
+            <section aria-labelledby="a-@day.Key">
+                <h2 id="a-@day.Key">@(day.Key.Length == 0 ? "Late" : Say(day.Key))</h2>
+                @foreach (var e in day)
+                {
+                    <div class="li">
+                        @if (e.Bins.Count > 0) { <span class="bins">@foreach (var b in e.Bins) { <BinPicture Of="CalendarBins.Drawn(b)" Silent="true" /> }</span> }
+                        else if (areas.FirstOrDefault(a => a.Info.Id == e.Part)?.Info is { } part) { <AreaTile Of="part" Small="true" /> }
+                        <span class="grow"><strong>@e.Title</strong><small>@string.Join(" · ", new[] { e.Late ? "Was " + Date(e.Day) : "", When(e), e.Booked && !e.Title.Contains("booked", StringComparison.OrdinalIgnoreCase) ? "Booked" : "", e.Detail, e.IsMine ? "Yours" : "" }.Where(s => s.Length > 0))</small>
+                            @if (e.GardenWasteOn.Length > 0) { <small>Garden waste goes on @Date(e.GardenWasteOn)</small> }</span>
+                        <a href="@e.Path" aria-label="Look: @e.Title">Look</a>
+                    </div>
+                }
+            </section>
+        }
+        @if (found.Entries.Count == 0)
+        {
+            <section class="empty"><h2>@(mine ? "Nothing of yours" : "Nothing") in the next week</h2>@if (mine) { <p>What's anyone's is under Everyone's.</p> }</section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
+    private ListAroundHouseResponse? found;
+    private IReadOnlyList<Area> areas = [];
+    private IReadOnlyList<ModuleInfo> gone = [];
+    private bool mine => Who == "me";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var all = await Api.AroundAsync(Context.RequestAborted, mine: mine);
+        areas = await Shell.AreasAsync();
+        gone = [.. all.UnavailableParts.Select(id => areas.FirstOrDefault(a => a.Info.Id == id)?.Info).OfType<ModuleInfo>()];
+        found = all;
+    }
+
+    private static DateOnly Read(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Date(string day) => Read(day).ToString("dddd d MMMM", CalendarLook.Words);
+    private string Say(string day) => (Read(day).DayNumber - Read(found!.Today).DayNumber) switch { 0 => "Today, ", 1 => "Tomorrow, ", _ => "" } + Date(day);
+
+    private static string When(AroundHouseEntry e)
+    {
+        static string At(string time) => CalendarLook.Short(DateTime.MinValue + TimeOnly.ParseExact(time, "HH:mm", System.Globalization.CultureInfo.InvariantCulture).ToTimeSpan());
+        return e.Start.Length == 0 ? "" : e.End.Length == 0 ? At(e.Start) : $"{At(e.Start)} to {At(e.End)}";
+    }
+}

@@ -8,14 +8,18 @@ namespace Tablinum.Mcp;
 /// <summary>Tablinum for assistants, offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
 internal static class HouseGuide
 {
-    public static readonly Type[] Tools = [typeof(ThingTools), typeof(UpkeepTools), typeof(ConsumableTools)];
+    public static readonly Type[] Tools = [typeof(ThingTools), typeof(UpkeepTools), typeof(RoomTools), typeof(ConsumableTools), typeof(BinTools)];
 
     public const string Text =
         """
         Tablinum looks after the things in the house (appliances, but also the gutters, the smoke alarms or the lawn): their papers, the jobs that keep them
         going, what those jobs use up, and the trades who are called in. Dates are YYYY-MM-DD in the household's own time zone; call house_overview first for
         today's date and what's due. Costs are in cents. Files (manuals, receipts) are added and opened in Foyer itself: here you see only that they exist.
+        A job needn't be for a thing: pest control is for the whole house. One that somebody is booked to do is on the day they come, and not on the day it's due.
+        Things in several rooms, such as smoke alarms, have rooms: a job for them is a round, said room by room with check_room. A battery is changed when it's
+        said to be low (report_low_battery), never ahead of time, so don't guess when one will be.
         Finishing a job uses up its consumables and sets when it's next due; undo_work takes that back.
+        The bins are here too: list_bin_days says which go out and when, "only if full" ones apart. Always name a bin, never only its colour.
         """;
 
     public static string Json(IMessage message) => JsonFormatter.Default.Format(message);
