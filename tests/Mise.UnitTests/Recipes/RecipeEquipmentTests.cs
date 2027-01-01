@@ -48,5 +48,7 @@ public class RecipeEquipmentTests
         Assert.Equal(kinds.Order(), EquipmentText.All.Select(e => e.Value).Order());
         Assert.Equal(kinds.Count, kinds.Select(EquipmentText.Icon).Where(i => i != IconName.Flame).Distinct().Count());
         Assert.Equal(IconName.Flame, EquipmentText.Icon(Equipment.Unspecified));
+        Assert.All(kinds, k => Assert.Equal(EquipmentText.Icon(k), EquipmentText.RecipeIcon(k)));
+        Assert.Equal(IconName.Recipe, EquipmentText.RecipeIcon(Equipment.Unspecified));
     }
 }

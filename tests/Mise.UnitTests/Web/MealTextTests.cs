@@ -81,6 +81,17 @@ public class MealTextTests
     }
 
     [Fact]
+    public void Only_a_recipe_meal_shows_what_its_made_with()
+    {
+        static IconName Icon(MealKind kind, bool freezerCook = false) => MealText.Icon(new MealEntry { Kind = kind, FreezerCook = freezerCook, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven });
+        Assert.Equal((IconName.Oven, IconName.Freezer, IconName.Freezer, IconName.Leftovers), (Icon(MealKind.Recipe), Icon(MealKind.Recipe, freezerCook: true), Icon(MealKind.Freezer), Icon(MealKind.Leftovers)));
+        Assert.Equal((IconName.Takeaway, IconName.Leaf), (Icon(MealKind.Takeaway), Icon(MealKind.Note)));
+        // In a list of what to cook, a freezer meal is the recipe that finishes it.
+        Assert.Equal(IconName.Oven, MealText.CookIcon(new MealEntry { Kind = MealKind.Freezer, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven }));
+        Assert.Equal(IconName.PizzaOven, MealText.CookIcon(new MealEntry { Pizza = new(), Equipment = Mise.Contracts.Recipes.V1.Equipment.Mixer }));
+    }
+
+    [Fact]
     public void Days_and_dates()
     {
         var friday = new DateOnly(2026, 12, 25);

@@ -153,6 +153,9 @@ public sealed record AddChoice(string Pick, string Title, string Sub, string? No
     /// <summary>For recipes: the main photo, when there is one.</summary>
     public Contracts.Recipes.V1.RecipePhoto? Photo { get; init; }
 
+    /// <summary>For recipes and saved meals: what it's mainly made with, for its icon.</summary>
+    public Contracts.Recipes.V1.Equipment Equipment { get; init; }
+
     /// <summary>Where the row goes instead of being ticked: a meal with parts opens them.</summary>
     public string? Opens { get; init; }
 
@@ -285,7 +288,7 @@ public static class AddMealChoices
     public static IReadOnlyList<AddChoice> Recipes(IEnumerable<Contracts.Recipes.V1.Recipe> recipes) =>
         recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
             .Select(r => new AddChoice("r:" + r.Id, r.Title, r.Batchable ? $"Serves {r.Servings} · good for batch cooking" : $"Serves {r.Servings}",
-                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course) { Photo = r.Main() })
+                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course) { Photo = r.Main(), Equipment = r.ShownEquipment })
             .ToList();
 
     public const string SavedPrefix = "s:";
@@ -302,7 +305,7 @@ public static class AddMealChoices
         {
             // What's in one with parts is asked about on its own page, for what's chosen.
             RecipeIds = m.HasChoices ? [] : [.. m.Dishes.Select(d => d.RecipeId).Where(id => id.Length > 0)],
-            Opens = m.HasChoices ? opens!(m) : null, Rank = query is null ? 0 : MealSearch.Rank(m, query) ?? 9,
+            Equipment = m.ShownEquipment, Opens = m.HasChoices ? opens!(m) : null, Rank = query is null ? 0 : MealSearch.Rank(m, query) ?? 9,
         })];
     }
 

@@ -65,6 +65,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   The old pizza page is only for a home with a dough and no Pizza meal, and for pizzas planned before. Searches put meals first (`MealSearch`, `mise.meals_first`): the add sheet, Recipes, Foyer's search and what-can-we-make (`MealMatches`). `PartOfMeals` says what a recipe is part of and offers what it might be.
   `SetMealEntryPizza` goes through `ChangeChosenAsync` too. `:planSaved` takes the page's `entry_id` (pressed twice, planned once); `SavedMeal.revision` stops one change undoing another.
   Fifteen come with Mise (`Recipes/starter-meals.json`, `StarterMeals`, `/mise/meals/starters`); `JoinMeals` offers to make alike ones into one, previewed. Never add, join or change one by itself.
+- **Icons** — a recipe or saved meal in a list shows what it's made with: `EquipmentText.RecipeIcon(shown_equipment)`, the plain recipe icon when that isn't known (the flame is only for Start cooking). A planned
+  meal's is `MealText.Icon`, where freezer, leftovers, takeaway, quick and pizza keep their own. A saved meal's `shown_equipment` is worked out once, by `SavedMealRules.ShownEquipment`. Offline gets the names and shapes in `/offline/data`.
 - **Freezer** — `FreezerGrpcService` (`freezer.proto`): batches of pre-made meals, optionally linked to a recipe.
   An entry is a recipe *or* a freezer batch. Planning a freezer meal **deducts** portions at once (a candidate only
   when chosen) and removing it puts them back; a freezer meal reaches the shopping list only through its batch's

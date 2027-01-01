@@ -629,4 +629,27 @@ public class MealsApiTests(MiseFixture fixture)
             fields.Add(new(Of(select.Groups[1].Value, "name"), Of(System.Text.RegularExpressions.Regex.Match(select.Groups[2].Value, "<option[^>]* selected[^>]*>").Value, "value")));
         return fields;
     }
+
+    [Fact]
+    public async Task A_saved_meal_says_what_its_main_is_made_with_and_a_phone_keeps_it()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        async Task<string> Made(string title, string course, string equipment) => Str(await MadeAsync(parent, "/mise/v1/recipes", new { title = $"{title} {tag}", servings = 4, course, equipment, ingredients = new[] { new { name = title + tag } } }), "id");
+        var gravy = await Made("Gravy", "COURSE_SAUCE", "EQUIPMENT_GRAVY_BOAT");
+        var ribs = await Made("Ribs", "COURSE_MAIN", "EQUIPMENT_SMOKER");
+        var id = Str(await MadeAsync(parent, Saved, new { name = $"Ribs night {tag}", dishes = new[] { new { recipeId = gravy }, new { recipeId = ribs } } }), "id");
+        var pizza = Str((await PizzaAsync(parent)).Meal, "id");
+
+        var meals = List(await ReadAsync(await parent.GetAsync(Saved, Ct)), "savedMeals");
+        Assert.Equal(("EQUIPMENT_SMOKER", "EQUIPMENT_PIZZA_OVEN"), (Str(meals.Single(m => Str(m, "id") == id), "shownEquipment"), Str(meals.Single(m => Str(m, "id") == pizza), "shownEquipment")));
+
+        var matches = List(await ReadAsync(await parent.GetAsync($"/mise/v1/recipes:match?ingredients=Ribs{tag}", Ct)), "matches");
+        Assert.Equal("EQUIPMENT_SMOKER", Str(matches.Single(m => Str(m, "recipeId") == ribs), "shownEquipment"));
+
+        // A phone away from home draws its lists the same.
+        using var phone = await fixture.PageClientAsync("meals-parent");
+        var kept = await ReadAsync(await phone.GetAsync("/mise/offline/data", Ct));
+        Assert.Equal(("Smoker", "Smoker"), (Str(List(kept, "meals").Single(m => Str(m, "id") == id), "icon"), Str(List(kept, "recipes").Single(r => Str(r, "id") == ribs), "icon")));
+        Assert.StartsWith("<", Str(kept["icons"], "Smoker"));
+    }
 }

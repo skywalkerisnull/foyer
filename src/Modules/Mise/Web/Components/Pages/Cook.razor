@@ -96,7 +96,7 @@
             @if (next is not null && Weeks.TryParse(next.Date, out var nextDate))
             {
                 <ListRow Sub="@(MealText.DayAndDate(nextDate) + (MealText.Serve(next) is { } nextServe ? " · " + nextServe.ToLowerInvariant() : ""))" Title="@next.RecipeTitle" class="tonight__next">
-                    <Lead><Magnet Icon="IconName.Recipe" Kind="KindTone.Recipe" /></Lead>
+                    <Lead><Magnet Icon="MealText.CookIcon(next)" Kind="KindTone.Recipe" /></Lead>
                 </ListRow>
                 @if (nextRoast)
                 {
@@ -146,7 +146,7 @@
                 <LiveChip Cooks="cooks" />
             </div>
             <div class="cook-now__what">
-                <Magnet Icon="IconName.Recipe" Kind="KindTone.Recipe" Size="UiSize.Lg" />
+                <Magnet Icon="EquipmentText.RecipeIcon(session.ShownEquipment)" Kind="KindTone.Recipe" Size="UiSize.Lg" />
                 <span class="cook-now__title">
                     <span class="t-h3">@session.Title</span>
                     <span class="t-small muted">@CookText.StartedBy(session, people)</span>

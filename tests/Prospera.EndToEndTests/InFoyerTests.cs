@@ -132,6 +132,9 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await using var scene = await Scene.StartAsync(fixture);
         await scene.AddPayAsync();
         var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
+        await page.Locator("input.sw2[value='prospera.calendar_income']").CheckAsync();
+        await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar?from=2027-01-01");
 
         var pay = page.Locator("main .li", new() { HasText = "Money in" }).First;
@@ -141,6 +144,55 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/prospera/recurring/[0-9a-f-]+/\\d{4}-\\d\\d-\\d\\d$"));
         await Expect(page.Locator("h1", new() { HasText = name })).ToBeVisibleAsync();
+    }
+
+    /// <summary>Money in turned on and a category unticked, by pressing and by plain forms, and the month goes by both.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_shows_on_the_calendar_is_a_persons_own_choice(bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        foreach (var (name, group) in new[] { ("Zoo pass", "Outings"), ("Water", "House") })
+        {
+            var category = await scene.Api.CallAsync<Category>(HttpMethod.Post, "/prospera/v1/categories", new CreateCategoryRequest { Name = name + "s", Group = group, Kind = CategoryKind.Spending });
+            await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = name, Kind = RecurringKind.Bill, AccountId = scene.Everyday.Id, CategoryId = category.Id, AmountCents = -40_00, Frequency = Frequency.Monthly, FirstDue = Scene.Day(new(2027, 1, 12)), MatchText = name,
+            });
+        }
+
+        var page = await scene.SignInAsync(javaScript);
+        var month = scene.Host.BaseUrl + "/calendar?view=month&day=2027-01-12";
+        await page.GotoAsync(month);
+        var cal = page.Locator("#cal");
+        await Expect(cal).ToContainTextAsync("Zoo pass");
+        await Expect(cal).ToContainTextAsync("Water");
+        await Expect(cal).Not.ToContainTextAsync("Employer Pay");
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "What shows on your calendar" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("What shows on your calendar");
+        await page.Locator("input.sw2[value='prospera.calendar_income']").CheckAsync();
+        if (!javaScript) await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Choose which bills, by category" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Bills on your calendar");
+        await page.GetByLabel("Zoo passs").UncheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("#main")).ToContainTextAsync("Saved.");
+        await Expect(page.GetByLabel("Zoo passs")).Not.ToBeCheckedAsync();
+
+        await page.GotoAsync(month);
+        await Expect(cal).ToContainTextAsync("Water");
+        await Expect(cal).ToContainTextAsync("Employer Pay");
+        await Expect(cal).Not.ToContainTextAsync("Zoo pass");
+        await Expect(cal).Not.ToContainTextAsync("$");
+        await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
+        await Expect(page.Locator("#calendar-shows")).ToContainTextAsync("1 category hidden");
+        // Prospera's own list still has it.
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/recurring?show=weeks");
+        await Expect(page.Locator("#main")).ToContainTextAsync("Zoo pass");
     }
 
     [Fact]

@@ -318,7 +318,7 @@
 
     private RenderFragment Body(AddChoice c) => __builder =>
     {
-        <Magnet Kind="MealText.Tone(c.Kind)" Icon="MealText.Icon(c.Kind)" Size="UiSize.Sm" />
+        <Magnet Kind="MealText.Tone(c.Kind)" Icon="MealText.Icon(c.Kind, c.Equipment)" Size="UiSize.Sm" />
         <PhotoThumb Photo="c.Photo" />
         <span class="row__body"><span class="row__title">@c.Title</span><span class="row__sub">@c.Sub@(c.RecipeIds is [var id] && Model.PartOf.TryGetValue(id, out var meals) ? $" · part of {meals}" : "")</span></span>
         @if (c.Warn is not null) { <Chip Variant="ChipVariant.Warn">@c.Warn</Chip> }

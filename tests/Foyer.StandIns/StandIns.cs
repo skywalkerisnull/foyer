@@ -26,8 +26,11 @@ public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
             new("alpha.style", "Alpha:Style", "Cooking", "What dinner is mostly.", SettingKind.Choice, "roast", [("roast", "Roasts"), ("curry", "Curries")]),
             Setting.Number("alpha.seats", "Alpha:Seats", "Seats", "At the table.", 4, 1, 12),
             new("alpha.motto", "Alpha:Motto", "Motto", "On the menu.", SettingKind.Text, ""),
+            Leftovers,
         ], Models: [new("alpha.tidy", "Tidying notes", "Sends the notes to be put in order.")],
-        Shortcuts: [new("Tonight", "/alpha/plan")]);
+        Shortcuts: [new("Tonight", "/alpha/plan")], Calendar: new("Dinners", [new(Leftovers, "Leftovers", "/alpha/plan", "Choose which leftovers")]));
+
+    public static Setting<bool> Leftovers { get; } = Setting.Flag("alpha.calendar_leftovers", null, "Calendar: leftovers", "What's left the day after.", on: true) with { Highest = SettingLevel.Person, Lowest = SettingLevel.Person, Children = true };
 
     public sealed record Tidied(string Best, int Count);
 
@@ -116,9 +119,12 @@ public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
             Task.FromResult<IReadOnlyList<DatedItem>>([.. Enumerable.Range(0, last.DayNumber - first.DayNumber + 1).Select(first.AddDays).SelectMany(d => d.DayOfWeek switch
             {
                 DayOfWeek.Sunday => [new DatedItem(d, new TimeOnly(18, 0), "Roast chicken", "Dinner", "/alpha/plan")],
-                DayOfWeek.Monday => [new DatedItem(d, null, "Leftovers", "Dinner", "/alpha/plan")],
+                DayOfWeek.Monday => [new DatedItem(d, null, "Leftovers", "Dinner", "/alpha/plan", Kinds: [Leftovers.Id])],
                 _ => Array.Empty<DatedItem>(),
             })]);
+
+        public Task<IReadOnlyDictionary<string, string>> ChosenAsync(ClaimsPrincipal user, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { [Leftovers.Id] = "1 leftover hidden" });
     }
 
     private sealed class Finds(AlphaClient api) : ISearch

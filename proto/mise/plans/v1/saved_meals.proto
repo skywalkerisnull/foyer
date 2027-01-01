@@ -102,6 +102,10 @@ message SavedMeal {
   // Which state of it this is. Sent back in an update, a change somebody else made in between is refused instead of undone;
   // left out, the update is taken as it is.
   string revision = 10;
+  // What it's mainly made in or with, to show it by. One that makes several with a size is the pizza oven. Otherwise it's that
+  // of the first of dishes that's a main, or with no main, of the first dish where it's known. Unspecified when it isn't known, and
+  // for a meal that isn't the household's yet. Output only.
+  mise.recipes.v1.Equipment shown_equipment = 11;
 }
 
 // How a meal makes several, each with its own toppings or fillings.

@@ -11,7 +11,9 @@ namespace Mise.Server.Recipes;
 /// </summary>
 public static partial class RecipeEquipment
 {
-    public static Equipment Shown(RecipeEntity e) => (Equipment)(e.Equipment != 0 ? e.Equipment : e.EquipmentFound ?? 0);
+    public static Equipment Shown(RecipeEntity e) => Shown(e.Equipment, e.EquipmentFound);
+
+    public static Equipment Shown(short said, short? found) => (Equipment)(said != 0 ? said : found ?? 0);
 
     public static Equipment Find(RecipeEntity e)
     {
