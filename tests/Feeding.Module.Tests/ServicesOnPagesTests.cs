@@ -141,7 +141,8 @@ public class ServicesOnPagesTests(Containers containers)
         using var api = await app.ApiAsync();
         var said = await api.GetStringAsync("/v1/running/services/camera", Ct);
         Assert.Contains("FEEDING_CAMERA_SOURCE", said);
-        Assert.Contains("rtsp://192.0.2.20/stream", said);
+        Assert.Contains("rtsp://192.0.2.20", said);
+        Assert.DoesNotContain("/stream", said);
         Assert.DoesNotContain("made-up-camera-word", said);
         Assert.Equal(HttpStatusCode.BadRequest, (await api.PutAsJsonAsync("/v1/running/services/camera", new { values = new { address = "rtsp://192.0.2.21/stream" } }, Ct)).StatusCode);
         (await api.PostAsJsonAsync("/v1/running/services/camera:keep", new { }, Ct)).EnsureSuccessStatusCode();

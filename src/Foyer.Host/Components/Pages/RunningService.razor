@@ -13,6 +13,7 @@
         <section aria-labelledby="how-it-is">
             <h2 id="how-it-is">@(service.Set ? "Set up" : "Not set up")</h2>
             <p>@What</p>
+            @if (service.Values.ContainsKey("off")) { <p class="note">It's turned off, as the server's files had it.@(service.InFiles ? "" : " Saving turns it on.")</p> }
             @if (service.Unreadable) { <p class="note wrong">What's kept here can't be read any more, as Foyer's keys have changed. Give it again.</p> }
             @if (service.ChangedAt is not null) { <p class="n">@SettingsLook.Changed(service.ChangedBy, service.ChangedAt, zone) <a href="/running/changes">Past changes</a></p> }
             @if (Id != "coles" && service.Set)
@@ -22,6 +23,7 @@
         </section>
         @if (service.InFiles)
         {
+            @if (service.DiffersFromFiles) { <p class="note">The copy kept here says something else than the server's files. The files are used; once their lines are gone the copy is, and every app has to be agreed to again if that changes the gateway.</p> }
             <FromTheFiles Service="service" Action="@($"/running/services/{Id}/keep")" />
             @if (Id == "gateway")
             {
@@ -40,7 +42,7 @@
                     @switch (Id)
                     {
                         case "gateway":
-                            <div class="field"><label for="address">LiteLLM's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", Address)" autocomplete="off" maxlength="250" required placeholder="http://litellm:4000" /></div>
+                            <div class="field"><label for="address">LiteLLM's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", null)" autocomplete="off" maxlength="250" required placeholder="http://litellm:4000" /></div>
                             <div class="field"><label for="key">Key</label><input class="box" id="key" name="key" type="password" autocomplete="off" maxlength="500" aria-describedby="key-how" />
                                 <p class="n" id="key-how">@SecretHow("key")</p></div>
                             <h3>Models</h3>
@@ -57,13 +59,14 @@
                             }
                             break;
                         case "camera":
-                            <div class="field"><label for="address">The camera's stream address</label><input class="box" id="address" name="address" value="@Value("address", Address)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="250" required placeholder="rtsp://192.168.1.20:554/stream" /></div>
+                            <div class="field"><label for="address">The camera's stream address</label><input class="box" id="address" name="address" value="@Value("address", null)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" required placeholder="rtsp://192.168.1.20:554/stream" aria-describedby="address-how" />
+                                <p class="n" id="address-how">@(service.SecretsSet.Contains("path") ? "There's more after this address. It's kept and not shown: leave this as it is to keep it, or give the whole address again." : "A whole address with the name and password in it can be pasted here.")</p></div>
                             <div class="field"><label for="user">Name</label><input class="box" id="user" name="user" value="@Value("user", User)" autocomplete="off" autocapitalize="off" maxlength="100" /></div>
                             <div class="field"><label for="password">Password</label><input class="box" id="password" name="password" type="password" autocomplete="off" maxlength="200" aria-describedby="password-how" />
                                 <p class="n" id="password-how">@SecretHow("password")</p></div>
                             break;
                         case "station":
-                            <div class="field"><label for="address">The station gateway's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", Address)" autocomplete="off" maxlength="250" required placeholder="http://192.168.1.30" /></div>
+                            <div class="field"><label for="address">The station gateway's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", null)" autocomplete="off" maxlength="250" required placeholder="http://192.168.1.30" /></div>
                             <div class="field"><label for="channel">The nursery's sensor (channel)</label><input class="box" id="channel" name="channel" inputmode="numeric" value="@Value("channel", Channel)" maxlength="1" aria-describedby="channel-how" />
                                 <p class="n" id="channel-how">0 is the station's own sensor. Leave it empty for none.</p></div>
                             break;
@@ -90,7 +93,6 @@
     [SupplyParameterFromQuery] public string? Tried { get; set; }
     [SupplyParameterFromQuery] public string? Ok { get; set; }
     // What was typed with what was refused. Never a secret.
-    [SupplyParameterFromQuery] public string? Address { get; set; }
     [SupplyParameterFromQuery] public string? User { get; set; }
     [SupplyParameterFromQuery] public string? Channel { get; set; }
     [SupplyParameterFromQuery] public string? Partner { get; set; }

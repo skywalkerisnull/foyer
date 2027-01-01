@@ -253,6 +253,8 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
         var since = before.Since(began, version);
         if (since != version || signIns != people)
         {
+            // Read first: a version is noted as taken up only once all that came with it has been, so a read that fails or is given up on is made again.
+            var laid = await outside.ReadAsync(db, ct);
             var known = before.People;
             if (signIns != people)
             {
@@ -263,7 +265,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
             reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
             people = signIns;
             live.Apply(InConfiguration());
-            await outside.TakeUpAsync(db, ct);
+            outside.Overlay.Apply(laid);
         }
 
         if (lapsed) return old;
@@ -520,13 +522,15 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
     }
 
     /// <summary>Keeps or forgets rows that aren't settings: which model, and what's agreed to. All of them or none, and each in the history.</summary>
-    public async Task KeepAsync(IReadOnlyList<(string Id, string? Value)> rows, Guid? by, CancellationToken ct)
+    public async Task KeepAsync(IReadOnlyList<(string Id, string? Value)> rows, Guid? by, CancellationToken ct, Func<HomeDbContext, CancellationToken, Task>? still = null)
     {
         await using (var scope = scopes.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await NextAsync(db, ct);
+            // With the version held, nothing else changes until this is done.
+            if (still is not null) await still(db, ct);
             var at = clock.GetUtcNow();
             foreach (var (id, value) in rows)
             {
@@ -572,6 +576,27 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
 
     /// <summary>Says for the home what already holds of a switch, where nobody has said, so that it goes on holding when what made it usual is gone.</summary>
     public Task KeepOnAsync(Setting<bool> setting, CancellationToken ct) => WriteAsync([SettingChange.Value(setting.Id, From.Household, "true")], null, ct);
+
+    /// <summary>Says how a switch is for the home, whatever holds it just now, so that it's so once what holds it is gone.</summary>
+    public async Task KeepSayingAsync(Setting<bool> setting, bool on, CancellationToken ct)
+    {
+        var changed = new List<KeptSetting>();
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var (version, at) = (await NextAsync(db, ct), clock.GetUtcNow());
+            var row = new KeptSetting(setting.Id, From.Household, null, "", new(on ? "true" : "false"));
+            var before = (await RowsAsync(db, v => v.Setting == setting.Id && v.Level == (short)From.Household && v.PersonId == null, ct)).FirstOrDefault()?.Says.Value;
+            if (before == row.Says.Value) return;
+            await KeepAsync(db, row, version, null, at, ct);
+            await NoteAsync(db, row, before, null, at, ct);
+            changed.Add(row);
+            await transaction.CommitAsync(ct);
+        }
+
+        await AfterwardsAsync(changed);
+    }
 
     /// <summary>The next version. Its row is held until the transaction ends, so whoever sees a version sees everything up to it.</summary>
     private static async Task<long> NextAsync(HomeDbContext db, CancellationToken ct)

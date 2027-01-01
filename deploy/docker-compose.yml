@@ -34,6 +34,8 @@ services:
       DOTNET_GCHeapHardLimitPercent: "3C"
       # Where the server's files say the nursery camera is, Foyer is told too: it wins over Running Foyer's Services page, which can keep a copy.
       Camera__Source: ${FEEDING_CAMERA_SOURCE:-}
+      Camera__ControlUser: foyer-control
+      Camera__ControlPassword: ${FEEDING_CAMERA_CONTROL_PASSWORD:-}
       Modules: ${FOYER_MODULES:-foyer,mise,prospera,potager,tablinum,feeding}
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
@@ -118,6 +120,7 @@ services:
     environment:
       MTX_PATHS_NURSERY_SOURCE: ${FEEDING_CAMERA_SOURCE:-rtsp://127.0.0.1:1/none}
       MTX_AUTHINTERNALUSERS_0_PASS: ${FEEDING_CAMERA_PASSWORD:-sha256:unset}
+      MTX_AUTHINTERNALUSERS_1_PASS: ${FEEDING_CAMERA_CONTROL_PASSWORD:-${FEEDING_CAMERA_PASSWORD:-sha256:unset}}
       # What a browser is told to ask for the picture: a container's own address is no use to it. Home's own first, then after a comma
       # the one it has from outside, where the router lets the port below through.
       MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:?this server's address at home, needed even without the camera}

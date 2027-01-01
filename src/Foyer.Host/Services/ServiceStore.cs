@@ -14,7 +14,8 @@ namespace Foyer.Host.Services;
 /// <param name="Values">What's in use: the files' where they give it, and otherwise what's kept. Secrets among them, so it never leaves the server as it is.</param>
 /// <param name="Kept">There are values kept here, used or not.</param>
 /// <param name="Unreadable">What's kept can't be read any more.</param>
-internal sealed record ServiceState(ServiceKind Kind, ServiceValues Values, bool InFiles, bool Kept, bool Unreadable)
+/// <param name="Differs">The files give it and the copy kept here says something else.</param>
+internal sealed record ServiceState(ServiceKind Kind, ServiceValues Values, bool InFiles, bool Kept, bool Unreadable, bool Differs)
 {
     public bool Set => Kind.IsSet(Values);
 }
@@ -70,23 +71,26 @@ internal sealed class ServiceStore
         var row = await RowAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), kind, ct);
         var (kept, unreadable) = Decode(kind, row);
         var inFiles = InFiles(kind);
-        return new(kind, inFiles ? FileValues(kind) : ignoring ? ServiceValues.None : kept ?? ServiceValues.None, inFiles, kept is not null && (kind.Removed is null || kind.IsSet(kept)), unreadable);
+        return new(kind, inFiles ? FileValues(kind) : ignoring ? ServiceValues.None : kept ?? ServiceValues.None, inFiles, kept is not null && (kind.Removed is null || kind.IsSet(kept)), unreadable,
+            inFiles && kept is not null && (kind.Removed is null || kind.IsSet(kept)) && !ServiceChanges.Same(kept, FileValues(kind)));
     }
 
     /// <summary>What's in use: the files', where they give it at all, and otherwise what's kept. None while Foyer runs without what's chosen on its pages.</summary>
     public async Task<ServiceValues> CurrentAsync(ServiceKind kind, CancellationToken ct) => InFiles(kind) ? FileValues(kind) : (await StateAsync(kind, ct)).Values;
 
-    /// <summary>What's kept of each this container uses, laid over its configuration. Whatever can't be read is left out: it never stops anything.</summary>
-    public async Task TakeUpAsync(HomeDbContext db, CancellationToken ct)
+    /// <summary>Whether the gateway this container goes by is still the one kept, with somebody there to receive it. Inside the transaction of a change.</summary>
+    public async Task<bool> StillGatewayAsync(HomeDbContext db, string address, string sentTo, CancellationToken ct) =>
+        InFiles(ServiceKind.Gateway) || (Kept(ServiceKind.Gateway, await RowAsync(db, ServiceKind.Gateway, ct)) is { } kept && kept["address"] == address && kept.Models.Any(m => m.SentTo == sentTo));
+
+    /// <summary>
+    /// What's kept of each this container uses, as it's to be laid over its configuration (<see cref="ServiceOverlay.Apply"/>). Whatever can't be read is left out: it never stops anything.
+    /// </summary>
+    public async Task<Dictionary<string, string?>> ReadAsync(HomeDbContext db, CancellationToken ct)
     {
         var all = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         var mine = ignoring ? [] : ServiceKind.All.Where(k => (k.Part == ModuleSet.Home ? modules.IsFront : modules.Here.Any(m => m.Info.Id == k.Part)) && !InFiles(k)).ToList();
         // Most containers use none, and are asked nothing.
-        if (mine.Count == 0)
-        {
-            Overlay.Apply(all);
-            return;
-        }
+        if (mine.Count == 0) return all;
 
         var names = mine.Select(Row).ToList();
         var rows = await db.Connections.AsNoTracking().Where(c => c.PersonId == null && names.Contains(c.Service)).ToListAsync(ct);
@@ -101,10 +105,11 @@ internal sealed class ServiceStore
             }
 
             foreach (var (key, value) in kind.Configuration(values)) all[key] = value;
-            all[HomeAddress.FromPage(kind.Id)] = "true";
+            // What is the server's files' own, kept exactly, is their business.
+            if (values["source"].Length == 0) all[HomeAddress.FromPage(kind.Id)] = "true";
         }
 
-        Overlay.Apply(all);
+        return all;
     }
 
     private (ServiceValues? Values, bool Unreadable) Decode(ServiceKind kind, ConnectionEntity? row)

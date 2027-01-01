@@ -39,16 +39,39 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
     /// <summary>What's left once it's removed, where something has to be told to stop.</summary>
     public virtual ServiceValues? Removed => null;
 
-    /// <summary>Whether two addresses are the same place to send a secret: scheme, host and port.</summary>
-    public static bool SamePlace(string one, string other) => Uri.TryCreate(one, UriKind.Absolute, out var a) && Uri.TryCreate(other, UriKind.Absolute, out var b)
-        ? (a.Scheme, a.IdnHost.ToLowerInvariant(), a.Port) == (b.Scheme, b.IdnHost.ToLowerInvariant(), b.Port) : one == other;
+    /// <summary>What was given, before it's looked at: an address pasted with more in it than an address is taken apart.</summary>
+    public virtual ServiceValues Taken(ServiceValues given) => given;
+
+    /// <summary>Whether two addresses are the same one, to send a secret to or hold a yes for: all of it, not only the server.</summary>
+    public static bool SamePlace(string one, string other) => Place(one) == Place(other);
+
+    public static string Place(string address) => Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0
+        ? $"{at.Scheme}://{at.UserInfo}@{at.IdnHost.ToLowerInvariant()}:{at.Port}{at.PathAndQuery.TrimEnd('/')}" : address;
+
+    /// <summary>
+    /// An address in its parts: what's before the last <c>@</c>, where it leads, and what follows that. Null when it can't be told for sure which is which, such as a password with a slash in it written as it is,
+    /// and then none of it is to be shown.
+    /// </summary>
+    public static (string UserInfo, string Origin, string After)? Split(string said)
+    {
+        var start = said.IndexOf("://", StringComparison.Ordinal) + 3;
+        if (start < 4) return null;
+        var after = said[start..];
+        var at = after.LastIndexOf('@');
+        var who = at < 0 ? "" : after[..at];
+        if (who.IndexOfAny(['/', '?', '#']) >= 0) return null;
+        var there = after[(at + 1)..];
+        var end = there.IndexOfAny(['/', '?', '#']);
+        var origin = said[..start] + (end < 0 ? there : there[..end]);
+        return Uri.TryCreate(origin, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? (who, origin, end < 0 ? "" : there[end..]) : null;
+    }
 
     protected static bool Plain(string text, int most) => text.Length <= most && text.All(c => c is > ' ' and <= '~');
     protected static bool Words(string text, int most) => text.Length <= most && !text.Any(char.IsControl);
 
     protected static Wrong? CheckAddress(string field, string address, params string[] schemes) =>
-        Plain(address, 250) && Uri.TryCreate(address, UriKind.Absolute, out var at) && schemes.Contains(at.Scheme) && at.Host.Length > 0 && at.UserInfo.Length == 0 && at.Fragment.Length == 0
-            ? null : new(field, $"Give its address, beginning {string.Join(" or ", schemes.Select(s => s + "://"))}, with no name or password in it.");
+        Plain(address, 250) && Uri.TryCreate(address, UriKind.Absolute, out var at) && schemes.Contains(at.Scheme) && at.Host.Length > 0 && at.UserInfo.Length == 0 && at.Fragment.Length == 0 && (at.Query.Length == 0 || at.Scheme is not ("http" or "https"))
+            ? null : new(field, $"Give its address, beginning {string.Join(" or ", schemes.Select(s => s + "://"))}, with no name or password in it{(schemes.Contains("http") ? ", or anything after a question mark" : "")}.");
 
     public static readonly ServiceKind Google = new GoogleKind(), Gateway = new GatewayKind(), Camera = new CameraKind(), Station = new StationKind(), Coles = new ColesKind();
     public static IReadOnlyList<ServiceKind> All { get; } = [Google, Gateway, Camera, Station, Coles];
@@ -127,29 +150,59 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
         public override ServiceValues Read(IConfiguration files)
         {
             var said = files[Key]?.Trim() is { } given && given != Nothing ? given : "";
-            var fields = new Dictionary<string, string> { ["address"] = said, ["user"] = "", ["password"] = "" };
-            if (Uri.TryCreate(said, UriKind.Absolute, out var at) && at.UserInfo.Length > 0)
+            // Exactly as the files have it, which is what's used: the parts are for showing and for changing.
+            var fields = new Dictionary<string, string> { ["source"] = said, ["address"] = "", ["user"] = "", ["password"] = "" };
+            if (Split(said) is var (who, origin, rest))
             {
-                var both = at.UserInfo.Split(':', 2);
-                (fields["user"], fields["password"]) = (Uri.UnescapeDataString(both[0]), both.Length > 1 ? Uri.UnescapeDataString(both[1]) : "");
-                // By hand: what a Uri makes of an address isn't always what a camera was given.
-                var start = said.IndexOf("://", StringComparison.Ordinal) + 3;
-                fields["address"] = said[..start] + said[(said.LastIndexOf('@') + 1)..];
+                (fields["user"], fields["password"]) = Who(who);
+                fields["address"] = origin + rest;
             }
 
             return new(fields, []);
         }
 
-        public override bool IsSet(ServiceValues v) => v["address"].Length > 0;
+        private static (string, string) Who(string userInfo)
+        {
+            var both = userInfo.Split(':', 2);
+            return (Uri.UnescapeDataString(both[0]), both.Length > 1 ? Uri.UnescapeDataString(both[1]) : "");
+        }
 
-        public override Wrong? Check(ServiceValues v) =>
-            CheckAddress("address", v["address"], "rtsp", "rtsps") is { } address ? address
-            : !Words(v["user"], 100) ? new("user", "That name can't be used.")
-            : !Words(v["password"], 200) ? new("password", "That password can't be used.")
-            : v["password"].Length > 0 && v["user"].Length == 0 ? new("user", "Give the name that goes with the password.") : null;
+        /// <summary>Cameras' addresses are mostly passed about with the name and password in them, so one pasted that way is taken apart.</summary>
+        public override ServiceValues Taken(ServiceValues given)
+        {
+            if (Split(given["address"].Trim()) is not var (who, origin, rest) || who.Length == 0) return given;
+            var fields = given.Fields.ToDictionary(f => f.Key, f => f.Value, StringComparer.Ordinal);
+            fields["address"] = origin + rest;
+            (fields["user"], var password) = Who(who);
+            if (password.Length > 0) fields["password"] = password;
+            return given with { Fields = fields };
+        }
+
+        public override bool IsSet(ServiceValues v) => v["address"].Length > 0 || v["source"].Length > 0;
+
+        public override Wrong? Check(ServiceValues v)
+        {
+            if (v["source"] is { Length: > 0 } source)
+            {
+                return source.Length <= 500 && !source.Any(c => char.IsControl(c) || c == ' ') && (source.StartsWith("rtsp://", StringComparison.Ordinal) || source.StartsWith("rtsps://", StringComparison.Ordinal))
+                    ? null : new("address", "A camera's address begins rtsp:// or rtsps:// and has no spaces.");
+            }
+
+            if (Split(v["address"]) is not { UserInfo.Length: 0 }) return new("address", "Give the address by itself, and the camera's name and password in their own boxes.");
+            return CheckAddress("address", v["address"], "rtsp", "rtsps") is { } address ? address
+                : !Words(v["user"], 100) ? new("user", "That name can't be used.")
+                : !Words(v["password"], 200) ? new("password", "That password can't be used.")
+                : v["password"].Length > 0 && v["user"].Length == 0 ? new("user", "Give the name that goes with the password.") : null;
+        }
 
         public override IEnumerable<(string, string)> Configuration(ServiceValues v)
         {
+            if (v["source"].Length > 0)
+            {
+                yield return (Key, v["source"]);
+                yield break;
+            }
+
             if (v["address"].Length == 0)
             {
                 yield return (Key, Nothing);
@@ -169,8 +222,12 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
         public override string Address => "address";
         public override IReadOnlyList<(string, string)> Files => [("Ecowitt:BaseUrl", "Ecowitt__BaseUrl"), ("Ecowitt:Enabled", "Ecowitt__Enabled"), ("Ecowitt:NurseryChannel", "Ecowitt__NurseryChannel")];
 
-        public override ServiceValues Read(IConfiguration files) =>
-            new(new Dictionary<string, string> { ["address"] = files["Ecowitt:BaseUrl"]?.Trim() ?? "", ["channel"] = files["Ecowitt:NurseryChannel"]?.Trim() ?? "" }, []);
+        public override ServiceValues Read(IConfiguration files) => new(new Dictionary<string, string>
+        {
+            ["address"] = files["Ecowitt:BaseUrl"]?.Trim() ?? "", ["channel"] = files["Ecowitt:NurseryChannel"]?.Trim() ?? "",
+            // It's read only when that says so, and a copy has to say the same.
+            ["off"] = bool.TryParse(files["Ecowitt:Enabled"], out var on) && on ? "" : "true",
+        }, []);
 
         public override bool IsSet(ServiceValues v) => v["address"].Length > 0;
 
@@ -180,7 +237,7 @@ internal abstract record ServiceKind(string Id, string Title, string Part)
 
         public override IEnumerable<(string, string)> Configuration(ServiceValues v)
         {
-            yield return ("Ecowitt:Enabled", "true");
+            yield return ("Ecowitt:Enabled", v["off"] == "true" ? "false" : "true");
             yield return ("Ecowitt:BaseUrl", v["address"]);
             if (v["channel"].Length > 0) yield return ("Ecowitt:NurseryChannel", v["channel"]);
         }

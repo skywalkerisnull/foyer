@@ -16,6 +16,10 @@ authInternalUsers:
     permissions:
       - action: read
         path: nursery
+  # Foyer again, to say where the camera is. FEEDING_CAMERA_CONTROL_PASSWORD in .env gives it a password of its own; without one it's the same as above.
+  - user: foyer-control
+    pass: sha256:unset
+    permissions:
       - action: api
 
 webrtc: yes

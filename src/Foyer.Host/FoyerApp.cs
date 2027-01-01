@@ -246,6 +246,11 @@ public static class FoyerApp
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();
         await household.BeginAsync(ct);
+        if (app.Services.GetRequiredService<ModuleSet>().IsFront)
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<Services.ServiceChanges>().NoteGatewayAsync(ct);
+        }
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
         var parts = app.Services.GetRequiredService<PartsStore>();

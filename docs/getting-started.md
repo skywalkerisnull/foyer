@@ -306,7 +306,7 @@ If you add these later, each has its own page:
 
 Whoever `FOYER_RUN_BY` names can give these under **Running Foyer**, with nothing to restart: the [AI gateway](../deploy/lumen.md) and its models, the [nursery camera and weather station](../deploy/feeding/README.md), the Coles search's partner name and Google Calendar (below). Secrets are kept encrypted and never shown.
 
-A line for one of them in the server's files still works, wins, and locks its page. **Keep these here instead** on that page copies what the files say into Foyer, secrets included; then take the lines it names out of the files and `docker compose up -d`. Back up Foyer's keys with its database: without them the secrets can't be read and have to be given again.
+A line for one of them in the server's files still works, wins, and locks its page. **Keep these here instead** on that page copies what the files say into Foyer, secrets included; then take the lines it names out of the files and `docker compose up -d`. An address that is this server itself or one of Foyer's own containers can't be copied. If the files are changed after copying, the page says the two differ. What was agreed to for AI holds for one gateway address: change it, here or in the files, and every app has to be agreed to again. Back up Foyer's keys with its database: without them the secrets can't be read and have to be given again.
 
 ### Google Calendar
 

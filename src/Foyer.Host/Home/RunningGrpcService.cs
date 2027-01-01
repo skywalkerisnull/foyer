@@ -160,11 +160,19 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     {
         var state = await services.StateAsync(kind, ct);
         var (by, at) = await ChangedAsync(kind, ct);
-        var service = new OutsideService { Id = kind.Id, Title = kind.Title, Set = state.Set, InFiles = state.InFiles, Kept = state.Kept, Unreadable = state.Unreadable, ChangedBy = by, ChangedAt = at };
+        var service = new OutsideService { Id = kind.Id, Title = kind.Title, Set = state.Set, InFiles = state.InFiles, Kept = state.Kept, Unreadable = state.Unreadable, DiffersFromFiles = state.Differs, ChangedBy = by, ChangedAt = at };
         foreach (var (name, value) in state.Values.Fields)
         {
-            if (value.Length == 0) continue;
+            // The whole of a camera's address from the files, password and all, is never given back.
+            if (value.Length == 0 || name == "source") continue;
             if (kind.Secrets.Contains(name)) service.SecretsSet.Add(name);
+            else if (name == "address" && (kind == ServiceKind.Camera || state.InFiles))
+            {
+                // Where it leads and no more: what follows can have a password in it, and what the files say was never looked over.
+                if (ServiceKind.Split(value) is not var (_, origin, rest)) continue;
+                service.Values[name] = origin;
+                if (kind == ServiceKind.Camera && rest is not ("" or "/")) service.SecretsSet.Add("path");
+            }
             else service.Values[name] = value;
         }
 

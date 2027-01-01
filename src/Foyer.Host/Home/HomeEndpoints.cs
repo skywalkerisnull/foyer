@@ -178,7 +178,8 @@ internal static class HomeEndpoints
                 if ((model.Alias + model.SentTo + model.Title).Trim().Length > 0) given.Models.Add(model);
             }
 
-            var typed = string.Concat(new[] { "address", "user", "channel", "partner" }.Where(form.ContainsKey).Select(n => $"&{n}={Uri.EscapeDataString(form[n].ToString())}"))
+            // Never an address, which people paste with the password in it: what's in a page's address is kept by browsers and proxies.
+            var typed = string.Concat(new[] { "user", "channel", "partner" }.Where(n => form.ContainsKey(n) && !form[n].ToString().Contains("://", StringComparison.Ordinal)).Select(n => $"&{n}={Uri.EscapeDataString(form[n].ToString())}"))
                 + string.Concat(given.Models.Take(25).Select(m => $"&alias={Uri.EscapeDataString(m.Alias)}&sent={Uri.EscapeDataString(m.SentTo)}&title={Uri.EscapeDataString(m.Title)}"));
             return await ServiceAsync(id, () => api.SaveServiceAsync(given, ct), "saved", typed.Length > 6000 ? "" : typed);
         }).RequireAuthorization(Policies.RunsFoyer);

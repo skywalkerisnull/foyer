@@ -18,6 +18,7 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
     public async Task<Wrong?> SaveAsync(ServiceKind kind, ServiceValues given, Guid? by, CancellationToken ct)
     {
         Wrong? wrong = null;
+        given = kind.Taken(given);
         if (kind.Address is { } field && kind != ServiceKind.Google && await AddressRefusedAsync(given[field], ct) is { } refused) return new(field, refused);
         await settings.ChangeAsync(async (db, cancel) =>
         {
@@ -57,7 +58,12 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
     {
         if (!store.InFiles(kind)) return new("", "The server's files don't give it.");
         var values = store.FileValues(kind);
-        if (kind.Check(values) is { } wrong) return new("", "What the server's files say can't be kept here as it is. " + wrong.Says);
+        const string Cant = "What the server's files say can't be kept here as it is. ";
+        if (kind.Check(values) is { } wrong) return new("", Cant + wrong.Says);
+        // From here it'd be called as anything given on a page is, so it has to be somewhere a page could give.
+        if (kind.Address is not null && kind != ServiceKind.Google && await AddressRefusedAsync(values["address"], ct) is { } refused) return new("", Cant + refused);
+        // The switch for all of AI, as it is now: copying never turns it on or off.
+        var on = reader.Work(LumenSettings.On, Whom.Home).Value;
         await settings.ChangeAsync(async (db, cancel) =>
         {
             var before = store.Kept(kind, await store.RowAsync(db, kind, cancel));
@@ -66,7 +72,12 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
             await store.NoteAsync(db, kind, before is null ? null : "set", "kept", by, cancel);
             return [];
         }, by, ct);
-        if (kind == ServiceKind.Gateway) await SayOnAsync(ct);
+        if (kind == ServiceKind.Gateway)
+        {
+            if (reader.Files(LumenSettings.On.Id) is not null) await settings.KeepSayingAsync(LumenSettings.On, Equals(on, true) || Equals(on, "true"), ct);
+            else if (Equals(on, true) || Equals(on, "true")) await SayOnAsync(ct);
+        }
+
         return null;
     }
 
@@ -87,13 +98,50 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         }
     }
 
-    private static bool Same(ServiceValues a, ServiceValues b) =>
+    private const string GatewayFor = "home.gateway_for";
+
+    /// <summary>
+    /// A yes is to what's sent going through one gateway, so which one is noted. The server's files can change it without any page knowing, and so can taking their lines out from over an older copy kept here:
+    /// looked at as Foyer starts, and on finding another, nothing agreed holds. With none noted yet, the one there is is noted and what's agreed stays.
+    /// </summary>
+    public Task NoteGatewayAsync(CancellationToken ct)
+    {
+        var address = LumenOptions.Of(configuration).BaseUrl.Trim();
+        if (address.Length == 0) return Task.CompletedTask;
+        return settings.ChangeAsync(async (db, cancel) =>
+        {
+            var (before, moved) = await NoteGatewayAsync(db, address, cancel);
+            if (!moved) return null;
+            return before is null ? [] : await db.Set<SettingEntity>().Where(s => s.Id.StartsWith(ModelChoices.Agreement)).Select(s => s.Id).ToListAsync(cancel);
+        }, null, ct);
+    }
+
+    private static async Task<(string? Before, bool Moved)> NoteGatewayAsync(HomeDbContext db, string address, CancellationToken ct)
+    {
+        var mark = ModelChoices.KeyOf(ServiceKind.Place(address));
+        var before = await db.Set<SettingEntity>().Where(s => s.Id == GatewayFor).Select(s => s.Value).FirstOrDefaultAsync(ct);
+        if (before == mark) return (before, false);
+        await db.UpsertAsync(new SettingEntity { Id = GatewayFor, Value = mark, ChangedBy = null, ChangedAt = DateTimeOffset.UtcNow }, ct, change: s => new { s.Value, s.ChangedBy, s.ChangedAt });
+        return (before, true);
+    }
+
+    internal static bool Same(ServiceValues a, ServiceValues b) =>
         a.Models.SequenceEqual(b.Models) && a.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key).SequenceEqual(b.Fields.Where(f => f.Value.Length > 0).OrderBy(f => f.Key));
 
     private static ServiceValues Merge(ServiceKind kind, ServiceValues given, ServiceValues? before, out Wrong? wrong)
     {
         wrong = null;
         var fields = given.Fields.ToDictionary(f => f.Key, f => f.Value.Trim(), StringComparer.Ordinal);
+        if (kind == ServiceKind.Camera && before is not null)
+        {
+            // Only where it leads is ever shown, so that sent back as it was means the whole of it.
+            if (ServiceKind.Split(before["address"]) is var (_, origin, _) && fields.GetValueOrDefault("address") == origin) fields["address"] = before["address"];
+            if (before["source"].Length > 0 && fields.GetValueOrDefault("address") == before["address"] && fields.GetValueOrDefault("user") == before["user"] && fields.GetValueOrDefault("password") is not { Length: > 0 })
+            {
+                fields["source"] = before["source"];
+            }
+        }
+
         foreach (var secret in kind.Secrets)
         {
             if (fields.GetValueOrDefault(secret) is { Length: > 0 } || before is null || before[secret].Length == 0) continue;
@@ -131,6 +179,7 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         }
 
         if (kind != ServiceKind.Gateway) return [];
+        if (now["address"].Length > 0) await NoteGatewayAsync(db, now["address"], ct);
         var rows = await db.Set<SettingEntity>().AsNoTracking().Where(s => s.Id.StartsWith(ModelChoices.Choice) || s.Id.StartsWith(ModelChoices.Agreement)).Select(s => new { s.Id, s.Value }).ToListAsync(ct);
         var elsewhere = before is null || !ServiceKind.SamePlace(before["address"], now["address"]);
         var (had, has) = (before?.Models ?? [], now.Models);
@@ -145,7 +194,7 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         const string Refused = "Foyer can't call that address: it's this server itself, one of Foyer's own containers, or a link-local one.";
         if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var at) || at.Host.Length == 0) return null;
         var host = at.IdnHost.TrimEnd('.').ToLowerInvariant();
-        var ours = Ours(configuration);
+        var ours = HomeAddress.Ours(configuration);
         if (ours.Contains(host) || host.EndsWith(".localhost", StringComparison.Ordinal)) return Refused;
         var addresses = await LookUpAsync(host, ct);
         if (addresses.Any(HomeAddress.IsNever)) return Refused;
@@ -172,21 +221,5 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
         {
             return [];
         }
-    }
-
-    /// <summary>The containers Foyer has for itself, which nothing given on a page is to reach: by the names its own configuration calls them, and the usual ones.</summary>
-    internal static IReadOnlySet<string> Ours(IConfiguration configuration)
-    {
-        var ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "localhost", "postgres", "foyer" };
-        var database = configuration.GetConnectionString("foyer") is { } said ? new Npgsql.NpgsqlConnectionStringBuilder(said).Host : null;
-        foreach (var host in (database ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) ours.Add(host.Split(':')[0]);
-        var addresses = configuration.GetSection("Remote").AsEnumerable().Concat(configuration.GetSection("Self").AsEnumerable()).Select(c => c.Value)
-            .Append(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]).Append(configuration["Files:Endpoint"]);
-        foreach (var address in addresses)
-        {
-            if (Uri.TryCreate(address, UriKind.Absolute, out var at) && at.Host.Length > 0) ours.Add(at.IdnHost);
-        }
-
-        return ours;
     }
 }

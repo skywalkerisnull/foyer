@@ -320,6 +320,8 @@ message OutsideService {
   // Who last changed it here and when. Left out when nobody has.
   string changed_by = 11;
   google.protobuf.Timestamp changed_at = 12;
+  // The server's files give it, and the copy kept here says something else.
+  bool differs_from_files = 13;
 }
 
 message ServiceModel {

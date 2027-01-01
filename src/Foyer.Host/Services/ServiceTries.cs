@@ -51,7 +51,7 @@ internal sealed class ServiceTries(ServiceStore store, IHttpClientFactory client
     /// <summary>Asks the camera what it can do, which any camera says before it asks who's there. So the password isn't sent, and isn't tried.</summary>
     private static async Task<(bool, string)> CameraAsync(ServiceState state, CancellationToken ct)
     {
-        var address = new Uri(state.Values["address"]);
+        if (!Uri.TryCreate(state.Values["address"], UriKind.Absolute, out var address)) return (false, "Foyer can't read that address well enough to try it.");
         var port = address.Port > 0 ? address.Port : address.Scheme == "rtsps" ? 322 : 554;
         using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         var addresses = await Dns.GetHostAddressesAsync(address.IdnHost, ct);
@@ -75,10 +75,10 @@ internal static class ServiceTriesSetup
         services.AddScoped<ServiceTries>();
         // Straight to the one address, with a key in hand: nowhere it says to go next.
         services.AddHttpClient(ServiceTries.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 512 * 1024))
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.Zero,
-                ConnectCallback = (context, ct) => HomeAddress.Connect(() => context.InitialRequestMessage.Options.TryGetValue(ServiceTries.FromPage, out var page) && page)(context, ct),
+                ConnectCallback = (context, ct) => HomeAddress.Connect(() => context.InitialRequestMessage.Options.TryGetValue(ServiceTries.FromPage, out var page) && page, () => HomeAddress.Ours(sp.GetRequiredService<IConfiguration>()))(context, ct),
             })
             .RemoveAllLoggers();
     }

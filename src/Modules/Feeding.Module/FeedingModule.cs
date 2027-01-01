@@ -96,7 +96,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddSingleton<FoodBook>();
         services.Configure<EcowittOptions>(configuration.GetSection(EcowittOptions.SectionName));
         services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (sp.GetRequiredService<IOptionsMonitor<EcowittOptions>>().CurrentValue.BaseUrl is { Length: > 0 } sensors ? new Uri(sensors) : null, sp.GetRequiredService<Ways>().Get(FeedingSettings.SensorWait), 256 * 1024))
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(1), ConnectCallback = HomeAddress.Connect(() => configuration[HomeAddress.FromPage("station")] == "true") });
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, PooledConnectionLifetime = TimeSpan.FromMinutes(1), ConnectCallback = HomeAddress.Connect(() => configuration[HomeAddress.FromPage("station")] == "true", () => HomeAddress.Ours(configuration)) });
         services.AddSingleton<RoomReadings>();
         services.AddHostedService(sp => sp.GetRequiredService<RoomReadings>());
         AddClient(services, configuration);
