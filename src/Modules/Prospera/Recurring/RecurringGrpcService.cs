@@ -14,7 +14,7 @@ namespace Prospera.Server.Recurring;
 
 /// <summary>Recurring items, what is due, and the corrections people make to it. Every change to an item locks its row first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class RecurringGrpcService(
+public sealed partial class RecurringGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, RecurringOccurrences occurrences,
     RecurringSuggestions suggestions, BudgetLines lines) : RecurringService.RecurringServiceBase
 {
@@ -181,11 +181,13 @@ public sealed class RecurringGrpcService(
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var due = await occurrences.BetweenAsync(from!.Value, to!.Value, ct);
         var budgets = budgetId is null ? null : await lines.AccountsAsync(ct);
+        var hidden = request.OnMyCalendar && await current.GetAsync(ct) is { } me ? await HiddenAsync(me.Id, ct) : [];
         return new()
         {
             Occurrences =
             {
-                due.Where(o => accountId is null || o.Item.AccountId == accountId || o.Item.OtherAccountId == accountId)
+                due.Where(o => o.Item.Kind != RecurringKind.Bill || o.Item.CategoryId is not { } category || !hidden.Contains(category))
+                    .Where(o => accountId is null || o.Item.AccountId == accountId || o.Item.OtherAccountId == accountId)
                     .Where(o => budgets is null || IsIn(o.Item.AccountId) || (o.Item.OtherAccountId is { } other && IsIn(other))).Select(ToMessage),
             },
         };

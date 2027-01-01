@@ -26,6 +26,9 @@ internal sealed class NoAnswerException(string message, NoAnswer why = NoAnswer.
     public NoAnswer Why { get; } = why;
 }
 
+/// <summary>A gateway's address and the key for it, read together.</summary>
+internal sealed record Way(string BaseUrl, string ApiKey);
+
 /// <summary>
 /// The LiteLLM gateway (<see cref="LumenOptions"/>), by the chat completions API it shares with others. The one way anything goes to a model.
 /// Nothing said either way is ever logged. Every request goes to the one model chosen for it: LiteLLM is told to try no other.
@@ -125,11 +128,22 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
         return aliases;
     }
 
-    private HttpRequestMessage Request(HttpMethod method, string path)
+    /// <summary>
+    /// Where the gateway is just now, and the key for it. Anything that sends records reads this <em>before</em> it checks the yes, and sends there: the gateway can change at any moment, and the old yeses are
+    /// gone before it does (<see cref="Home.HouseholdSettings"/>), so an address read first is never one the yes wasn't for.
+    /// </summary>
+    public Way Now()
     {
         var options = LumenOptions.Of(configuration);
-        var request = new HttpRequestMessage(method, new Uri(new Uri(options.BaseUrl.TrimEnd('/') + "/"), path));
-        if (options.ApiKey.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+        return new(options.BaseUrl, options.ApiKey);
+    }
+
+    private HttpRequestMessage Request(HttpMethod method, string path) => Request(Now(), method, path);
+
+    private static HttpRequestMessage Request(Way way, HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, new Uri(new Uri(way.BaseUrl.TrimEnd('/') + "/"), path));
+        if (way.ApiKey.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", way.ApiKey);
         return request;
     }
 
@@ -147,10 +161,14 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
 
     /// <param name="schema">For an answer in JSON. A model that can't be held to one may still give something else.</param>
     /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
-    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema, [EnumeratorCancellation] CancellationToken ct)
+    /// <summary>For a test: runs once a caller has checked the yes, before anything is sent.</summary>
+    internal Func<Task>? Checked { get; set; }
+
+    public async IAsyncEnumerable<Piece> AskAsync(Way way, Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema, [EnumeratorCancellation] CancellationToken ct)
     {
+        if (Checked is { } hook) await hook();
         var body = BodyOf(going, tools, mayUseTools, longest, schema);
-        using var request = Request(HttpMethod.Post, "v1/chat/completions");
+        using var request = Request(way, HttpMethod.Post, "v1/chat/completions");
         request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
 
         var before = going.Went;

@@ -335,6 +335,9 @@ public sealed class SprayProductEntity
     /// <summary>Null when the label doesn't say, or nobody has. None is a figure like another.</summary>
     public short? WithholdingDays { get; set; }
     public short? ReapplyDays { get; set; }
+    /// <summary>How long it says to keep children and pets off. Null when it doesn't say, or nobody has.</summary>
+    public short? KeepOffHours { get; set; }
+    public bool KeepOffUntilDry { get; set; }
     /// <summary>Removed, and kept for what was sprayed.</summary>
     public bool PutAway { get; set; }
     public string Note { get; set; } = "";
@@ -353,11 +356,122 @@ public sealed class SprayEntity
     public short? AskedDays { get; set; }
     /// <summary>The same, when the product has none any more: its label is to be checked.</summary>
     public bool AskedToCheck { get; set; }
+    /// <summary>The label's on the day. While either lasts, the longer of this and the product's now is gone by.</summary>
+    public short? KeepOffHours { get; set; }
+    public bool KeepOffUntilDry { get; set; }
     public string Note { get; set; } = "";
     public Guid? SprayedBy { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
     public List<SprayBedEntity> Beds { get; } = [];
     public List<SprayPlantingEntity> Plantings { get; } = [];
+    public List<SprayGroundEntity> Grounds { get; } = [];
+}
+
+/// <summary>A lawn or a hedge that was sprayed.</summary>
+public sealed class SprayGroundEntity
+{
+    public Guid SprayId { get; set; }
+    public SprayEntity Spray { get; set; } = null!;
+    public Guid GroundId { get; set; }
+    public GroundEntity Ground { get; set; } = null!;
+}
+
+/// <summary>A lawn or a hedge: looked after and not planted, so it's never a bed.</summary>
+public sealed class GroundEntity
+{
+    public Guid Id { get; set; }
+    public short Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    /// <summary>Where it is on an area's map: two corners of a lawn, or a hedge's ends. All five or none.</summary>
+    public Guid? AreaId { get; set; }
+    public int? X1Cm { get; set; }
+    public int? Y1Cm { get; set; }
+    public int? X2Cm { get; set; }
+    public int? Y2Cm { get; set; }
+    public bool Round { get; set; }
+    /// <summary>As somebody measured it. Null, and the map is all there is to go by.</summary>
+    public int? SquareMetres { get; set; }
+    public int? LengthCm { get; set; }
+    public string Note { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public Rules.Line? Line => (X1Cm, Y1Cm, X2Cm, Y2Cm) is ({ } x1, { } y1, { } x2, { } y2) ? new(x1, y1, x2, y2) : null;
+}
+
+/// <summary>A chore somebody set up. When it's due isn't kept: it's worked out from this and its records (<see cref="Rules.ChoreRules"/>).</summary>
+public sealed class ChoreEntity
+{
+    public Guid Id { get; set; }
+    public short Kind { get; set; }
+    public string Name { get; set; } = "";
+    /// <summary>What it's done to, one of these at most. None is the whole garden.</summary>
+    public Guid? GroundId { get; set; }
+    public GroundEntity? Ground { get; set; }
+    public Guid? BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    public Guid? AreaId { get; set; }
+    public AreaEntity? Area { get; set; }
+    public short? EveryCount { get; set; }
+    public short? EveryUnit { get; set; }
+    /// <summary>A bit for each month it's for, January first. None is all year.</summary>
+    public short Months { get; set; }
+    public short? OtherCount { get; set; }
+    public short? OtherUnit { get; set; }
+    public DateOnly? Once { get; set; }
+    public DateOnly StartedOn { get; set; }
+    /// <summary>A day somebody chose, until it's next done.</summary>
+    public DateOnly? PutOffTo { get; set; }
+    public DateTimeOffset? PutOffAt { get; set; }
+    /// <summary><see cref="Rules.DayWants"/>.</summary>
+    public short Wants { get; set; }
+    public Guid? PersonId { get; set; }
+    public string[] Steps { get; set; } = [];
+    public string Tools { get; set; } = "";
+    public string Note { get; set; } = "";
+    public bool MakesWaste { get; set; }
+    public string Product { get; set; } = "";
+    public bool WaterIn { get; set; }
+    public Guid? SprayProductId { get; set; }
+    public SprayProductEntity? SprayProduct { get; set; }
+    /// <summary>Somebody's coming, until it's next done.</summary>
+    public DateOnly? BookedOn { get; set; }
+    public DateTimeOffset? BookedAt { get; set; }
+    public TimeOnly? BookedFrom { get; set; }
+    public TimeOnly? BookedTo { get; set; }
+    public string BookedWho { get; set; } = "";
+    public string BookedPhone { get; set; } = "";
+    public string BookedNote { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>One time a chore was done or skipped. It stays when the chore goes.</summary>
+public sealed class ChoreRecordEntity
+{
+    public Guid Id { get; set; }
+    public Guid? ChoreId { get; set; }
+    public Guid? GroundId { get; set; }
+    public Guid? BedId { get; set; }
+    public Guid? AreaId { get; set; }
+    public short Kind { get; set; }
+    /// <summary>What it was called then: "Mow Back lawn".</summary>
+    public string Title { get; set; } = "";
+    public DateOnly DoneOn { get; set; }
+    /// <summary>What the next is counted from (<see cref="Rules.ChoreTurn.From"/>).</summary>
+    public DateOnly CountsFrom { get; set; }
+    public bool Skipped { get; set; }
+    public Guid? PersonId { get; set; }
+    /// <summary>Who came, when it was booked.</summary>
+    public string Who { get; set; } = "";
+    public Guid? RecordedBy { get; set; }
+    public string Note { get; set; } = "";
+    public string Product { get; set; } = "";
+    public string Amount { get; set; } = "";
+    public bool WaterIn { get; set; }
+    public DateOnly? WateredOn { get; set; }
+    /// <summary>The spray that made it, which it goes with.</summary>
+    public Guid? SprayId { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
 }
 
 /// <summary>A bed that was sprayed all over.</summary>

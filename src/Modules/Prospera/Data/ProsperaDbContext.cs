@@ -31,6 +31,7 @@ public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext
     public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
     public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
     public DbSet<BillReminderEntity> BillReminders => Set<BillReminderEntity>();
+    public DbSet<CalendarHiddenCategoryEntity> CalendarHiddenCategories => Set<CalendarHiddenCategoryEntity>();
     public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
     public DbSet<BudgetEntity> Budgets => Set<BudgetEntity>();
     public DbSet<OwedOpeningEntity> OwedOpenings => Set<OwedOpeningEntity>();

@@ -124,6 +124,12 @@ public static class CookText
     public static CookPlanPizza? PizzaOf(CookPlan plan, int ingredient) =>
         plan.Pizzas.FirstOrDefault(p => ingredient >= p.FirstIngredient && ingredient < p.FirstIngredient + p.IngredientCount);
 
+    /// <summary>Whether an ingredient is one of the meal's own lines for everyone, not of any recipe.</summary>
+    public static bool IsMealLine(CookPlan plan, int ingredient) => ingredient >= plan.MealLinesFirst && ingredient < plan.MealLinesFirst + plan.MealLinesCount;
+
+    /// <summary>A step Mise adds for what goes on them, or what's set out: its ingredients are listed under each one's name.</summary>
+    public static bool ByPizza(CookStep step) => step.PizzaStep is PizzaStep.GetReady or PizzaStep.Garnish or PizzaStep.SetOut;
+
     /// <summary>"Ham × 2", or its name alone when there's one.</summary>
     public static string PizzaTitle(CookPlanPizza pizza) => pizza.Count > 1 ? $"{pizza.Name} × {pizza.Count}" : pizza.Name;
 
@@ -134,11 +140,11 @@ public static class CookText
 
     /// <summary>The same for some of them, as a step's own.</summary>
     public static IReadOnlyList<(string? Title, IReadOnlyList<int> Lines)> Groups(CookPlan plan, IEnumerable<int> lines) =>
-        [.. lines.GroupBy(i => PizzaOf(plan, i) is { } pizza ? PizzaTitle(pizza) : DishOf(plan, i) is { } dish && !(plan.Pizzas.Count > 0 && dish == plan.Dishes[0]) ? dish.Title : plan.Pizzas.Count > 0 ? "The dough" : null)
+        [.. lines.GroupBy(i => PizzaOf(plan, i) is { } pizza ? PizzaTitle(pizza) : !IsMealLine(plan, i) && DishOf(plan, i) is { } dish && !(plan.Pizzas.Count > 0 && dish == plan.Dishes[0]) ? dish.Title : IsMealLine(plan, i) ? "For everyone" : plan.Pizzas.Count > 0 ? "The dough" : null)
             .Select(g => (g.Key, (IReadOnlyList<int>)[.. g]))];
 
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>
-    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
+    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null || IsMealLine(plan, ingredient) ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
 
     /// <summary>The progress bar read out: "Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella"; "All 9 steps
     /// done".</summary>
@@ -294,6 +300,12 @@ public static class CookText
             .FirstOrDefault(s => s.ClaimedByPersonId == person.Id && s.DoneByPersonId.Length == 0);
         return step is null ? "Free · claim a step" : $"Step {step.Number} · {LowerClause(step.Text)}";
     }
+
+    /// <summary>The finish screen's heading well before the time to eat.</summary>
+    public const string FinishNow = "Finish now?";
+
+    /// <summary>"It's for 6:30 pm.", or "It's for Saturday 2, 6:30 pm." when it's cooked over days.</summary>
+    public static string EatingAt(CookPlan plan, TimeZoneInfo zone) => $"It's for {WaitText.When(plan.ServeTime.ToDateTimeOffset(), zone, plan)}.";
 
     /// <summary>The finish screen's heading (m-cook-finished): "Dinner's ready" after the meal entry's slot, "Ready to eat"
     /// with no meal (Call 10).</summary>

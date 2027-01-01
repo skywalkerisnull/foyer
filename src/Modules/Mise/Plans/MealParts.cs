@@ -124,7 +124,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
     public IEnumerable<MealPart> Contract(PartsOfMeal meal)
     {
         var today = DayOf(clock.GetUtcNow());
-        var title = meal.Entry.Kind == (short)MealKind.Freezer ? meal.Recipe.Title : meal.Entry.PizzaMm is not null ? PizzaRules.Title : meal.Entry.Recipe?.Title ?? meal.Recipe.Title;
+        var title = meal.Entry.Kind == (short)MealKind.Freezer ? meal.Recipe.Title : meal.Entry.PizzaMm is not null ? PizzaRules.TitleOf(meal.Entry) : meal.Entry.Recipe?.Title ?? meal.Recipe.Title;
         for (var i = 0; i < meal.Early; i++)
         {
             var time = meal.Times.Parts[i];
@@ -164,6 +164,13 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
         }
 
         return needed;
+    }
+
+    /// <summary>The recipe's lines (by place) whose early part has been done: what they name is used, so it's not bought.</summary>
+    public static IReadOnlySet<int> Used(PartsOfMeal meal)
+    {
+        var steps = StepIngredients.Assign(meal.Recipe.Ingredients, [.. meal.Recipe.Method.Select(s => Recipes.StepText.Plain(s.Text))]);
+        return Enumerable.Range(0, meal.Recipe.Ingredients.Count).Where(i => meal.PartUsing(i, steps) is var part && part < meal.Early && meal.Over(part)).ToHashSet();
     }
 
     /// <summary>Says a part, and those before it, is done, and when; or that it isn't after all, nor those after it. Tracked, not saved.</summary>

@@ -27,6 +27,7 @@ public enum Takes
 /// <param name="Id">The part's id and a name: "mise.coles". What's chosen is kept by it, so it never changes and is never given to another.</param>
 /// <param name="Key">Where it's read in configuration, under the part's own name ("Mise:EatAt"). What the server's files say there goes before <paramref name="Usual"/>. Null when they can't say.</param>
 /// <param name="Title">"Shop at Coles".</param>
+/// <param name="Description">Another setting's id in braces is said as what the home has of it: "after {mise.eat_at}".</param>
 /// <param name="Usual">What we would have fixed, as it's kept.</param>
 /// <param name="Choices">For a choice or an order: what's kept, and what it's called.</param>
 /// <param name="Least">For a number; for a duration, in seconds; for a time, in minutes from midnight; for a size, in bytes; for numbers, each of them.</param>
@@ -71,6 +72,12 @@ public record Setting(string Id, string? Key, string Title, string Description, 
 
     /// <summary>Its part may have something to say of a change before the home or a subject makes it: <see cref="ISaysWhatChanges"/>.</summary>
     public bool AsksFirst { get; init; }
+
+    /// <summary>
+    /// Another figure of the same part's, set at the same levels, that this one is always more than. A change that would leave it otherwise is refused,
+    /// whichever of the two it's made to. Read both as if that could still happen: the server's files and limits go round it.
+    /// </summary>
+    public string? MoreThan { get; init; }
 
     /// <summary>What a number counts, as it's said after it: "days", or "a minute". With one of them the "s" goes.</summary>
     public string Measure { get; init; } = "";
@@ -182,6 +189,7 @@ public record Setting(string Id, string? Key, string Title, string Description, 
         : Risky && Takes is (Takes.Restart or Takes.Converts) ? "is tried before it's kept, so it has to be in use at once"
         : Risky && Feature is not null ? "is tried before it's kept, so no feature can take it away meanwhile"
         : AsksFirst && Lowest > SettingLevel.Subject ? "asks what it changes, so it's the home's or a subject's"
+        : MoreThan is not null && !IsFigure ? "is more than another, so it's a figure"
         : NoneIsOff && !(IsFigure && Least == 0) ? "is off at nought, so it's a figure that may be that"
         : Least > Most ? "has a least that's more than its most"
         : Kind == SettingKind.TimeOfDay && (Least < 0 || Most > LastMinute) ? "is a time outside a day"

@@ -161,7 +161,7 @@
             : @<section id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)"><h2>@NameOf(part), for you</h2>@rows</section>;
     }
 
-    private RenderFragment Mine(IEnumerable<YourSetting> settings) => @<text>@foreach (var s in settings) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }</text>;
+    private RenderFragment Mine(IEnumerable<YourSetting> settings) => @<text>@foreach (var s in settings) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" IsTheirsAlone="@(Modules.Settings.FirstOrDefault(d => d.Setting.Id == s.Id).Setting?.Highest == SettingLevel.Person)" /> }</text>;
     private IEnumerable<string> ownParts => InOrder(mine.Select(s => s.Part).Concat(hiddenMine.Select(h => h.Key)).Where(p => p != ModuleSet.Home).Distinct());
 
     private RenderFragment Used => @<text>

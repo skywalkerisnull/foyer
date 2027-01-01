@@ -31,7 +31,7 @@ public sealed class StarterRecipes
         var recipe = new Recipe
         {
             Title = r.Title, Description = r.Description, Servings = r.Servings, PrepMinutes = r.Prep, CookMinutes = r.Cook, Course = r.Course, Batchable = r.Batchable,
-            MakesQuantity = r.Makes, MakesUnit = r.MakesUnit, Amounts = r.Amounts, RoastProfileId = r.Roast,
+            MakesQuantity = r.Makes, MakesUnit = r.MakesUnit, Amounts = r.Amounts, RoastProfileId = r.Roast, Bases = r.Bases, BaseMm = r.BaseMm,
         };
         recipe.Tags.AddRange(r.Tags);
         recipe.Ingredients.AddRange(IngredientParser.ParseLines(r.Ingredients));
@@ -63,7 +63,7 @@ public sealed class StarterRecipes
     private sealed record Meal(string Name, string[] Dishes);
 
     private sealed record Row(string Id, string Title, string Shows, int Servings, int Prep, int Cook, string[] Tags, string Description, string[] Ingredients, Step[] Steps,
-        Course Course = Course.Unspecified, double Makes = 0, string MakesUnit = "", RecipeAmounts Amounts = RecipeAmounts.Unspecified, string Roast = "", bool Batchable = false);
+        Course Course = Course.Unspecified, double Makes = 0, string MakesUnit = "", RecipeAmounts Amounts = RecipeAmounts.Unspecified, string Roast = "", bool Batchable = false, int Bases = 0, int BaseMm = 0);
 
     private sealed record Step(string Text, int Minutes = 0, int Wait = 0, int Shortest = 0, int Longest = 0, WaitPlace Place = WaitPlace.Unspecified, string Part = "",
         RoastStage Roast = RoastStage.Unspecified, Appliance Appliance = Appliance.Unspecified, int Celsius = 0);

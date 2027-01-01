@@ -8,16 +8,7 @@
             <Magnet Kind="MealText.Tone(kind)" Icon="MealText.Icon(kind)" />@label
         </a>
     }
-    @if (Model.HasDough)
-    {
-        @* A page of its own: a pizza night is more than a row to tick. *@
-        <a href="@PizzaText.NewUrl(Model.WeekStart, Model.Date, Model.Slot)"><Magnet Kind="KindTone.Recipe" Icon="IconName.PizzaOven" />Pizza</a>
-    }
 </nav>
-@if (!Model.HasDough && Model.With is null && Model.Kind == MealKind.Recipe)
-{
-    <p class="t-small muted kind-picker__pizza">Pizza nights: edit your dough's recipe and, under Advanced, say how many bases it makes.</p>
-}
 
 @code {
     [Parameter, EditorRequired] public AddMealModel Model { get; set; } = null!;

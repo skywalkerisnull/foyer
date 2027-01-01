@@ -47,10 +47,10 @@ public sealed class PotagerClient(HttpClient http, IFeatures features) : ApiClie
     public async Task<IReadOnlyList<SprayProduct>> SprayProductsAsync(CancellationToken ct = default) => (await SendAsync<ListSprayProductsResponse>(HttpMethod.Get, V1 + "spray-products", null, ct)).Products;
     public Task<SprayProduct> AddSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Post, V1 + "spray-products", product, ct);
     public Task<SprayProduct> SaveSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Put, V1 + "spray-products/" + Id(product.Id), product, ct);
-    public Task<ListSpraysResponse> SpraysAsync(string bed = "", CancellationToken ct = default) => SendAsync<ListSpraysResponse>(HttpMethod.Get, $"{V1}sprays?bed_id={Id(bed)}", null, ct);
+    public Task<ListSpraysResponse> SpraysAsync(string bed = "", CancellationToken ct = default, string ground = "") => SendAsync<ListSpraysResponse>(HttpMethod.Get, $"{V1}sprays?bed_id={Id(bed)}&ground_id={Id(ground)}", null, ct);
     /// <param name="queued">It's being sent by a phone's queue.</param>
     /// <param name="form">It's from the page's own form, which was given to them while spraying was on, or to put one right.</param>
-    public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default, bool queued = false, bool form = false) => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { Spray = spray, LabelDoesntSay = labelDoesntSay, PassOverRemoved = queued, Waited = form }, ct);
+    public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default, bool queued = false, bool form = false, string chore = "") => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { ChoreId = chore, Spray = spray, LabelDoesntSay = labelDoesntSay, PassOverRemoved = queued, Waited = form }, ct);
     public Task CorrectSprayDaysAsync(CorrectSprayDaysRequest request, CancellationToken ct = default) => SendAsync<CorrectSprayDaysResponse>(HttpMethod.Post, $"{V1}spray-products/{Id(request.ProductId)}:correctDays", request, ct);
     public Task RemoveSprayAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayResponse>(HttpMethod.Delete, V1 + "sprays/" + Id(id), null, ct);
     public Task<SprayWait> AskForSprayWindowAsync(string product = "", CancellationToken ct = default) => SendAsync<SprayWait>(HttpMethod.Post, V1 + "spray-waits", new AskForSprayWindowRequest { ProductId = product }, ct);
@@ -96,6 +96,28 @@ public sealed class PotagerClient(HttpClient http, IFeatures features) : ApiClie
     public Task<RecordFillResponse> FillAsync(RecordFillRequest fill, CancellationToken ct = default) => SendAsync<RecordFillResponse>(HttpMethod.Post, $"{V1}beds/{Id(fill.BedId)}:fill", fill, ct);
     public async Task<IReadOnlyList<Fill>> FillsAsync(string bedId, CancellationToken ct = default) => (await SendAsync<ListFillsResponse>(HttpMethod.Get, $"{V1}beds/{Id(bedId)}/fills", null, ct)).Fills;
     public Task RemoveFillAsync(string id, CancellationToken ct = default) => SendAsync<DeleteFillResponse>(HttpMethod.Delete, V1 + "fills/" + Id(id), null, ct);
+
+    public async Task<IReadOnlyList<Ground>> GroundsAsync(CancellationToken ct = default) => (await SendAsync<ListGroundsResponse>(HttpMethod.Get, V1 + "grounds", null, ct)).Grounds;
+    public Task<Ground> AddGroundAsync(Ground ground, CancellationToken ct = default) => SendAsync<Ground>(HttpMethod.Post, V1 + "grounds", ground, ct);
+    public Task<Ground> SaveGroundAsync(Ground ground, CancellationToken ct = default) => SendAsync<Ground>(HttpMethod.Put, V1 + "grounds/" + Id(ground.Id), ground, ct);
+    public Task RemoveGroundAsync(string id, CancellationToken ct = default) => SendAsync<DeleteGroundResponse>(HttpMethod.Delete, V1 + "grounds/" + Id(id), null, ct);
+
+    /// <param name="over">Those that were for once and are over as well.</param>
+    public Task<ListChoresResponse> ChoresAsync(string ground = "", string bed = "", bool over = false, CancellationToken ct = default) =>
+        SendAsync<ListChoresResponse>(HttpMethod.Get, $"{V1}chores?ground_id={Id(ground)}&bed_id={Id(bed)}&over={(over ? "true" : "false")}", null, ct);
+    public Task<Chore> AddChoreAsync(Chore chore, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, V1 + "chores", chore, ct);
+    public Task<Chore> SaveChoreAsync(Chore chore, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Put, V1 + "chores/" + Id(chore.Id), chore, ct);
+    public Task RemoveChoreAsync(string id, CancellationToken ct = default) => SendAsync<DeleteChoreResponse>(HttpMethod.Delete, V1 + "chores/" + Id(id), null, ct);
+    public Task<Chore> FinishChoreAsync(FinishChoreRequest done, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, $"{V1}chores/{Id(done.Id)}:finish", done, ct);
+    /// <param name="due">The day it was for, as the page had it, so pressed twice it's skipped once.</param>
+    public Task<Chore> SkipChoreAsync(string id, string due = "", CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, $"{V1}chores/{Id(id)}:skip", new SkipChoreRequest { Id = id, Due = due }, ct);
+    public Task<Chore> PutOffChoreAsync(string id, string to, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, $"{V1}chores/{Id(id)}:putOff", new PutOffChoreRequest { Id = id, To = to }, ct);
+    public Task<Chore> BookChoreAsync(string id, ChoreBooking booking, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, $"{V1}chores/{Id(id)}:book", new BookChoreRequest { Id = id, Booking = booking }, ct);
+    public Task<Chore> CancelChoreBookingAsync(string id, CancellationToken ct = default) => SendAsync<Chore>(HttpMethod.Post, $"{V1}chores/{Id(id)}:cancelBooking", new CancelChoreBookingRequest { Id = id }, ct);
+    public async Task<IReadOnlyList<ChoreRecord>> ChoreRecordsAsync(string chore = "", string ground = "", string bed = "", CancellationToken ct = default) =>
+        (await SendAsync<ListChoreRecordsResponse>(HttpMethod.Get, $"{V1}chore-records?chore_id={Id(chore)}&ground_id={Id(ground)}&bed_id={Id(bed)}", null, ct)).Records;
+    public Task RemoveChoreRecordAsync(string id, CancellationToken ct = default) => SendAsync<DeleteChoreRecordResponse>(HttpMethod.Delete, V1 + "chore-records/" + Id(id), null, ct);
+    public async Task<IReadOnlyList<ChorePerson>> ChorePeopleAsync(CancellationToken ct = default) => (await SendAsync<ListChorePeopleResponse>(HttpMethod.Get, V1 + "chore-people", null, ct)).People;
 
     public Task<ListJobsResponse> JobsAsync(CancellationToken ct = default) => SendAsync<ListJobsResponse>(HttpMethod.Get, V1 + "jobs", null, ct);
     public Task DoneAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<MarkJobDoneResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:done", new MarkJobDoneRequest { DoneOn = on }, ct);

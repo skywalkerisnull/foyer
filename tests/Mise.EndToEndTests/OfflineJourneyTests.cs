@@ -481,8 +481,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.Context.CloseAsync();
     }
 
-    [Fact]
-    public async Task An_ordinary_dinner_is_finished_in_one_press_away_from_home()
+    /// <summary>In one press, or, well before the time to eat, one more.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_ordinary_dinner_is_finished_in_one_press_away_from_home(bool early)
     {
         var page = await SignInAsync();
         var (title, _, _) = await PlanTonightAsync(page);
@@ -494,7 +497,8 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         await page.Locator(".tonight__actions a[href*='" + id + "']").ClickAsync();
-        await page.Locator("label", new() { HasText = "Start now" }).ClickAsync();
+        await page.Locator("label", new() { HasText = early ? "Eat at a set time" : "Start now" }).ClickAsync();
+        if (early) await page.FillAsync("#oc-serve", PlanUi.Now().AddHours(2).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture));
         await page.FillAsync("#oc-extra", "0");
         await page.ClickAsync("#oc-start");
         // The second tap of a double tap on Next is ignored: the last step stays up.
@@ -502,6 +506,14 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 2 of 2");
         await Task.Delay(1000, TestContext.Current.CancellationToken);
         await page.GetByRole(AriaRole.Button, new() { Name = "Finish", Exact = true }).ClickAsync();
+        if (early)
+        {
+            await Expect(page.Locator(".cook-finish__head h2")).ToHaveTextAsync("Finish now?");
+            await Expect(page.Locator(".cook-finish__head")).ToContainTextAsync("It's for ");
+            await ShotAsync(page, "finish-now");
+            await page.ClickAsync("#oc-done");
+        }
+
         await Expect(page.Locator("#sync-bar summary")).ToHaveTextAsync("1 change to send");
 
         await HomeAsync(page);

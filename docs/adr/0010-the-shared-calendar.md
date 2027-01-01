@@ -60,6 +60,18 @@ A school, a club, Google and Apple give a calendar an address on the web (iCalen
 - **Weeks start on the day the household chooses** (`home.week_starts`, Monday to begin with; `IWeeks` for any part), or the one a person chose for themselves. Mise's plan and Prospera's budgets keep weeks of their own.
 - **People's calendars and how they're shared have a page of their own**, `/calendar/calendars`.
 
+### What shows is each person's choice
+
+1 January 2027. Built.
+
+- **Every part with dates has a switch of its own**, on `/calendar/shows`, and the home has no say in it. A part says what it puts there (`ModuleInfo.Calendar`), and Foyer makes the setting, `{part}.on_calendar`.
+- **A part may name kinds**, each with a setting of its own and what it starts as. An entry says which it is (`DatedItem.Kinds`) and shows while all of them are on. Bins are a kind of Tablinum's.
+- **Nothing hidden is fetched or sent.** A part that's off isn't asked, so it isn't said to be missing when it's stopped. The front says which kinds are off as it asks, so a change holds at once in a part's own container too.
+- **Only the calendar goes by it.** Around the house asks the same parts for the same dates and isn't told. Nor are reminders, Needs a look, search or a part's own pages.
+- **Prospera's money in and transfers start off**, for everyone: what matters on a calendar is what's to be paid. Bills show, and stay on their day once they're paid.
+- **Which bills, by category, is Prospera's own page**, linked from the switch, so Foyer knows nothing of categories. What's hidden is kept and not what shows (`calendar_hidden_categories`), so a new category is seen until
+  someone says otherwise.
+
 ## What follows
 
 - The page isn't kept on a device. If it ever is, or goes out as a feed, parts that keep nothing on a device (`KeepsNothing`) are left out.

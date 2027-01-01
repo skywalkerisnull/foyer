@@ -32,9 +32,10 @@ internal static class Program
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.ConnectAsync(Browser);
         var fine = true;
-        foreach (var group in shots.GroupBy(s => (s.Who, s.Phone, s.Dark)))
+        foreach (var group in shots.GroupBy(s => (s.Who, s.Phone, s.Dark, s.Pizza)).OrderBy(g => g.Key.Pizza))
         {
             Clock.Set(when.At(0, "17:40"));
+            if (group.Key.Pizza && !ids.ContainsKey("pizza")) await Pizzas.PlanAsync(home, when, ids);
             await using var context = await browser.NewContextAsync(new()
             {
                 ViewportSize = new() { Width = group.Key.Phone ? 390 : 1280, Height = 844 }, DeviceScaleFactor = group.Key.Phone ? 2 : 1.5f, ColorScheme = group.Key.Dark ? ColorScheme.Dark : ColorScheme.Light, HasTouch = group.Key.Phone, IsMobile = group.Key.Phone,

@@ -12,24 +12,19 @@ using Microsoft.Extensions.Options;
 namespace Feeding.Module.Api;
 
 /// <summary>Takes the house's room temperatures from its sensors' gateway, every few minutes. With several servers one takes each round.</summary>
-internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, Ways ways, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
+internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptionsMonitor<EcowittOptions> options, Ways ways, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
 {
     private TimeSpan Every => TimeSpan.FromMinutes(ways.Get(FeedingSettings.RoomEvery));
-    private bool lost;
+    private bool lost, unaddressed;
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
 
     private async Task WorkAsync(CancellationToken stoppingToken)
     {
+        // Whether there are sensors may be said on a page at any time, so it's looked at each round.
         TimeSpan every;
         try
         {
-            if (!options.Value.Enabled) return;
-            if (string.IsNullOrWhiteSpace(options.Value.BaseUrl))
-            {
-                log.LogWarning("The room sensors are on (Ecowitt__Enabled) but Ecowitt__BaseUrl, their gateway's address, isn't set, so no readings are taken");
-                return;
-            }
             every = Every;
         }
         catch (InvalidOperationException e)
@@ -54,6 +49,15 @@ internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceSco
     {
         try
         {
+            var said = options.CurrentValue;
+            if (!said.Enabled) return;
+            if (string.IsNullOrWhiteSpace(said.BaseUrl))
+            {
+                if (!unaddressed) log.LogWarning("The room sensors are on (Ecowitt__Enabled) but Ecowitt__BaseUrl, their gateway's address, isn't set, so no readings are taken");
+                unaddressed = true;
+                return;
+            }
+
             // Turned off by an adult, it does nothing of its own either.
             if (!await parts.IsOnAsync(FeedingModule.Id, ct) || !features.On(Switches.Room)) return;
             await Telemetry.RoundAsync(FeedingModule.Id, "room readings", () => SaveAsync(ct));

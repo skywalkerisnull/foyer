@@ -254,15 +254,15 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.WaitForURLAsync(u => u.Contains("/mise/cook/sessions/", StringComparison.Ordinal));
         for (var i = 1; i <= 3; i++)
         {
-            await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync($"Step {i} of 6");
+            await Expect(page.Locator("#step-h")).ToHaveTextAsync($"Step {i} of 6");
             await page.Locator("#next").ClickAsync();
         }
         await Expect(page.Locator(".cook-resting h2")).ToHaveTextAsync("That's it for now");
         await page.ClickAsync("#not-yet");
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 3 of 6");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 3 of 6");
         await page.Locator("#next").ClickAsync();
         await page.ClickAsync("#carry-on");
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 4 of 6");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 4 of 6");
     }
 
     [Fact]
@@ -338,10 +338,10 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/cook/sessions/{id}?step=5");
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 5 of 9");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 5 of 9");
         if (javaScript) await ShotsAsync(page, "changed-mid-cook");
         await page.Locator("#next").ClickAsync();
-        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 6 of 9");
+        await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 6 of 9");
         if (javaScript) await ShotsAsync(page, "changed-wait");
         await page.Locator("#next").ClickAsync();
         var resting = page.Locator(".cook-resting");

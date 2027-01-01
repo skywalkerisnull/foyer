@@ -67,7 +67,8 @@ service MealPlanService {
     };
   }
 
-  // Plans a saved meal (SavedMealService): its main as a planned meal and the rest as dishes served with it.
+  // Plans a saved meal (SavedMealService): its main as a planned meal and the rest as dishes served with it. One with choices is
+  // planned as it was chosen.
   // All of it or none.
   rpc PlanSavedMeal(PlanSavedMealRequest) returns (PlanSavedMealResponse) {
     option (google.api.http) = {
@@ -131,7 +132,8 @@ service MealPlanService {
     };
   }
 
-  // Marks a shopping list item, or several at once, as already in the pantry (checked) or needed.
+  // Marks a shopping list item, or several at once, as got or already at home (checked), or needed. It's kept for each meal the item is
+  // for, so it holds on any list those meals are on.
   rpc SetShoppingItemChecked(SetShoppingItemCheckedRequest) returns (SetShoppingItemCheckedResponse) {
     option (google.api.http) = {
       post: "/v1/weeks/{week_start}/shopping-list:check"
@@ -188,6 +190,16 @@ service MealPlanService {
       post: "/v1/meal-entries/{id}:picks"
       body: "*"
       response_body: "entry"
+    };
+  }
+
+  // Changes what was chosen for a meal planned from a saved one with choices, or for any pizza meal. Dishes that were made for a
+  // choice follow it; others stay. Needs the plan permission. Refused (FAILED_PRECONDITION) once it's cooked or skipped, or its
+  // base is being made and another is chosen.
+  rpc SetMealEntryChosen(SetMealEntryChosenRequest) returns (SetMealEntryChosenResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}:chosen"
+      body: "*"
     };
   }
 
@@ -278,6 +290,7 @@ service MealPlanService {
   // shopped, meals moved out of it stay on its list rather than being bought again in their
   // new week. Safe to repeat: marking a shopped week again keeps when it was shopped and
   // records only how (so the Coles extension can mark a week a parent already finished).
+  // What wasn't ticked counts as got too, unless only_ticked.
   rpc SetShoppingListShopped(SetShoppingListShoppedRequest) returns (SetShoppingListShoppedResponse) {
     option (google.api.http) = {
       post: "/v1/weeks/{week_start}/shopping-list:shopped"
@@ -570,6 +583,17 @@ message MealEntry {
   // For a LEFTOVERS meal of a pizza meal: which pizzas are reheated, no more than are left. Empty on create takes servings
   // of them, or with no servings either, as many as who's eating needs of what's left. Set on create only.
   repeated LeftoverPizza leftover_pizzas = 61;
+  // For a meal planned from a saved one with choices: that meal, while it's kept, and what it was called. Output only.
+  string saved_meal_id = 62;
+  string meal_name = 63;
+  // What was chosen for everyone, each line for one person: bought for the meal's servings, or for each one made when it makes
+  // several. Each says which part it's for (Ingredient.meal). One that's made, or from the freezer, is the meal or a dish of it, and
+  // nothing is bought for its line. Set with PlanSavedMeal or :chosen. Output only.
+  repeated mise.recipes.v1.Ingredient lines = 64;
+  // For a NOTE meal with a recipe among its dishes: the one to cook it from, the others with it. Empty when there's nothing to cook. Output only.
+  string cook_recipe_id = 65;
+  // For a dish: it's here because it was chosen to be made for the meal (a pizza's pesto), so it changes with what's chosen. Output only.
+  bool for_choice = 66;
 }
 
 // A planned leftovers meal made from a cooked meal.
@@ -622,6 +646,19 @@ message ShoppingItem {
   // The day it's first needed, as YYYY-MM-DD, when that's an early part of a meal (MealPart) and so before the meal's own
   // day. Empty otherwise. Output only.
   string needed_by = 13;
+  // What's still to get of it: amounts less what was got before for the same meals. Empty once it's checked. Output only.
+  repeated Amount to_buy = 14;
+  // What was got for these meals, as much of it as they need, when it's been ticked. Output only.
+  repeated Amount got = 15;
+  // When the last of that was got. Output only.
+  google.protobuf.Timestamp got_time = 16;
+  // All of it was got on an earlier shop, before the last fresh one (ShoppingService.StartShoppingAgain): it's on the list
+  // only to say so. Output only.
+  bool left_off = 17;
+  // The meals and amounts shown, to give back with a tick (SetShoppingItemCheckedRequest.seen) so it covers only those. Opaque. Output only.
+  string seen = 18;
+  // When packs of its product that count for these meals were sent to the Coles trolley, while it isn't ticked. Output only.
+  google.protobuf.Timestamp sent_time = 19;
 }
 
 // The shop product a shopping item is bought as.
@@ -639,6 +676,10 @@ message ShoppingProduct {
   // How many packs cover the item's amounts, rounded up after adding the meals together. 0 when
   // that can't be worked out (no pack size, or amounts it can't be compared with).
   int32 packs = 6;
+  // How many cover only what's still to buy; 0 as for packs, and once the item is checked.
+  int32 packs_to_buy = 7;
+  // Its photo, on the shop's own picture server; empty when there's none to show.
+  string image_url = 8;
 }
 
 // One planned meal's share of a shopping item.
@@ -649,6 +690,8 @@ message ShoppingItemShare {
   repeated Amount amounts = 2;
   // True when its recipe lists the ingredient without a quantity.
   bool has_unquantified = 3;
+  // True when nothing more is needed for this meal: it's been got, or is at home.
+  bool covered = 4;
 }
 
 // Why a shopping item is worth checking at home before it's bought.
@@ -669,9 +712,9 @@ message Amount {
   string unit = 2;
 }
 
-// The combined shopping list for a week.
+// The combined shopping list for a week, or for some days.
 message ShoppingList {
-  // The day the week starts on, as YYYY-MM-DD.
+  // The day the week starts on, as YYYY-MM-DD. Empty for a list for some days (ShoppingService).
   string week_start = 1;
   // Items ordered by name.
   repeated ShoppingItem items = 2;
@@ -685,6 +728,32 @@ message ShoppingList {
   // What's still to buy, ready for the Coles trolley. Set only for a parent, and only while the
   // Coles integration is enabled (the "Coles" feature flag, ADR-0001). Output only.
   ColesTrolley coles_trolley = 6;
+  // The first and last day it's for, as YYYY-MM-DD. Output only.
+  string from_date = 7;
+  string until_date = 8;
+  // The last time the list was started again or finished, while that can still be undone. Output only.
+  ShoppingStart start = 9;
+}
+
+// What was done to the whole list at once.
+enum ShoppingStartKind {
+  SHOPPING_START_KIND_UNSPECIFIED = 0;
+  // Everything ticked on this shop was unticked.
+  SHOPPING_START_KIND_UNTICKED = 1;
+  // A fresh shop was begun: what had been got counts for its meals and is off the list.
+  SHOPPING_START_KIND_FRESH = 2;
+  // The shopping was done, with what wasn't ticked counted as got or left to buy.
+  SHOPPING_START_KIND_DONE = 3;
+}
+
+// One time the list was started again, or finished. Undoing it puts back exactly what was there, and keeps what was ticked since.
+message ShoppingStart {
+  // Names it, for UndoStartShoppingAgain.
+  int32 number = 1;
+  ShoppingStartKind kind = 2;
+  google.protobuf.Timestamp time = 3;
+  // How many things on the list it changed.
+  int32 count = 4;
 }
 
 // What a week's list would put in the Coles trolley.
@@ -701,7 +770,7 @@ message ColesTrolley {
   // Items that may already be at home and nobody has answered for yet (ShoppingItem.check). They
   // aren't sent until someone says they need buying.
   int32 to_check = 4;
-  // What was already sent for this week (SendToColes), by name.
+  // What was already sent for these meals (SendToColes), by name.
   repeated ColesTrolleyLine sent = 5;
 }
 
@@ -716,6 +785,8 @@ message ColesTrolleyLine {
   // True when the packs couldn't be worked out (no pack size, or amounts it can't be compared
   // with), so quantity is a guess at one.
   bool quantity_unknown = 4;
+  // For what was sent, when the last of it was.
+  google.protobuf.Timestamp sent_time = 5;
 }
 
 // A planned meal as the shopping list sees it.
@@ -828,6 +899,11 @@ message SetShoppingItemCheckedRequest {
   // More items' keys to answer the same way, all or none of them: at most 500. key may be empty
   // when there are some.
   repeated string keys = 4;
+  // The items' seen, in any order: a tick then covers only the meals and amounts that were shown. An item without one is ticked for
+  // what it needs now.
+  repeated string seen = 5;
+  // When it was ticked, if that was before now (offline). One made before the list was started again goes with the others of then.
+  google.protobuf.Timestamp made_time = 6;
 }
 
 message SetShoppingItemCheckedResponse {}
@@ -853,6 +929,9 @@ message SetShoppingListShoppedRequest {
   bool shopped = 2;
   // How it was shopped. Unspecified means DONE. Ignored when shopped is false.
   ShoppedVia via = 3;
+  // Only what's ticked was got, and the rest is still to buy. Otherwise everything to buy counts as got, until it's marked not done
+  // yet. What's still asked about (ShoppingItem.check, not answered) never does.
+  bool only_ticked = 4;
 }
 
 message SetShoppingListShoppedResponse {}
@@ -1064,9 +1143,43 @@ message PlanSavedMealRequest {
   repeated string eater_ids = 5;
   // Extra portions of the main to cook and freeze (0 to 100), when the main is a recipe.
   int32 extra_to_freeze = 6;
+  // For a meal with choices, what was chosen. Left out, its usual ones are (mise.meal_ticks).
+  MealChosen chosen = 7;
+  // Puts it up for a vote rather than planning it.
+  bool as_option = 8;
+  // Plans nothing, and answers what would be chosen: what to show ticked to begin with.
+  bool preview = 9;
+  // A UUID of your own for the meal, so that asking again with the same one (a button pressed twice) finds what's planned
+  // rather than planning it again. Left out, it's given one.
+  string entry_id = 10;
+}
+
+// What was chosen for a meal that has choices.
+message MealChosen {
+  // What's for everyone: each a line, saying its part (Ingredient.meal). A recipe that's made (or a batch from the freezer) is
+  // the meal or a dish served with it; anything else is bought for who's eating, its amount for one. At most 40.
+  repeated mise.recipes.v1.Ingredient lines = 1;
+  // For a meal that makes several: how many, how big, and each kind with its own lines.
+  MealPizza several = 2;
+}
+
+message SetMealEntryChosenRequest {
+  // The meal's id.
+  string id = 1;
+  // What's chosen now, replacing what was there.
+  MealChosen chosen = 2;
+}
+
+message SetMealEntryChosenResponse {
+  // The meal, then the dishes served with it.
+  repeated MealEntry entries = 1;
 }
 
 message PlanSavedMealResponse {
   // The meal planned, then the dishes served with it.
   repeated MealEntry entries = 1;
+  // With preview, what would be chosen. Unset for a meal with no choices.
+  MealChosen chosen = 2;
+  // It was planned already, by the same entry_id.
+  bool already = 3;
 }

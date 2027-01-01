@@ -1,5 +1,7 @@
+using Foyer.Contracts.Home.V1;
 using Microsoft.AspNetCore.Authorization;
 using Foyer.Host.Auth;
+using Foyer.Host.Calendar;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
@@ -161,6 +163,52 @@ internal static class HomeEndpoints
             }
         }
 
+        // The other services, each on its page. A secret goes to the API and nowhere else: what's refused comes back without it.
+        app.MapPost("/running/services/{id}", async (string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        {
+            var given = new UpdateServiceRequest { Id = id };
+            foreach (var name in new[] { "address", "key", "user", "password", "channel", "partner" })
+            {
+                if (form.ContainsKey(name)) given.Values[name] = form[name].ToString();
+            }
+
+            var (aliases, sent, titles) = (form["alias"], form["sent"], form["title"]);
+            for (var i = 0; i < aliases.Count; i++)
+            {
+                var model = new ServiceModel { Alias = aliases[i] ?? "", SentTo = i < sent.Count ? sent[i] ?? "" : "", Title = i < titles.Count ? titles[i] ?? "" : "" };
+                if ((model.Alias + model.SentTo + model.Title).Trim().Length > 0) given.Models.Add(model);
+            }
+
+            // Never an address, which people paste with the password in it: what's in a page's address is kept by browsers and proxies.
+            var typed = string.Concat(new[] { "user", "channel", "partner" }.Where(n => form.ContainsKey(n) && !form[n].ToString().Contains("://", StringComparison.Ordinal)).Select(n => $"&{n}={Uri.EscapeDataString(form[n].ToString())}"))
+                + string.Concat(given.Models.Take(25).Select(m => $"&alias={Uri.EscapeDataString(m.Alias)}&sent={Uri.EscapeDataString(m.SentTo)}&title={Uri.EscapeDataString(m.Title)}"));
+            return await ServiceAsync(id, () => api.SaveServiceAsync(given, ct), "saved", typed.Length > 6000 ? "" : typed);
+        }).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/services/{id}/remove", async (string id, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
+            await ServiceAsync(id, () => api.RemoveServiceAsync(id, ct), "removed")).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/services/{id}/keep", async (string id, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
+            await ServiceAsync(id, () => api.KeepServiceAsync(id, ct), "kept")).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/services/{id}/try", async (string id, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
+        {
+            var tried = await api.TryServiceAsync(id, ct);
+            return Results.LocalRedirect($"{ServicePage(id)}?done=tried&ok={(tried.Answered ? "true" : "false")}&tried={Uri.EscapeDataString(tried.Says)}");
+        }).RequireAuthorization(Policies.RunsFoyer);
+
+        static string ServicePage(string id) => id == "google" ? "/running/google" : "/running/services/" + Uri.EscapeDataString(id);
+
+        static async Task<IResult> ServiceAsync(string id, Func<Task> act, string done, string typed = "")
+        {
+            try
+            {
+                await act();
+                return Results.LocalRedirect($"{ServicePage(id)}?done={done}");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"{ServicePage(id)}?error={Uri.EscapeDataString(ex.Message)}{typed}");
+            }
+        }
+
         app.MapPost("/running/keep", ([FromForm] string id, [FromForm] string trial, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.KeepRunningAsync(id, trial, ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
 
         static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page, string? row = null, bool typed = true)
@@ -221,6 +269,8 @@ internal static class HomeEndpoints
                 return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
             }
         });
+
+        app.MapCalendarShown();
 
         // Nothing chosen follows the household.
         app.MapPost("/calendar/weeks", async ([FromForm] string? day, HomeClient api, CancellationToken ct) =>

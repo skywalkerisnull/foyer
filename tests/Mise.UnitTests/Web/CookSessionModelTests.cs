@@ -1,4 +1,5 @@
 using Mise.Contracts.Cooking.V1;
+using Mise.Server;
 using Mise.Server.Web;
 using static Mise.UnitTests.Web.CookSamples;
 
@@ -60,6 +61,29 @@ public class CookSessionModelTests
         var late = FlowSession();
         late.Timers[0].EndTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(FlowNow.AddSeconds(-1));
         Assert.Equal(["t3"], Model(late).Alarms.Select(t => t.Id));
+    }
+
+    /// <summary>Pressed well before the time to eat, by mistake or not, Finish asks first. Otherwise it's one press.</summary>
+    [Theory]
+    [InlineData(30, 30, true)]
+    [InlineData(29, 30, false)]
+    [InlineData(-5, 30, false)]
+    [InlineData(90, 120, false)]
+    [InlineData(120, 120, true)]
+    [InlineData(300, 0, false)]
+    [Setting("mise.finish_asks")]
+    public void Finish_asks_first_well_before_its_time_to_eat(int minutesBefore, int asks, bool early)
+    {
+        var session = AllDoneSession();
+        session.ExtraToFreeze = 0;
+        session.Plan.Steps[8].DoneByPersonId = "";
+        session.Plan.ServeTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(FlowNow.AddMinutes(minutesBefore));
+        var model = Model(session, step: 9) with { FinishAsks = CookWays.For(new Chosen().With(MiseSettings.FinishAsks, asks), null).FinishAsks };
+        Assert.Equal((early, !early, early), (model.AsksFirst, model.CanFinishNow, model.FinishesEarly));
+        // Something still to do isn't asked about till then, and what has finished isn't asked about at all.
+        Assert.False((Model(session, step: 8) with { FinishAsks = asks }).AsksFirst);
+        session.State = CookSessionState.Finished;
+        Assert.False((Model(session, step: 9) with { FinishAsks = asks }).FinishesEarly);
     }
 
     [Fact]

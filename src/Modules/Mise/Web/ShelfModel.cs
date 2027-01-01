@@ -13,6 +13,9 @@ namespace Mise.Server.Web;
 /// <param name="Note">A takeaway place's usual order, pre-filled into the entry's note.</param>
 public sealed record ShelfItem(string Pick, KindTone Kind, IconName Icon, string Title, string Sub, string? Note = null)
 {
+    /// <summary>A meal with parts: where they're chosen. Dragged to a day, it's planned with its usual ones.</summary>
+    public string? Opens { get; init; }
+
     /// <summary>The add panel's kind for this pick: recipe, freezer, leftovers or takeaway.</summary>
     public string KindName => AddMealChoices.KindName(AddMealChoices.Kind(null, Pick));
 }
@@ -35,10 +38,10 @@ public static class Shelf
     /// <summary>
     /// Use soon: stale freezer batches, then planned recipe meals from the days the fridge keeps that have no leftovers
     /// planned yet. Garden: recipes matching the in-season garden items. Places: most ordered first. With a query,
-    /// only the recipes, places and batches whose name holds it (up to <see cref="PlanWays.ShelfResults"/>).
+    /// only the meals, recipes, places and batches whose name holds it (up to <see cref="PlanWays.ShelfResults"/>).
     /// </summary>
     public static ShelfModel Build(string? query, DateOnly today, IReadOnlyList<FreezerBatch> freezer, IReadOnlyList<MealEntry> recentEntries,
-        IReadOnlyList<PantryItem> garden, IReadOnlyList<RecipeMatch> matches, IReadOnlyList<TakeawayPlace> places, IReadOnlyList<Recipe> searchRecipes, PlanWays? ways = null)
+        IReadOnlyList<PantryItem> garden, IReadOnlyList<RecipeMatch> matches, IReadOnlyList<TakeawayPlace> places, IReadOnlyList<Recipe> searchRecipes, PlanWays? ways = null, IReadOnlyList<SavedMeal>? meals = null)
     {
         ways ??= PlanWays.Usual;
         var keeps = ways.Keeps;
@@ -50,7 +53,9 @@ public static class Shelf
         if (q is not null)
         {
             bool Has(string name) => name.Contains(q, StringComparison.OrdinalIgnoreCase);
-            var results = searchRecipes.Where(r => Has(r.Title)).OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase).Select(RecipeItem)
+            var recipes = searchRecipes.Where(r => Has(r.Title)).OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase).Select(r => (Item: RecipeItem(r), Rank: MealSearch.Rank(r.Title, q) ?? 9));
+            var found = MealSearch.Find(meals ?? [], q).Select(m => (Item: MealItem(m), Rank: MealSearch.Rank(m, q) ?? 9)).Concat(recipes);
+            var results = (ways.MealsFirst ? found : found.OrderBy(x => x.Rank)).Select(x => x.Item)
                 .Concat(orderedPlaces.Where(p => Has(p.Name)).Select(PlaceItem))
                 .Concat(freezer.Where(b => b.Portions > 0 && (Has(b.Name) || Has(b.Part))).OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(b => new ShelfItem("f:" + b.Id, KindTone.Freezer, IconName.Freezer, b.Name, $"{PartOf(b)}{PlanView.Portions(b.Portions)} left")))
@@ -82,7 +87,7 @@ public static class Shelf
         var inSeason = GardenNames(garden);
         var gardenItems = inSeason.Count == 0
             ? []
-            : matches.Take(ways.ShelfGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, IconName.Recipe, m.Title, Missing(m.Missing.Count))).ToList();
+            : matches.Take(ways.ShelfGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, EquipmentText.RecipeIcon(m.ShownEquipment), m.Title, Missing(m.Missing.Count))).ToList();
 
         return new ShelfModel(null, useSoon, inSeason.Count == 0 ? null : "From the garden: " + string.Join(", ", inSeason), gardenItems,
             orderedPlaces.Select(PlaceItem).ToList(), []);
@@ -103,7 +108,9 @@ public static class Shelf
         _ => $"Missing {n} ingredients",
     };
 
-    private static ShelfItem RecipeItem(Recipe r) => new("r:" + r.Id, KindTone.Recipe, IconName.Recipe, r.Title, $"Serves {r.Servings}");
+    private static ShelfItem RecipeItem(Recipe r) => new("r:" + r.Id, KindTone.Recipe, EquipmentText.RecipeIcon(r.ShownEquipment), r.Title, $"Serves {r.Servings}");
+
+    private static ShelfItem MealItem(SavedMeal m) => new(AddMealChoices.SavedPrefix + m.Id, KindTone.Recipe, EquipmentText.RecipeIcon(m.ShownEquipment), m.Name, MealChoiceText.Line(m)) { Opens = m.HasChoices ? MealChoiceText.OpenUrl(m) : null };
 
     private static ShelfItem PlaceItem(TakeawayPlace p) =>
         new("t:" + p.Id, KindTone.Takeaway, IconName.Takeaway, p.Name, MealText.Ordered(p.OrderCount), p.Note.Length > 0 ? p.Note : null);

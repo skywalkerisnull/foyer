@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231105449_MoneyBack";
+    public override string LastMigrationId => "20270101083847_CalendarCategories";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -593,6 +593,23 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_budgets_id_says_whose", "id = COALESCE(person_id, 'b0d6e7a0-5a0e-4c3e-9f5b-6a6f696e7400')");
                     });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.CalendarHiddenCategoryEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.HasKey("PersonId", "CategoryId");
+
+                b.HasIndex("CategoryId");
+
+                b.ToTable("calendar_hidden_categories");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.CategoryEntity", b =>
@@ -3496,6 +3513,21 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade);
 
                 b.Navigation("Person");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.CalendarHiddenCategoryEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.CategoryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.CategoryRuleEntity", b =>

@@ -219,11 +219,11 @@ public static class PlanLinks
     public static string DidntHappenFragment(string weekStart, string entryId) => $"/mise/plan/entries/_didnt-happen?id={Uri.EscapeDataString(entryId)}&week={weekStart}";
 
     /// <param name="fromShopping">Opened from the shopping list: saving or cancelling goes back there.</param>
-    public static string Eaters(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+    public static string Eaters(string weekStart, string entryId, string? from = null) =>
+        $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/eaters?week={weekStart}{(from is null ? "" : "&from=" + from)}";
 
-    public static string EatersFragment(string weekStart, string entryId, bool fromShopping = false) =>
-        $"/mise/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(fromShopping ? "&from=shopping" : "")}";
+    public static string EatersFragment(string weekStart, string entryId, string? from = null) =>
+        $"/mise/plan/entries/_eaters?id={Uri.EscapeDataString(entryId)}&week={weekStart}{(from is null ? "" : "&from=" + from)}";
 
     public static string MoveTo(string weekStart, string entryId) => $"/mise/plan/entries/{Uri.EscapeDataString(entryId)}/move-to?week={weekStart}";
 
@@ -364,14 +364,15 @@ public static class PlanLoader
         if (q is not null)
         {
             var recipes = api.ListRecipesAsync(q, ct);
-            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways);
+            var meals = api.ListSavedMealsAsync(ct);
+            return Shelf.Build(q, today, await freezer, [], [], [], await places, (await recipes).Recipes, ways, await meals);
         }
 
         // Meals the fridge still keeps, which may sit in last week.
         var weeks = new[] { Weeks.StartOf(today.AddDays(-ways.Keeps), ways.WeekStarts), Weeks.StartOf(today.AddDays(-1), ways.WeekStarts) }.Distinct().Select(weekOf).ToList();
         var pantry = await api.ListPantryItemsAsync(ct);
         var garden = Shelf.GardenNames(pantry);
-        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : await api.MatchRecipesAsync(garden.Take(20), ct);
+        IReadOnlyList<RecipeMatch> matches = garden.Count == 0 ? [] : (await api.MatchRecipesAsync(garden.Take(20), ct)).Matches;
         var recent = (await Task.WhenAll(weeks)).SelectMany(w => w.Entries).ToList();
         return Shelf.Build(null, today, await freezer, recent, pantry, matches, await places, [], ways);
     }

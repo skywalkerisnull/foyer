@@ -1,0 +1,47 @@
+@page "/mise/meals/join"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+
+@* Meals that are nearly the same, shown as the one they'd be before anything is changed (ADR-0017). *@
+<PageTitle>Join meals · Mise</PageTitle>
+<PageHeader Title="Join meals" BackHref="/mise/meals" BackLabel="Back to meals" />
+@if (Error is not null || problem is not null) { <Alert Tone="AlertTone.Error">@(Error ?? problem)</Alert> }
+@if (joined is not null)
+{
+    <form method="post" action="/mise/meals/join" class="form-stack">
+        <AntiforgeryToken />
+        @foreach (var id in Id ?? []) { <input type="hidden" name="id" value="@id" /> }
+        <p>@MealChoiceText.Words([.. names]) become one meal. Where they differ, you choose when you plan it.</p>
+        <TextField Id="join-name" Name="name" Label="What to call it" Value="@joined.Name" maxlength="80" autocomplete="off" required />
+        <ul class="list" aria-label="What it would be">
+            @foreach (var part in joined.Parts)
+            {
+                <li class="row"><div class="row__body"><span class="row__title">@part.ShownWord</span><span class="row__sub">@(part.Choices.Count == 1 ? part.Choices[0].Line.Name : $"Choose: {string.Join(", ", part.Choices.Select(c => c.Line.Name))}")</span></div></li>
+            }
+        </ul>
+        <p class="t-small muted">What's planned already stays as it is, and it's still found by the other names.</p>
+        <div class="form-actions"><Button>Join them</Button><Button Href="/mise/meals" Variant="ButtonVariant.Secondary">Leave them</Button></div>
+    </form>
+}
+
+@code {
+    [SupplyParameterFromQuery] public string[]? Id { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+
+    private SavedMeal? joined;
+    private string? problem;
+    private IReadOnlyList<string> names = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = [.. (await Api.ListSavedMealsAsync()).Where(m => Id?.Contains(m.Id) == true).Select(m => m.Name)];
+        try
+        {
+            joined = await Api.JoinSavedMealsAsync(Id ?? [], "", preview: true);
+        }
+        catch (ApiValidationException e)
+        {
+            problem = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values) : e.Message;
+        }
+    }
+}

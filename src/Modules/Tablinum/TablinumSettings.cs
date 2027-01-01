@@ -60,7 +60,7 @@ public static class TablinumSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        BinSettings.Day, BinSettings.Holidays, BinSettings.Never, BinSettings.Remind, BinSettings.RemindAt, BinSettings.BringIn, BinSettings.BringInAt, BinSettings.Calendar,
+        BinSettings.Day, BinSettings.Holidays, BinSettings.Never, BinSettings.Remind, BinSettings.RemindAt, BinSettings.BringIn, BinSettings.BringInAt, BinSettings.Calendar, BinSettings.OnCalendar,
         WarrantyNotice, BuyNotice, EarlyCounts, NewJobEvery, LateFrom, LateUntil, VisitNotice, VisitNoticeAt, SpareBattery, SearchShows, CardShows, DoneShows, PaperSize, PapersEach, UploadsAtOnce, WorkPage, StillWorth, RemindersLook,
     ];
 

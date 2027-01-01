@@ -228,9 +228,10 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
 
         // Done shopping (htmx): the list says so in place.
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(week)}");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Done shopping" }).ClickAsync();
+        await page.Locator(".shopped summary").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Got everything" }).ClickAsync();
         await Expect(page.Locator("#shopping-list .alert--success")).ToContainTextAsync("Shopped ");
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Done shopping" })).ToHaveCountAsync(0);
+        await Expect(page.Locator(".shopped__ask")).ToHaveCountAsync(0);
 
         // Move it to next week through "Move to…", without JS.
         var nojs = await fixture.SignInAsync("aubrey-nojs", javaScript: false, width: 390, height: 844);
@@ -253,7 +254,7 @@ public class DidntHappenJourneyTests(E2eFixture fixture)
         // Not done yet brings the button back.
         await page.ReloadAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Not done yet" }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Done shopping" })).ToHaveCountAsync(1);
+        await Expect(page.Locator(".shopped__ask")).ToHaveCountAsync(1);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public sealed class SightTests
     /// <summary>Only imports, feeds, reconciling, forms, history and the like. An assistant's answers need none of them.</summary>
     private static readonly string[] Hidden =
     [
-        "AccountCsvMappingEntity", "AccountNumberEntity", "AccountNumberKeyEntity", "AssistantAgreementEntity", "AssistantCallEntity", "BankCategoryEntity", "BillReminderEntity", "ChangeEntity", "ChangedFieldEntity",
+        "AccountCsvMappingEntity", "AccountNumberEntity", "AccountNumberKeyEntity", "AssistantAgreementEntity", "AssistantCallEntity", "BankCategoryEntity", "BillReminderEntity", "CalendarHiddenCategoryEntity", "ChangeEntity", "ChangedFieldEntity",
         "FeedBankEntity", "FeedConnectionEntity", "FeedIdEntity", "FeedLeftOutEntity", "FeedPaceEntity", "FeedPendingEntity", "FeedTurnEntity", "ImportAnswerEntity", "ImportEntity", "ImportFileEntity",
         "ImportGivenIdEntity", "ImportRecognisedEntity", "LinkLotEntity", "MovementWordEntity", "ReconciliationEntity", "ReconciliationTickEntity", "RecurringDismissalEntity", "RuleCountEntity", "SentFormEntity", "ShareReportEntity",
         "ShareReportNumberEntity", "ShareReportRecognisedEntity", "StartAgainEntity",

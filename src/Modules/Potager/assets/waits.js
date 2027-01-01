@@ -96,14 +96,16 @@
         if (its) its.textContent = `Finished, ${WAITS}`;
       } },
     { url: SPRAY,
-      label: form => `Sprayed: ${chosen(form.elements['Form.Product'])}, ${[...form.querySelectorAll('[name=beds]:checked,[name=plantings]:checked')].map(box => box.dataset.name).join(', ')}`,
+      label: form => `Sprayed: ${chosen(form.elements['Form.Product'])}, ${[...form.querySelectorAll('[name=grounds]:checked,[name=beds]:checked,[name=plantings]:checked')].map(box => box.dataset.name).join(', ')}`,
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        const says = held(change), [beds, plantings] = [ticked(change, 'beds'), ticked(change, 'plantings')];
+        const [beds, plantings] = [ticked(change, 'beds'), ticked(change, 'plantings')];
+        // Nothing's picked from a lawn or hedge. How long to keep off one is on its product's page, which may not be on this phone.
+        const says = beds.length + plantings.length ? held(change) : '', off = ticked(change, 'grounds').length ? 'Check the label for how long to keep children and pets off' : '';
         if (GARDEN.test(location.pathname) && !new URLSearchParams(location.search).has('on')) {
           const list = document.createElement('section');
-          list.append(line(change.label, [says, WAITS].filter(Boolean).join(', ')));
+          list.append(line(change.label, [says, off, WAITS].filter(Boolean).join(', ')));
           document.querySelector('main .wrap>.col')?.prepend(list);
         }
         if (!says) return;
@@ -141,10 +143,10 @@
 
   // What only the server would have said, and the days the label gives, which the kept form knows.
   function ready(form) {
-    const [first, days, unsaid, option] = [form.querySelector('[name=beds]'), form.elements['Form.Days'], form.elements['Form.Unsaid'], form.elements['Form.Product'].selectedOptions[0]];
-    const its = option.dataset.days;
-    first?.setCustomValidity(form.querySelector('[name=beds]:checked,[name=plantings]:checked') ? '' : 'Choose what was sprayed.');
-    days?.setCustomValidity(its !== undefined || option.value === '' || (unsaid.checked ? days.value.trim() === '' : /^\d{1,3}$/.test(days.value.trim())) ? '' : "Give the label's days, or tick that it doesn't say.");
+    const [first, days, unsaid, option] = [form.querySelector('[name=beds],[name=grounds]'), form.elements['Form.Days'], form.elements['Form.Unsaid'], form.elements['Form.Product'].selectedOptions[0]];
+    const its = option.dataset.days, picked = form.querySelector('[name=beds]:checked,[name=plantings]:checked');
+    first?.setCustomValidity(picked || form.querySelector('[name=grounds]:checked') ? '' : 'Choose what was sprayed.');
+    days?.setCustomValidity(!picked || its !== undefined || option.value === '' || (unsaid.checked ? days.value.trim() === '' : /^\d{1,3}$/.test(days.value.trim())) ? '' : "Give the label's days, or tick that it doesn't say.");
     // Kept with the change, for the phone. The server goes by the product's own.
     let said = form.elements['label-days'];
     if (!said) form.append(said = Object.assign(document.createElement('input'), { type: 'hidden', name: 'label-days' }));
@@ -154,16 +156,18 @@
   // One that was sent and refused, to be put right: its form as it was filled in, with what there still is to choose.
   const SPRAYS = /^\/potager\/spray(\/new)?$/;
   function putRight() {
+    const asked = new URLSearchParams(location.search), one = foyer.waiting().find(c => SPRAY.test(c.url) && c.why && c.id === asked.get('again'));
+    // The saved form too, which is what a slow connection shows: it waits again.
+    if (one) fill(one);
     // With spraying off its own page isn't in the menu, so the garden's says it.
     if (!(SPRAYS.test(location.pathname) || document.querySelector('[data-put-right]')) || foyer.offline()) return;
-    const asked = new URLSearchParams(location.search);
     // Saved from its form, under its own id.
     for (const change of foyer.waiting().filter(c => SPRAY.test(c.url) && asked.has('recorded') && foyer.field(c, 'Form.Id') === asked.get('recorded'))) foyer.forget(change.id);
     const wrap = document.querySelector('main .wrap');
     if (!wrap) return;
     wrap.querySelectorAll('[data-again]').forEach(note => note.remove());
     for (const change of foyer.waiting().filter(c => SPRAY.test(c.url) && c.why)) {
-      if (asked.get('again') === change.id) { fill(change); continue; }
+      if (change.id === one?.id) continue;
       const note = Object.assign(document.createElement('div'), { className: 'note' }), says = Object.assign(document.createElement('p'), { textContent: `Not saved yet: ${change.label}. ${change.why} ` });
       note.dataset.again = '';
       says.append(Object.assign(document.createElement('a'), { href: '/potager/spray/new?again=' + change.id, textContent: 'Put it right' }));
@@ -175,7 +179,7 @@
     const form = document.querySelector('main form[data-home]');
     if (!form || form.dataset.filled) return;
     form.dataset.filled = '1';
-    for (const box of form.querySelectorAll('[name=beds],[name=plantings]')) box.checked = ticked(change, box.name).includes(box.value);
+    for (const box of form.querySelectorAll('[name=beds],[name=plantings],[name=grounds]')) box.checked = ticked(change, box.name).includes(box.value);
     form.querySelector('[name=plantings]:checked')?.closest('details')?.setAttribute('open', '');
     for (const name of ['Form.Id', 'Form.Product', 'Form.Days', 'Form.At', 'Form.Note']) {
       const said = foyer.field(change, name), box = form.elements[name];
@@ -184,8 +188,6 @@
     if (form.elements['Form.Unsaid']) form.elements['Form.Unsaid'].checked = foyer.field(change, 'Form.Unsaid') !== null;
     form.before(Object.assign(document.createElement('p'), { className: 'wrong', role: 'alert', textContent: change.why }));
   }
-  foyer.onPage(putRight);
-
   // A form kept earlier has the id of whatever was last recorded from it, and so has one come back to.
   function renew() {
     for (const form of document.querySelectorAll('main form')) {
@@ -248,4 +250,6 @@
       if (its) box.value = its.value;
     }
   });
+  // After a saved form has its new id: one that's put right keeps its own, so it isn't recorded twice.
+  foyer.onPage(putRight);
 })();

@@ -1,9 +1,10 @@
+using System.Text.RegularExpressions;
 using System.Globalization;
 
 namespace Foyer.Host.Home;
 
 /// <summary>What's kept of a setting, as someone would say it.</summary>
-internal static class SettingWords
+internal static partial class SettingWords
 {
     private static readonly (int Of, string Name)[] Times = [(86400, "day"), (3600, "hour"), (60, "minute"), (1, "second")];
     private static readonly (int Of, string Name)[] Sizes = [(1024 * 1024, "MB"), (1024, "KB"), (1, "bytes")];
@@ -33,6 +34,14 @@ internal static class SettingWords
     /// <summary>After what's said of a box: ", in days", ", in % a year", ", a minute".</summary>
     /// <param name="unit">As <see cref="Unit"/> has it, or the setting's own measure, which is already of many.</param>
     public static string In(SettingKind kind, string unit) => unit.Length == 0 ? "" : unit.StartsWith("a ", StringComparison.Ordinal) ? ", " + unit : $", in {unit}{(kind == SettingKind.Duration ? "s" : "")}";
+
+    /// <summary>What's said about a setting, with the home's value of each it names in braces.</summary>
+    public static string About(Setting setting, SettingsReader reader) =>
+        !setting.Description.Contains('{') ? setting.Description
+        : Named().Replace(setting.Description, m => reader.Find(m.Groups[1].Value) is { } named ? Of(named, reader.Work(named, Whom.Home).Value) : m.Value);
+
+    [GeneratedRegex(@"\{([a-z0-9_]+\.[a-z0-9_.]+)\}")]
+    private static partial Regex Named();
 
     public static string Of(Setting setting, string value) => Of(setting.Kind, value, setting.Choices, setting.Measure);
 

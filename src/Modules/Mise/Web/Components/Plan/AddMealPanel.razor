@@ -38,7 +38,7 @@
             {
                 case MealKind.Recipe:
                     <div class="field">
-                        <label class="field__label" for="add-q">Find a recipe</label>
+                        <label class="field__label" for="add-q">@(Model.With is null ? "Find a meal or a recipe" : "Find a recipe")</label>
                         <div class="search-form">
                             <div class="search">
                                 <Icon Name="IconName.Search" Size="18" />
@@ -188,7 +188,11 @@
             {
                 <p class="muted">@(Model.Query is null ? "No recipes yet." : "No recipes or freezer meals match. Try another word.")</p>
             }
-            @Group("add-saved", "Saved meals", saved, true)
+            @if (Model.Query is null || Model.MealsFirst) { @Group("add-saved", "Meals", saved, true) }
+            @if (Model.OffersStarters)
+            {
+                <p class="t-small muted add-starters">Meals have parts to choose from: a base, toppings, sides. <a class="product-link" href="/mise/meals/starters">Start with pizza, tacos and more</a></p>
+            }
             @if (Model.Query is null)
             {
                 @Group("add-freezer", "From the freezer", frozen, true)
@@ -197,7 +201,8 @@
             else
             {
                 @* A search finds recipes first, then any freezer meals by that name. *@
-                @Group("add-recipes", "Recipes", recipes, frozen.Count > 0 || saved.Count > 0)
+                @if (Model.MealsFirst) { @Group("add-recipes", "Recipes", recipes, frozen.Count > 0 || saved.Count > 0) }
+                else { @Group("add-recipes", saved.Count > 0 ? "Meals and recipes" : "Recipes", Model.Mixed(saved, recipes), frozen.Count > 0 || saved.Count > 0) }
                 @Group("add-freezer", "From the freezer", frozen, true)
             }
         </div>
@@ -294,6 +299,11 @@
 
     private RenderFragment Row(AddChoice c) => __builder =>
     {
+        if (c.Opens is { } opens)
+        {
+            <a class="row add-choice add-choice--opens" href="@opens">@Body(c)<span class="add-choice__go" aria-hidden="true"><Icon Name="IconName.ChevronRight" Size="18" /></span></a>
+            return;
+        }
         <label class="row add-choice">
             <input type="@(Model.AllowsSeveral ? "checkbox" : "radio")" name="pick" value="@c.Pick" class="sr-only" checked="@Model.IsPicked(c)"
                    id="@(Model.AllowsSeveral ? "pick-" + c.Pick.Replace(':', '-') : null)"
@@ -307,9 +317,9 @@
 
     private RenderFragment Body(AddChoice c) => __builder =>
     {
-        <Magnet Kind="MealText.Tone(c.Kind)" Icon="MealText.Icon(c.Kind)" Size="UiSize.Sm" />
+        <Magnet Kind="MealText.Tone(c.Kind)" Icon="MealText.Icon(c.Kind, c.Equipment)" Size="UiSize.Sm" />
         <PhotoThumb Photo="c.Photo" />
-        <span class="row__body"><span class="row__title">@c.Title</span><span class="row__sub">@c.Sub</span></span>
+        <span class="row__body"><span class="row__title">@c.Title</span><span class="row__sub">@c.Sub@(c.RecipeIds is [var id] && Model.PartOf.TryGetValue(id, out var meals) ? $" · part of {meals}" : "")</span></span>
         @if (c.Warn is not null) { <Chip Variant="ChipVariant.Warn">@c.Warn</Chip> }
         @foreach (var chip in Model.RowChips(c)) { <Chip Variant="ChipVariant.Danger" Icon="IconName.Warning">@chip</Chip> }
     };

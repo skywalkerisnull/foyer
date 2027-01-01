@@ -81,6 +81,17 @@ public class MealTextTests
     }
 
     [Fact]
+    public void Only_a_recipe_meal_shows_what_its_made_with()
+    {
+        static IconName Icon(MealKind kind, bool freezerCook = false) => MealText.Icon(new MealEntry { Kind = kind, FreezerCook = freezerCook, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven });
+        Assert.Equal((IconName.Oven, IconName.Freezer, IconName.Freezer, IconName.Leftovers), (Icon(MealKind.Recipe), Icon(MealKind.Recipe, freezerCook: true), Icon(MealKind.Freezer), Icon(MealKind.Leftovers)));
+        Assert.Equal((IconName.Takeaway, IconName.Leaf), (Icon(MealKind.Takeaway), Icon(MealKind.Note)));
+        // In a list of what to cook, a freezer meal is the recipe that finishes it.
+        Assert.Equal(IconName.Oven, MealText.CookIcon(new MealEntry { Kind = MealKind.Freezer, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven }));
+        Assert.Equal(IconName.PizzaOven, MealText.CookIcon(new MealEntry { Pizza = new(), Equipment = Mise.Contracts.Recipes.V1.Equipment.Mixer }));
+    }
+
+    [Fact]
     public void Days_and_dates()
     {
         var friday = new DateOnly(2026, 12, 25);
@@ -126,5 +137,13 @@ public class MealTextTests
         Assert.Equal("Freezer cook", MealText.Word(bulk));
         Assert.Equal("Freezer cook · 8 portions", MealText.Detail(bulk, people: 4)); // not "nobody's home"
         Assert.Equal(KindTone.Recipe, MealText.Tone(new MealEntry { Kind = MealKind.Recipe }));
+    }
+
+    [Fact]
+    public void A_meal_of_parts_says_cook_only_when_there_is_something_to_cook_from()
+    {
+        Assert.Equal("No recipe", MealText.Word(new MealEntry { Kind = MealKind.Note, MealName = "Tacos" }));
+        Assert.Equal("Cook", MealText.Word(new MealEntry { Kind = MealKind.Note, MealName = "Tacos", CookRecipeId = "r1" }));
+        Assert.Equal("Cook", MealText.Word(new MealEntry { Kind = MealKind.Recipe, MealName = "Roast", RecipeId = "r1" }));
     }
 }

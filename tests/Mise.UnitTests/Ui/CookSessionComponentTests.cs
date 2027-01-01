@@ -452,6 +452,18 @@ public class CookSessionComponentTests
         Assert.Equal("Finish", root.QuerySelector("form.cook-finish button.btn--primary")!.TextContent.Trim());
     }
 
+    /// <summary>"Finish now?" can be answered with no: back to the last step. In time for eating there's nothing to answer.</summary>
+    [Fact]
+    public async Task Finishing_early_can_be_put_off()
+    {
+        var session = AllDoneSession();
+        Assert.Null((await RenderModel(FinishModel(session))).QuerySelector("#finish-not-yet"));
+        session.Plan.ServeTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(FlowNow.AddHours(2));
+        var root = await RenderModel(FinishModel(session));
+        Assert.Equal("Finish now?", root.QuerySelector("h2.t-display")!.TextContent.Trim());
+        Assert.EndsWith("?step=9", root.QuerySelector("#finish-not-yet")!.GetAttribute("href"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task No_freezer_card_without_extra()
     {

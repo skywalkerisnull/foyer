@@ -255,7 +255,7 @@ public class McpTests(MiseFixture fixture)
     public async Task Every_look_only_tool_answers()
     {
         await using var client = await ConnectAsync("parent");
-        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas" })
+        foreach (var tool in new[] { "get_household", "get_week", "get_shopping_list", "search_recipes", "list_pantry", "list_freezer", "get_shop_today", "list_products", "list_roast_guides", "list_kitchen_timers", "list_takeaway_places", "list_saved_pizzas", "list_starter_pizzas", "list_saved_meals", "list_starter_meals" })
         {
             await ReadAsync(client, tool);
         }
@@ -266,6 +266,62 @@ public class McpTests(MiseFixture fixture)
         var timer = await ReadAsync(client, "start_kitchen_timer", new { label = "Pasta", minutes = 2.5 });
         Assert.Equal(150, (int)timer["durationSeconds"]!);
         await ReadAsync(client, "dismiss_kitchen_timer", new { timerId = (string)timer["id"]! });
+    }
+
+    [Fact]
+    public async Task A_meal_with_parts_is_kept_planned_by_what_is_chosen_changed_and_joined()
+    {
+        await using var client = await ConnectAsync("parent");
+        var tag = Tag();
+        var chili = (string)(await ReadAsync(client, "create_recipe", new { title = "Chilli " + tag, servings = 4, ingredients = new[] { "500 g beans" + tag }, steps = new object[] { new { text = "Simmer." } } }))["id"]!;
+        var tacos = await ReadAsync(client, "save_meal", new
+        {
+            name = "Tacos " + tag, otherNames = new[] { "Wraps " + tag },
+            parts = new object[]
+            {
+                new { part = "BreadOrWrap", required = true, choices = new object[] { new { item = "2 tortillas" + tag, usual = true } } },
+                new { part = "Main", choices = new object[] { new { item = "100 g mince" + tag, usual = true }, new { recipeId = chili } } },
+                new { part = "Topping", choices = new object[] { new { item = "30 g cheese" + tag, usual = true } } },
+            },
+        });
+        var id = (string)tacos["id"]!;
+        await ReadAsync(client, "add_meal_choice", new { savedMealId = id, part = "Topping", choice = new { item = "20 g corn" + tag } });
+        Assert.Equal(id, (string)Assert.Single((await ReadAsync(client, "list_saved_meals", new { query = "wraps " + tag }))["savedMeals"]!.AsArray())!["id"]!);
+
+        var planned = (await ReadAsync(client, "plan_saved_meal", new { savedMealId = id, date = "2112-03-07", meal = "Dinner", servings = 4, choices = new object[] { new { part = "BreadOrWrap", item = "tortillas" + tag }, new { part = "Main", recipeId = chili }, new { part = "Topping", item = "50 g corn" + tag } } }))["meals"]!.AsArray();
+        Assert.Equal((chili, 2), ((string)planned[0]!["recipeId"]!, planned[0]!["lines"]!.AsArray().Count(l => (string?)l!["meal"]?["recipeId"] is null or "")));
+        Assert.Contains("corn" + tag, (await CallAsync(client, "get_shopping_list", new { date = "2112-03-07" })).Text);
+        var changed = (await ReadAsync(client, "change_meal_choices", new { mealId = (string)planned[0]!["id"]!, choices = new object[] { new { part = "BreadOrWrap", item = "tortillas" + tag }, new { part = "Main", item = "mince" + tag } } }))["meals"]!.AsArray();
+        Assert.True(string.IsNullOrEmpty((string?)changed[0]!["recipeId"]));
+
+        // A meal made one each: a ready-made kind isn't known, so its choices are asked for.
+        var burgers = (string)(await ReadAsync(client, "save_meal", new { name = "Burgers " + tag, makes = 3, oneIs = "burger", parts = new object[] { new { part = "Filling", choices = new object[] { new { item = "1 patty" + tag, usual = true } } } } }))["id"]!;
+        Assert.StartsWith("Plain isn't a ready-made kind", (await CallAsync(client, "plan_saved_meal", new { savedMealId = burgers, date = "2112-03-08", each = new object[] { new { name = "Plain", count = 2 } } })).Text);
+        var made = (await ReadAsync(client, "plan_saved_meal", new { savedMealId = burgers, date = "2112-03-08", servings = 2, each = new object[] { new { name = "Plain", count = 2, choices = new object[] { new { part = "Filling", item = "patty" + tag } } } } }))["meals"]!.AsArray();
+        Assert.Equal(2, (int)made[0]!["pizza"]!["pizzas"]![0]!["count"]!);
+
+        // How many are for that night stays when what's in them changes.
+        var (http, both) = (await fixture.ApiClientAsync("parent"), (string)made[0]!["id"]!);
+        (await http.PostAsJsonAsync($"/mise/v1/meal-entries/{both}:chosen", new { chosen = new { several = new { tonight = 1, pizzas = new[] { new { name = "Plain", count = 2, toppings = new[] { new { name = "patty" + tag, quantity = 1, meal = new { part = "MEAL_PART_KIND_FILLING" } } } } } } } }, Ct)).EnsureSuccessStatusCode();
+        made = (await ReadAsync(client, "change_meal_choices", new { mealId = both, each = new object[] { new { name = "Plain", count = 2, choices = new object[] { new { part = "Filling", item = "2 patty" + tag } } } } }))["meals"]!.AsArray();
+        Assert.Equal(1, (int?)made[0]!["pizza"]!["tonight"]);
+
+        // One the home usually buys is still bought unless it's said, and a recipe that's nobody's choice is made.
+        await ReadAsync(client, "add_meal_choice", new { savedMealId = id, part = "Sauce", choice = new { recipeId = chili, canBuy = true } });
+        var bought = JsonNode.Parse(await http.GetStringAsync($"/mise/v1/saved-meals?query=Tacos%20{tag}", Ct))!["savedMeals"]![0]!;
+        bought["parts"]!.AsArray().Single(p => (string?)p!["kind"] == "MEAL_PART_KIND_SAUCE")!["choices"]![0]!["line"]!["meal"]!["make"] = false;
+        (await http.PutAsJsonAsync($"/mise/v1/saved-meals/{id}", bought, Ct)).EnsureSuccessStatusCode();
+        async Task<bool> MadeAsync(object choice) => ((await ReadAsync(client, "plan_saved_meal", new { savedMealId = id, date = "2112-03-09", servings = 4, choices = new[] { new { part = "BreadOrWrap", item = "tortillas" + tag }, choice } }))["meals"]!.AsArray()).Count(m => (string?)m!["recipeId"] == chili || (string?)m["cookRecipeId"] == chili) > 0;
+        Assert.False(await MadeAsync(new { part = "Sauce", recipeId = chili }));
+        Assert.True(await MadeAsync(new { part = "Sauce", recipeId = chili, buy = false }));
+        Assert.True(await MadeAsync(new { part = "Side", recipeId = chili }));
+
+        var other = (string)(await ReadAsync(client, "save_meal", new { name = "Chilli night " + tag, dishes = new object[] { new { recipeId = chili } } }))["id"]!;
+        var joined = await ReadAsync(client, "join_saved_meals", new { savedMealIds = new[] { id, other }, name = "Taco night " + tag });
+        Assert.Equal("Taco night " + tag, (string)joined["name"]!);
+        // The one that went is still found by its name.
+        Assert.Equal((string)joined["id"]!, (string)Assert.Single((await ReadAsync(client, "list_saved_meals", new { query = "chilli night " + tag }))["savedMeals"]!.AsArray())!["id"]!);
+        await CallAsync(client, "delete_saved_meal", new { savedMealId = burgers });
     }
 
     /// <summary>The question is about what the call would really do, however the assistant writes the id or the names.</summary>

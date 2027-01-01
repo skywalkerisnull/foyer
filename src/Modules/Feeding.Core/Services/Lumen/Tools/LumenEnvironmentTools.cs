@@ -14,10 +14,10 @@ public sealed class GetEnvironmentTool : LumenToolBase
     private readonly EnvironmentService _env;
     private readonly int? _nurseryChannel;
 
-    public GetEnvironmentTool(EnvironmentService env, IOptions<EcowittOptions> options, ITimezoneSessionService tz) : base(tz)
+    public GetEnvironmentTool(EnvironmentService env, IOptionsMonitor<EcowittOptions> options, ITimezoneSessionService tz) : base(tz)
     {
         _env = env;
-        _nurseryChannel = options.Value.NurseryChannel;
+        _nurseryChannel = options.CurrentValue.NurseryChannel;
     }
 
     public override string Name => "get_environment";

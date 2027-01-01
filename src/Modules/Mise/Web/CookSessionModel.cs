@@ -133,7 +133,22 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     public bool PlatesUp => Current is not null && NextStep is null && !Finished && !StopsHere;
 
     /// <summary>The last step's button finishes the cook in one tap ("Finish"): nothing left for the finish screen to ask.</summary>
-    public bool CanFinishNow => !Finished && ReadyToFinish(Session, Step, Now)
+    public bool CanFinishNow => LastPress && !Early(Session, Now, FinishAsks);
+
+    /// <summary>It would, but it's well before the time to eat: "Finish" goes to the finish screen, which asks.</summary>
+    public bool AsksFirst => LastPress && Early(Session, Now, FinishAsks);
+
+    /// <summary>The finish screen asks "Finish now?": it's well before the time to eat.</summary>
+    public bool FinishesEarly => !Finished && Early(Session, Now, FinishAsks);
+
+    /// <summary>How many minutes before the time to eat Finish asks first (<see cref="CookWays.FinishAsks"/>).</summary>
+    public int FinishAsks { get; init; } = CookWays.Usual.FinishAsks;
+
+    /// <summary>Whether it's <paramref name="asks"/> minutes or more before the plan's time to eat. 0 never asks. <c>js/cook-calc.js</c> has the same.</summary>
+    public static bool Early(CookSession session, DateTimeOffset now, int asks) =>
+        asks > 0 && session.Plan?.ServeTime is { } serve && serve.ToDateTimeOffset() - now >= TimeSpan.FromMinutes(asks);
+
+    private bool LastPress => !Finished && ReadyToFinish(Session, Step, Now)
         && (Current is null || Current.DoneByPersonId.Length > 0 || CanComplete(Step));
 
     /// <summary>Nothing is left once step <paramref name="n"/> is done: it is the last, every other is done, there is nothing
@@ -204,12 +219,12 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>Reads the session and the household, plus what the view needs: the meal's slot and the frozen batch to
     /// finish, the recipe and roast profile for the timeline. Null when there is no such session.</summary>
     public static async Task<CookSessionModel?> LoadAsync(MiseApiClient api, string id, CookView view, int? step, DateTimeOffset now,
-        TimeZoneInfo zone, bool canMarkCooked, bool mayAskLumen, bool canAddPhotos, CancellationToken ct)
+        TimeZoneInfo zone, bool canMarkCooked, bool mayAskLumen, bool canAddPhotos, int finishAsks, CancellationToken ct)
     {
         var session = await api.GetCookSessionAsync(id, ct);
         if (session is null) return null;
         var people = await api.ListPeopleAsync(ct);
-        var model = Create(session, people, view, step, now, zone) with { CanMarkCooked = canMarkCooked, CanAddPhotos = canAddPhotos };
+        var model = Create(session, people, view, step, now, zone) with { CanMarkCooked = canMarkCooked, CanAddPhotos = canAddPhotos, FinishAsks = finishAsks };
 
         if (model.Finished || view == CookView.Finish)
         {
