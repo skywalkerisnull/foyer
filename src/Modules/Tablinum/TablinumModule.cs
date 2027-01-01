@@ -22,7 +22,8 @@ public sealed class TablinumModule : IModule, IHasCard
             new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades", "/tablinum/low"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)]);
+        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)],
+        Plain: new("House", "Appliances and their papers, jobs that come round, and who to call."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);

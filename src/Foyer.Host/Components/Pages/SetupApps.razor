@@ -1,0 +1,50 @@
+@page "/setup/apps"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+<PageTitle>What you’ll use</PageTitle>
+@if (parts is not null)
+{
+    <div class="wrap narrow setup">
+        <div class="head"><a class="backto" href="/setup">All of setup</a><h1>What would you like to use?</h1><p class="lead">Tick what’s useful. What you leave out stays out of the way, and you can turn it on later, here or in Settings.</p></div>
+        @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+        <form class="ask" method="post" action="/setup/apps">
+            <AntiforgeryToken />
+            <section>
+                <fieldset>
+                    <legend class="unseen">Apps</legend>
+                    @foreach (var p in parts)
+                    {
+                        var (info, words) = (Modules.Known.First(m => m.Id == p.Id), SetupRules.Plain(Modules.Known.First(m => m.Id == p.Id)));
+                        <label class="li choose">
+                            <AreaTile Of="info" />
+                            <span class="grow"><strong>@words.Name@if (words.Name != p.Name) { <span class="its"> · @p.Name</span> }</strong><small>@words.What</small>@if (Says(p) is { } more) { <small>@more</small> }</span>
+                            <input type="hidden" name="shown" value="@p.Id" />
+                            @if (p.On) { <input type="hidden" name="was" value="@p.Id" /> }
+                            <input type="checkbox" name="on" value="@p.Id" checked="@(chosen && p.On)" />
+                        </label>
+                    }
+                </fieldset>
+                <p class="n">Turning one off deletes nothing. It’s all there when you turn it back on.</p>
+                @if (!chosen) { <p class="n">Until you choose, they’re all on. Nothing here turns on any AI.</p> }
+            </section>
+            <div class="btns end"><button class="btn p">Save</button></div>
+        </form>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    private IReadOnlyList<Part>? parts;
+    private bool chosen;
+
+    private static string? Says(Part p) => p.LetInOnly ? "Private: nobody can open it, other adults too, until they’ve been let in." : p.AdultsOnly ? "Adults only, until you say otherwise." : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // A home that hasn't chosen starts with nothing ticked.
+        chosen = (await Api.SetupAsync(Context.RequestAborted)).Areas.First(a => a.Id == SetupRules.Apps).ToGo == 0;
+        parts = await Api.PartsAsync(Context.RequestAborted);
+    }
+}

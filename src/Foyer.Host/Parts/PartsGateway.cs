@@ -35,6 +35,10 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
         AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
 
+    /// <summary>What each part has to settle while Foyer is set up. Adults only.</summary>
+    internal Task<IReadOnlyList<FromPart<List<SetupStep>>>> SetupAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        AskAsync(user, "_parts/setup", (r, c) => r.Content.ReadFromJsonAsync<List<SetupStep>>(c), ct);
+
     /// <summary>What each part looks after, of those with a setting that can be chosen for one; or of one part.</summary>
     internal Task<IReadOnlyList<FromPart<Subjects>>> SubjectsAsync(ClaimsPrincipal user, CancellationToken ct, string? part = null) =>
         AskAsync(user, "_parts/feature-subjects", (r, c) => r.Content.ReadFromJsonAsync<Subjects>(c), ct, only: p => modules.HasSubjects(p.Id) && (part is null || p.Id == part));

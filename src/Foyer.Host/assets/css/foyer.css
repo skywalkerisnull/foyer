@@ -155,6 +155,17 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 /* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
 .part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
 }
+/* Setting Foyer up, and the card on Home that leads to it. */
+@scope (main:not([data-own]) .setup){
+.backto{display:inline-flex;align-items:center;min-height:44px;font-size:15px}p{text-wrap:pretty}
+.far{display:flex;align-items:center;gap:14px;max-width:420px;margin-top:14px;font-size:15px;font-weight:640}.far .bar{flex:1;max-width:340px;margin:0}.far span{white-space:nowrap}
+.state{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:15px;font-weight:680;white-space:nowrap}.state.ok{color:var(--good);font-weight:640}.state .i{width:18px;height:18px}
+.its{font-weight:400;color:var(--soft)}.must{color:var(--warn);font-weight:640}.next small{font-size:15px}.next h2{font-size:26px;margin:2px 0 6px}.next p{max-width:62ch}
+fieldset{border:0;padding:0;margin:0}.choose{cursor:pointer;align-items:flex-start}.choose small{display:block;font-size:15px}.choose input[type=checkbox]{flex:none;width:26px;height:26px;margin:6px 0 0;accent-color:var(--ink)}
+.end{margin:0 6px}.ask{display:grid;gap:16px}.use{margin:12px 0 0;color:var(--soft);font-size:15px}.use b{font-weight:640;color:var(--ink)}.n{margin-top:10px}select.box{margin-top:12px}
+.goes{display:inline-flex;align-items:center}.li>.i{flex:none}.how{margin:12px 0 0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px}.address{overflow-wrap:anywhere;user-select:all}section>p{margin-top:8px}
+.btns form{display:contents}
+}
 /* About Foyer */
 @scope (main:not([data-own]) .about){
 summary{padding:10px 0;cursor:pointer}summary:has(.grow){display:flex;align-items:center;gap:12px;border-top:1px solid var(--line)}ul{margin:0 0 14px;padding-left:20px;overflow-wrap:anywhere}summary small,li small{display:block}.its{display:grid;justify-items:end;text-align:right;flex:none}.maker small{display:block}p+p{margin-top:10px}.files{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:12px 0 16px}.files dt{color:var(--soft)}.files dd{margin:0}.maker img{flex:none;object-fit:contain}h3{font-size:17px;font-weight:700;margin-top:26px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;max-height:60vh;overflow:auto}

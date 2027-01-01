@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Setting Foyer up, a few questions at a time. Adults only. Nothing that's answered is kept here: it's in the settings, the people, the parts and each
+// part's own records, and what's done is worked out from those. All that's kept is what an adult said of a step: that it's right, or that it isn't for them.
+service SetupService {
+  // What there is to settle and how far along it is. Foyer's own comes first, then each part the caller can open.
+  rpc GetSetup(GetSetupRequest) returns (GetSetupResponse) {
+    option (google.api.http) = {get: "/v1/setup"};
+  }
+
+  // Says of one step that it's right as it is, or that it isn't for this home, or takes back what was said.
+  rpc UpdateSetupStep(UpdateSetupStepRequest) returns (UpdateSetupStepResponse) {
+    option (google.api.http) = {
+      put: "/v1/setup/steps/{id}"
+      body: "*"
+      response_body: "step"
+    };
+  }
+}
+
+enum SetupGroup {
+  SETUP_GROUP_UNSPECIFIED = 0;
+  // Which apps, who lives here, and where.
+  SETUP_GROUP_BASICS = 1;
+  // One for each part that has anything to ask.
+  SETUP_GROUP_PARTS = 2;
+}
+
+enum SetupState {
+  // Still to do.
+  SETUP_STATE_UNSPECIFIED = 0;
+  SETUP_STATE_DONE = 1;
+  // The home said it isn't for them.
+  SETUP_STATE_NOT_FOR_US = 2;
+}
+
+message SetupStep {
+  // The part's id, or "home", and a name: "mise.allergies".
+  string id = 1;
+  string title = 2;
+  // What's known now, or why it's asked.
+  string detail = 3;
+  // The page that settles it.
+  string path = 4;
+  SetupState state = 5;
+  // What can go wrong until it's done. Empty for most. One that has this can't be "not for us".
+  string must = 6;
+  // Only offered: it isn't counted.
+  bool if_you_like = 7;
+  // Nothing that's kept shows it's done, so an adult says so.
+  bool by_saying = 8;
+  // Who said it's right, or not for them, and when. Empty when nobody has, or when they've since been removed.
+  string said_by = 9;
+  google.protobuf.Timestamp said_at = 10;
+}
+
+message SetupArea {
+  // "home.apps" for one of Foyer's own, else the part's id.
+  string id = 1;
+  SetupGroup group = 2;
+  // In plain words: "Meals".
+  string title = 3;
+  // The part's own name: "Mise". Empty for Foyer's own.
+  string name = 4;
+  // What's known, or what's first to do.
+  string about = 5;
+  string path = 6;
+  repeated SetupStep steps = 7;
+  // How many steps are left, without those that are only offered.
+  int32 to_go = 8;
+}
+
+message GetSetupRequest {}
+
+message GetSetupResponse {
+  repeated SetupArea areas = 1;
+  // How many areas have nothing left to do, of how many there are.
+  int32 done = 2;
+  int32 total = 3;
+  // The id of the first area with something left. Empty when there's none.
+  string next = 4;
+  // Parts that didn't answer, so what's theirs isn't here or counted.
+  repeated string unavailable_parts = 5;
+  // Nobody has yet said anything in setup: a home that's just starting.
+  bool is_new = 6;
+}
+
+message UpdateSetupStepRequest {
+  string id = 1;
+  // Left out, what was said is taken back. Done is only for a step that's by_saying.
+  SetupState state = 2;
+}
+
+message UpdateSetupStepResponse {
+  SetupStep step = 1;
+}

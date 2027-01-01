@@ -29,6 +29,10 @@ internal static class HomeSettings
     public static Setting<int> ClearedFor { get; } =
         Setting.Number("home.cleared_for", "Home:ClearedFor", "Cleared from Needs a look", "What someone clears comes back after this long, if it still needs a look.", 60, 7, 365) with { Measure = "days", Group = "Needs a look" };
 
+    /// <summary>Whether Home says what's next in setup. Setup itself is always in an adult's menu.</summary>
+    public static Setting<bool> SetupShown { get; } =
+        Setting.Flag("home.setup_shown", "Home:SetupShown", "Setup on Home", "While something in setup is still to do, Home says what's next. Adults only.", on: true) with { Group = "Needs a look" };
+
     /// <summary>What's offered first when an assistant asks, in hours; "0" is until it's taken back.</summary>
     public static Setting<string> AssistantGrant { get; } =
         Setting.Choice("home.assistant_grant", "Home:AssistantGrant", "Assistants: how long to offer first", "What's chosen to begin with when one asks to use a part. You can always choose another.", "720", [("1", "an hour"), ("24", "a day"), ("720", "30 days"), ("0", "until I take it back")])
@@ -51,6 +55,7 @@ internal static class HomeSettings
         WeatherHours,
         WeatherDays,
         ClearedFor,
+        SetupShown,
         AssistantGrant,
         .. Notifications.QuietHours.All,
         HouseWeeks.Setting,

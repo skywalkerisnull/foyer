@@ -45,7 +45,7 @@
                         }
                     </div>
                 </fieldset>
-                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/people">Cancel</a></div>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="@Back">Cancel</a></div>
             </form>
         </section>
         @if (access is { Parts.Count: > 0 })
@@ -109,6 +109,9 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
     [SupplyParameterFromQuery(Name = "changed")] private string? Changed { get; set; }
+    /// <summary>From setup, and back to it.</summary>
+    [SupplyParameterFromQuery(Name = "setup")] private bool FromSetup { get; set; }
+    private string Back => FromSetup ? "/setup/people" : "/people";
     private Person? person;
     private PersonAccess? access;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
@@ -164,6 +167,6 @@
             return;
         }
 
-        Nav.NavigateTo("/people");
+        Nav.NavigateTo(Back);
     }
 }

@@ -1,0 +1,30 @@
+# 26. Setting Foyer up
+
+1 January 2027. Status: accepted
+
+## Context
+
+A new home met five apps with names that say nothing, and the questions that matter were spread over Settings, People, the weather and each app. Nothing said what was left to do.
+
+## Decision
+
+**One place, in any order.** `/setup` is for adults. It starts with which apps to use, in plain words beside each one's name ("Meals · Mise"), then who else uses Foyer, then where home is. After those comes what each app that's on has to ask. Home says what's next until an adult puts that away (`home.setup_shown`), and setup stays in their menu.
+
+**An answer is kept where it's used, and nowhere else.** Which apps are on is in the parts, people are in People, the zone and the emergency number are settings, and an allergy is the kitchen's. Setup's forms go through the same API as the pages those are otherwise changed on, and it keeps no copy. What's done is worked out from what's there each time.
+
+**What can't be worked out is said.** `home.setup_steps` keeps one row for a step an adult has said something of: it's right as it is, or it isn't for us, with who and when. Foyer's own three are done by being said, as nothing that's there shows that somebody has looked. "Not for us" isn't offered where leaving it can do harm.
+
+**A part speaks for itself.** It registers `ISetup`, which answers with its steps, whether each is settled, and its own page for it. It's asked as the gateway asks for attention: over HTTP, as the person, with a time limit. One that's off, closed to them or silent takes only its own steps away. Setup names no part.
+
+**Nothing is switched by looking.** In a new home no app is ticked. All of them stay on until someone saves, and then what's left out is turned off. Only what was moved on the form is changed, so another adult's change meanwhile stands. Turning one off deletes nothing. Choosing Prospera doesn't open it to anyone, and nothing here allows any AI.
+
+**People come in by the home's own sign-in provider.** Foyer can't send an invitation, so the page says what to do there, in the words the provider has to send.
+
+**A home already in use** is taken to have chosen its apps and to have its people, and its place if it has one. The migration says so, for no one in particular.
+
+## Consequences
+
+- A step's id is kept for good: a changed one is asked again.
+- Home asks each app once more as it's drawn, for adults, while setup is shown there.
+- Assistants can't read or answer setup. It would tell one who lives here and which town it is, which each has to be let see by itself.
+- Later steps (this phone, each app's own, moving home) need no change here but their own pages.

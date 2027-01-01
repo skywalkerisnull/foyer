@@ -1,0 +1,26 @@
+@* On Home, for adults, while something in setup is still to do and nobody has put it away. *@
+@if (next is not null)
+{
+    <div class="setup"><section aria-labelledby="setup-next">
+        @if (Of.IsNew)
+        {
+            <h2 id="setup-next">Set up Foyer</h2>
+            <p>Start with what you’d like to use it for. It’s a few questions at a time, and you can stop whenever you like.</p>
+        }
+        else
+        {
+            <h2 id="setup-next">Next in setup: @(next.Group == SetupGroup.Basics ? char.ToLowerInvariant(next.Title[0]) + next.Title[1..] : next.Title)</h2>
+            <p>@next.About</p>
+            <SetupFar Of="Of" />
+        }
+        <div class="btns"><a class="btn p" href="@(Of.IsNew ? SetupRules.Page : next.Path)">@(Of.IsNew ? "Start" : "Carry on")</a>
+            <form method="post" action="/setup/shown"><AntiforgeryToken /><input type="hidden" name="on" value="false" /><button class="btn">Stop showing this</button></form>
+        </div>
+    </section></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public GetSetupResponse Of { get; set; } = null!;
+    private SetupArea? next;
+    protected override void OnParametersSet() => next = Of.Areas.FirstOrDefault(a => a.Id == Of.Next);
+}

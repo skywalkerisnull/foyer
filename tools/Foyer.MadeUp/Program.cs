@@ -61,6 +61,8 @@ internal static class People
         foreach (var name in (string[])["Alex", "Sam", "Ella", "Robin"]) await home.SignInAsync(name);
         await home.PostAsync("Alex", "v1/people", new { name = "Pip", role = "HOUSEHOLD_ROLE_CHILD", birthYear = year, neverSignsIn = true });
 
+        // A home that's been going a while has answered these.
+        foreach (var step in new[] { "home.apps", "home.people", "home.place" }) await home.PutAsync("Alex", "v1/setup/steps/" + step, new { state = "SETUP_STATE_DONE" });
         // The kitchen has people of its own, with what each eats.
         foreach (var (name, portion, age, allergies, dislikes) in new (string, double, int, string[], string[])[]
         {

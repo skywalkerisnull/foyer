@@ -22,7 +22,8 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/harvests", "Harvests", "box"),
             new("/potager/spray", "Spray", "spray", Feature: Switches.Spraying),
         ],
-        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All, Switches: Switches.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All, Switches: Switches.All,
+        Plain: new("Garden", "What’s growing where, when to sow and water, and the week’s jobs."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 

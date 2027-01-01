@@ -202,6 +202,7 @@ public static class FoyerApp
             app.MapGrpcService<PartsGrpcService>();
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<TimeZonesGrpcService>();
+            app.MapGrpcService<SetupGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<YourSettingsGrpcService>();
             app.MapGrpcService<RunningGrpcService>();
@@ -220,6 +221,7 @@ public static class FoyerApp
             app.MapGrpcService<ModelsGrpcService>();
             app.MapModelsDoor();
             app.MapHomeEndpoints();
+            app.MapSetupEndpoints();
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
         }

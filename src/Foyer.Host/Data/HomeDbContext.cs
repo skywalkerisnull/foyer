@@ -36,6 +36,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
+    public DbSet<SetupStepEntity> SetupSteps => Set<SetupStepEntity>();
+
     public DbSet<FileEntity> Files => Set<FileEntity>();
     public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
     public DbSet<FilesMarkEntity> FilesMark => Set<FilesMarkEntity>();
@@ -543,6 +545,16 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
             e.Property(c => c.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SetupStepEntity>(e =>
+        {
+            e.ToTable("setup_steps", t => t.HasCheckConstraint("ck_setup_steps_state", "state IN (1, 2)"));
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.State).HasColumnName("state");
+            e.Property(s => s.PersonId).HasColumnName("person_id");
+            e.Property(s => s.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<NoticeEntity>(e =>
         {

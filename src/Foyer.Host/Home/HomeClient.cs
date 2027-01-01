@@ -14,6 +14,9 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<PersonAccess> AccessAsync(string id, CancellationToken ct = default) => SendAsync<PersonAccess>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(id)}/access", null, ct);
     public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
+    public Task<GetSetupResponse> SetupAsync(CancellationToken ct = default) => SendAsync<GetSetupResponse>(HttpMethod.Get, "v1/setup", null, ct);
+    public Task SaySetupStepAsync(string id, SetupState state, CancellationToken ct = default) =>
+        SendAsync<Contracts.Home.V1.SetupStep>(HttpMethod.Put, "v1/setup/steps/" + Uri.EscapeDataString(id), new UpdateSetupStepRequest { State = state }, ct);
     public Task<GetTimeZoneResponse> TimeZoneAsync(CancellationToken ct = default) => SendAsync<GetTimeZoneResponse>(HttpMethod.Get, "v1/time-zone", null, ct);
     public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
     public Task<GetWeatherResponse> WeatherAsync(string from = "", string to = "", CancellationToken ct = default) =>

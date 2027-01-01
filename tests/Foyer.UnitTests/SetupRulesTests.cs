@@ -1,0 +1,114 @@
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Home;
+using Foyer.Host.Parts;
+using Step = Foyer.SetupStep;
+
+namespace Foyer.UnitTests;
+
+/// <summary>ADR-0026: what's done in setup is worked out from what's there, and what comes next.</summary>
+public sealed class SetupRulesTests
+{
+    private static readonly SetupFacts Home = new(["Meals", "Money", "Garden"], ["Alex", "Robin"], "Gullhaven", "Perth");
+    private static readonly ModuleInfo Mise = new("mise", "Mise", "Food", "mise", "red", [], [], Plain: new("Meals", "Recipes."));
+    private static readonly DateTimeOffset Then = new(2027, 1, 2, 3, 4, 0, TimeSpan.Zero);
+    private static readonly string[] Own = [SetupRules.Apps, SetupRules.People, SetupRules.Place];
+
+    private static Dictionary<string, SetupSaid> Said(params (string Id, SetupState State)[] said) => said.ToDictionary(s => s.Id, s => new SetupSaid(s.State, "Alex", Then));
+    private static Dictionary<string, SetupSaid> Basics(params (string Id, SetupState State)[] more) => Said([.. Own.Select(o => (o, SetupState.Done)), .. more]);
+    private static GetSetupResponse Of(Dictionary<string, SetupSaid> said, params Step[] steps) => SetupRules.Of(Home, [new(Mise, [.. steps])], said);
+    private static Step Ask(string id, bool done = false, string? must = null, bool offered = false, bool bySaying = false) => new("mise." + id, id, "why", "/mise/" + id, done, must, offered, bySaying);
+
+    [Fact]
+    public void A_new_home_is_asked_first_which_apps_it_wants()
+    {
+        var setup = Of([]);
+        Assert.True(setup.IsNew);
+        Assert.Equal(Own, setup.Areas.Select(a => a.Id));
+        Assert.Equal((SetupRules.Apps, 0, 3), (setup.Next, setup.Done, setup.Total));
+        // What's on before they've chosen isn't their choice, so it isn't said as if it were.
+        Assert.Equal("Choose what you’d like from Foyer", setup.Areas[0].About);
+        Assert.Equal("Gullhaven, Perth time. Is that right?", setup.Areas[2].About);
+        Assert.Equal("Your town, and what time it is there", SetupRules.Of(Home with { Town = "" }, [], Said()).Areas[2].About);
+        Assert.Equal(["/setup/apps", "/setup/people", "/setup/place"], setup.Areas.Select(a => a.Path));
+    }
+
+    [Fact]
+    public void Each_of_foyers_own_says_what_is_there_now()
+    {
+        var setup = Of(Basics());
+        Assert.Equal(["Meals, money and garden", "Alex and Robin", "Gullhaven, Perth time"], setup.Areas.Select(a => a.About));
+        Assert.Equal(("", 3, 3, false), (setup.Next, setup.Done, setup.Total, setup.IsNew));
+        Assert.Equal("No town yet, Perth time", SetupRules.Of(Home with { Town = "" }, [], Basics()).Areas[2].About);
+        Assert.Equal("Alex, Robin, Juno, Kit and 2 more", SetupRules.Of(Home with { People = ["Alex", "Robin", "Juno", "Kit", "Sam", "Lee"] }, [], Basics()).Areas[1].About);
+        Assert.Equal("No apps are on", SetupRules.Of(Home with { Apps = [] }, [], Basics()).Areas[0].About);
+    }
+
+    [Fact]
+    public void A_part_is_done_when_what_it_counts_is()
+    {
+        var setup = Of(Basics(), Ask("dinner", done: true), Ask("shop"), Ask("recipes", offered: true));
+        var meals = setup.Areas[^1];
+        Assert.Equal(("mise", "Meals", "Mise", 1, "shop", "/mise/shop"), (meals.Id, meals.Title, meals.Name, meals.ToGo, meals.About, meals.Path));
+        Assert.Equal(("mise", 3, 4), (setup.Next, setup.Done, setup.Total));
+
+        var done = Of(Basics(), Ask("dinner", done: true), Ask("recipes", offered: true));
+        Assert.Equal(("", 4, 4, "Recipes."), (done.Next, done.Done, done.Total, done.Areas[^1].About));
+        // Only offered things: there to be found, and not counted.
+        Assert.Equal((4, 3, 3), (Of(Basics(), Ask("recipes", offered: true)) is var o ? o.Areas.Count : 0, o.Done, o.Total));
+        // Nothing to ask is no area.
+        Assert.Equal(3, Of(Basics()).Areas.Count);
+    }
+
+    [Fact]
+    public void What_can_go_wrong_comes_first_and_cant_be_waved_away()
+    {
+        var setup = Of(Basics(("mise.allergies", SetupState.NotForUs)), Ask("shop"), Ask("allergies", must: "One allergy still to ask about"));
+        var meals = setup.Areas[^1];
+        Assert.Equal(("One allergy still to ask about", "/mise/allergies", 2), (meals.About, meals.Path, meals.ToGo));
+        Assert.NotNull(SetupRules.Refuses(meals.Steps[1], SetupState.NotForUs));
+        Assert.Null(SetupRules.Refuses(meals.Steps[0], SetupState.NotForUs));
+    }
+
+    [Fact]
+    public void Only_what_nothing_shows_is_done_by_saying_so()
+    {
+        var setup = Of(Basics(("mise.shop", SetupState.Done), ("mise.looked", SetupState.Done)), Ask("shop"), Ask("looked", bySaying: true));
+        var steps = setup.Areas[^1].Steps;
+        Assert.Equal([SetupState.Unspecified, SetupState.Done], steps.Select(s => s.State));
+        Assert.Equal(("", "Alex"), (steps[0].SaidBy, steps[1].SaidBy));
+        Assert.NotNull(SetupRules.Refuses(steps[0], SetupState.Done));
+        Assert.Null(SetupRules.Refuses(steps[1], SetupState.Done));
+        // Foyer's own have to be answered, by saying they're right.
+        Assert.NotNull(SetupRules.Refuses(setup.Areas[0].Steps[0], SetupState.NotForUs));
+        Assert.Null(SetupRules.Refuses(setup.Areas[0].Steps[0], SetupState.Done));
+        Assert.NotNull(SetupRules.Refuses(steps[1], (SetupState)9));
+    }
+
+    [Fact]
+    public void Not_for_us_counts_as_settled_until_its_really_there()
+    {
+        Assert.Equal((SetupState.NotForUs, 4), (Of(Basics(("mise.shop", SetupState.NotForUs)), Ask("shop")) is var s ? s.Areas[^1].Steps[0].State : default, s.Done));
+        Assert.Equal(SetupState.Done, Of(Basics(("mise.shop", SetupState.NotForUs)), Ask("shop", done: true)).Areas[^1].Steps[0].State);
+    }
+
+    [Fact]
+    public void A_part_that_doesnt_answer_is_named_and_not_counted()
+    {
+        var setup = SetupRules.Of(Home, [new(Mise, null)], Basics());
+        Assert.Equal(["mise"], setup.UnavailableParts);
+        Assert.Equal(3, setup.Total);
+    }
+
+    [Theory]
+    [InlineData("mise.shop", "/mise/shop", true), InlineData("misery.shop", "/mise/shop", false), InlineData("home.apps", "/mise/shop", false), InlineData("mise.shop", "/miser/shop", false), InlineData("mise.shop", "//mise/x", false)]
+    public void A_parts_steps_are_its_own(string id, string path, bool its) => Assert.Equal(its, SetupRules.IsPartsOwn(new(id, "", "", path), "mise"));
+
+    /// <summary>Every app there is says what it is to someone who doesn't know its name.</summary>
+    [Fact]
+    public void Every_app_has_plain_words()
+    {
+        IModule[] all = [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()];
+        Assert.Equal(["Meals", "Garden", "Baby", "Money", "House"], all.Select(m => m.Info.Plain?.Name));
+        Assert.All(all, m => Assert.EndsWith(".", m.Info.Plain!.What, StringComparison.Ordinal));
+    }
+}

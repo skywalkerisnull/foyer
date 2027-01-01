@@ -1,0 +1,19 @@
+@* One area of setup: what it's about, or what's first to do, and how far along it is. *@
+<a class="li" href="@Of.Path">
+    <AreaTile Of="Tile" Small="true" />
+    <span class="grow"><strong>@Of.Title@if (Of.Name.Length > 0) { <span class="its"> · @Of.Name</span> }</strong><small class="@(IsMust ? "must" : null)">@Of.About</small></span>
+    <span class="state @(Of.ToGo == 0 ? "ok" : null)">@if (Of.ToGo == 0) { <Icon Name="check" />@("Done") } else { @(Of.Steps.Count(s => !s.IfYouLike) > 1 ? $"{Of.ToGo} to go" : "To do") }</span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public SetupArea Of { get; set; } = null!;
+    [Parameter, EditorRequired] public ModuleInfo Tile { get; set; } = null!;
+
+    private bool IsMust => Of.Steps.Any(s => s.Must.Length > 0 && s.State == SetupState.Unspecified && s.Must == Of.About);
+
+    private static readonly IReadOnlyDictionary<string, string> Icons = new Dictionary<string, string> { [SetupRules.Apps] = "list", [SetupRules.People] = "people", [SetupRules.Place] = "home" };
+
+    /// <summary>The app's own tile, or Foyer's with a picture of what it's about.</summary>
+    public static ModuleInfo TileOf(SetupArea area, ModuleSet modules) =>
+        modules.Known.FirstOrDefault(m => m.Id == area.Id) ?? ShellData.HomeArea with { Icon = Icons.GetValueOrDefault(area.Id, "home") };
+}

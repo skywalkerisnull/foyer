@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using Foyer.Host.Home;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Yarp.ReverseProxy.Forwarder;
@@ -35,6 +36,14 @@ internal static class PartRoutes
                 LetRead(http, id, dates, nameof(IDates.GetAsync));
                 return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => d.Feature is null || features.On(d.Feature)).ToList());
             });
+            // An adult's alone, and never an assistant's: none of Foyer's tools asks for it.
+            routes.MapGet("/_parts/setup", async (HttpContext http, IEnumerable<ISetup> all, IFeatures features, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } setup) return [];
+                var steps = (await setup.GetAsync(http.User, ct)).Where(s => s.Feature is null || features.On(s.Feature)).ToList();
+                // Kept by its id, and its link is pressed from Foyer's own page.
+                return steps.FirstOrDefault(s => !SetupRules.IsPartsOwn(s, id)) is null ? steps : throw new InvalidOperationException($"Each of {id}'s setup steps has to have an id and a page that start with the part's.");
+            }).RequireAuthorization(Policies.Adult);
             // The settings page's alone, so an adult's. The names go no further than that.
             routes.MapGet("/_parts/feature-subjects", async (HttpContext http, IEnumerable<IFeatureSubjects> all, CancellationToken ct) =>
             {

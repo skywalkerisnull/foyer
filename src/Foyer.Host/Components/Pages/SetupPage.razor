@@ -1,0 +1,63 @@
+@page "/setup"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+@inject ISettings Settings
+<PageTitle>Set up Foyer</PageTitle>
+@if (setup is not null)
+{
+    <div class="wrap two setup">
+        <div class="head">
+            <h1>Set up Foyer</h1>
+            <p class="lead">A few questions at a time, in any order. Stop whenever you like.</p>
+            <SetupFar Of="setup" />
+        </div>
+        <div class="col">
+            @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            @if (setup.Areas.FirstOrDefault(a => a.Id == setup.Next) is { } next)
+            {
+                <section class="next">
+                    <small>Next</small>
+                    <h2>@next.Title</h2>
+                    <p>@next.About</p>
+                    <div class="btns"><a class="btn p" href="@next.Path">@(setup.IsNew ? "Start" : "Carry on")</a></div>
+                </section>
+            }
+            else
+            {
+                <section class="next"><h2>That’s everything for now</h2><p>Come back to change any of it. If something new needs asking, it’s here.</p></section>
+            }
+            <section><h2>The basics</h2>@Rows(SetupGroup.Basics)</section>
+        </div>
+        <div class="col">
+            @if (setup.Areas.Any(a => a.Group == SetupGroup.Parts) || setup.UnavailableParts.Count > 0)
+            {
+                <section>
+                    <h2>Each app</h2>
+                    @Rows(SetupGroup.Parts)
+                    @foreach (var id in setup.UnavailableParts) { <p class="n">@(Modules.Known.FirstOrDefault(m => m.Id == id)?.Name ?? id) isn’t available just now, so what it has to ask isn’t here.</p> }
+                    @foreach (var step in setup.Areas.SelectMany(a => a.Steps).Where(s => s.State == SetupState.NotForUs))
+                    {
+                        <form class="li" method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@step.Id" /><input type="hidden" name="state" value="@SetupState.Unspecified" />
+                            <span class="grow"><strong>@step.Title</strong><small>Not for you</small></span><button class="btn">Ask again</button></form>
+                    }
+                </section>
+            }
+            <section>
+                <h2>On Home</h2>
+                <p>@(Settings.Get(HomeSettings.SetupShown) ? "While something’s still to do, Home says what’s next." : "Home doesn’t say what’s next. Setup is always in your menu.")</p>
+                <form method="post" action="/setup/shown"><AntiforgeryToken /><input type="hidden" name="on" value="@(Settings.Get(HomeSettings.SetupShown) ? "false" : "true")" /><div class="btns"><button class="btn">@(Settings.Get(HomeSettings.SetupShown) ? "Stop showing it on Home" : "Show it on Home")</button></div></form>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    private GetSetupResponse? setup;
+
+    private RenderFragment Rows(SetupGroup group) => @<text>@foreach (var area in setup!.Areas.Where(a => a.Group == group)) { <SetupAreaRow Of="area" Tile="SetupAreaRow.TileOf(area, Modules)" /> }</text>;
+
+    protected override async Task OnInitializedAsync() => setup = await Api.SetupAsync(Context.RequestAborted);
+}

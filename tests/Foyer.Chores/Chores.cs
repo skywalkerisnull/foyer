@@ -38,10 +38,12 @@ public sealed class ChoresPart : IModule
 
     /// <summary>What its database would say.</summary>
     public ConcurrentQueue<string> Turns { get; } = new(["Robin: dishes"]);
+    /// <summary>What it has to settle in setup. None, unless a test gives it some.</summary>
+    public List<SetupStep> ToSettle { get; } = [];
     public List<FeatureSubject> Children { get; } = [new("1", "Robin"), new("2", "Juno")];
 
     public void AddServices(IServiceCollection services, IConfiguration configuration) =>
-        services.AddSingleton(this).AddSingleton<IFeatureSubjects, WhoIsThere>().AddSingleton<IDates, Days>().AddSingleton<ISaysWhatChanges, WhatItDoes>();
+        services.AddSingleton(this).AddSingleton<IFeatureSubjects, WhoIsThere>().AddSingleton<IDates, Days>().AddSingleton<ISaysWhatChanges, WhatItDoes>().AddSingleton<ISetup, Settling>();
 
     public void Map(IEndpointRouteBuilder routes)
     {
@@ -66,6 +68,12 @@ public sealed class ChoresPart : IModule
         public string Module => "chores";
         public string Noun => "child";
         public Task<IReadOnlyList<FeatureSubject>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<FeatureSubject>>([.. part.Children]);
+    }
+
+    private sealed class Settling(ChoresPart part) : ISetup
+    {
+        public string Module => "chores";
+        public Task<IReadOnlyList<SetupStep>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<SetupStep>>([.. part.ToSettle]);
     }
 
     private sealed class WhatItDoes(ChoresPart part) : ISaysWhatChanges

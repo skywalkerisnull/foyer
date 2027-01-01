@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231223230_KeptFiles";
+    public override string LastMigrationId => "20270101055502_SetupSteps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1567,6 +1567,35 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("settings_version", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SetupStepEntity", b =>
+            {
+                b.Property<string>("Id")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId");
+
+                b.ToTable("setup_steps", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_setup_steps_state", "state IN (1, 2)");
+                    });
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -2139,6 +2168,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SetupStepEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.SignInEntity", b =>

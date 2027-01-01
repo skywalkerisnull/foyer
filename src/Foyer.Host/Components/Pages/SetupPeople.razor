@@ -1,0 +1,59 @@
+@page "/setup/people"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using Foyer.Host.Auth
+@using Microsoft.Extensions.Options
+@inject HomeClient Api
+@inject IOptions<FoyerAuthOptions> Auth
+<PageTitle>Who lives here</PageTitle>
+@if (people is not null)
+{
+    <div class="wrap two setup">
+        <div class="head"><a class="backto" href="/setup">All of setup</a><h1>Who else uses it?</h1><p class="lead">Adults and children, and anyone it’s only about, like a baby.</p></div>
+        <div class="col">
+            @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            <section>
+                <h2>Here so far</h2>
+                @foreach (var p in people)
+                {
+                    <div class="li">
+                        <span class="av" style="--c:var(--p@(p.Colour))" aria-hidden="true">@p.Name[..1].ToUpperInvariant()</span>
+                        <span class="grow"><strong>@p.Name</strong><small>@(p.Role == HouseholdRole.Adult ? "Adult" : "Child"), @How(p)</small></span>
+                        <a class="goes" href="/people/@(p.Id)?setup=true" aria-label="Edit @p.Name">Edit</a>
+                    </div>
+                }
+                <div class="btns"><a class="btn" href="/people/new?setup=true"><Icon Name="plus" />Add someone</a></div>
+                <p class="n">What each may open and do is on their own page.</p>
+            </section>
+            <form method="post" action="/setup/people"><AntiforgeryToken /><div class="btns end"><button class="btn p">That’s everyone</button></div></form>
+        </div>
+        <div class="col">
+            <section>
+                <h2>How someone signs in</h2>
+                <p>Foyer keeps no passwords and can’t send an invitation. People sign in with an account at <strong>@Provider</strong>, which you, or whoever looks after it, sets up.</p>
+                <ol class="how">
+                    <li>At @Provider, give them an account if they haven’t one, and let them use Foyer.</li>
+                    <li>There too, say which they are: @Role(Roles.Adult) for an adult, @Role(Roles.Child) for a child. Foyer goes by that, and not by what’s said here.</li>
+                    <li>Give them this address yourself: <strong class="address">@Address</strong></li>
+                    <li>When they first sign in, they’re matched to whoever has the same first name here. Add them first, and they’ll find their name and colour waiting.</li>
+                </ol>
+                <p class="n">A baby, or anyone who won’t sign in, needs none of this.</p>
+            </section>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    private IReadOnlyList<Person>? people;
+
+    private string Provider => Uri.TryCreate(Auth.Value.Authority, UriKind.Absolute, out var at) ? at.Host : "your sign-in provider";
+    private string Address => $"{Context.Request.Scheme}://{Context.Request.Host}";
+
+    /// <summary>What the provider has to send for it, in its own words.</summary>
+    private RenderFragment Role(string role) => @<text>@foreach (var (word, i) in Auth.Value.RoleMap.GetValueOrDefault(role, []).Select((w, i) => (w, i))) { @(i > 0 ? " or " : "")<strong class="address">@word</strong> }</text>;
+
+    private static string How(Person p) => p.IsMe ? "you" : p.HasSignIn ? "signs in" : p.NeverSignsIn ? "only in the records" : "hasn’t signed in yet";
+
+    protected override async Task OnInitializedAsync() => people = await Api.PeopleAsync(Context.RequestAborted);
+}
