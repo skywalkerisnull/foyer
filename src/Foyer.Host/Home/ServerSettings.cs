@@ -45,10 +45,10 @@ internal static class ServerSettings
 
     // Calendars
 
-    public static Setting<TimeSpan> CalendarRefresh { get; } = Runs(Calendars, Setting.Duration("home.calendar_refresh", "Home:CalendarRefresh", "Microsoft 365: how often calendars are read",
+    public static Setting<TimeSpan> CalendarRefresh { get; } = Runs(Calendars, Setting.Duration("home.calendar_refresh", "Home:CalendarRefresh", "Microsoft 365 and Google: how often calendars are read",
         "Each person's.", TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5), TimeSpan.FromHours(2)), takes: Takes.NextRound);
 
-    private static Setting<TimeSpan> CalendarLate { get; } = Runs(Calendars, Setting.Duration("home.calendar_late", "Home:CalendarLate", "Microsoft 365: when a calendar is said to be behind",
+    private static Setting<TimeSpan> CalendarLate { get; } = Runs(Calendars, Setting.Duration("home.calendar_late", "Home:CalendarLate", "Microsoft 365 and Google: when a calendar is said to be behind",
         "Once it hasn't been read for this long. Never less than twice how often they're read, and ten minutes.", TimeSpan.FromMinutes(40), TimeSpan.FromMinutes(20), TimeSpan.FromDays(1)));
 
     public static Setting<TimeSpan> WebCalendarRefresh { get; } = Runs(Calendars, Setting.Duration("home.web_calendar_refresh", "Home:WebCalendarRefresh", "From the web: how often calendars are read",
@@ -92,8 +92,8 @@ internal static class ServerSettings
     public static Setting<TimeSpan> WebCalendarWait { get; } = Wait("home.web_calendar_wait", "Home:WebCalendarWait", "Calendars from the web: how long to wait", "For each calendar.", 15);
     public static Setting<TimeSpan> WeatherWait { get; } = Wait("home.weather_wait", "Home:WeatherWait", "Weather: how long to wait", "For each answer of Open-Meteo's.", 10);
     public static Setting<int> WeatherSize { get; } = Answer("home.weather_size", "Home:WeatherSize", "Weather: largest answer", "Of Open-Meteo's.", 1, 8);
-    public static Setting<TimeSpan> MicrosoftWait { get; } = Wait("home.microsoft_wait", "Home:MicrosoftWait", "Microsoft 365: how long to wait", "For each answer.", 15);
-    public static Setting<int> MicrosoftSize { get; } = Answer("home.microsoft_size", "Home:MicrosoftSize", "Microsoft 365: largest answer", "A calendar comes in pages, each an answer.", 8);
+    public static Setting<TimeSpan> MicrosoftWait { get; } = Wait("home.microsoft_wait", "Home:MicrosoftWait", "Microsoft 365 and Google: how long to wait", "For each answer.", 15);
+    public static Setting<int> MicrosoftSize { get; } = Answer("home.microsoft_size", "Home:MicrosoftSize", "Microsoft 365 and Google: largest answer", "A calendar comes in pages, each an answer.", 8);
     public static Setting<TimeSpan> PushWait { get; } = Wait("home.push_wait", "Home:PushWait", "Notifications: how long to wait", "For a phone maker's push service to take one.", 15);
 
     public static Setting<TimeSpan> FilesWait { get; } = Wait("home.files_wait", "Home:FilesWait", "Files such as photos: how long to wait", "For where they're kept to take one, or to begin to give one.", 20, 5, 120);

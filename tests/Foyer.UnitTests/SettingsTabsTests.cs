@@ -290,7 +290,7 @@ public sealed partial class SettingsTabsTests
 
         foreach (var id in new[] { "part-gone", "gone", "", "yours-gone.x" }) Assert.Null(SettingsPlace.Of(id, modules, adult: true, runs: true));
         foreach (var id in new[] { "part-alpha", "models" }) Assert.Null(SettingsPlace.Of(id, modules, adult: false, runs: false));
-        var theirs = modules.Settings.First(s => !SettingRules.Holds(s.Setting, From.Household) && Host.Notifications.NotificationSettings.KindOf(s.Setting.Id) is null).Setting.Id;
+        var theirs = modules.Settings.First(s => !SettingRules.Holds(s.Setting, From.Household) && !SettingRules.Holds(s.Setting, From.Person) && Host.Notifications.NotificationSettings.KindOf(s.Setting.Id) is null).Setting.Id;
         Assert.Null(SettingsPlace.Of(theirs, modules, adult: true, runs: false));
         Assert.Equal(("/running", theirs), SettingsPlace.Of(theirs, modules, adult: true, runs: true));
         // An app's page says that it hasn't one. Where they're sent doesn't.

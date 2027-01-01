@@ -1,0 +1,22 @@
+@inject Assets Files
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    @* Not a redirect: a browser holds the one after a form's post to the content policy of the page the form was on, which may be older than the setting up of where this leads. *@
+    <meta http-equiv="refresh" content="0;url=@To" />
+    <title>Going to @Company</title>
+    <link rel="stylesheet" href="@Files.Url("/_foyer/css/foyer.css")" />
+</head>
+<body>
+    <main class="wrap narrow">
+        <p><a href="@To">Continue to @Company</a></p>
+    </main>
+</body>
+</html>
+
+@code {
+    [Parameter, EditorRequired] public string To { get; set; } = "";
+    [Parameter, EditorRequired] public string Company { get; set; } = "";
+}

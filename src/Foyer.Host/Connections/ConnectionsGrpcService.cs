@@ -2,6 +2,7 @@ using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -10,21 +11,28 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, Microsoft365Link microsoft, AccessTokens tokens, HomeDbContext db) : ConnectionsService.ConnectionsServiceBase
+internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, IEnumerable<CalendarLink> links, AccessTokens tokens, HomeDbContext db, IConfiguration configuration) : ConnectionsService.ConnectionsServiceBase
 {
     public override async Task<ListConnectionsResponse> ListConnections(ListConnectionsRequest request, ServerCallContext context)
     {
         var made = await store.OfAsync(await MeAsync(context), context.CancellationToken);
-        return new() { Connections = { Offered(context).Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))) } };
+        var setUp = await OfferedAsync(context);
+        // One made while it was set up can still be seen, and removed.
+        var gone = links.Where(l => !setUp.Contains(l.Service) && made.Any(c => c.Service == l.Service)).Select(l => l.Service).ToList();
+        return new()
+        {
+            Connections = { setUp.Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))), gone.Select(id => { var c = ToContract(id, made.First(c => c.Service == id)); c.NotOffered = true; return c; }) },
+            GoogleNotSetUp = !setUp.Contains(ConnectionStore.Google) && ServersOwn.Names(configuration, RunsFoyer.Key, context.GetHttpContext().User),
+        };
     }
 
     public override async Task<TestConnectionResponse> TestConnection(TestConnectionRequest request, ServerCallContext context)
     {
-        var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
+        var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);
         var connection = await store.FindAsync(request.Id, person, ct) ?? throw RpcErrors.NotFound("Connection");
         try
         {
-            await (request.Id == ConnectionStore.HomeAssistant ? house.CheckAsync(connection, ct) : microsoft.CheckAsync(connection, ct));
+            await (request.Id == ConnectionStore.HomeAssistant ? house.CheckAsync(connection, ct) : Link(request.Id).CheckAsync(connection, ct));
         }
         catch (ConnectionException)
         {
@@ -36,7 +44,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
 
     public override async Task<DisconnectResponse> Disconnect(DisconnectRequest request, ServerCallContext context)
     {
-        var (person, ct) = (await WhoseAsync(request.Id, context), context.CancellationToken);
+        var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);
         if (await store.FindAsync(request.Id, person, ct) is { } connection) tokens.Forget(connection.Id);
         await store.RemoveAsync(request.Id, person);
         return new();
@@ -63,23 +71,43 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
 
     public override async Task<BeginMicrosoft365Response> BeginMicrosoft365(BeginMicrosoft365Request request, ServerCallContext context)
     {
-        var person = await WhoseAsync(ConnectionStore.Microsoft365, context);
-        if (!Uri.TryCreate(request.ReturnTo, UriKind.Absolute, out _)) throw RpcErrors.Invalid("return_to", "Say where to come back to.");
-        var (address, handshake) = await SayAsync(() => microsoft.BeginAsync(person!.Value, request.ReturnTo, context.CancellationToken));
+        var (address, handshake) = await BeginAsync(ConnectionStore.Microsoft365, request.ReturnTo, context);
         return new() { Address = address, Handshake = handshake };
     }
 
-    public override async Task<FinishMicrosoft365Response> FinishMicrosoft365(FinishMicrosoft365Request request, ServerCallContext context)
+    public override async Task<FinishMicrosoft365Response> FinishMicrosoft365(FinishMicrosoft365Request request, ServerCallContext context) =>
+        new() { Connection = await FinishAsync(ConnectionStore.Microsoft365, request.Handshake, request.State, request.Code, context) };
+
+    public override async Task<BeginGoogleResponse> BeginGoogle(BeginGoogleRequest request, ServerCallContext context)
     {
-        var (person, ct) = (await WhoseAsync(ConnectionStore.Microsoft365, context), context.CancellationToken);
-        if (request.Code.Length == 0) throw RpcErrors.Invalid("code", "Microsoft didn't say yes.");
+        var (address, handshake) = await BeginAsync(ConnectionStore.Google, request.ReturnTo, context);
+        return new() { Address = address, Handshake = handshake };
+    }
+
+    public override async Task<FinishGoogleResponse> FinishGoogle(FinishGoogleRequest request, ServerCallContext context) =>
+        new() { Connection = await FinishAsync(ConnectionStore.Google, request.Handshake, request.State, request.Code, context) };
+
+    private async Task<(string Address, string Handshake)> BeginAsync(string service, string returnTo, ServerCallContext context)
+    {
+        var person = await WhoseAsync(service, context);
+        if (!Uri.TryCreate(returnTo, UriKind.Absolute, out _)) throw RpcErrors.Invalid("return_to", "Say where to come back to.");
+        return await SayAsync(() => Link(service).BeginAsync(person!.Value, returnTo, context.CancellationToken));
+    }
+
+    private async Task<Connection> FinishAsync(string service, string handshake, string state, string code, ServerCallContext context)
+    {
+        var (person, ct) = (await WhoseAsync(service, context), context.CancellationToken);
+        var link = Link(service);
+        if (code.Length == 0) throw RpcErrors.Invalid("code", $"{(service == ConnectionStore.Google ? "Google" : "Microsoft")} didn't say yes.");
         await SayAsync(async () =>
         {
-            await microsoft.FinishAsync(person!.Value, PeopleRules.Read(context.GetHttpContext().User)!.Subject, request.Handshake, request.State, request.Code, ct);
+            await link.FinishAsync(person!.Value, PeopleRules.Read(context.GetHttpContext().User)!.Subject, handshake, state, code, ct);
             return true;
         });
-        return new() { Connection = await NowAsync(ConnectionStore.Microsoft365, person, ct) };
+        return await NowAsync(service, person, ct);
     }
+
+    private CalendarLink Link(string service) => links.First(l => l.Service == service);
 
     private static async Task<T> SayAsync<T>(Func<Task<T>> ask)
     {
@@ -93,17 +121,22 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         }
     }
 
-    private IEnumerable<string> Offered(ServerCallContext context)
+    private async Task<List<string>> OfferedAsync(ServerCallContext context)
     {
-        if (microsoft.IsOffered) yield return ConnectionStore.Microsoft365;
-        if (context.GetHttpContext().User.IsAdult()) yield return ConnectionStore.HomeAssistant;
+        var offered = (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Service).ToList();
+        if (context.GetHttpContext().User.IsAdult()) offered.Add(ConnectionStore.HomeAssistant);
+        return offered;
     }
 
     /// <summary>Whose a service is: null for the household's. One that isn't theirs to touch doesn't exist.</summary>
-    private async Task<Guid?> WhoseAsync(string service, ServerCallContext context)
+    /// <param name="made">One connected before its service stopped being set up can still be tried and taken away.</param>
+    private async Task<Guid?> WhoseAsync(string service, ServerCallContext context, bool made = false)
     {
-        if (!Offered(context).Contains(service)) throw RpcErrors.NotFound("Connection");
-        return service == ConnectionStore.HomeAssistant ? null : await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
+        var offered = (await OfferedAsync(context)).Contains(service);
+        if (!offered && !(made && links.Any(l => l.Service == service))) throw RpcErrors.NotFound("Connection");
+        if (service == ConnectionStore.HomeAssistant) return null;
+        var me = await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
+        return offered || await store.FindAsync(service, me, context.CancellationToken) is not null ? me : throw RpcErrors.NotFound("Connection");
     }
 
     private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
@@ -114,7 +147,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     private static Connection ToContract(string service, ConnectionEntity? c) => new()
     {
         Id = service, Shared = service == ConnectionStore.HomeAssistant,
-        Name = service == ConnectionStore.HomeAssistant ? "Home Assistant" : "Microsoft 365",
+        Name = service switch { ConnectionStore.HomeAssistant => "Home Assistant", ConnectionStore.Google => "Google Calendar", _ => "Microsoft 365" },
         About = service == ConnectionStore.HomeAssistant ? "For the whole house: how things around it are, and telling it what's happening in Foyer."
             : "Your own account. Foyer reads your calendars and never changes them. The family sees only when you're busy, until you share more.",
         State = c is null ? ConnectionState.NotConnected : c.State switch { ConnectionEntity.Working => ConnectionState.Working, ConnectionEntity.Failing => ConnectionState.NotAnswering, _ => ConnectionState.NeedsAgain },

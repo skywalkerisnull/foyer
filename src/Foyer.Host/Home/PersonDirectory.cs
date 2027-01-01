@@ -75,7 +75,7 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
                     await db.PersonAccess.Where(a => db.People.Any(p => p.Id == a.PersonId && p.Subject == gone) && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(CancellationToken.None);
                     if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
                     {
-                        await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(Connections.ConnectionStore.Microsoft365, them);
+                        foreach (var service in Connections.ConnectionStore.WithCalendars) await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(service, them);
                         await db.Calendars.Where(c => c.PersonId == them).ExecuteDeleteAsync(CancellationToken.None);
                     }
                 }

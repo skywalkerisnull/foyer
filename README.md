@@ -97,7 +97,7 @@ Things you own, their manuals, receipts and warranties, and the jobs that keep t
 |---|---|---|
 
 - **One sign-in and one list of people.** An adult decides who may open and change what. Children sign in too, and can do less.
-- **A calendar** that puts dinners, bills and jobs beside each person's own, from Microsoft 365 or any calendar with an address on the web.
+- **A calendar** that puts dinners, bills and jobs beside each person's own, from Microsoft 365, Google Calendar or any calendar with an address on the web.
 - **Notifications** on phones and computers. Each person chooses which, and when.
 - **Lumen**, an assistant you can ask things. It's off until you connect a language model, which can be one of your own or a company's, and an adult agrees to it for each part. So far it knows the kitchen and the baby's records. It drafts a change, and you say yes or no.
 - **Other assistants** can connect over MCP, if you allow them.

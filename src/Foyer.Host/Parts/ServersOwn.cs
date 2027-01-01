@@ -11,7 +11,7 @@ internal static class ServersOwn
     private static readonly string[] Keys =
     [
         "Foyer", "Home:FirstIn", "Modules", "Remote", "Self", "ConnectionStrings", "Auth", "Authentication", "Authorization", "DataProtection", "ForwardedHeaders", "Kestrel", "AllowedHosts", "Urls", "Logging",
-        "OTEL_EXPORTER_OTLP_ENDPOINT", "Push", "Microsoft365", "Weather", "Features", Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section,
+        "OTEL_EXPORTER_OTLP_ENDPOINT", "Push", "Microsoft365", "Google", "Weather", "Features", Lumen.LumenOptions.Section, Lumen.LumenOptions.SentToKey, Models.ModelList.Section,
         "Files", "Camera", "Ecowitt", "Coles",
     ];
 

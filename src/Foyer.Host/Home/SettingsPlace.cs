@@ -39,7 +39,8 @@ internal static class SettingsPlace
         if (Find(id, modules) is { } found)
         {
             if (NotificationSettings.KindOf(found.Setting.Id) is not null) return ("/notifications", "");
-            if (!adult) return (Yours, YourSettingRow.IdOf(found.Setting.Id));
+            // A child has only their own, and one that's nobody's but each person's is on one's own page for an adult too.
+            if (!adult || (SettingRules.Holds(found.Setting, From.Person) && !SettingRules.Holds(found.Setting, From.Household))) return (Yours, YourSettingRow.IdOf(found.Setting.Id));
             if (SettingRules.Holds(found.Setting, From.Household)) return (found.Part == ModuleSet.Home ? Shared : App(found.Part), id);
             if (runs) return (RunningLook.Page, found.Setting.Id);
         }

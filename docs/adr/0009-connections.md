@@ -23,9 +23,15 @@ tokens there'd be several places to look when something stops, and several to le
   refresh token; access tokens stay in memory. The answer from Microsoft is good only in the browser that asked, for the person who asked, for
   15 minutes, and only for the account they sign in to Foyer with: on a shared tablet Microsoft offers whoever has signed in there.
 
+- **Google Calendar is the second service with calendars** (1 January 2027), agreed to and kept the same way: a code with PKCE, a refresh token encrypted, two read-only
+  permissions. It has a client of its own at Google, set by whoever runs Foyer on
+  Running Foyer or in the server's files (which win), and without one nobody is offered it. Given on the page, the secret is kept as the tokens are, is never shown or noted, and a
+  different client asks everyone to connect again. The post that begins agreeing is answered with a page that moves on, not a redirect, so the content policy needn't name Google. Google can't say whether an account is the one
+  someone signs in to Foyer with, so it asks which account each time, and one account is only ever one person's here.
+
 ## Consequences
 
 - Foyer's registration at Entra needs one more address to come back to (`/connections/microsoft-365/callback`) and the delegated Graph permission `Calendars.Read`.
 - Home Assistant takes events only from an administrator's token. With another's, Foyer can still read what that person can see.
 - Only the account someone signs in to Foyer with can be connected. Calendars from elsewhere come by their address on the web ([ADR-0010](0010-the-shared-calendar.md)).
-- One of each: a second Home Assistant or a second Microsoft account for one person isn't possible yet.
+- One of each: a second Home Assistant, Microsoft account or Google account for one person isn't possible yet.

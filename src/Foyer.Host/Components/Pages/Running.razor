@@ -50,6 +50,10 @@
         @if (view.IsAll)
         {
             <section>
+                <h2>Services</h2>
+                <a class="li" href="/running/google"><span class="grow"><strong>Google Calendar</strong><small>@(google!.Set ? (google.InFiles ? "Set up in the server's files" : "Set up") : "Not set up")</small></span></a>
+            </section>
+            <section>
                 <h2>Only in the server's files</h2>
                 <p class="n">No page can change these: Foyer needs them to start and to know who's asking. What's secret, or could be, is only said to be there.</p>
                 <dl class="files">@foreach (var f in all.InFiles) { <dt>@f.Title <code>@f.Key</code></dt><dd>@(f.Says.Length == 0 ? "Not set" : f.Says == "set" ? "Set" : f.Says)</dd> }</dl>
@@ -77,6 +81,7 @@
     /// <summary>Too long to show at once: each group is closed until it's asked for, but one with something being tried in it.</summary>
     private bool closed;
     private ListRunningSettingsResponse? all;
+    private GoogleClient? google;
     private IReadOnlyList<RunningLook.Group> groups = [];
     private HashSet<string> shown = [];
     private ILookup<string, HiddenSettings> hidden = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part);
@@ -88,6 +93,7 @@
         zone = await Zones.OfAsync(Context.User, ct);
         view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page, At = At, Typed = Wrong is null ? null : TypedSetting.Of(Typed, Least, Most) };
         var found = await Api.RunningAsync(ct);
+        google = await Api.GoogleClientAsync(ct);
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);
         groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new RunningLook.Group(h.Key, []))];
