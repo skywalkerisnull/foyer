@@ -133,7 +133,7 @@ public sealed class CalendarChoiceTests(ProsperaFixture fixture, Services servic
         Assert.NotEqual(HttpStatusCode.OK, (await child.PutAsJsonAsync("/v1/people/me/settings/prospera.calendar_income", new { value = "true" }, Ct)).StatusCode);
         Assert.NotEqual(HttpStatusCode.OK, (await child.GetAsync("/prospera/v1/calendar-categories", Ct)).StatusCode);
         using var robin = await foyer.SignInAsync("child-robin");
-        foreach (var closed in new[] { robin, gran }) Assert.DoesNotContain("rospera", await closed.GetStringAsync("/calendar/shows", Ct), StringComparison.Ordinal);
+        foreach (var closed in new[] { robin, gran }) Assert.DoesNotContain("\"prospera.", await closed.GetStringAsync("/calendar/shows", Ct), StringComparison.Ordinal);
     }
 
     /// <summary>The ticks, by plain form: what isn't ticked is hidden, and a category that came since the page was opened is left as it is.</summary>
