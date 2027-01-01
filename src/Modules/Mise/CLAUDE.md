@@ -29,7 +29,12 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/week` changes the day (`WeekChange`, pure; `WeekStartGrpcService`): begun lists keep their meals and are renamed, the rest go by date. The shopping list's forms name the week's middle day. Any
   date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per
   person per day+slot, re-voting withdraws), `:choose` (`mise.plan`) plans one and drops the rest. The shopping list is
-  built on read by the pure `ShoppingListBuilder` from PLANNED entries only; only pantry ticks are stored.
+  built on read by the pure `ShoppingListBuilder` from PLANNED entries only.
+  What's got is kept **for each meal and ingredient** (`shopping_got`; `ShoppingCover`, pure; ADR-0018), so a list for any days knows what's still to buy. "Shop today"
+  (`/mise/shopping/today`, `{from}_{until}`; `ShoppingService`) buys for the uncooked meals from today, as far as `mise.shop_ahead` says; `ShopList` reads any list's address. What's off it
+  because it's been got is said. A tick sends what its row showed (`seen`), so a late one is for no more than that. "Start again" (`shopping_starts`) unticks or begins a fresh shop, which still counts
+  what was bought; neither changes the plan or what was sent, and each can be undone for a day. `shopping_checks`, `shopped_weeks` and `coles_sends` are old records: read, never written.
+  A line whose product is Coles' shows its photo (`image_url`, only with Coles on), under the tick at a set size, lazy and not kept for offline.
   The shopping page shows each dish once (`Web/ShoppingDish`: day badges, total serves, leftovers folded in), with each day's eaters and serves and
   one freezer extra for the dish (`FreezeTarget` picks the meal a step is stored on) in its expander; the API still lists every meal.
   `:planAcross` (`PlanMealAcrossDays`) plans one recipe or freezer batch on several days in one transaction: cooked once
@@ -75,7 +80,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **Pantry** — `PantryGrpcService` (`mise.pantry.v1`): a have-it list (pantry/fridge/freezer/garden, no counts); garden
   items count only while `in_season`. The freezer location is single frozen ingredients (peas, puff pastry), not Freezer batches; sections show pantry, fridge, freezer, garden. Any member may edit it. `IngredientMatch` (whole words, plurals folded) drives
   `RecipeService.MatchRecipes` ("what can we make") and pre-ticks the shopping list; a stored tick or untick for
-  the week overrides it (`shopping_checks.checked`).
+  those days overrides it (`shopping_home`).
 - **Product links** — `ProductLinkService` (`mise.products.v1`, `/mise/v1/product-links`): the shop product an ingredient is bought
   as, the household's default or one recipe's own, one per store with one marked usual. The first linked is everyone's; a recipe's
   own is ticked by default only when there's already one. `IngredientNames` (amounts, preparation and spellings dropped) lets butter's link do for "melted butter"; brown, unsalted or dried stay different.
@@ -85,7 +90,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/recipes/{id}/products`.
 - **Coles flag** — `Coles:Enabled` (`ColesOptions`, read with `IOptionsSnapshot`; the household's to change, `mise.coles` in Settings; off by default, ADR-0001 D6) gates the Coles integration:
   `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (`mise.shopping` only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
-  trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers packs sent per week (`coles_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
+  trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers the packs sent and the meals they were for (`shopping_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
   "Find on Coles" (`/mise/products/search`, D9): `SearchProducts` asks the partner search named by `Coles:SearchPartner` (empty = none; `Coles/ProductSearch`, token in memory only) and
   `ProductRanking` orders it; one tap links one. Everything found is kept and the same words answered from it for 30 days (`ProductCache`; `shop_products` by store and stockcode). Photos load in the browser from `productimages.coles.com.au` (tests route it). The page searches by htmx on load, never when only fetched ahead. Tests swap `IProductSearch`: never call the real one. For the rest (D8), `/mise/products/find`
   remembers the ingredient in an hour's cookie (`FindingProduct`) and opens Coles' own search (Mise never asks Coles itself); `/mise/products/shared` (the manifest's `share_target`, and the "Save to Mise"

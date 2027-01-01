@@ -17,9 +17,9 @@ public static class ProductText
     public static ProductLookup<ProductLink> Lookup(IEnumerable<ProductLink> links) =>
         new(links.Select(l => (Guid.TryParse(l.RecipeId, out var recipe) ? recipe : (Guid?)null, l.Ingredient, l)));
 
-    /// <summary>The shopping list's line: the product, and how many packs when that's known.</summary>
+    /// <summary>The shopping list's line: the product, and how many packs when that's known: of what's still to buy, until it's ticked.</summary>
     public static string ToBuy(ShoppingProduct product) =>
-        Named(product.Store, product.Name) + (product.Packs > 0 ? $" × {product.Packs}" : "");
+        Named(product.Store, product.Name) + ((product.PacksToBuy > 0 ? product.PacksToBuy : product.Packs) is > 0 and var packs ? $" × {packs}" : "");
 
     /// <summary>To pick a product for one recipe only: from Coles' when that's on, else by its address.</summary>
     public static string Only(string ingredient, string recipe, bool coles) =>
@@ -75,7 +75,7 @@ public static class ProductText
 
     /// <summary>Where a saved link goes back to: the shopping list, the recipe's products, or all the products.</summary>
     public static string Back(string? recipe, string? week) =>
-        Weeks.TryParse(week, out var date) ? $"/mise/shopping/{Weeks.ToText(date)}"
+        ShopList.TryParse(week, out var list) ? list.Url
         : Guid.TryParse(recipe, out var id) ? $"/mise/recipes/{id}/products"
         : "/mise/products";
 

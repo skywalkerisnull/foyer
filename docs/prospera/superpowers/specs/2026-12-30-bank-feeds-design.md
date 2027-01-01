@@ -342,10 +342,6 @@ and saving; losing a claim; a wrong match; a card and a loan with either sign; a
 
 ## The kind a feed says a payment is
 
-A provider may give its own word for the kind of payment. It is kept as it last gave it, beside the feed's id for the payment (`feed_ids.bank_category`), so it goes when the import is undone and when Prospera is started again.
-`ProviderCategories` has the words that mean one of the starting categories, and finds the household's by its name. A payment with no category that no rule sorts then shows it, with one tap to accept.
+Not used. For a short time it was offered as a category for a payment that no rule sorts. It was taken out: a feed may give only broad groups, and a group fits several of the household's categories, so nothing could be offered but a guess. The household's own rules sort.
 
-- It is only a suggestion. Nothing counts it, and accepting it is a person's choice of category like any other.
-- A word that fits two categories, that isn't known, or whose category was renamed or archived suggests nothing. Money in is only ever suggested as income: a refund could be of anything.
-- The setting `prospera.suggest_categories` turns it off for the home.
-- An assistant isn't told of it.
+The word is no longer read from an answer. The column it was kept in (`feed_ids.bank_category`) is left for now, neither written nor read, so that the version before still runs on this database. A later release can drop it.

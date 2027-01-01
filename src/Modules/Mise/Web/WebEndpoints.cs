@@ -375,14 +375,14 @@ internal static class WebEndpoints
         {
             var model = await EatersModel.LoadAsync(api, id ?? "", week, Today(http), null, null, null, ct);
             return model is null ? Results.NotFound()
-                : new RazorComponentResult<EatersPanel>(new { Model = model with { FromShopping = from == "shopping" }, Open = false });
+                : new RazorComponentResult<EatersPanel>(new { Model = model.From(from), Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/plan/entries/{id}/eaters", async Task<IResult> (string id, [FromForm] EatersForm form, HttpContext http, MiseApiClient api,
             CancellationToken ct) =>
         {
             var ticked = form.Eaters ?? [];
-            var fromShopping = form.From == "shopping";
+            var fromShopping = form.From == "shopping" || ShopList.TryParse(form.From, out _);
             // As on the add sheet: the number the box worked out to (its placeholder) keeps following who's eating.
             var servings = form.Servings is null ? 0
                 : (await EatersModel.LoadAsync(api, id, form.Week, Today(http), form.EatersPosted ? ticked : null, null, null, ct))?.TypedServings(form.Servings)
@@ -390,21 +390,18 @@ internal static class WebEndpoints
             var error = form.EatersPosted && Eaters.NoneTicked(ticked, form.EatersDefault) ? NobodyTicked
                 : await TryAsync(() => api.SetMealEntryEatersAsync(id, Eaters.ToSend(ticked, form.EatersPosted ? form.EatersDefault ?? "" : null),
                     servings, ct));
-            if (error is null && fromShopping && Weeks.TryParse(form.Week, out var shoppingWeek))
-            {
-                var weekStart = Weeks.ToText(shoppingWeek);
-                return IsHtmx(http) ? await ShoppingListAsync(http, api, weekStart, ct) : Results.Redirect($"/mise/shopping/{FirstOf(http, shoppingWeek)}");
-            }
+            if (error is null && fromShopping && ShopList.TryParse(form.From == "shopping" ? form.Week : form.From, out var of))
+                return IsHtmx(http) ? await ShoppingListAsync(http, api, of, ct) : BackToList(http, of, null);
 
             if (error is null) return await PlanActionAsync(http, api, form.Week, () => Task.CompletedTask, ct);
 
-            if (!IsHtmx(http)) return Results.Redirect($"{PlanLinks.Eaters(form.Week ?? "", id, fromShopping)}&error={Uri.EscapeDataString(error)}");
+            if (!IsHtmx(http)) return Results.Redirect($"{PlanLinks.Eaters(form.Week ?? "", id, fromShopping ? form.From : null)}&error={Uri.EscapeDataString(error)}");
             var model = await EatersModel.LoadAsync(api, id, form.Week, Today(http), ticked, form.Servings, error, ct);
             if (model is null) return await PlanBodyAsync(http, api, form.Week ?? "", NoLongerThere, ct);
             // Back into the panel, not the plan.
             http.Response.Headers["HX-Retarget"] = "#panel-host";
             http.Response.Headers["HX-Reswap"] = "innerHTML";
-            return new RazorComponentResult<EatersPanel>(new { Model = model with { FromShopping = fromShopping }, Open = false });
+            return new RazorComponentResult<EatersPanel>(new { Model = model.From(form.From), Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
         // Moves a meal (and its leftovers) to another day and slot; swap trades places with the meals planned there.
@@ -707,11 +704,10 @@ internal static class WebEndpoints
 
         app.MapPost("/shopping/{week}/check", async Task<IResult> (string week, [FromForm] CheckForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-            var weekStart = Weeks.ToText(date);
-            var error = await TryAsync(() => api.SetShoppingItemsCheckedAsync(weekStart, [form.Key ?? "", .. form.Keys ?? []], form.Checked, ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
-            return await ShoppingListAsync(http, api, weekStart, ct, error);
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+            var error = await TryAsync(() => api.CheckShoppingAsync(of, [form.Key ?? "", .. form.Keys ?? []], form.Checked, form.Seen, MadeOffline(http), ct));
+            if (!IsHtmx(http)) return BackToList(http, of, error);
+            return await ShoppingListAsync(http, api, of, ct, error);
         });
 
         // "All items" / "By meal" under htmx: the list in the view asked for (the switch's hx-select takes #shopping-items),
@@ -719,44 +715,56 @@ internal static class WebEndpoints
         app.MapGet("/shopping/{week}/_items", async Task<IResult> (string week, string[]? view, HttpContext http, MiseApiClient api, TimeProvider clock,
             CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
             // htmx may send the pressed button's view=… as well as the URL's: the first is enough.
             var asked = ShoppingByMeal.Parse(view?.FirstOrDefault());
             if (asked is { } chosen) RememberShoppingView(http, chosen, clock);
-            return await ShoppingListAsync(http, api, Weeks.ToText(date), ct, view: asked);
+            return await ShoppingListAsync(http, api, of, ct, view: asked);
         });
 
         // "Remember it's in the pantry": a staple we have goes on the pantry list (any member may), so next time it's on hand.
         app.MapPost("/shopping/{week}/remember", async Task<IResult> (string week, [FromForm] CheckForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-            var weekStart = Weeks.ToText(date);
-            var item = (await api.GetShoppingListAsync(weekStart, ct)).Items.FirstOrDefault(i => i.Key == form.Key);
-            var error = item is null ? "That isn't on this week's list any more."
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+            var item = (await api.GetShoppingListAsync(of, ct)).Items.FirstOrDefault(i => i.Key == form.Key);
+            var error = item is null ? "That isn't on this list any more."
                 : await TryAsync(() => api.CreatePantryItemAsync(new PantryItem { Name = item.Name, Location = PantryLocation.Pantry }, ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
-            return await ShoppingListAsync(http, api, weekStart, ct, error);
+            if (!IsHtmx(http)) return BackToList(http, of, error);
+            return await ShoppingListAsync(http, api, of, ct, error);
         });
 
         // "Done shopping" (shopped=true) and "Not done yet" (false): parents mark the week's list as bought.
         app.MapPost("/shopping/{week}/shopped", async Task<IResult> (string week, [FromForm] ShoppedForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-            var weekStart = Weeks.ToText(date);
-            var error = await TryAsync(() => api.SetShoppingListShoppedAsync(weekStart, form.Shopped, ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
-            return await ShoppingListAsync(http, api, weekStart, ct, error);
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+            var error = await TryAsync(() => form.Shopped ? api.FinishShoppingAsync(of, form.Only, ct) : api.SetShoppingListShoppedAsync(of.Text, false, ct));
+            if (!IsHtmx(http)) return BackToList(http, of, error);
+            return await ShoppingListAsync(http, api, of, ct, error);
+        }).RequireAuthorization(MisePolicies.Shopping);
+
+        // "Start again": untick everything, or a fresh shop; and putting back what was there.
+        app.MapPost("/shopping/{week}/again", async Task<IResult> (string week, [FromForm] string? kind, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+            var error = await TryAsync(() => api.StartShoppingAgainAsync(of, kind == "fresh" ? ShoppingStartKind.Fresh : kind == "untick" ? ShoppingStartKind.Unticked : ShoppingStartKind.Unspecified, ct));
+            return IsHtmx(http) ? await ShoppingListAsync(http, api, of, ct, error) : BackToList(http, of, error);
+        }).RequireAuthorization(MisePolicies.Shopping);
+
+        app.MapPost("/shopping/{week}/undo", async Task<IResult> (string week, [FromForm] int? number, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+            var error = await TryAsync(() => api.UndoStartShoppingAgainAsync(number ?? 0, ct));
+            return IsHtmx(http) ? await ShoppingListAsync(http, api, of, ct, error) : BackToList(http, of, error);
         }).RequireAuthorization(MisePolicies.Shopping);
 
         // "Send to Coles" opens in a tab of its own: a page that goes on to coles.com.au, which adds the products to the trolley there. Nothing
         // (more) to send comes back to the list, saying so.
         app.MapPost("/shopping/{week}/coles", async Task<IResult> (string week, [FromForm] bool? again, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-            var weekStart = Weeks.ToText(date);
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
             var url = "";
-            var error = await TryAsync(async () => url = (await api.SendToColesAsync(weekStart, again ?? false, ct)).Url);
-            return error is null ? OnToColes(url) : Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
+            var error = await TryAsync(async () => url = await api.SendToColesAsync(of, again ?? false, ct));
+            return error is null ? OnToColes(url) : BackToList(http, of, error);
         }).RequireAuthorization(MisePolicies.Shopping);
 
         // A meal's servings from the shopping page ("Adjust serves…"): typed, so they no longer follow who's eating, unless
@@ -770,15 +778,14 @@ internal static class WebEndpoints
         app.MapPost("/shopping/{week}/meals/{id}/freeze", async Task<IResult> (string week, string id, [FromForm] AdjustForm form, HttpContext http,
             MiseApiClient api, CancellationToken ct) =>
         {
-            if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-            var weekStart = Weeks.ToText(date);
+            if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
             // The stepper is the dish's, so the step may land on another of its days (id is any of its meals).
-            var dish = ShoppingDish.From((await api.GetShoppingListAsync(weekStart, ct)).Meals).FirstOrDefault(d => d.EntryIds.Contains(id));
-            var error = dish is null || dish.ToCook.Count == 0 ? "That meal isn't on this week's list any more."
+            var dish = ShoppingDish.From((await api.GetShoppingListAsync(of, ct)).Meals).FirstOrDefault(d => d.EntryIds.Contains(id));
+            var error = dish is null || dish.ToCook.Count == 0 ? "That meal isn't on this list any more."
                 : dish.FreezeTarget(form.Delta) is not { } meal ? null
                 : await TryAsync(() => api.SetMealEntryExtraToFreezeAsync(meal.Id, ShoppingServings.Freezer(meal, form.Delta), ct));
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
-            return await ShoppingListAsync(http, api, weekStart, ct, error);
+            if (!IsHtmx(http)) return BackToList(http, of, error);
+            return await ShoppingListAsync(http, api, of, ct, error);
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/shopping/{week}/meals/{id}/reset", (string week, string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -1293,25 +1300,19 @@ internal static class WebEndpoints
     /// <summary>The address of a day's week. The API is given the day itself, so that what's written is by the rule it holds and not the one a page last saw.</summary>
     private static string FirstOf(HttpContext http, DateOnly date) => Weeks.ToText(Weeks.StartOf(date, http.RequestServices.GetRequiredService<WeekRule>().Starts));
 
-    private static async Task<IResult> ShoppingListAsync(HttpContext http, MiseApiClient api, string weekStart, CancellationToken ct, string? error = null,
+    private static IResult BackToList(HttpContext http, ShopList list, string? error) =>
+        Results.Redirect((list.IsWeek ? $"/mise/shopping/{FirstOf(http, list.From)}" : list.Url) + ErrorQuery(error));
+
+    /// <summary>When a change kept on the phone was made; null for one made now.</summary>
+    private static DateTimeOffset? MadeOffline(HttpContext http) =>
+        long.TryParse(http.Request.Headers["X-Foyer-Made"], out var ms) && ms is > 0 and < 253402300799999 ? DateTimeOffset.FromUnixTimeMilliseconds(ms) : null;
+
+    private static async Task<IResult> ShoppingListAsync(HttpContext http, MiseApiClient api, ShopList of, CancellationToken ct, string? error = null,
         ShoppingView? view = null)
     {
-        var list = await api.GetShoppingListAsync(weekStart, ct);
+        var list = await api.GetShoppingListAsync(of, ct);
         var people = await api.ListPeopleAsync(ct);
-        var zones = http.RequestServices.GetRequiredService<IZones>();
-        return new RazorComponentResult<ShoppingListView>(new
-        {
-            WeekStart = list.WeekStart,
-            Items = list.Items,
-            Meals = list.Meals,
-            People = people,
-            Error = error,
-            Coles = list.ColesTrolley,
-            CanPlan = http.User.May(MisePolicies.Plan),
-            CanShop = http.User.May(MisePolicies.Shopping),
-            ShoppedOn = list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), zones) : (DateOnly?)null,
-            View = view ?? ShoppingByMeal.ViewFrom(null, http),
-        });
+        return new RazorComponentResult<ShoppingListView>(ShoppingListView.For(list, people, http, view ?? ShoppingByMeal.ViewFrom(null, http), error));
     }
 
     /// <summary>Keeps the shopping list's view for a year, like the theme.</summary>
@@ -1325,13 +1326,12 @@ internal static class WebEndpoints
     private static async Task<IResult> ShoppingMealAsync(HttpContext http, MiseApiClient api, string week, string id, Func<MealEntry, int> servings,
         CancellationToken ct)
     {
-        if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
-        var weekStart = Weeks.ToText(date);
-        var meal = (await api.GetShoppingListAsync(weekStart, ct)).Meals.FirstOrDefault(m => m.Entry.Id == id && m.Entry.Kind == MealKind.Recipe);
-        var error = meal is null ? "That meal isn't on this week's list any more."
+        if (!ShopList.TryParse(week, out var of)) return Results.NotFound();
+        var meal = (await api.GetShoppingListAsync(of, ct)).Meals.FirstOrDefault(m => m.Entry.Id == id && m.Entry.Kind == MealKind.Recipe);
+        var error = meal is null ? "That meal isn't on this list any more."
             : await TryAsync(() => api.SetMealEntryEatersAsync(id, meal.Entry.EaterIds, servings(meal.Entry), ct));
-        if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
-        return await ShoppingListAsync(http, api, weekStart, ct, error);
+        if (!IsHtmx(http)) return BackToList(http, of, error);
+        return await ShoppingListAsync(http, api, of, ct, error);
     }
 
     private static async Task<IResult> FreezerActionAsync(HttpContext http, MiseApiClient api, Func<Task> action, CancellationToken ct)
@@ -1701,6 +1701,8 @@ internal static class WebEndpoints
     internal sealed class ShoppedForm
     {
         public bool Shopped { get; set; }
+        /// <summary>Only what's ticked was got.</summary>
+        public bool Only { get; set; }
     }
 
     internal sealed class CheckForm
@@ -1708,6 +1710,8 @@ internal static class WebEndpoints
         public string? Key { get; set; }
         /// <summary>Several items given the one answer ("Have them all").</summary>
         public string[]? Keys { get; set; }
+        /// <summary>What the items showed, so that a tick is for no more than that.</summary>
+        public string[]? Seen { get; set; }
         public bool Checked { get; set; }
     }
 

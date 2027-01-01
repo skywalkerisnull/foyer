@@ -132,7 +132,8 @@ service MealPlanService {
     };
   }
 
-  // Marks a shopping list item, or several at once, as already in the pantry (checked) or needed.
+  // Marks a shopping list item, or several at once, as got or already at home (checked), or needed. It's kept for each meal the item is
+  // for, so it holds on any list those meals are on.
   rpc SetShoppingItemChecked(SetShoppingItemCheckedRequest) returns (SetShoppingItemCheckedResponse) {
     option (google.api.http) = {
       post: "/v1/weeks/{week_start}/shopping-list:check"
@@ -289,6 +290,7 @@ service MealPlanService {
   // shopped, meals moved out of it stay on its list rather than being bought again in their
   // new week. Safe to repeat: marking a shopped week again keeps when it was shopped and
   // records only how (so the Coles extension can mark a week a parent already finished).
+  // What wasn't ticked counts as got too, unless only_ticked.
   rpc SetShoppingListShopped(SetShoppingListShoppedRequest) returns (SetShoppingListShoppedResponse) {
     option (google.api.http) = {
       post: "/v1/weeks/{week_start}/shopping-list:shopped"
@@ -644,6 +646,19 @@ message ShoppingItem {
   // The day it's first needed, as YYYY-MM-DD, when that's an early part of a meal (MealPart) and so before the meal's own
   // day. Empty otherwise. Output only.
   string needed_by = 13;
+  // What's still to get of it: amounts less what was got before for the same meals. Empty once it's checked. Output only.
+  repeated Amount to_buy = 14;
+  // What was got for these meals, as much of it as they need, when it's been ticked. Output only.
+  repeated Amount got = 15;
+  // When the last of that was got. Output only.
+  google.protobuf.Timestamp got_time = 16;
+  // All of it was got on an earlier shop, before the last fresh one (ShoppingService.StartShoppingAgain): it's on the list
+  // only to say so. Output only.
+  bool left_off = 17;
+  // The meals and amounts shown, to give back with a tick (SetShoppingItemCheckedRequest.seen) so it covers only those. Opaque. Output only.
+  string seen = 18;
+  // When packs of its product that count for these meals were sent to the Coles trolley, while it isn't ticked. Output only.
+  google.protobuf.Timestamp sent_time = 19;
 }
 
 // The shop product a shopping item is bought as.
@@ -661,6 +676,10 @@ message ShoppingProduct {
   // How many packs cover the item's amounts, rounded up after adding the meals together. 0 when
   // that can't be worked out (no pack size, or amounts it can't be compared with).
   int32 packs = 6;
+  // How many cover only what's still to buy; 0 as for packs, and once the item is checked.
+  int32 packs_to_buy = 7;
+  // Its photo, on the shop's own picture server; empty when there's none to show.
+  string image_url = 8;
 }
 
 // One planned meal's share of a shopping item.
@@ -671,6 +690,8 @@ message ShoppingItemShare {
   repeated Amount amounts = 2;
   // True when its recipe lists the ingredient without a quantity.
   bool has_unquantified = 3;
+  // True when nothing more is needed for this meal: it's been got, or is at home.
+  bool covered = 4;
 }
 
 // Why a shopping item is worth checking at home before it's bought.
@@ -691,9 +712,9 @@ message Amount {
   string unit = 2;
 }
 
-// The combined shopping list for a week.
+// The combined shopping list for a week, or for some days.
 message ShoppingList {
-  // The day the week starts on, as YYYY-MM-DD.
+  // The day the week starts on, as YYYY-MM-DD. Empty for a list for some days (ShoppingService).
   string week_start = 1;
   // Items ordered by name.
   repeated ShoppingItem items = 2;
@@ -707,6 +728,32 @@ message ShoppingList {
   // What's still to buy, ready for the Coles trolley. Set only for a parent, and only while the
   // Coles integration is enabled (the "Coles" feature flag, ADR-0001). Output only.
   ColesTrolley coles_trolley = 6;
+  // The first and last day it's for, as YYYY-MM-DD. Output only.
+  string from_date = 7;
+  string until_date = 8;
+  // The last time the list was started again or finished, while that can still be undone. Output only.
+  ShoppingStart start = 9;
+}
+
+// What was done to the whole list at once.
+enum ShoppingStartKind {
+  SHOPPING_START_KIND_UNSPECIFIED = 0;
+  // Everything ticked on this shop was unticked.
+  SHOPPING_START_KIND_UNTICKED = 1;
+  // A fresh shop was begun: what had been got counts for its meals and is off the list.
+  SHOPPING_START_KIND_FRESH = 2;
+  // The shopping was done, with what wasn't ticked counted as got or left to buy.
+  SHOPPING_START_KIND_DONE = 3;
+}
+
+// One time the list was started again, or finished. Undoing it puts back exactly what was there, and keeps what was ticked since.
+message ShoppingStart {
+  // Names it, for UndoStartShoppingAgain.
+  int32 number = 1;
+  ShoppingStartKind kind = 2;
+  google.protobuf.Timestamp time = 3;
+  // How many things on the list it changed.
+  int32 count = 4;
 }
 
 // What a week's list would put in the Coles trolley.
@@ -723,7 +770,7 @@ message ColesTrolley {
   // Items that may already be at home and nobody has answered for yet (ShoppingItem.check). They
   // aren't sent until someone says they need buying.
   int32 to_check = 4;
-  // What was already sent for this week (SendToColes), by name.
+  // What was already sent for these meals (SendToColes), by name.
   repeated ColesTrolleyLine sent = 5;
 }
 
@@ -738,6 +785,8 @@ message ColesTrolleyLine {
   // True when the packs couldn't be worked out (no pack size, or amounts it can't be compared
   // with), so quantity is a guess at one.
   bool quantity_unknown = 4;
+  // For what was sent, when the last of it was.
+  google.protobuf.Timestamp sent_time = 5;
 }
 
 // A planned meal as the shopping list sees it.
@@ -850,6 +899,11 @@ message SetShoppingItemCheckedRequest {
   // More items' keys to answer the same way, all or none of them: at most 500. key may be empty
   // when there are some.
   repeated string keys = 4;
+  // The items' seen, in any order: a tick then covers only the meals and amounts that were shown. An item without one is ticked for
+  // what it needs now.
+  repeated string seen = 5;
+  // When it was ticked, if that was before now (offline). One made before the list was started again goes with the others of then.
+  google.protobuf.Timestamp made_time = 6;
 }
 
 message SetShoppingItemCheckedResponse {}
@@ -875,6 +929,9 @@ message SetShoppingListShoppedRequest {
   bool shopped = 2;
   // How it was shopped. Unspecified means DONE. Ignored when shopped is false.
   ShoppedVia via = 3;
+  // Only what's ticked was got, and the rest is still to buy. Otherwise everything to buy counts as got, until it's marked not done
+  // yet. What's still asked about (ShoppingItem.check, not answered) never does.
+  bool only_ticked = 4;
 }
 
 message SetShoppingListShoppedResponse {}
