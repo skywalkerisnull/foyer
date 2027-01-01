@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101062952_ShopToday")]
-partial class _20270101062952_ShopToday
+[Migration("20270101085658_ShopToday")]
+partial class _20270101085658_ShopToday
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2731,6 +2731,10 @@ partial class _20270101062952_ShopToday
                 b.Property<int>("Quantity")
                     .HasColumnType("integer")
                     .HasColumnName("quantity");
+
+                b.Property<short>("SentTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sent_to");
 
                 b.Property<string>("Stockcode")
                     .IsRequired()

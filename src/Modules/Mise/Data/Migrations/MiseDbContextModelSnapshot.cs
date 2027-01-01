@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101062952_ShopToday";
+    public override string LastMigrationId => "20270101085658_ShopToday";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2733,6 +2733,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Quantity")
                     .HasColumnType("integer")
                     .HasColumnName("quantity");
+
+                b.Property<short>("SentTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sent_to");
 
                 b.Property<string>("Stockcode")
                     .IsRequired()

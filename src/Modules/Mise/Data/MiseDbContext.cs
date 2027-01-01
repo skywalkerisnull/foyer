@@ -667,6 +667,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasKey(s => s.Id);
             e.Property(s => s.Id).HasColumnName("id").UseIdentityByDefaultColumn();
             e.Property(s => s.Press).HasColumnName("press");
+            e.Property(s => s.SentTo).HasColumnName("sent_to");
             e.Property(s => s.Again).HasColumnName("again");
             e.Property(s => s.Stockcode).HasColumnName("stockcode").HasMaxLength(20).IsRequired();
             e.Property(s => s.Name).HasColumnName("name").HasMaxLength(200).IsRequired();

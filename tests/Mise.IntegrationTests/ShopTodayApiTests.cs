@@ -231,6 +231,22 @@ public class ShopTodayApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task What_was_sent_somewhere_else_isnt_taken_to_be_in_the_trolley()
+    {
+        var parent = await fixture.ColesEnabledApiClientAsync("parent");
+        var (tag, saturday) = (Tag(), FreshSaturday());
+        var mince = $"mince {tag}";
+        await PostAsync(parent, "product-links", new { ingredient = mince, url = "https://www.coles.com.au/product/made-up-mince-500g-7654391" });
+        await PlanAsync(parent, saturday.AddDays(5), (mince, 900, "g"));
+        Assert.EndsWith("=7654391_2", Text(await PostAsync(parent, $"weeks/{D(saturday)}/shopping-list:sendToColes", new { }), "url"));
+
+        await SqlAsync($"UPDATE {await SchemaAsync()}.shopping_sends SET sent_to = 2 WHERE stockcode = '7654391'");
+
+        Assert.EndsWith("=7654391_2", Text(await PostAsync(parent, $"weeks/{D(saturday)}/shopping-list:sendToColes", new { }), "url"));
+        Assert.Contains("all been sent", await (await parent.PostAsJsonAsync($"/mise/v1/weeks/{D(saturday)}/shopping-list:sendToColes", new { }, Ct)).Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
     [Setting("mise.shop_ahead")]
     public async Task Shop_today_looks_as_far_ahead_as_the_home_says()
     {

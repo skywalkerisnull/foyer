@@ -231,11 +231,12 @@ public sealed partial class MealPlanGrpcService
             [.. home.Select(h => new SaidAtHome(h.Ingredient, h.FromDate, h.UntilDate, (HomeAnswer)h.Answer, h.At))], fresh, new OldRecords(Tick));
 
         // What went to Coles for any of these meals, unless it was all sent again since.
+        var trolley = db.ShoppingSends.AsNoTracking().Where(s => s.SentTo == ShoppingSendEntity.Trolley);
         var mine = db.ShoppingSendShares.Where(s => ids.Contains(s.EntryId)).Select(s => s.SendId);
-        var touching = db.ShoppingSends.Where(s => mine.Contains(s.Id)).Select(s => s.Press);
-        var sends = await db.ShoppingSends.AsNoTracking().Include(s => s.Shares).Where(s => touching.Contains(s.Press)).ToListAsync(ct);
+        var touching = trolley.Where(s => mine.Contains(s.Id)).Select(s => s.Press);
+        var sends = await trolley.Include(s => s.Shares).Where(s => touching.Contains(s.Press)).ToListAsync(ct);
         var alsoFor = sends.SelectMany(s => s.Shares).Select(s => s.EntryId).Distinct().ToList();
-        var again = (await db.ShoppingSends.AsNoTracking().Where(s => s.Again && s.Shares.Any(x => alsoFor.Contains(x.EntryId))).Select(s => new { s.Press, s.At, For = s.Shares.Select(x => x.EntryId).ToList() }).ToListAsync(ct))
+        var again = (await trolley.Where(s => s.Again && s.Shares.Any(x => alsoFor.Contains(x.EntryId))).Select(s => new { s.Press, s.At, For = s.Shares.Select(x => x.EntryId).ToList() }).ToListAsync(ct))
             .GroupBy(s => s.Press).Select(g => (Press: g.Key, At: g.Max(s => s.At), For: g.SelectMany(s => s.For).ToHashSet())).ToList();
         var forgotten = sends.GroupBy(s => s.Press).Where(g => again.Exists(a => a.Press != g.Key && a.At > g.Max(s => s.At) && g.SelectMany(s => s.Shares).Any(s => a.For.Contains(s.EntryId)))).Select(g => g.Key).ToHashSet();
         var there = alsoFor.Count == 0 ? [] : (await db.MealEntries.Where(m => alsoFor.Contains(m.Id) && m.Status == Planned).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
@@ -245,7 +246,7 @@ public sealed partial class MealPlanGrpcService
 
         if (oldSends.Count > 0)
         {
-            var since = (await db.ShoppingSends.Where(s => s.Again).SelectMany(s => s.Shares, (s, x) => new { s.At, x.EntryId }).Join(db.MealEntries.Where(m => weeks.Contains(m.ShoppingWeek)), x => x.EntryId, m => m.Id, (x, m) => new { x.At, m.ShoppingWeek })
+            var since = (await trolley.Where(s => s.Again).SelectMany(s => s.Shares, (s, x) => new { s.At, x.EntryId }).Join(db.MealEntries.Where(m => weeks.Contains(m.ShoppingWeek)), x => x.EntryId, m => m.Id, (x, m) => new { x.At, m.ShoppingWeek })
                 .ToListAsync(ct)).GroupBy(x => x.ShoppingWeek).ToDictionary(g => g.Key, g => g.Max(x => x.At));
             oldSends.RemoveAll(s => since.TryGetValue(s.WeekStart, out var at) && at > s.SentAt);
         }
@@ -477,7 +478,7 @@ public sealed partial class MealPlanGrpcService
         var needs = read.Items.Where(i => Web.ShoppingCheckText.IsToBuy(i.Item) && ColesTrolleyLink.CodeOf(i.Item) is not null).ToLookup(i => ColesTrolleyLink.CodeOf(i.Item)!, StringComparer.Ordinal);
         db.ShoppingSends.AddRange(trolley.Lines.Select(l => new ShoppingSendEntity
         {
-            Press = press, Again = again, Stockcode = l.Stockcode, Name = l.Name, Quantity = l.Quantity, At = now, By = by,
+            Press = press, SentTo = ShoppingSendEntity.Trolley, Again = again, Stockcode = l.Stockcode, Name = l.Name, Quantity = l.Quantity, At = now, By = by,
             Shares = [.. needs[l.Stockcode].SelectMany(i => i.Left).Select(n => n.Need).DistinctBy(n => n.Key).Select(n => new ShoppingSendShareEntity { EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Quantity = n.Quantity })],
         }));
         await db.SaveChangesAsync(ct);

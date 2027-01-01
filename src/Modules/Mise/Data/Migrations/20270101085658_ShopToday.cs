@@ -7,7 +7,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101062952_ShopToday : Migration
+public partial class _20270101085658_ShopToday : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -85,6 +85,7 @@ public partial class _20270101062952_ShopToday : Migration
                 id = table.Column<long>(type: "bigint", nullable: false)
                     .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
                 press = table.Column<Guid>(type: "uuid", nullable: false),
+                sent_to = table.Column<short>(type: "smallint", nullable: false),
                 again = table.Column<bool>(type: "boolean", nullable: false),
                 stockcode = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                 name = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),

@@ -70,9 +70,14 @@ public sealed class ShoppingStartEntity
 /// <summary>Packs of a product sent to the Coles trolley, one row for each time.</summary>
 public sealed class ShoppingSendEntity
 {
+    /// <summary>Coles' trolley: the only place there is to send to so far.</summary>
+    public const short Trolley = 1;
+
     public long Id { get; set; }
     /// <summary>The same for all that was sent at once.</summary>
     public Guid Press { get; set; }
+    /// <summary>Where it went. What's in one place says nothing about what's in another, so each is read by itself.</summary>
+    public short SentTo { get; set; }
     /// <summary>The ones before it, for any of the same meals, never arrived.</summary>
     public bool Again { get; set; }
     public string Stockcode { get; set; } = "";
