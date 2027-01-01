@@ -59,6 +59,8 @@
   }
 
   function subscribe(root, button) {
+    // Still blocked: a browser doesn't ask again, and one may never answer.
+    if (Notification.permission === 'denied') return blocked(root, button, true);
     button.disabled = true;
     say(root, 'Asking this phone…');
     Notification.requestPermission().then(function (permission) {
