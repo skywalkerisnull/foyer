@@ -48,7 +48,7 @@ internal sealed class MealDates(MiseApiClient api, WeekRule rule, IZones zones) 
             .Select(p => new DatedItem(p.Day, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.Prep.StartTime.ToDateTimeOffset(), zones.Home).DateTime), $"Meal prep: {p.Prep.Title}", "Meal prep", $"/mise/plan/{p.WeekStart}/day/{p.Prep.Date}"));
         return [.. ahead, .. preps, .. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
             .Select(m => (m.Week, m.Meal, Day: Weeks.TryParse(m.Meal.Date, out var day) ? day : default)).Where(m => m.Day >= first && m.Day <= last)
-            .Select(m => new DatedItem(m.Day, ServeTimes.TryParse(m.Meal.ServeTime, out var at) ? at : null, m.Meal.RecipeTitle, Slot(m.Meal.Slot), $"/mise/plan/{m.Week}/day/{m.Meal.Date}"))];
+            .Select(m => new DatedItem(m.Day, ServeTimes.TryParse(m.Meal.ServeTime, out var at) ? at : null, MealText.Title(m.Meal), Slot(m.Meal.Slot), $"/mise/plan/{m.Week}/day/{m.Meal.Date}"))];
     }
 
     private static string Slot(MealSlot slot) => slot switch

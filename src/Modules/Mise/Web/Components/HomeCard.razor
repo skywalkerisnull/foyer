@@ -11,7 +11,7 @@
     }
     else
     {
-        <h2>@dinners[0].RecipeTitle</h2>
+        <h2>@MealText.Title(dinners[0])</h2>
         @if (DishText.Line([.. DishText.Order(all.Where(d => d.WithEntryId == dinners[0].Id))]) is { } served)
         {
             <p>@served</p>
@@ -22,7 +22,7 @@
         }
         @foreach (var other in dinners.Skip(1))
         {
-            <p>and @other.RecipeTitle</p>
+            <p>and @MealText.Title(other)</p>
         }
         <div class="btns">
             @if (cooking is { Resting: true })

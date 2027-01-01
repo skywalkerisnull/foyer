@@ -124,14 +124,14 @@ else if (dinners.Count == 0 && options.Count == 0)
         {
             foreach (var e in Day.Planned(slot))
             {
-                <span class="t-small muted">@name: @e.RecipeTitle</span>
+                <span class="t-small muted">@name: @MealText.Title(e)</span>
             }
         }
         foreach (var (slot, _) in PlanView.Slots)
         {
             foreach (var e in Day.Skipped(slot))
             {
-                <span class="t-small muted">Skipped: @e.RecipeTitle</span>
+                <span class="t-small muted">Skipped: @MealText.Title(e)</span>
             }
         }
     };

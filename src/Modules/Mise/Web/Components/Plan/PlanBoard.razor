@@ -157,7 +157,7 @@
             }
             @foreach (var e in skipped)
             {
-                <span class="t-small muted">Skipped: @e.RecipeTitle</span>
+                <span class="t-small muted">Skipped: @MealText.Title(e)</span>
             }
             @WhosHome(day.Date, slot)
             @if (Model.CanPlan)

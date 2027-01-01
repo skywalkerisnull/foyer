@@ -6,7 +6,7 @@
         <Magnet Kind="MealText.Tone(Entry)" Icon="MealText.Icon(Entry)" Size="UiSize.Sm" />
         @if (Model.CanPlan)
         {
-            <Menu Label="@($"Actions for {Entry.RecipeTitle}")" class="board__menu">
+            <Menu Label="@($"Actions for {MealText.Title(Entry)}")" class="board__menu">
                 <MenuItem Text="Move to…" Href="@PlanLinks.MoveTo(Model.WeekOf(date), Entry.Id)"
                           data-panel hx-get="@PlanLinks.MoveToFragment(Model.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML" />
                 @if (!Entry.Cooked && !Entry.FreezerCook)
@@ -46,7 +46,7 @@
     }
     @if (Model.CanPlan && inSlot > 1 && Model.People.Count > 0 && Entry.EatingIds.Count == 0)
     {
-        <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(Model.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {Entry.RecipeTitle}?")"
+        <a class="t-small board__eaters text-link" href="@PlanLinks.Eaters(Model.WeekOf(date), Entry.Id)" aria-label="@($"Who's eating {MealText.Title(Entry)}?")"
            data-panel hx-get="@PlanLinks.EatersFragment(Model.WeekOf(date), Entry.Id)" hx-target="#panel-host" hx-swap="innerHTML">Who's eating?</a>
     }
     @foreach (var (food, group) in WarningText.AllergyGroups([.. Entry.Warnings, .. dishes.SelectMany(d => d.Warnings)]))

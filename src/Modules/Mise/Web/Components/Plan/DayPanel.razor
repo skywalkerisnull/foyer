@@ -47,7 +47,7 @@
                 }
                 @foreach (var e in skipped)
                 {
-                    <p class="t-small muted skipped">Skipped: @e.RecipeTitle@(e.Reason.Length > 0 ? " · " + e.Reason : "")</p>
+                    <p class="t-small muted skipped">Skipped: @MealText.Title(e)@(e.Reason.Length > 0 ? " · " + e.Reason : "")</p>
                 }
                 @if (emptyDinner)
                 {
@@ -119,10 +119,10 @@
                 <Magnet Icon="MealText.Icon(e)" Kind="MealText.Tone(e)" Size="UiSize.Lg" />
                 <PhotoThumb Photo="e.Photo" />
                 <div class="entry__title">
-                    <h3 class="t-h3">@if (e.RecipeId.Length > 0) { <a href="/mise/recipes/@e.RecipeId">@e.RecipeTitle</a> } else { @e.RecipeTitle }</h3>
+                    <h3 class="t-h3">@if (e.RecipeId.Length > 0) { <a href="/mise/recipes/@e.RecipeId">@MealText.Title(e)</a> } else { @MealText.Title(e) }</h3>
                     <span class="tags">
                         <Chip Kind="MealText.Tone(e)" Icon="MealText.Icon(e)">@MealText.Word(e)</Chip>
-                        @if (PrepText.Waiting(e, Model.Plan.Today)) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">@PrepText.Ready(e)</Chip> }
+                        @if (PrepText.Waiting(e, Model.Plan.Today)) { @if (PrepText.Ready(e) is not null) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Ready to eat</Chip> } }
                         else if (e.Cooked) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip> }
                     </span>
                 </div>
@@ -130,7 +130,7 @@
             <div class="meta">
                 @* The chip above says the kind. *@
                 @* A pizza meal lists its pizzas below. *@
-                @if (e.Pizza is null && MealText.DetailBesideKind(e, Model.Plan.People.Count) is { Length: > 0 } detail) { <span>@detail</span> }
+                @if (e.Pizza is null && MealText.SheetDetail(e, Model.Plan.People.Count) is { Length: > 0 } detail) { <span>@detail</span> }
                 @if (MealText.Serve(e) is { } serve) { <span class="meal-serve"><Icon Name="IconName.Timer" Size="16" />@serve</span> }
                 @if (e.LeftoversPastFridge) { <span class="leftovers-freeze"><Icon Name="IconName.Freezer" Size="14" />@LeftoversRules.FreezeWarning</span> }
                 @if (guide is not null) { <span><Icon Name="IconName.Flame" Size="16" />Roast guide: @guide</span> }
@@ -142,9 +142,9 @@
             <MealAhead Entry="e" Ways="Model.Plan.Ways" />
             <CookedAheadLine Entry="e" Ways="Model.Plan.Ways" />
             <CookOnceLine Model="Model.Plan" Entry="e" Date="Model.Day.Date" />
-            @if (Model.CanPlan && !e.FreezerCook && StartCookingModel.CanCook(e) && !Model.Plan.Cooking.ContainsKey(e.Id))
+            @if (Model.CanPlan && !e.Cooked && !e.FreezerCook && StartCookingModel.CanCook(e) && !Model.Plan.Cooking.ContainsKey(e.Id))
             {
-                <CookAheadForm EntryId="@e.Id" Title="@e.RecipeTitle" Eaten="Model.Day.Date" Leftovers="@Model.LeftoversOf(e)" On="@(e.CookAhead?.Date ?? "")" At="@(e.CookAhead?.StartTime ?? "")"
+                <CookAheadForm EntryId="@e.Id" Title="@MealText.Title(e)" Eaten="Model.Day.Date" Leftovers="@Model.LeftoversOf(e)" On="@(e.CookAhead?.Date ?? "")" At="@(e.CookAhead?.StartTime ?? "")"
                                Date="Model.Day.Date" Today="Model.Plan.Today" Ways="Model.Plan.Ways" />
             }
             @if (StartCookingModel.CookRecipeId(e).Length > 0)
@@ -211,7 +211,7 @@
                 <div class="dish" data-dish="@d.Id">
                     <Magnet Icon="MealText.Icon(d)" Kind="MealText.Tone(d)" Size="UiSize.Sm" />
                     <span class="row__body">
-                        <span class="row__title">@if (d.RecipeId.Length > 0) { <a href="/mise/recipes/@d.RecipeId">@d.RecipeTitle</a> } else { @d.RecipeTitle }</span>
+                        <span class="row__title">@if (d.RecipeId.Length > 0) { <a href="/mise/recipes/@d.RecipeId">@MealText.Title(d)</a> } else { @MealText.Title(d) }</span>
                         <span class="row__sub">@DishText.Name(d.Course)@(d.Kind == MealKind.Note ? "" : " · " + MealText.Detail(d, Model.Plan.People.Count))@(MealText.Roast(d) is { } dishWeight ? " · " + dishWeight : "")</span>
                         <FoodAlerts Warnings="d.Warnings" />
                         <MealAhead Entry="d" Ways="Model.Plan.Ways" />
@@ -224,17 +224,17 @@
                     </span>
                     @if (Model.Plan.Cooking.GetValueOrDefault(d.Id) is { } dishCooking)
                     {
-                        <IconButton Icon="IconName.Flame" Small="true" Label="@($"{CookText.UnderWay(dishCooking)}: {d.RecipeTitle}")" Href="@CookText.At(dishCooking)" />
+                        <IconButton Icon="IconName.Flame" Small="true" Label="@($"{CookText.UnderWay(dishCooking)}: {MealText.Title(d)}")" Href="@CookText.At(dishCooking)" />
                     }
                     else if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked && d.CookAhead is null)
                     {
-                        <IconButton Icon="EquipmentText.Icon(d.Equipment)" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
+                        <IconButton Icon="EquipmentText.Icon(d.Equipment)" Small="true" Label="@($"Start cooking {MealText.Title(d)}")" Href="@StartCookingModel.PrepUrl(d)"
                                     data-panel hx-get="@StartCookingModel.PrepUrl(d, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />
                     }
                     @if (Model.CanPlan)
                     {
                         <PlanForm Action="@($"/mise/plan/entries/{d.Id}/delete")" Date="Model.Day.Date">
-                            <IconButton Icon="IconName.Trash" Small="true" Label="@($"Remove {d.RecipeTitle}")" />
+                            <IconButton Icon="IconName.Trash" Small="true" Label="@($"Remove {MealText.Title(d)}")" />
                         </PlanForm>
                     }
                 </div>
@@ -242,7 +242,7 @@
             @if (canAdd)
             {
                 <Button Href="@Model.Plan.AddDishUrl(meal)" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Plus" class="dishes__add"
-                        aria-label="@($"Add a dish to {meal.RecipeTitle}")"
+                        aria-label="@($"Add a dish to {MealText.Title(meal)}")"
                         data-panel hx-get="@Model.Plan.AddDishUrl(meal, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Add a dish</Button>
             }
             @if (Model.CanPlan && dishes.Count > 0)
@@ -258,14 +258,14 @@
         <div class="row entry candidate">
             <Magnet Icon="MealText.Icon(e)" Kind="MealText.Tone(e)" Size="UiSize.Sm" />
             <div class="row__body">
-                <span class="row__title">@e.RecipeTitle</span>
+                <span class="row__title">@MealText.Title(e)</span>
                 @if (e.Pizza is { } pizza) { <span class="row__sub">@PizzaText.Names(pizza)</span> }
                 else if (MealText.Chosen(e) is { } things) { <span class="row__sub">@things</span> }
                 <span class="row__sub">@(e.VoterNames.Count == 1 ? "1 vote" : $"{e.VoterNames.Count} votes")@(voters.Length > 0 ? " · " + voters : "")</span>
                 <div class="form-actions">
                     <PlanForm Action="@($"/mise/plan/entries/{e.Id}/vote")" Date="Model.Day.Date">
                         <Button Variant="@(e.VotedByMe ? ButtonVariant.Primary : ButtonVariant.Secondary)" Size="UiSize.Sm" aria-pressed="@(e.VotedByMe ? "true" : "false")"
-                                aria-label="@(e.VotedByMe ? $"Take back your vote for {e.RecipeTitle}" : $"Vote for {e.RecipeTitle}")">@(e.VotedByMe ? "Your vote" : "Vote")</Button>
+                                aria-label="@(e.VotedByMe ? $"Take back your vote for {MealText.Title(e)}" : $"Vote for {MealText.Title(e)}")">@(e.VotedByMe ? "Your vote" : "Vote")</Button>
                     </PlanForm>
                     @if (Model.CanPlan)
                     {

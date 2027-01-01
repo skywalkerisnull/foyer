@@ -39,7 +39,7 @@
             @foreach (var m in meals)
             {
                 <li class="row" id="meal-@m.Id">
-                    <Magnet Kind="KindTone.Recipe" Icon="@(m.Several is { Sized: true } ? IconName.PizzaOven : IconName.Recipe)" />
+                    <Magnet Kind="KindTone.Recipe" Icon="EquipmentText.RecipeIcon(m.ShownEquipment)" />
                     <div class="row__body">
                         <span class="row__title">@if (canPlan) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
                         <span class="row__sub">@MealChoiceText.Line(m)</span>

@@ -30,13 +30,14 @@ public static class MealText
         _ => KindTone.Recipe,
     };
 
-    public static IconName Icon(MealKind kind) => kind switch
+    /// <summary>The kind's icon; a recipe's is what it's made with, when that's known.</summary>
+    public static IconName Icon(MealKind kind, Contracts.Recipes.V1.Equipment equipment = Contracts.Recipes.V1.Equipment.Unspecified) => kind switch
     {
         MealKind.Freezer => IconName.Freezer,
         MealKind.Leftovers => IconName.Leftovers,
         MealKind.Takeaway => IconName.Takeaway,
         MealKind.Note => IconName.Leaf,
-        _ => IconName.Recipe,
+        _ => EquipmentText.RecipeIcon(equipment),
     };
 
     /// <summary>"Recipe", "Freezer", "Leftovers", "Takeaway" or "Quick" (no recipe).</summary>
@@ -49,13 +50,20 @@ public static class MealText
         _ => "Recipe",
     };
 
-    /// <summary>The meal's colour: a meal cooked just for the freezer takes the freezer's.</summary>
-    public static KindTone Tone(MealEntry entry) => entry.FreezerCook ? KindTone.Freezer : Tone(entry.Kind);
+    /// <summary>What a meal is called. The later days of a batch cooked ahead aren't called leftovers: it was made for them (ADR-0019).</summary>
+    public static string Title(MealEntry entry) =>
+        PrepText.Is(entry) && entry.RecipeTitle.StartsWith(LeftoversRules.TitlePrefix, StringComparison.Ordinal) ? entry.RecipeTitle[LeftoversRules.TitlePrefix.Length..] : entry.RecipeTitle;
 
-    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(entry.Kind);
+    /// <summary>The meal's colour: a meal cooked just for the freezer takes the freezer's, and every day of a batch cooked ahead the recipe's.</summary>
+    public static KindTone Tone(MealEntry entry) => entry.FreezerCook ? KindTone.Freezer : PrepText.Is(entry) ? KindTone.Recipe : Tone(entry.Kind);
 
-    /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, or "Pizza".</summary>
-    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? StartCookingModel.CookRecipeId(entry).Length > 0 ? "Cook" : "No recipe" : Word(entry.Kind);
+    public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(PrepText.Is(entry) ? MealKind.Recipe : entry.Kind, entry.Equipment);
+
+    /// <summary>For a meal listed as something to cook: what its recipe is made with, whatever kind of meal it is.</summary>
+    public static IconName CookIcon(MealEntry entry) => entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : EquipmentText.RecipeIcon(entry.Equipment);
+
+    /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, "Meal prep" for a day of a batch cooked ahead, or "Pizza".</summary>
+    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : PrepText.Is(entry) ? "Meal prep" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? StartCookingModel.CookRecipeId(entry).Length > 0 ? "Cook" : "No recipe" : Word(entry.Kind);
 
     /// <summary>What the button to a meal's recipe says: a pizza meal's is its dough's.</summary>
     public static string RecipeWord(MealEntry entry) => entry.Pizza is { Each.Length: 0 } ? "Dough" : "Recipe";
@@ -90,7 +98,7 @@ public static class MealText
     }
 
     /// <summary>
-    /// The line under a meal's title: "Recipe · serves 6 + 4 for Monday, 2 extra to freeze", "Leftovers from Sunday",
+    /// The line under a meal's title: "Recipe · serves 6 + 4 for Monday, 2 extra to freeze", "Leftovers from Sunday", "Meal prep · cooked Sunday",
     /// "Freezer · frozen 3 October", "Takeaway · Two large, one garlic bread". A freezer meal the batch ran short for says
     /// "Freezer · 3 portions for 4"; with people in the household (<paramref name="people"/>), a meal nobody's eating says
     /// "Recipe · nobody's home".
@@ -100,21 +108,22 @@ public static class MealText
         if (entry.FreezerCook) return $"Freezer cook · {(entry.ExtraToFreeze == 1 ? "1 portion" : $"{entry.ExtraToFreeze} portions")}";
         // Made for its pizzas, whoever's home. The meal is called "Pizza", so that isn't said again.
         if (entry.Pizza is { } pizza) return PizzaText.Names(pizza);
-        if (people > 0 && entry.Servings == 0) return $"{Word(entry.Kind)} · nobody's home";
+        if (people > 0 && entry.Servings == 0) return $"{(PrepText.Is(entry) ? Word(entry) : Word(entry.Kind))} · nobody's home";
         if (PizzaText.Reheated(entry) is { } reheated)
         {
             var which = PizzaText.Which(entry.LeftoverPizzas) is { Length: > 0 } named ? $" · {named}" : "";
             return entry.Kind == MealKind.Leftovers && Weeks.TryParse(entry.LeftoversSourceDate, out var night) ? $"Leftovers from {DayName(night)} · {reheated}{which}" : $"{Word(entry.Kind)} · {reheated}{which}";
         }
 
+        // Every day of a batch says the same, whichever of them it's first eaten on (ADR-0019).
+        if (PrepText.Is(entry)) return $"{Word(entry)} · {PrepText.Cooked(entry)}";
+
         // Only part of the meal may be in the freezer, so say which: the rest still has to be made.
         var part = entry.FrozenPart.Length > 0 ? $" · {entry.FrozenPart}" : "";
         switch (entry.Kind)
         {
             case MealKind.Leftovers:
-                // Cooked ahead of its first day (ADR-0019), the day it was cooked is the one that says how old it is.
-                return !Weeks.TryParse(entry.LeftoversSourceDate, out var source) ? "Leftovers"
-                    : Weeks.TryParse(entry.LeftoversCookedDate, out var made) && made < source ? $"Leftovers · cooked {DayName(made)}" : $"Leftovers from {DayName(source)}";
+                return Weeks.TryParse(entry.LeftoversSourceDate, out var source) ? $"Leftovers from {DayName(source)}" : "Leftovers";
             case MealKind.Freezer when entry.Servings < entry.ServingsNeeded:
                 return $"Freezer · {(entry.Servings == 1 ? "1 portion" : $"{entry.Servings} portions")} for {entry.ServingsNeeded}{part}";
             case MealKind.Freezer:
@@ -126,21 +135,27 @@ public static class MealText
             case MealKind.Takeaway:
                 return entry.Note.Length > 0 ? $"Takeaway · {entry.Note}" : "Takeaway";
             default:
-                var text = $"{Chosen(entry) ?? "Recipe"} · serves {entry.Servings}";
-                var leftovers = entry.Leftovers.Sum(l => l.Servings);
-                if (leftovers > 0)
-                {
-                    var first = entry.Leftovers
-                        .Select(l => Weeks.TryParse(l.Date, out var d) ? d : (DateOnly?)null)
-                        .Where(d => d is not null)
-                        .Min();
-                    text += first is { } day ? $" + {leftovers} for {DayName(day)}" : $" + {leftovers} for leftovers";
-                }
-
-                if (entry.ExtraToFreeze > 0) text += $", {entry.ExtraToFreeze} extra to freeze";
-                return text;
+                return $"{Chosen(entry) ?? "Recipe"} · {Serves(entry)}";
         }
     }
+
+    /// <summary>"serves 2 + 8 for Tuesday to Friday, 2 extra to freeze".</summary>
+    private static string Serves(MealEntry entry)
+    {
+        var text = $"serves {entry.Servings}";
+        var leftovers = entry.Leftovers.Sum(l => l.Servings);
+        if (leftovers > 0)
+        {
+            var days = entry.Leftovers.Select(l => Weeks.TryParse(l.Date, out var d) ? d : default).Where(d => d != default).ToList();
+            text += $" + {leftovers} for {(days.Count > 0 ? PrepText.Days(days) : "leftovers")}";
+        }
+
+        return entry.ExtraToFreeze > 0 ? $"{text}, {entry.ExtraToFreeze} extra to freeze" : text;
+    }
+
+    /// <summary><see cref="DetailBesideKind"/> on the day's sheet, where a batch cooked ahead has its day on a line of its own: how many it serves, on the day it's first eaten.</summary>
+    public static string SheetDetail(MealEntry entry, int people = 0) => !PrepText.Is(entry) || (people > 0 && entry.Servings == 0) ? DetailBesideKind(entry, people)
+        : entry.Kind == MealKind.Leftovers ? "" : MealChoiceText.Capital(Chosen(entry) is { } things ? $"{things} · {Serves(entry)}" : Serves(entry));
 
     /// <summary>
     /// <see cref="Detail"/> beside the meal's kind chip, which already says the kind: "Serves 4 + 4 for Monday", not

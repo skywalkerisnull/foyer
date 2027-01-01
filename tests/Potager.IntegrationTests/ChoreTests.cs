@@ -360,5 +360,12 @@ public sealed class ChoreTests(Services services)
         Assert.Equal((Garden.Day(2), Garden.Day(4), true), ((string)all[2]["day"]!, (string)all[2]["gardenWasteOn"]!, (bool)all[2]["isMine"]!));
         Assert.Equal("", (string)all[1]["gardenWasteOn"]!);
         Assert.Equal("Trim Front hedge", (string)Assert.Single((await api.ReadAsync("/v1/around?mine=true")).All("entries"), e => (string)e!["part"]! == "potager")!["title"]!);
+
+        // Off one person's calendar with the rest of the garden, they're still around the house.
+        async Task<int> OnCalendarAsync() => (await api.ReadAsync($"/v1/calendar?first_day={Garden.Day(0)}&last_day={Garden.Day(10)}")).All("entries").Count(e => (string)e!["part"]! == "potager");
+        Assert.NotEqual(0, await OnCalendarAsync());
+        (await api.PutAsJsonAsync("/v1/people/me/settings/potager.on_calendar", new { value = "false" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(0, await OnCalendarAsync());
+        Assert.Equal(all.Count, (await api.ReadAsync("/v1/around")).All("entries").Count(e => (string)e!["part"]! == "potager"));
     }
 }

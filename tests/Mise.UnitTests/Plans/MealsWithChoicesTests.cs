@@ -162,4 +162,20 @@ public class MealsWithChoicesTests
         Assert.Equal((false, true), (sauce.PickMany, joined.Parts.Single(p => p.Kind == MealPartKind.Side).Choices.All(c => c.Usual)));
         Assert.Empty(SavedMealRules.Validate(joined));
     }
+
+    [Fact]
+    public void A_meal_is_shown_as_its_main_dish_is_made()
+    {
+        var made = new Dictionary<string, Equipment> { ["beef"] = Equipment.Oven, ["gravy"] = Equipment.GravyBoat, ["mash"] = Equipment.Pot };
+        static SavedDish Dish(string recipe, Course course) => new() { RecipeId = recipe, Title = recipe, Course = course };
+        Equipment Shown(MealSeveral? several, params SavedDish[] dishes) => SavedMealRules.ShownEquipment(new SavedMeal { Several = several, Dishes = { dishes } }, made);
+
+        Assert.Equal(Equipment.Oven, Shown(null, Dish("gravy", Course.Sauce), Dish("beef", Course.Main), Dish("mash", Course.Main)));
+        Assert.Equal(Equipment.GravyBoat, Shown(null, Dish("", Course.Side), Dish("salad", Course.Side), Dish("gravy", Course.Sauce), Dish("mash", Course.Side)));
+        // A main nobody knows it for isn't shown as its gravy.
+        Assert.Equal(Equipment.Unspecified, Shown(null, Dish("gravy", Course.Sauce), Dish("stew", Course.Main)));
+        Assert.Equal(Equipment.Unspecified, Shown(null, Dish("", Course.Main)));
+        Assert.Equal(Equipment.PizzaOven, Shown(new MealSeveral { Sized = true }, Dish("mash", Course.Main)));
+        Assert.Equal(Equipment.Pot, Shown(new MealSeveral { Each = "burger" }, Dish("mash", Course.Main)));
+    }
 }

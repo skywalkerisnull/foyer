@@ -22,7 +22,7 @@ public sealed record EatersModel(
     int? Servings,
     string? Error)
 {
-    public string Title => $"Who's eating {Entry.RecipeTitle}?";
+    public string Title => $"Who's eating {MealText.Title(Entry)}?";
 
     /// <summary>"Friday 25 dinner".</summary>
     public string Subtitle => $"{MealText.DayAndDate(Date)} {HomeText.SlotWord(Entry.Slot)}";

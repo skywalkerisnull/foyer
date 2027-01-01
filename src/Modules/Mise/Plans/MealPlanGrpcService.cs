@@ -54,7 +54,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             .Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines)
             .Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe)
             .Include(m => m.TakeawayPlace)
-            .Include(m => m.LeftoversOf)
+            .Include(m => m.LeftoversOf).ThenInclude(f => f!.Recipe).ThenInclude(r => r!.Photos)
             .Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Include(m => m.Votes).ThenInclude(v => v.Person)
             .Include(m => m.Eaters)
@@ -1372,7 +1372,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
     private const string NoSuchMeal = "That meal doesn't exist.";
 
     private async Task<MealEntryEntity> LoadAsync(Guid id, CancellationToken ct) =>
-        await db.MealEntries.Include(m => m.Recipe).ThenInclude(r => r!.Photos).Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).Include(m => m.With).ThenInclude(w => w!.Cooks)
+        await db.MealEntries.Include(m => m.Recipe).ThenInclude(r => r!.Photos).Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).ThenInclude(f => f!.Recipe).ThenInclude(r => r!.Photos).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Include(m => m.Votes).ThenInclude(v => v.Person)
             .Include(m => m.Eaters).Include(m => m.Cooks)
             .AsSplitQuery()
@@ -1421,6 +1421,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
     private MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked, Guid? cookFrom, IReadOnlyDictionary<Guid, DateTimeOffset> ready)
     {
+        // The later days of a batch cooked ahead are shown as what it is (ADR-0019).
+        var shows = e.Recipe ?? (e.LeftoversOf is { } whole && whole.CookedOn < whole.Date ? whole.Recipe : null);
         var entry = new MealEntry
         {
             Id = e.Id.ToString(),
@@ -1436,6 +1438,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             LeftoversSourceDate = e.LeftoversOf is { } source ? Weeks.ToText(source.Date) : "",
             LeftoversPastFridge = e.LeftoversOf is { } from && LeftoversRules.PastFridge(from.CookedOn, e.Date, settings.Get(MiseSettings.FridgeDays)),
             LeftoversCookedDate = e.LeftoversOf is { } made ? Weeks.ToText(made.CookedOn) : "",
+            LeftoversMade = e.LeftoversOf is { Cooked: true },
             TakeawayPlaceId = e.TakeawayPlaceId?.ToString() ?? "",
             Note = e.Note,
             MenuUrl = e.TakeawayPlace?.MenuUrl ?? "",
@@ -1454,8 +1457,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             FrozenPart = e.FreezerBatch?.Part ?? "",
             FinishRecipeId = e.FreezerBatch?.FinishRecipeId?.ToString() ?? "",
             FinishRecipeTitle = e.FreezerBatch?.FinishRecipe?.Title ?? "",
-            Equipment = (e.Recipe ?? e.FreezerBatch?.FinishRecipe) is { } cooks ? RecipeEquipment.Shown(cooks) : Contracts.Recipes.V1.Equipment.Unspecified,
-            Photo = e.Recipe?.Main(),
+            Equipment = (shows ?? e.FreezerBatch?.FinishRecipe) is { } cooks ? RecipeEquipment.Shown(cooks) : Contracts.Recipes.V1.Equipment.Unspecified,
+            Photo = shows?.Main(),
             WithEntryId = e.WithEntryId?.ToString() ?? "",
             WithTitle = e.With?.Title ?? "",
             Course = (Contracts.Recipes.V1.Course)e.Course,

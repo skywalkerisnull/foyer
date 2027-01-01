@@ -409,7 +409,14 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     /// <summary>What is due in a period, by date, paid or not.</summary>
     public async Task<IReadOnlyList<Occurrence>> ListOccurrencesAsync(ListOccurrencesRequest request, CancellationToken ct = default) =>
         (await SendAsync<ListOccurrencesResponse>(HttpMethod.Get, "v1/recurring/occurrences" + Query(
-            [.. Day("from", request.From), .. Day("to", request.To), ("account_id", request.AccountId), ("budget_id", request.BudgetId)]), null, ct)).Occurrences;
+            [.. Day("from", request.From), .. Day("to", request.To), ("account_id", request.AccountId), ("budget_id", request.BudgetId), ("on_my_calendar", request.OnMyCalendar ? "true" : "")]), null, ct)).Occurrences;
+
+    /// <summary>The categories of the home's bills, and which of them this person keeps off their calendar.</summary>
+    public async Task<IReadOnlyList<CalendarCategory>> ListCalendarCategoriesAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListCalendarCategoriesResponse>(HttpMethod.Get, "v1/calendar-categories", null, ct)).Categories;
+
+    public Task SetCalendarCategoriesAsync(SetCalendarCategoriesRequest request, CancellationToken ct = default) =>
+        SendAsync<SetCalendarCategoriesResponse>(HttpMethod.Put, "v1/calendar-categories", request, ct);
 
     public Task<Occurrence> SkipOccurrenceAsync(SkipOccurrenceRequest request, CancellationToken ct = default) =>
         SendAsync<Occurrence>(HttpMethod.Post, $"v1/recurring/{Uri.EscapeDataString(request.Id)}:skip", request, ct);

@@ -80,7 +80,7 @@ else
             @foreach (var m in found)
             {
                 <ListRow Href="@MealChoiceText.OpenUrl(m)" Chevron="true" class="recipe-row">
-                    <Lead><Magnet Kind="KindTone.Recipe" Icon="@(m.Several is { Sized: true } ? IconName.PizzaOven : IconName.Recipe)" /></Lead>
+                    <Lead><Magnet Kind="KindTone.Recipe" Icon="EquipmentText.RecipeIcon(m.ShownEquipment)" /></Lead>
                     <ChildContent><span class="row__title">@m.Name</span><span class="row__sub">@MealChoiceText.Line(m)</span></ChildContent>
                 </ListRow>
             }

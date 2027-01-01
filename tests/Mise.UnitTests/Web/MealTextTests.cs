@@ -26,7 +26,10 @@ public class MealTextTests
         var both = new MealEntry { Kind = MealKind.Recipe, Servings = 6, ExtraToFreeze = 2 };
         both.Leftovers.Add(new LeftoversUse { EntryId = "l2", Date = "2026-12-22", Servings = 2 });
         both.Leftovers.Add(new LeftoversUse { EntryId = "l1", Date = "2026-12-21", Servings = 3 });
-        Assert.Equal("Recipe · serves 6 + 5 for Monday, 2 extra to freeze", MealText.Detail(both));
+        Assert.Equal("Recipe · serves 6 + 5 for Monday and Tuesday, 2 extra to freeze", MealText.Detail(both));
+        both.Leftovers[0].Date = "2026-12-23";
+        both.Leftovers.Add(new LeftoversUse { EntryId = "l3", Date = "2026-12-22", Servings = 1 });
+        Assert.Equal("Recipe · serves 6 + 6 for Monday to Wednesday, 2 extra to freeze", MealText.Detail(both));
     }
 
     [Fact]
@@ -78,6 +81,17 @@ public class MealTextTests
         Assert.Equal(("Leftovers", IconName.Leftovers, KindTone.Leftovers), (MealText.Word(MealKind.Leftovers), MealText.Icon(MealKind.Leftovers), MealText.Tone(MealKind.Leftovers)));
         Assert.Equal(("Takeaway", IconName.Takeaway, KindTone.Takeaway), (MealText.Word(MealKind.Takeaway), MealText.Icon(MealKind.Takeaway), MealText.Tone(MealKind.Takeaway)));
         Assert.Equal("Recipe", MealText.Word(MealKind.Unspecified));
+    }
+
+    [Fact]
+    public void Only_a_recipe_meal_shows_what_its_made_with()
+    {
+        static IconName Icon(MealKind kind, bool freezerCook = false) => MealText.Icon(new MealEntry { Kind = kind, FreezerCook = freezerCook, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven });
+        Assert.Equal((IconName.Oven, IconName.Freezer, IconName.Freezer, IconName.Leftovers), (Icon(MealKind.Recipe), Icon(MealKind.Recipe, freezerCook: true), Icon(MealKind.Freezer), Icon(MealKind.Leftovers)));
+        Assert.Equal((IconName.Takeaway, IconName.Leaf), (Icon(MealKind.Takeaway), Icon(MealKind.Note)));
+        // In a list of what to cook, a freezer meal is the recipe that finishes it.
+        Assert.Equal(IconName.Oven, MealText.CookIcon(new MealEntry { Kind = MealKind.Freezer, Equipment = Mise.Contracts.Recipes.V1.Equipment.Oven }));
+        Assert.Equal(IconName.PizzaOven, MealText.CookIcon(new MealEntry { Pizza = new(), Equipment = Mise.Contracts.Recipes.V1.Equipment.Mixer }));
     }
 
     [Fact]

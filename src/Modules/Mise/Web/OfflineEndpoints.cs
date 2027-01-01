@@ -8,6 +8,7 @@ using Mise.Contracts.Plans.V1;
 using Mise.Server.Auth;
 using Mise.Server.Infrastructure;
 using Mise.Server.Plans;
+using Mise.Server.Web.Components.Ui;
 
 namespace Mise.Server.Web;
 
@@ -47,7 +48,7 @@ internal static class OfflineEndpoints
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
                 // What time it is, and which day, is where home is: a home that moves has what's saved made again.
                 + Weeks.ToText(today) + zones.Home.Id + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
-                + string.Join("|", meals.Select(m => m.Name + MealChoiceText.Line(m) + string.Join(",", m.Parts.SelectMany(p => p.Choices).Select(c => c.Line.Meal?.RecipeId + c.Line.Name))))
+                + string.Join("|", meals.Select(m => m.Name + m.ShownEquipment + MealChoiceText.Line(m) + string.Join(",", m.Parts.SelectMany(p => p.Choices).Select(c => c.Line.Meal?.RecipeId + c.Line.Name))))
                 + PlanRanges.Name(PlanRanges.For(http)) + plans + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
@@ -97,9 +98,12 @@ internal static class OfflineEndpoints
                 ["preps"] = Array(weeks.SelectMany(w => w.Preps)),
                 ["sessions"] = Array(sessions),
                 ["freezer"] = Array(freezer),
-                ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings })]),
+                ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings, ["icon"] = EquipmentText.RecipeIcon(r.ShownEquipment).ToString() })]),
                 // Planned with their usual things; those are changed once Mise answers.
-                ["meals"] = new JsonArray([.. meals.Select(m => new JsonObject { ["id"] = m.Id, ["name"] = m.Name, ["what"] = m.HasChoices ? "With its usual things, to change later" : MealChoiceText.Line(m) })]),
+                ["meals"] = new JsonArray([.. meals.Select(m => new JsonObject { ["id"] = m.Id, ["name"] = m.Name, ["icon"] = EquipmentText.RecipeIcon(m.ShownEquipment).ToString(), ["what"] = m.HasChoices ? "With its usual things, to change later" : MealChoiceText.Line(m) })]),
+                // What the lists draw each recipe's and meal's "icon" with, and "cookIcons" the same for the meals to cook, by id.
+                ["icons"] = new JsonObject(EquipmentText.All.Select(e => EquipmentText.Icon(e.Value)).Select(i => KeyValuePair.Create<string, JsonNode?>(i.ToString(), Icons.Markup(i)))),
+                ["cookIcons"] = new JsonObject(entries.Select(e => KeyValuePair.Create<string, JsonNode?>(e.Id, MealText.CookIcon(e).ToString()))),
                 ["ways"] = ways,
                 // A shopping list changes with every tick, so they're asked for each time and have no stamp.
                 ["always"] = new JsonArray([.. starts.Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Append(ShopList.Today).Select(u => JsonValue.Create(u))]),

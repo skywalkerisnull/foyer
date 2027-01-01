@@ -22,7 +22,7 @@ public static class EatersText
     /// (<see cref="StackLine"/>); otherwise just the title.
     /// </summary>
     public static string Title(MealEntry entry, int mealsInSlot, IReadOnlyList<Person> people) =>
-        mealsInSlot > 1 && people.Count > 0 ? StackLine(entry.RecipeTitle, Eaters.Of(entry, people)) : entry.RecipeTitle;
+        mealsInSlot > 1 && people.Count > 0 ? StackLine(MealText.Title(entry), Eaters.Of(entry, people)) : MealText.Title(entry);
 
     /// <summary>A stacked meal nobody is eating yet: who's eating it still has to be set.</summary>
     public const string NoOneYet = "No one yet";

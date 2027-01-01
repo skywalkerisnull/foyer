@@ -22,7 +22,8 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/harvests", "Harvests", "box"),
             new("/potager/spray", "Spray", "spray", Feature: Switches.Spraying),
         ],
-        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind, ChoreNotices.Before, ChoreNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All, Switches: Switches.All, OnADay: [new("A garden chore", "/potager/chores/new", PotagerPolicies.Plan)]);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind, ChoreNotices.Before, ChoreNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All, Switches: Switches.All, OnADay: [new("A garden chore", "/potager/chores/new", PotagerPolicies.Plan)],
+        Calendar: new("Garden chores, what will be ready to pick, and the last days to plant"));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 

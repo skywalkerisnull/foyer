@@ -640,7 +640,8 @@ message MealEntry {
   // When the waits can't be done by its day: the soonest day it could be ready, as YYYY-MM-DD. Empty when there's time.
   // A warning, never a refusal. Output only.
   string ready_from = 47;
-  // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal. Output only.
+  // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal; what it's from, for
+  // leftovers of a meal cooked ahead (as photo is). Output only.
   mise.recipes.v1.Equipment equipment = 48;
   // The main photo of the recipe that recipe_title names, without the picture (RecipePhotoService). Unset when it has none. Output only.
   mise.recipes.v1.RecipePhoto photo = 49;
@@ -648,6 +649,8 @@ message MealEntry {
   CookAhead cook_ahead = 50;
   // For a LEFTOVERS meal, the day what it's from is cooked, as YYYY-MM-DD: how long it keeps counts from there. Output only.
   string leftovers_cooked_date = 51;
+  // For a LEFTOVERS meal, whether what it's from has been cooked. Output only.
+  bool leftovers_made = 67;
   // For a RECIPE meal of a dough (Recipe.bases): the pizzas it makes. recipe_title is then "Pizza", dough and toppings are
   // bought and cooked for the number made, and it has no extra_to_freeze and isn't a dish. Set on create (a recipe that
   // doesn't say what bases it makes is refused) or with :pizza.

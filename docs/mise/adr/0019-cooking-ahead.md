@@ -24,7 +24,8 @@ long wait written into the recipe, which then said so for everyone who ever cook
   the fridge, then cut it up") are what cooking ahead already is, so they're folded away (`CookedAhead.Of`): the chosen day wins, once, with no second card. A part moved by hand goes back to its worked-out
   time when a day is chosen, because it was moved for another plan. The recipe isn't changed.
 - **D5: the prep day has a card of its own,** "Meal prep: Zucchini Quiche · 2 quiches · for lunch Monday to Friday", with Start cooking. It's in no slot and takes nobody from that day's meals. It's on the plan, the
-  Cook tab, Home, the calendar and the offline copy. The days it's eaten have no Start cooking: "Cooked ahead on Sunday", then "Ready to eat · cooked Sunday".
+  Cook tab, Home, the calendar and the offline copy. The days it's eaten have no Start cooking, and are all shown alike: the recipe's own name and colour with "Meal prep · cooked ahead on Sunday", then
+  "Meal prep · cooked Sunday". The later days were made for, not left over, so they aren't called leftovers; that's only how they're shown. They're still LEFTOVERS rows, to the API and for the fridge, freezing and shopping.
 - **D6: bought by the prep day.** The item is needed by then, and is on the list of the week the prep day is in.
 - **D7: the start-by reminder is for the prep time** and isn't sent again on the day it's eaten. No new kind: wanting one is wanting the other.
 - **D8: days in the fridge count from the day it was cooked** wherever they're counted: the latest day for leftovers, "past the fridge", "Freeze this one when you plate up" and the age of a frozen extra. Finishing a cook stores the

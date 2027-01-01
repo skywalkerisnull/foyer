@@ -228,7 +228,10 @@ public class CookAheadApiTests(MiseFixture fixture)
         var meal = await EntryAsync(parent, tomorrow, id);
         Assert.True(meal["cooked"]!.GetValue<bool>());
         Assert.Equal(D(Today), Str(meal["cookAhead"]!["date"]));
-        Assert.Equal(D(Today), Str((await EntryAsync(parent, after, later))["leftoversCookedDate"]));
+        // Shown as one of the batch's days, it's still leftovers here.
+        var left = await EntryAsync(parent, after, later);
+        Assert.Equal((D(Today), true, "MEAL_KIND_LEFTOVERS"), (Str(left["leftoversCookedDate"]), left["leftoversMade"]!.GetValue<bool>(), Str(left["kind"])));
+        Assert.StartsWith("Leftovers: ", Str(left["recipeTitle"]), StringComparison.Ordinal);
         Assert.True(Assert.Single(await PrepsAsync(parent, Today), p => Str(p["entryId"]) == id)["cooked"]!.GetValue<bool>());
         await ReadAsync(await parent.DeleteAsync($"/mise/v1/meal-entries/{later}", Ct));
         await ReadAsync(await parent.DeleteAsync($"/mise/v1/meal-entries/{id}", Ct));

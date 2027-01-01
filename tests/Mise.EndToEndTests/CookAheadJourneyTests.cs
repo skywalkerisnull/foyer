@@ -140,7 +140,8 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await FitsAsync(page);
         if (javaScript) await ShotsAsync(page, "eating-first");
         await page.GotoAsync(DayUrl(monday.AddDays(1)));
-        await Expect(PlanUi.DayPanel(page).Locator(".planned", new() { HasText = title })).ToContainTextAsync("Cooked Sunday");
+        await Expect(PlanUi.DayPanel(page).Locator(".planned", new() { HasText = title })).ToContainTextAsync("Cooked ahead on Sunday");
+        await Expect(PlanUi.DayPanel(page)).Not.ToContainTextAsync("Leftovers:");
         if (javaScript)
         {
             await ShotsAsync(page, "eating-later");
@@ -230,7 +231,8 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         await page.GotoAsync(DayUrl(today.AddDays(1)));
         var meal = PlanUi.DayPanel(page).Locator(".planned", new() { HasText = title });
-        await Expect(meal).ToContainTextAsync($"Ready to eat · cooked {today:dddd}");
+        await Expect(meal).ToContainTextAsync($"Cooked {today:dddd}");
+        await Expect(meal.Locator("[data-cook-ahead]")).ToHaveCountAsync(0);
         await ShotsAsync(page, "ready");
     }
 

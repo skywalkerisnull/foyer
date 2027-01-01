@@ -40,7 +40,7 @@ public class CookAheadComponentTests
         {
             quiche.Leftovers.Add(new LeftoversUse { EntryId = $"q{day}", Date = $"2026-12-{day}", Servings = 2 });
             var later = Entry($"q{day}", $"2026-12-{day}", "Leftovers: Zucchini Quiche", MealKind.Leftovers, slot: MealSlot.Lunch);
-            (later.LeftoversOfEntryId, later.LeftoversSourceDate, later.LeftoversCookedDate) = ("quiche", "2026-12-21", "2026-12-20");
+            (later.LeftoversOfEntryId, later.LeftoversSourceDate, later.LeftoversCookedDate, later.LeftoversMade) = ("quiche", "2026-12-21", "2026-12-20", cooked);
             week.Entries.Add(later);
         }
 
@@ -108,15 +108,17 @@ public class CookAheadComponentTests
         Assert.Contains(meal.QuerySelectorAll("button"), b => Text(b) == "Cook it on the day");
 
         var tuesday = await DayAsync(Plan(Sunday), Tuesday);
-        Assert.Contains("Cooked Sunday", tuesday.QuerySelectorAll(".planned").Select(Text).Single(t => t.Contains("Quiche", StringComparison.Ordinal)), StringComparison.Ordinal);
+        var later = tuesday.QuerySelectorAll(".planned").Single(p => Text(p).Contains("Quiche", StringComparison.Ordinal));
+        Assert.Equal(("Zucchini Quiche", "Meal prep", "Cooked ahead on Sunday"), (Text(later.QuerySelector("h3")!), Text(later.QuerySelector(".chip")!), Text(later.QuerySelector("[data-cooked-ahead] a")!)));
     }
 
     [Fact]
-    public async Task Once_cooked_its_ready_to_eat_until_its_day_has_gone()
+    public async Task Once_cooked_it_says_when_and_cant_be_changed()
     {
         var plan = Plan(Sunday, cooked: true);
         var meal = (await DayAsync(plan, Monday)).QuerySelectorAll(".planned").Single(p => Text(p).Contains("Zucchini Quiche", StringComparison.Ordinal));
-        Assert.Contains("Ready to eat · cooked Sunday", Text(meal), StringComparison.Ordinal);
+        Assert.Equal(("Meal prep", "Cooked Sunday"), (Text(meal.QuerySelector(".chip")!), Text(meal.QuerySelector("[data-cooked-ahead] a")!)));
+        Assert.Contains("Serves 4 + 8 for Tuesday to Friday", Text(meal), StringComparison.Ordinal);
         Assert.DoesNotContain("Had it", Text(meal), StringComparison.Ordinal);
         Assert.Empty(meal.QuerySelectorAll("[data-cook-ahead]"));
 
@@ -126,6 +128,21 @@ public class CookAheadComponentTests
         var sunday = Assert.Single((await DayAsync(plan, Sunday)).QuerySelectorAll(".prep"));
         Assert.Equal("Cooked", Text(sunday.QuerySelector(".chip")!));
         Assert.Empty(sunday.QuerySelectorAll("form"));
+    }
+
+    [Theory]
+    [InlineData(false, "Meal prep · cooked ahead on Sunday")]
+    [InlineData(true, "Meal prep · cooked Sunday")]
+    public async Task The_days_of_a_batch_look_alike_and_are_leftovers_only_underneath(bool cooked, string said)
+    {
+        var root = await UiRenderer.RenderAsync<PlanBody>(new Dictionary<string, object?> { ["Model"] = Plan(Sunday, cooked: cooked) });
+        var cards = new[] { "quiche", "q22", "q23", "q24", "q25" }.Select(id => root.QuerySelector($".board__card[data-entry-id='{id}']")!).ToList();
+        Assert.All(cards, c => Assert.Equal(("Zucchini Quiche", said), (Text(c.QuerySelector(".board__title")!), Text(c.QuerySelector(".board__sub")!))));
+        Assert.Single(cards.Select(c => c.QuerySelector(".mag")!.OuterHtml).Distinct());
+
+        // Cooked on its first day, the others are its leftovers as ever.
+        var plain = new MealEntry { Kind = MealKind.Leftovers, RecipeTitle = "Leftovers: Ragu", LeftoversSourceDate = "2026-12-21", LeftoversCookedDate = "2026-12-21" };
+        Assert.Equal(("Leftovers: Ragu", "Leftovers from Monday"), (MealText.Title(plain), MealText.Detail(plain)));
     }
 
     [Fact]
@@ -160,7 +177,7 @@ public class CookAheadComponentTests
         Assert.Empty(coming.QuerySelectorAll(".ahead"));
         Assert.Equal("Meal prep: Zucchini Quiche", Text(Assert.Single(root.QuerySelectorAll(".board__part"))));
         var board = root.QuerySelector(".board__card[data-entry-id='quiche']")!;
-        Assert.Contains("Cooked ahead on Sunday", Text(board), StringComparison.Ordinal);
+        Assert.Contains("cooked ahead on Sunday", Text(board), StringComparison.Ordinal);
 
         Assert.Empty((await UiRenderer.RenderAsync<PlanBody>(new Dictionary<string, object?> { ["Model"] = Plan(Sunday, cooked: true) })).QuerySelectorAll(".ahead"));
     }

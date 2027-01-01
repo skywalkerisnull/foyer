@@ -52,7 +52,7 @@
 
   function esc(text) { return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function icon(name, size) {
-    return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+    return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || ICONS.Recipe) + '</svg>';
   }
   function act(name, value, label, css, icons) {
     icons = icons || {};
@@ -142,11 +142,11 @@
     html += '</section>';
     if (later.length > 0) {
       html += '<section class="cook-view__section"><h2 class="section-title">Coming up</h2><div class="list">'
-        + later.map(function (e) { return row(prepUrl(e), e.recipeTitle, calc.dayName(e.date), 'Recipe'); }).join('') + '</div></section>';
+        + later.map(function (e) { return row(prepUrl(e), e.recipeTitle, calc.dayName(e.date), (data.cookIcons || {})[e.id]); }).join('') + '</div></section>';
     }
     html += '<section class="cook-view__section"><h2 class="section-title">Cook something else</h2><label class="sr-only" for="oc-find">Search recipes</label>'
       + '<input class="input" id="oc-find" type="search" placeholder="Search recipes" autocomplete="off" /><div class="list" id="oc-found">'
-      + data.recipes.slice().sort(byTitle).map(function (r) { return row('/mise/recipes/' + r.id + '/prep', r.title, 'Serves ' + r.servings, 'Recipe'); }).join('') + '</div></section>';
+      + data.recipes.slice().sort(byTitle).map(function (r) { return row('/mise/recipes/' + r.id + '/prep', r.title, 'Serves ' + r.servings, r.icon); }).join('') + '</div></section>';
     draw(html);
   }
   function partsOn(date) {
@@ -951,9 +951,9 @@
     }
     draw(heading('Add ' + SLOTS[slot].toLowerCase(), calc.dayName(date), '/mise/plan/' + week + '/day/' + date, 'Back to the day') + '<p class="muted">It goes on the plan when you\'re back online.</p>'
       + '<label class="sr-only" for="oc-find">Search</label><input class="input" id="oc-find" type="search" placeholder="Search" autocomplete="off" /><div class="list" id="oc-found">'
-      + (query('with') ? [] : data.meals || []).map(function (m) { return option('s:' + m.id, m.name, m.what, 'Recipe'); }).join('')
+      + (query('with') ? [] : data.meals || []).map(function (m) { return option('s:' + m.id, m.name, m.what, m.icon); }).join('')
       + data.freezer.map(function (b) { return option('f:' + b.id, b.name, 'Freezer · ' + (b.portions === 1 ? '1 portion' : b.portions + ' portions'), 'Freezer'); }).join('')
-      + data.recipes.slice().sort(byTitle).map(function (r) { return option('r:' + r.id, r.title, 'Serves ' + r.servings, 'Recipe'); }).join('') + '</div>');
+      + data.recipes.slice().sort(byTitle).map(function (r) { return option('r:' + r.id, r.title, 'Serves ' + r.servings, r.icon); }).join('') + '</div>');
     plan = function (value) {
       var found = value[0] === 's' ? data.meals.find(function (m) { return 's:' + m.id === value; }).name : value[0] === 'f' ? data.freezer.find(function (b) { return 'f:' + b.id === value; }).name : data.recipes.find(function (r) { return 'r:' + r.id === value; }).title;
       pwa.queue('/mise/plan/' + week + '/entries', [['date', date], ['slot', slot], [value[0] === 's' ? 'pick' : 'meal', value], ['with', query('with') || ''], ['mode', 'plan']], found, { user: data.user });
@@ -982,6 +982,7 @@
 
   json('/mise/offline/data').then(function (got) {
     data = got;
+    Object.assign(ICONS, data.icons || {});
     calc.setZone(data.zone);
     calc.use(data.ways || {});
     if (window.miseCook) window.miseCook.use(data.ways || {});

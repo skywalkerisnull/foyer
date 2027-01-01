@@ -25,7 +25,7 @@
                     </fieldset>
                 }
                 <div class="form-actions">
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save picks for {Entry.RecipeTitle}")">Save picks</Button>
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save picks for {MealText.Title(Entry)}")">Save picks</Button>
                     @if (Entry.Picks is not null)
                     {
                         <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="reset" value="1">Recipe's picks</Button>
