@@ -59,7 +59,8 @@ else
                         }
                         @Besides(null, MealForm.Besides(ForAll, AllLines), "Form.Pick")
                         @Chosen(null, AllLines)
-                        @SomethingElse(null, ForAll, "Form.New", "Form.NewPart", Form.NewPart)
+                        @* Of several, each has its own box: here it wouldn't be clear which one it goes on. *@
+                        @if (meal.Several is null) { @SomethingElse(null, ForAll, "Form.New", "Form.NewPart", Form.NewPart) }
                     </div>
                 }
             </div>
@@ -92,8 +93,9 @@ else
                                 <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} off")" name="Form.Command" value="@(MealForm.Remove + n)" formnovalidate @attributes="Again" />
                             </div>
                             <InputStepper Id="@($"meal-{n}-count")" Name="@Field(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {called} fewer")" IncreaseLabel="@($"One {called} more")" @attributes="Recount" />
+                            <p class="t-small pizza-card__line" id="@($"meal-{n}-line")">@(lines.Count > 0 ? MealChoiceText.On(lines) : "Nothing on it yet.")</p>
                             <details class="pizza-card__on" id="@($"meal-{n}-on")" open="@(Form.Open == n || lines.Count == 0)">
-                                <summary><span class="t-small" id="@($"meal-{n}-line")">@(lines.Count > 0 ? MealChoiceText.On(lines) : "What's on it")</span></summary>
+                                <summary class="btn btn--secondary btn--sm"><Icon Name="IconName.Edit" Size="16" />@(Sized ? "Change toppings" : "Change what's on it")</summary>
                                 <div class="meal-parts">
                                     @foreach (var (part, p) in ForEach.Select((p, i) => (p, i)))
                                     {
@@ -174,7 +176,7 @@ else
                             </div>
                         </div>
                     }
-                    <InputStepper Id="meal-servings" Name="Form.Servings" Label="Servings" Value="Form.Servings" Min="1" Hint="Left blank, it's worked out from who's eating" DecreaseLabel="Fewer servings" IncreaseLabel="More servings" />
+                    <InputStepper Id="meal-servings" Name="Form.Servings" Label="Servings" Value="Form.Servings" Min="1" Hint="Leave blank to go by who's eating" DecreaseLabel="Fewer servings" IncreaseLabel="More servings" />
                     <InputStepper Id="meal-extra" Name="Form.Extra" Label="Extra to freeze" Value="@(Form.Extra ?? 0)" Hint="Cook more of the main and freeze it" DecreaseLabel="Fewer to freeze" IncreaseLabel="More to freeze" />
                 </section>
             }
@@ -233,6 +235,8 @@ else
     private static readonly Dictionary<string, object> Again = new()
     {
         ["hx-post"] = "", ["hx-include"] = "closest form", ["hx-select"] = "#meal-form", ["hx-target"] = "#meal-form", ["hx-swap"] = "outerHTML show:none",
+        // While it's on its way nothing else can be pressed: a second press would be sent without what the first added.
+        ["hx-indicator"] = "#meal-form",
     };
 
     /// <summary>Something changed that the boxes show already: only what's said of it is swapped.</summary>
@@ -468,7 +472,7 @@ else
     private int? SizeMm => Sized ? PizzaSize.Parse(Form!.Size, inches, entry?.Pizza?.SizeMm ?? 0, meal!.Several.SizeMm, usualMm) : 0;
     private int Tonight => PizzaAmounts.Tonight(serves, Form!.Chosen, SizeMm is > 0 and var mm ? mm : usualMm, usualMm);
     private int Spare => Form!.Spare(Tonight) - (entry?.Pizza?.PlannedLater ?? 0);
-    private string TonightSays => $"Left blank, it's {Tonight}: who's eating comes to {(serves == 1 ? "1 portion" : $"{serves} portions")}.";
+    private string TonightSays => $"Leave blank for {Tonight}.";
     private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
     private string? SizeSays => SizeMm is not { } mm ? null : $"That's {PizzaSize.Text(mm, !inches)}.{(meal!.Several.WrittenMm > 0 && Math.Abs(meal.Several.WrittenMm - mm) > 5 ? $" The amounts below are for {PizzaSize.Text(meal.Several.WrittenMm, inches)}: yours have {(mm > meal.Several.WrittenMm ? "more" : "less")}, by area." : "")}";
     private string Name => entry?.RecipeTitle ?? meal?.Name ?? "Meal";
@@ -526,7 +530,7 @@ else
             @if (amounts.Count > 0)
             {
                 <details class="meal-amounts">
-                    <summary>How much of each</summary>
+                    <summary class="btn btn--ghost btn--sm"><Icon Name="IconName.Edit" Size="16" />Change how much</summary>
                     @foreach (var c in amounts)
                     {
                         var much = Form!.HowMuch(c.Line, meal!, card);

@@ -126,7 +126,7 @@ public sealed class MealsJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         // The house pizza with mushrooms and a little less ham, and something of their own.
         var house = page.Locator(".meal-card").First;
-        await house.Locator(".pizza-card__on > summary").ClickAsync();
+        await house.Locator("summary", new() { HasText = "Change toppings" }).ClickAsync();
         await house.Locator("label.chip[data-thing='mushrooms']").ClickAsync();
         await Expect(page.Locator("#meal-0-line")).ToContainTextAsync("mushrooms");
         await house.Locator(".meal-amounts > summary").ClickAsync();
@@ -139,6 +139,7 @@ public sealed class MealsJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await FitsAsync(page);
 
         // Two are for the week.
+        await Expect(page.Locator("#else-all")).ToHaveCountAsync(0);
         await page.FillAsync("#meal-tonight", "4");
         await page.Locator("#meal-tonight").BlurAsync();
         await Expect(page.Locator("#meal-left")).ToContainTextAsync("2 pizzas left over");
@@ -250,6 +251,7 @@ public sealed class MealsJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var inIt = page.Locator("[data-chosen]").Locator("visible=true").First;
         await Expect(inIt).ToContainTextAsync("black beans");
         await Expect(inIt).ToContainTextAsync("ickled onion");
+        await Expect(PlanUi.DayPanel(page)).ToContainTextAsync("No recipe");
         if (script) await ShotsAsync(page, "10-tacos-day");
         await inIt.GetByRole(AriaRole.Link, new() { Name = "Change what's in it" }).ClickAsync();
         await page.Locator("label.chip[data-thing='canned black beans']").ClickAsync();

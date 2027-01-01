@@ -55,7 +55,7 @@ public static class MealText
     public static IconName Icon(MealEntry entry) => entry.FreezerCook ? IconName.Freezer : entry.Pizza is { Each.Length: 0 } ? IconName.PizzaOven : Icon(entry.Kind);
 
     /// <summary>The kind's word, "Freezer cook" for a meal cooked just for the freezer, or "Pizza".</summary>
-    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? "Cook" : Word(entry.Kind);
+    public static string Word(MealEntry entry) => entry.FreezerCook ? "Freezer cook" : entry.Pizza is { Each.Length: 0 } ? "Pizza" : entry.MealName.Length > 0 && entry.Kind != MealKind.Freezer ? StartCookingModel.CookRecipeId(entry).Length > 0 ? "Cook" : "No recipe" : Word(entry.Kind);
 
     /// <summary>What the button to a meal's recipe says: a pizza meal's is its dough's.</summary>
     public static string RecipeWord(MealEntry entry) => entry.Pizza is { Each.Length: 0 } ? "Dough" : "Recipe";
