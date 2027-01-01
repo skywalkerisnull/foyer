@@ -298,13 +298,13 @@ public sealed class ChoreTests(Services services)
         var time = DateTime.UtcNow.AddHours(10).AddMinutes(-1).ToString("HH:mm", CultureInfo.InvariantCulture);
         object Kind(string kind, int before, bool on = true) => new { kind = "potager." + kind, enabled = on, lead = new { daysBefore = before, time } };
         (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { Kind("chore", 0), Kind("chore_before", 1) } }, Ct)).EnsureSuccessStatusCode();
-        (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { Kind("chore", 0) } }, Ct)).EnsureSuccessStatusCode();
+        (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { Kind("chore", 0), Kind("chore_before", 1, false) } }, Ct)).EnsureSuccessStatusCode();
         await Task.Delay(TimeSpan.FromSeconds(1), Ct);
         var lawn = await LawnAsync(api);
         var me = (string)(await api.ReadAsync("/potager/v1/chore-people")).All("people").Single(p => (bool?)p!["isMe"] == true)!["id"]!;
-        // Tomorrow's, for whoever asked the day before. The child didn't.
+        // Tomorrow's. Off is off the phone: it's under the bell for both (ADR 0018).
         await MowAsync(api, lawn, Garden.Day(1));
-        Assert.Equal((1, 0), (await TellAsync(foyer), await TellAsync(foyer)));
+        Assert.Equal((2, 0), (await TellAsync(foyer), await TellAsync(foyer)));
         // Today's, for both; and one that's the parent's own.
         var today = await api.AddAsync(Chores, new { kind = "CHORE_KIND_EDGE", about = new { groundId = lawn }, when = Every(2), nextDue = Garden.Day(0) });
         Assert.Equal((2, 0), (await TellAsync(foyer), await TellAsync(foyer)));
