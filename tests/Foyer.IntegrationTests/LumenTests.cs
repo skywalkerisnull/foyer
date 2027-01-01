@@ -569,7 +569,8 @@ public class LumenTests(Services services)
     [Fact]
     public async Task A_draft_shows_all_of_it_whatever_its_part_says()
     {
-        var (foyer, parent, recipe, robin) = await WithMiseAsync();
+        // Mise has more than are offered at once, and this is about one of the last.
+        var (foyer, parent, recipe, robin) = await WithMiseAsync("--Lumen:Tools=200");
         await using var _ = foyer;
         using var __ = parent;
         foyer.Gateway.Does = (_, found) => found switch

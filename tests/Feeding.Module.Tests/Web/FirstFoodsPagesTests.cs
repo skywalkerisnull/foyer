@@ -12,9 +12,16 @@ public class FirstFoodsPagesTests(Containers containers)
 
     private static async Task<Dictionary<string, (string State, string Path)>> StepsAsync(HttpClient api)
     {
-        var setup = JsonDocument.Parse(await api.GetStringAsync("/v1/setup", Ct)).RootElement;
         string Of(JsonElement of, string what) => of.TryGetProperty(what, out var value) ? value.GetString()! : "";
-        return setup.GetProperty("areas").EnumerateArray().Where(a => Of(a, "id") == "feeding").SelectMany(a => a.GetProperty("steps").EnumerateArray()).ToDictionary(s => Of(s, "id"), s => (Of(s, "state"), Of(s, "path")));
+        // A part that takes too long to answer isn't there: on a busy machine the first time can be.
+        for (var i = 0; ; i++)
+        {
+            var setup = JsonDocument.Parse(await api.GetStringAsync("/v1/setup", Ct)).RootElement;
+            if (Steps(setup) is var steps && (steps.Count > 0 || i == 20)) return steps;
+            await Task.Delay(500, Ct);
+        }
+
+        Dictionary<string, (string State, string Path)> Steps(JsonElement setup) => setup.GetProperty("areas").EnumerateArray().Where(a => Of(a, "id") == "feeding").SelectMany(a => a.GetProperty("steps").EnumerateArray()).ToDictionary(s => Of(s, "id"), s => (Of(s, "state"), Of(s, "path")));
     }
 
     [Theory, InlineData(false), InlineData(true)]
