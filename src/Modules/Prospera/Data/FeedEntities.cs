@@ -186,7 +186,7 @@ public sealed class FeedIdEntity
     public DateOnly? BankDate { get; set; }
     public long? BankCents { get; set; }
     public string? BankWords { get; set; }
-    /// <summary>The provider's own word for the kind of payment, as it last gave it; null when it gave none. Only a suggestion is made of it (<see cref="Categories.ProviderCategories"/>).</summary>
+    /// <summary>The provider's own word for the kind of payment. Not written or read any more; the column stays while the version that used it may come back.</summary>
     public string? BankCategory { get; set; }
 }
 
@@ -352,7 +352,7 @@ internal sealed class FeedIdConfiguration : IEntityTypeConfiguration<FeedIdEntit
         e.Property(i => i.BankDate).HasColumnName("bank_date");
         e.Property(i => i.BankCents).HasColumnName("bank_cents");
         e.Property(i => i.BankWords).HasColumnName("bank_words").HasMaxLength(64);
-        e.Property(i => i.BankCategory).HasColumnName("bank_category").HasMaxLength(Categories.ProviderCategories.WordMax);
+        e.Property(i => i.BankCategory).HasColumnName("bank_category").HasMaxLength(100);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<TransactionEntity>().WithMany().HasForeignKey(i => i.TransactionId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<ImportEntity>().WithMany().HasForeignKey(i => i.ImportId).OnDelete(DeleteBehavior.Cascade);
