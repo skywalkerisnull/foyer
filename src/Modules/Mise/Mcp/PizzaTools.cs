@@ -20,6 +20,17 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
     private const string SizeCm = "How big each is across, in centimetres (12 inches is 30). Leave out for the home's usual.";
     private const string Tonight = "How many are eaten that night; the rest can be planned for later days. Leave out to work it out from who's eating.";
 
+    private const string Made = "For a favourite (savedMealId of a meal that's the same for everyone): how the recipes made in it are, where that isn't as usual.";
+
+    /// <summary>How a recipe in a favourite is made.</summary>
+    internal sealed record MadeInput(
+        [property: Description("The recipe's id: one that's made in it.")] string RecipeId,
+        [property: Description("From its \"pick from these\" groups, the names to use. Leave out for the usual; [] picks none.")] string[]? Picks = null,
+        [property: Description("For a roast: how well done. Leave out for the usual.")] Done? Doneness = null)
+    {
+        internal FavouriteRecipe ToMade() => new() { RecipeId = RecipeId, Picks = McpPicks.Of(Picks), Doneness = Doneness.ToDoneness() };
+    }
+
     /// <summary>One kind of pizza to make.</summary>
     internal sealed record PizzaInput(
         [property: Description("Like Margherita. A saved pizza's name with no toppings given takes the saved one's.")] string Name,
@@ -105,18 +116,18 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
     [Rpc("CreateSavedPizza", "ParseIngredients", "ListSavedMeals")]
     [McpServerTool(Name = "save_pizza", Title = "Save a pizza", Destructive = false, OpenWorld = false)]
     [Description("Keeps a pizza by name, to put on a pizza night again. With savedMealId it's a kind of that meal instead: a burger, or for a meal that's the same for everyone a way of having it, with what's chosen of every part as the toppings.")]
-    public async Task<string> Save(string name, [Description(Toppings)] string[] toppings, [Description(KindOf)] string? savedMealId = null, CancellationToken ct = default)
+    public async Task<string> Save(string name, [Description(Toppings)] string[] toppings, [Description(KindOf)] string? savedMealId = null, [Description(Made)] MadeInput[]? made = null, CancellationToken ct = default)
     {
         var meal = string.IsNullOrEmpty(savedMealId) ? null : (await api.ListSavedMealsAsync(ct)).FirstOrDefault(m => m.Id == savedMealId) ?? throw new McpException("That saved meal isn't there.");
-        var pizza = new SavedPizza { Name = name, SavedMealId = savedMealId ?? "" };
+        var pizza = new SavedPizza { Name = name, SavedMealId = savedMealId ?? "", Made = { (made ?? []).Select(m => m.ToMade()) } };
         pizza.Toppings.AddRange(Placed(await api.ParseIngredientsAsync(toppings, ct), meal));
         return McpJson.Of(await api.CreateSavedPizzaAsync(pizza, ct));
     }
 
     [Rpc("UpdateSavedPizza", "ListSavedPizzas", "ParseIngredients", "ListSavedMeals")]
     [McpServerTool(Name = "update_saved_pizza", Title = "Change a saved pizza", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a saved pizza. Only what's given changes; given toppings replace them all. Meals already planned keep theirs.")]
-    public async Task<string> Update([Description(SavedId)] string savedPizzaId, string? name = null, [Description(Toppings)] string[]? toppings = null, CancellationToken ct = default)
+    [Description("Changes a saved pizza. Only what's given changes; given toppings replace them all, and so does made. Meals already planned keep theirs.")]
+    public async Task<string> Update([Description(SavedId)] string savedPizzaId, string? name = null, [Description(Toppings)] string[]? toppings = null, [Description(Made)] MadeInput[]? made = null, CancellationToken ct = default)
     {
         var meals = await api.ListSavedMealsAsync(ct);
         var pizza = (await api.ListSavedPizzasAsync(ct)).Concat(meals.SelectMany(m => m.Kinds)).FirstOrDefault(p => p.Id == savedPizzaId) ?? throw new McpException("That isn't saved.");
@@ -126,6 +137,16 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
             pizza.Toppings.Clear();
             pizza.Toppings.AddRange(Placed(await api.ParseIngredientsAsync(toppings, ct), meals.FirstOrDefault(m => m.Id == pizza.SavedMealId)));
             pizza.WrittenMm = 0;
+            // What was said of a recipe goes when the recipe does.
+            var stay = pizza.Made.Where(m => pizza.Toppings.Any(t => MealLines.IsMade(t) && t.Meal.RecipeId == m.RecipeId)).ToList();
+            pizza.Made.Clear();
+            pizza.Made.AddRange(stay);
+        }
+
+        if (made is not null)
+        {
+            pizza.Made.Clear();
+            pizza.Made.AddRange(made.Select(m => m.ToMade()));
         }
 
         return McpJson.Of(await api.UpdateSavedPizzaAsync(pizza, ct));

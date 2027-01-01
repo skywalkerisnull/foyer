@@ -1276,6 +1276,8 @@ message MadeRecipe {
   mise.recipes.v1.IngredientPicks picks = 2;
   // For a recipe with a roast guide: how well done, one the guide has a timing for. Unspecified, as MealChosen.made says.
   mise.cooking.v1.Doneness doneness = 3;
+  // Puts how well done back to as usual (MealEntry.liked_doneness), in a meal that's planned already. Not with doneness.
+  bool usual_doneness = 4;
 }
 
 message SetMealEntryChosenRequest {

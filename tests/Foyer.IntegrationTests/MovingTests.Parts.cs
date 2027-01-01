@@ -173,13 +173,21 @@ public sealed partial class MovingTests
             WITH sent AS (INSERT INTO mise.shopping_sends (press, sent_to, again, stockcode, name, quantity, at, by) VALUES (gen_random_uuid(), 1, false, '123', 'Leeks', 2, now(), 'Alex') RETURNING id)
             INSERT INTO mise.shopping_send_shares (send_id, entry_id, ingredient, early, unit, quantity) SELECT sent.id, e.id, 'leek', false, '?', 2 FROM sent, mise.meal_entries e;
             """);
-        string[] tables = ["shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
+        // One of Mise's own meals, and how it's liked: other vegetables than the usual.
+        var roast = (await SendAsync(alex, HttpMethod.Post, Kitchen + "starter-meals:add", new { starterIds = new[] { "roast" } })).GetProperty("savedMeals")[0];
+        var side = roast.GetProperty("parts").EnumerateArray().Single(p => Of(p, "kind") == "MEAL_PART_KIND_SIDE").GetProperty("choices").EnumerateArray().Select(c => c.GetProperty("line")).Single(l => Of(l, "name") == "Roast vegetables");
+        var vegetables = Of(side.GetProperty("meal"), "recipeId");
+        var offered = (await SendAsync(alex, HttpMethod.Get, Kitchen + "recipes/" + vegetables)).GetProperty("ingredients").EnumerateArray().First(l => Of(l, "pickGroup").Length > 0 && !l.GetProperty("pickedByDefault").GetBoolean());
+        var favourite = await AddAsync(alex, Kitchen + "saved-pizzas", new { name = "Our way", savedMealId = Of(roast, "id"), toppings = new[] { side }, made = new[] { new { recipeId = vegetables, picks = new { names = new[] { Of(offered, "name") } } } } });
+        string[] tables = ["pizza_made", "shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
         // All the kitchen has, whatever is added to it later, but for what the move itself writes.
         var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent')")).Split(',');
         Assert.Contains("meal_entries", every);
         async Task<string> KeptAsync()
         {
             List<string> all = [(await ListAsync()).GetRawText(), (await SendAsync(alex, HttpMethod.Get, $"/v1/calendar?first_day={Day(1)}&last_day={Day(7)}")).GetProperty("entries").EnumerateArray().Where(e => Of(e, "part") == "mise").Aggregate("", (a, e) => a + e.GetRawText())];
+            var ours = (await SendAsync(alex, HttpMethod.Get, Kitchen + "saved-meals")).GetProperty("savedMeals").EnumerateArray().SelectMany(m => m.GetProperty("kinds").EnumerateArray()).Single(k => Of(k, "id") == favourite);
+            Assert.Equal(Of(offered, "name"), Assert.Single(ours.GetProperty("made").EnumerateArray()).GetProperty("picks").GetProperty("names").EnumerateArray().Single().GetString());
             foreach (var table in every) all.Add(await AskAsync(foyer, $"SELECT count(*) || ' ' || coalesce(string_agg(t::text, ',' ORDER BY t::text), '') FROM mise.{table} t"));
             return string.Join('\n', all);
         }

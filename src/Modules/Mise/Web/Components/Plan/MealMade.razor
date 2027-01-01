@@ -10,7 +10,7 @@
                 @foreach (var (line, n) in lines.Select((l, i) => (l, i)))
                 {
                     <Chip Element="ChipElement.Label" class="check-label">
-                        <input type="checkbox" name="Form.MadePick" value="@Made.Value(line.Name)" id="@($"made-{Made.Recipe.Id}-{g}-{n}")" class="sr-only" checked="@Made.Picked(line)" />
+                        <input type="checkbox" name="Form.MadePick" @attributes="Changed" value="@Made.Value(line.Name)" id="@($"made-{Made.Recipe.Id}-{g}-{n}")" class="sr-only" checked="@Made.Picked(line)" />
                         <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
                         <span>@MealChoiceText.Capital(line.Name)</span>
                     </Chip>
@@ -22,8 +22,8 @@
     {
         <div class="field meal-made__done">
             <label class="field__label" for="@($"done-{Made.Recipe.Id}")">How well done</label>
-            <select class="select" id="@($"done-{Made.Recipe.Id}")" name="Form.MadeDone">
-                @if (Made.Doneness == Doneness.Unspecified) { <option value="@Made.Value("")">As usual (@RoastCalculator.DonenessName(RoastCalculator.DonenessOr(guide, Made.Liked)).ToLowerInvariant())</option> }
+            <select class="select" id="@($"done-{Made.Recipe.Id}")" name="Form.MadeDone" @attributes="Changed">
+                <option value="@Made.Value("")">As usual (@RoastCalculator.DonenessName(RoastCalculator.DonenessOr(guide, Made.Liked)).ToLowerInvariant())</option>
                 @foreach (var t in guide.Timings)
                 {
                     <option value="@Made.Value(t.Doneness.ToString())" selected="@(t.Doneness == Made.Doneness)">@RoastCalculator.DonenessName(t.Doneness)</option>
@@ -36,4 +36,6 @@
 
 @code {
     [Parameter, EditorRequired] public MadeChoice Made { get; set; } = null!;
+    /// <summary>Asks for what's said of the whole again, when something here changes what that is.</summary>
+    [Parameter] public IReadOnlyDictionary<string, object>? Changed { get; set; }
 }

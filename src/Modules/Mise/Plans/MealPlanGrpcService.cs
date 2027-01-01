@@ -108,7 +108,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         if (entry.Servings is < 0 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (entry.ExtraToFreeze is < 0 or > 100) errors["extra_to_freeze"] = "Extra to freeze must be between 0 and 100.";
         var eaterIds = await EaterIdsAsync(entry.EaterIds, errors, ct);
-        if (PicksProblem(entry.Picks) is { } picksProblem) errors["picks"] = picksProblem;
+        if (IngredientPicking.Problem(entry.Picks) is { } picksProblem) errors["picks"] = picksProblem;
         if (entry.WeightGrams != 0 && !MealRoasts.IsWeight(entry.WeightGrams)) errors["weight_grams"] = MealRoasts.WeightProblem;
         if (!System.Enum.IsDefined(entry.Doneness)) errors["doneness"] = "Unknown doneness.";
         if (!ServeTimes.TryParse(entry.ServeTime, out var serveTime)) errors["serve_time"] = ServeTimes.Problem;
@@ -329,7 +329,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         if (request.ExtraToFreeze > 0 && !isRecipe) errors["extra_to_freeze"] = "Only a recipe you cook can have extra to freeze.";
         var note = request.Note.Trim();
         if (note.Length > MealKinds.NoteMax) errors["note"] = "Keep the note under 200 characters.";
-        if (PicksProblem(request.Picks) is { } picksProblem) errors["picks"] = picksProblem;
+        if (IngredientPicking.Problem(request.Picks) is { } picksProblem) errors["picks"] = picksProblem;
         else if (request.Picks is not null && !isRecipe) errors["picks"] = NotPickable;
         DateOnly? aheadOn = null;
         var aheadAt = settings.Get(MiseSettings.EarlyStepsAt);
@@ -948,7 +948,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
     {
         var ct = context.CancellationToken;
         var id = ParseId(request.Id);
-        if (PicksProblem(request.Picks) is { } problem) throw RpcErrors.Invalid("picks", problem);
+        if (IngredientPicking.Problem(request.Picks) is { } problem) throw RpcErrors.Invalid("picks", problem);
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         _ = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
@@ -1272,12 +1272,6 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
     private const string NotPickable = "Only a recipe meal has anything to pick from.";
 
     /// <summary>Why picks can't be taken as given: too many, or a name longer than any line's.</summary>
-    private static string? PicksProblem(Contracts.Recipes.V1.IngredientPicks? picks) =>
-        picks is null ? null
-        : picks.Names.Count > IngredientPicking.MaxPicks ? $"That's a lot: keep it to {IngredientPicking.MaxPicks}."
-        : picks.Names.Any(n => n.Trim().Length > 200) ? "Each pick is a line's name, under 200 characters."
-        : null;
-
     [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SetMealEntryExtraToFreezeResponse> SetMealEntryExtraToFreeze(SetMealEntryExtraToFreezeRequest request,
         ServerCallContext context)
