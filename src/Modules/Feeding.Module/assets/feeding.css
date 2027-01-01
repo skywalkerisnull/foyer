@@ -143,7 +143,23 @@
 .fd .tags{display:flex;flex-wrap:wrap;gap:4px 16px}.fd .tags a:not(.btn){display:inline-flex;align-items:center;min-height:44px}.fd h3{margin:18px 0 0;font-size:16px;font-weight:680}
 .fd .clash ol{margin:10px 0;padding-left:22px}.fd .clash ol li{padding:3px 0}
 .fd .pick input{flex:none}.fd .clash h2{margin-bottom:8px}.fd .finds+.n{margin-bottom:18px}.fd .sh+.n{padding-bottom:10px}
-.fd .cam{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:contain}
+.fd .cam{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:contain;touch-action:manipulation}
+/* A picture that isn't moving never looks as if it were: it's dark and grey, and the words say why (camera.js). */
+.fd [data-picture]:not([data-picture=live]) .cam{filter:grayscale(1) brightness(.35)}
+.cam-box{--on-cam:#fff;--cam-glass:rgb(0 0 0/.62);--cam-rim:rgb(255 255 255/.55)}
+.cam-pic{position:relative}.cam-over{position:absolute;top:8px;right:8px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;border:1px solid var(--cam-rim);border-radius:12px;background:var(--cam-glass);color:var(--on-cam);font-weight:640}
+/* Over everything else there is, and all black. The stage is the picture with its words and buttons: on a phone held upright it's turned on its side whole. */
+.cam-box[data-full]{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:#000;color:var(--on-cam);container:camera/size;touch-action:none;overscroll-behavior:contain;
+--cam-top:env(safe-area-inset-top,0px);--cam-right:env(safe-area-inset-right,0px);--cam-bottom:env(safe-area-inset-bottom,0px);--cam-left:env(safe-area-inset-left,0px)}
+[data-full] .cam-stage{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end}
+[data-full] .cam-pic{position:static}.fd [data-full] .cam{position:absolute;inset:0;height:100%;aspect-ratio:auto;border-radius:0;touch-action:none}
+[data-full] .cam-over{z-index:1;top:calc(var(--cam-top) + 12px);right:calc(var(--cam-right) + 12px);height:56px;padding:0 20px 0 14px;border-radius:16px;font-size:18px}
+[data-full] .cam-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px calc(var(--cam-right) + 12px) calc(var(--cam-bottom) + 12px) calc(var(--cam-left) + 12px)}
+.fd [data-full] .cam-bar .state{margin:0;padding:8px 14px;border-radius:12px;background:var(--cam-glass);font-weight:640}.fd [data-full] .cam-bar .btns{margin:0 0 0 auto;flex-wrap:wrap}.fd [data-full] .cam-bar .btn{flex:none;border:1px solid var(--cam-rim);background:var(--cam-glass);color:var(--on-cam)}
+/* What's wrong goes in the middle, large enough to see from across a room. */
+.fd [data-full]:not([data-picture=live]) .cam-bar{position:static}.fd [data-full]:not([data-picture=live]) .cam-bar .btns{position:relative}.fd [data-full]:not([data-picture=live]) .cam-bar .state{position:absolute;inset:0;width:fit-content;max-width:80%;height:fit-content;margin:auto;font-size:28px;line-height:1.25;text-align:center}
+/* What's the screen's left is the turned stage's bottom, and so on round. */
+@container camera (max-width:600px) and (orientation:portrait){[data-full] .cam-stage{inset:0 auto auto 100%;width:100cqh;height:100cqw;transform-origin:0 0;transform:rotate(90deg);--cam-top:env(safe-area-inset-right,0px);--cam-right:env(safe-area-inset-bottom,0px);--cam-bottom:env(safe-area-inset-left,0px);--cam-left:env(safe-area-inset-top,0px)}}
 /* A conversation with Lumen: what was asked is in a box of its own, and what was answered runs the width. */
 .fd .say{margin:0 0 18px}.fd .say .by{font-size:14px;color:var(--soft);margin:0 0 4px}.fd .say:not(.asked){border-left:3px solid var(--lumen);padding-left:14px}.fd .say.asked{background:var(--ground);border-radius:16px;padding:12px 14px}.fd .say.asked .lines{margin:0;overflow-wrap:anywhere}
 .fd .md{overflow-wrap:anywhere}.fd .md>:first-child{margin-top:0}.fd .md p,.fd .md ul,.fd .md ol{margin:0 0 12px}.fd .md ul,.fd .md ol,.fd .say ol,.fd .sent{padding-left:22px;list-style:disc}.fd .md ol,.fd .say ol{list-style:decimal}.fd textarea.box{font:inherit;padding-top:10px;padding-bottom:10px}.fd .md li{padding:2px 0}.fd .md table{display:block;overflow-x:auto;margin:0 0 12px}.fd .md h3,.fd .md h4,.fd .md h5,.fd .md h6{margin:16px 0 6px;font-size:16px;font-weight:680}.fd .md pre{overflow-x:auto}

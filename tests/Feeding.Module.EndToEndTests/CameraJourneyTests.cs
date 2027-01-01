@@ -55,6 +55,7 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
               addTransceiver() { } addEventListener() { } close() { } async createOffer() { return {}; } async setLocalDescription() { }
               async setRemoteDescription() { this.ontrack({ streams: [document.createElement('canvas').captureStream(5)] }); }
             };
+            delete HTMLVideoElement.prototype.requestVideoFrameCallback; // as in a browser that can't say when one is drawn
             const began = Date.now();
             Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { get: () => (Date.now() - began) / 1000 });
             Object.defineProperty(HTMLMediaElement.prototype, 'paused', { get: () => false });

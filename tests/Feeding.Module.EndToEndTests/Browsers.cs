@@ -14,6 +14,9 @@ public sealed class Browsers : IAsyncLifetime
     private IPlaywright playwright = null!;
     public IBrowser Chromium { get; private set; } = null!;
 
+    /// <summary>The nearest there is here to an iPhone's. Only for what's asked of it: most is tested in the one.</summary>
+    public Task<IBrowser> WebKitAsync() => server.ConnectAsync(playwright.Webkit);
+
     public async ValueTask InitializeAsync()
     {
         await server.StartAsync();
