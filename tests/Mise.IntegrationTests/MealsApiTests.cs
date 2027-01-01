@@ -237,6 +237,131 @@ public class MealsApiTests(MiseFixture fixture)
         Assert.Equal([$"Roast {tag}"], await FindAsync($"query=roast%20{tag}"));
     }
 
+    /// <summary>A roast with a guide, and vegetables to pick from beside it: pumpkin usually, beetroot offered, and one of two oils.</summary>
+    private async Task<(JsonNode Meal, string Roast, string Vegetables, string Mash)> RoastAsync(HttpClient who)
+    {
+        var guide = List(await ReadAsync(await who.GetAsync("/mise/v1/roast-profiles", Ct)), "profiles").First(p => Str(p, "name").StartsWith("Beef", StringComparison.Ordinal) && List(p, "timings").Any(t => Str(t, "doneness") == "DONENESS_MEDIUM"));
+        var roast = Str(await MadeAsync(who, "/mise/v1/recipes", new { title = $"Roast {tag}", servings = 4, course = "COURSE_MAIN", roastProfileId = Str(guide, "id"), ingredients = new[] { new { name = "beef" + tag, quantity = 2000, unit = "g" } }, steps = new[] { "Roast it." } }), "id");
+        object Pick(string name, double grams, string group, bool usual, bool one = false) => new { name = name + tag, quantity = grams, unit = "g", pickGroup = group, pickedByDefault = usual, pickOne = one };
+        var vegetables = Str(await MadeAsync(who, "/mise/v1/recipes", new
+        {
+            title = $"Vegetables {tag}", servings = 4, course = "COURSE_SIDE", steps = new[] { "Roast them." },
+            ingredients = new[] { Pick("pumpkin", 800, "Vegetables", true), Pick("beetroot", 300, "Vegetables", false), Pick("olive", 20, "Oil", true, one: true), Pick("peanut", 20, "Oil", false, one: true) },
+        }), "id");
+        var mash = await RecipeAsync(who, "Mash", "potato", 1000);
+        var meal = await MadeAsync(who, Saved, new
+        {
+            name = $"Sunday {tag}",
+            parts = new[] { Part("MAIN", false, false, new { line = Recipe("", "MAIN", roast), usual = true }), Part("SIDE", true, false, new { line = Recipe("", "SIDE", vegetables), usual = true }, new { line = Recipe("", "SIDE", mash) }) },
+        });
+        return (meal, roast, vegetables, mash);
+    }
+
+    private static string[] Picks(JsonNode entry) => [.. entry["picks"]?["names"]?.AsArray().Select(n => n!.GetValue<string>()) ?? []];
+
+    [Fact]
+    public async Task What_a_side_is_picked_from_and_how_the_roast_is_done_are_said_when_its_planned()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (meal, roast, vegetables, mash) = await RoastAsync(parent);
+        string Name(string thing) => thing + tag;
+        object[] both = [Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables)];
+
+        var planned = List(await ReadAsync(await PlanAsync(parent, meal, saturday, new
+        {
+            lines = both,
+            made = new object[] { new { recipeId = vegetables, picks = new { names = new[] { Name("beetroot"), Name("peanut") } } }, new { recipeId = roast, doneness = "DONENESS_MEDIUM" } },
+        })), "entries");
+        var id = Str(planned[0], "id");
+        Assert.Equal((0, "DONENESS_MEDIUM"), (Int(planned[0], "weightGrams"), Str(planned[0], "doneness")));
+        Assert.Equal([Name("beetroot"), Name("peanut")], Picks(planned[1]));
+        Assert.Equal(["beef 2000", "beetroot 300", "peanut 20"], await ListAsync(parent, saturday));
+
+        // The weight comes later, off the pack, and how it's done stays.
+        var weighed = await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:roast", new { weightGrams = 2500, weightOnly = true }));
+        Assert.Equal((2500, "DONENESS_MEDIUM"), (Int(weighed, "weightGrams"), Str(weighed, "doneness")));
+
+        // Another side, and nothing more said: what was said of the first two stays.
+        async Task<List<JsonNode>> Change(object chosen) => List(await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:chosen", new { chosen })), "entries");
+        var more = (await Change(new { lines = (object[])[.. both, Recipe("", "SIDE", mash)] }))[0];
+        Assert.Equal((2500, "DONENESS_MEDIUM"), (Int(more, "weightGrams"), Str(more, "doneness")));
+        Assert.Equal(["beef 2000", "beetroot 300", "peanut 20", "potato 1000"], await ListAsync(parent, saturday));
+
+        // None of the vegetables is a choice too; one oil is always had.
+        await Change(new { lines = both, made = new[] { new { recipeId = vegetables, picks = new { names = Array.Empty<string>() } } } });
+        Assert.Equal(["beef 2000", "olive 20"], await ListAsync(parent, saturday));
+    }
+
+    [Fact]
+    public async Task A_roast_and_its_sides_can_be_cooked_ahead_and_changed_after()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (friday, (meal, roast, vegetables, mash)) = (saturday.AddDays(-1), await RoastAsync(parent));
+        object[] both = [Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables)];
+        var planned = List(await ReadAsync(await PlanAsync(parent, meal, saturday, new { lines = both, made = new[] { new { recipeId = roast, doneness = "DONENESS_MEDIUM" } } })), "entries");
+        var id = Str(planned[0], "id");
+        await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:cookAhead", new { date = D(friday), startTime = "10:00" }));
+        async Task<JsonNode> Prep() => Assert.Single(List(await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(friday)}", Ct)), "preps"), p => Str(p, "entryId") == id);
+
+        // Nobody has weighed it, so nobody knows when it's ready; off the pack at the shop, they do.
+        Assert.Equal("", Str(await Prep(), "readyTime"));
+        await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:roast", new { weightGrams = 2000, weightOnly = true }));
+        var prep = await Prep();
+        Assert.NotEqual("", Str(prep, "readyTime"));
+        Assert.Equal([$"Vegetables {tag}"], prep["dishes"]!.AsArray().Select(d => d!.GetValue<string>()));
+
+        // Another side is cooked ahead with the rest, and the day, the weight and how it's done stay.
+        var changed = List(await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:chosen", new { chosen = new { lines = (object[])[.. both, Recipe("", "SIDE", mash)] } })), "entries");
+        Assert.Equal((2000, "DONENESS_MEDIUM"), (Int(changed[0], "weightGrams"), Str(changed[0], "doneness")));
+        Assert.All(changed, e => Assert.Equal(D(friday), Str(e["cookAhead"], "date")));
+        Assert.Equal([$"Vegetables {tag}", $"Mash {tag}"], (await Prep())["dishes"]!.AsArray().Select(d => d!.GetValue<string>()));
+    }
+
+    [Fact]
+    public async Task What_is_said_of_a_recipe_that_is_not_made_or_has_no_guide_is_refused_and_nothing_is_planned()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (meal, roast, vegetables, mash) = await RoastAsync(parent);
+        object[] both = [Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables)];
+        foreach (var (made, says) in new (object, string)[]
+        {
+            (new { recipeId = mash, picks = new { names = new[] { "x" } } }, "isn't being made for it"), (new { recipeId = "nonsense" }, "isn't being made for it"),
+            (new { recipeId = vegetables, doneness = "DONENESS_MEDIUM" }, "roast guide"), (new { recipeId = roast, doneness = 99 }, "nknown doneness"),
+        })
+            await RefusedAsync(await PlanAsync(parent, meal, saturday, new { lines = both, made = new[] { made } }), says);
+        await RefusedAsync(await PlanAsync(parent, meal, saturday, new { lines = both, made = new[] { new { recipeId = roast }, new { recipeId = roast } } }), "once");
+        Assert.Empty(await WeekAsync(parent, saturday));
+    }
+
+    [Fact]
+    public async Task Last_times_choices_come_with_what_was_picked()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (meal, roast, vegetables, _) = await RoastAsync(parent);
+        await ReadAsync(await PlanAsync(parent, meal, saturday, new
+        {
+            lines = new[] { Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables) },
+            made = new object[] { new { recipeId = vegetables, picks = new { names = new[] { "beetroot" + tag } } }, new { recipeId = roast, doneness = "DONENESS_MEDIUM" } },
+        }));
+        async Task<JsonNode> Preview() => (await MadeAsync(parent, $"{Planned}:planSaved", new { savedMealId = Str(meal, "id"), date = D(saturday), slot = "MEAL_SLOT_DINNER", preview = true }))["chosen"]!;
+        Assert.Empty(List(await Preview(), "made"));
+        try
+        {
+            await ReadAsync(await parent.PutAsJsonAsync("/v1/settings/mise.meal_ticks", new { value = "last" }, Ct));
+            var made = Assert.Single(List(await Preview(), "made"));
+            Assert.Equal((vegetables, "DONENESS_UNSPECIFIED"), (Str(made, "recipeId"), Str(made, "doneness")));
+            Assert.Equal(["beetroot" + tag], Picks(made));
+        }
+        finally
+        {
+            await ReadAsync(await parent.PostAsJsonAsync("/v1/settings/mise.meal_ticks:reset", new { }, Ct));
+        }
+    }
+
     /// <summary>A meal can be made when each part that's needed has something that's here, or that can be made from what's here.</summary>
     [Fact]
     public async Task What_can_we_make_says_which_meals()

@@ -163,7 +163,7 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.EvaluateAsync("(document.getElementById('main') ?? document.scrollingElement).scrollTo(0, 0)");
         await ShotsAsync(page, "page-top");
         // Side by side on a computer, one under the other on a phone.
-        var (make, give) = ((await page.Locator(".pizza-make").BoundingBoxAsync())!, (await page.Locator(".pizza-give").BoundingBoxAsync())!);
+        var (make, give) = ((await page.Locator(".pizza-make").BoundingBoxAsync())!, (await page.Locator(".pizza-shares").BoundingBoxAsync())!);
         Assert.Equal(width >= 1000, give.X >= make.X + make.Width);
         var plan = (await page.Locator("#pizza-do").GetByRole(AriaRole.Button, new() { Name = "Plan pizza" }).BoundingBoxAsync())!;
         Assert.Equal(give.Width, plan.Width, 1.0);
@@ -353,19 +353,32 @@ public sealed class PizzaJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.Locator(".method")).ToContainTextAsync("Divide into 2 and stretch each to 25 cm.");
         await ShotsAsync(page, "recipe");
 
-        await page.GotoAsync(Url("/more"));
-        await page.Locator("main a", new() { HasText = "Pizzas" }).ClickAsync();
-        await Expect(page.Locator("h1:visible")).ToHaveTextAsync("Pizzas");
-        await ShotsAsync(page, "saved");
-        await page.GetByRole(AriaRole.Link, new() { Name = "Add a pizza" }).ClickAsync();
-        await page.FillAsync("#saved-pizza-name", $"Corn {tag}");
-        await page.FillAsync("#saved-pizza-toppings", "100 g corn\n80 g mozzarella");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save pizza" }).ClickAsync();
-        var row = page.Locator("main li", new() { HasText = $"Corn {tag}" });
-        await Expect(row).ToContainTextAsync("corn, mozzarella");
-        await row.GetByRole(AriaRole.Link).ClickAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = $"Remove Corn {tag}" }).ClickAsync();
-        await Expect(page.Locator("h1:visible")).ToHaveTextAsync("Pizzas");
-        await Expect(row).ToHaveCountAsync(0);
+        // Saved ones are on their meal's page, which the old address goes to.
+        var meal = await api.PostAsJsonAsync("mise/v1/saved-meals", new
+        {
+            name = $"Pizza {tag}", several = new { count = 4, sized = true, sizeMm = 300, writtenMm = 300 },
+            parts = new object[] { new { kind = "MEAL_PART_KIND_BASE", shared = true, choices = new[] { new { line = new { meal = new { part = "MEAL_PART_KIND_BASE", recipeId = recipes[^1], make = true } }, usual = true } } }, new { kind = "MEAL_PART_KIND_TOPPING", pickMany = true, choices = new[] { new { line = new { name = "mozzarella", quantity = 80, unit = "g" }, usual = true }, new { line = new { name = "corn", quantity = 100, unit = "g" }, usual = false } } } },
+        }, Ct);
+        var mealId = JsonNode.Parse(await meal.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>();
+        try
+        {
+            await page.GotoAsync(Url("/pizzas"));
+            await Expect(page.Locator("#kinds-title")).ToHaveTextAsync("Saved pizzas");
+            await page.GotoAsync(Url($"/meals/{mealId}/kinds/new"));
+            await page.FillAsync("#kind-name", $"Corn {tag}");
+            await page.Locator("#kind-form label.chip", new() { HasText = "Corn" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).Locator("visible=true").Last.ClickAsync();
+            var row = page.Locator("#kinds li", new() { HasText = $"Corn {tag}" });
+            await Expect(row).ToContainTextAsync("mozzarella, corn");
+            await ShotsAsync(page, "saved");
+            await row.GetByRole(AriaRole.Link).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = $"Remove Corn {tag}" }).ClickAsync();
+            await Expect(page.Locator("#kinds-title")).ToHaveTextAsync("Saved pizzas");
+            await Expect(row).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            await api.DeleteAsync($"mise/v1/saved-meals/{mealId}", CancellationToken.None);
+        }
     }
 }

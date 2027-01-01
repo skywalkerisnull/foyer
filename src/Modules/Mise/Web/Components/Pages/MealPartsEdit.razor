@@ -11,6 +11,12 @@
 @if (loaded && Form is not null)
 {
     <PageHeader Title="@Heading" BackHref="/mise/meals" BackLabel="Back to meals" />
+    @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+    @if (current is { HasChoices: true, Several: not null })
+    {
+        <MealKinds Meal="current" Starters="starters" />
+        <h2 class="t-h2">The meal</h2>
+    }
     <EditForm Model="Form" FormName="parts" OnSubmit="SubmitAsync" id="parts-form" class="form-stack parts-form" Enhance="false">
         <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save meal</button>
         @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
@@ -117,11 +123,14 @@
 
 @code {
     [Parameter] public string? Id { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromForm(FormName = "parts")] public MealPartsForm? Form { get; set; }
 
     private bool loaded, inches;
     private string saved = "", there = "";
     private string? error;
+    private SavedMeal? current;
+    private IReadOnlyList<StarterPizza> starters = [];
     private IReadOnlyDictionary<MealPartKind, string> words = new Dictionary<MealPartKind, string>();
     private IReadOnlyDictionary<string, string> titles = new Dictionary<string, string>();
     private IReadOnlyList<SelectOption> recipeOptions = [];
@@ -145,7 +154,8 @@
             return;
         }
 
-        (saved, there) = (meal.Name, meal.Revision);
+        (saved, there, current) = (meal.Name, meal.Revision, meal);
+        if (meal.Several is { Sized: true }) starters = await Api.ListStarterPizzasAsync();
         Form ??= MealPartsForm.From(meal, inches);
         loaded = true;
     }
@@ -188,7 +198,7 @@
         Nav.NavigateTo("/mise/meals");
     }
 
-    private string Heading => Id is null ? "A meal with choices" : $"Edit {saved.ToLowerInvariant()}";
+    private string Heading => Id is null ? "A meal with choices" : $"Edit {saved}";
     private static readonly IReadOnlyList<(string, string, string)> MakesOptions =
     [
         (MealPartsForm.All, "One meal for everyone", "Tacos, a roast, a curry. Amounts are for one person."),

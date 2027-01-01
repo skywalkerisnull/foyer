@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Mise.Contracts.Plans.V1;
+using Mise.Contracts.Recipes.V1;
 using Mise.Server.Plans;
 using Mise.Server.Web;
 using ModelContextProtocol;
@@ -14,7 +15,8 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
 {
     private const string Toppings = "One line each for one pizza of the home's usual size, e.g. \"100 g mozzarella, torn\".";
     private const string MealId = "The pizza meal's id, from get_week.";
-    private const string SavedId = "From list_saved_pizzas.";
+    private const string SavedId = "From list_saved_pizzas, or a saved meal's kinds.";
+    private const string KindOf = "A saved meal's id (list_saved_meals), for its kinds. Leave out for pizzas.";
     private const string SizeCm = "How big each is across, in centimetres (12 inches is 30). Leave out for the home's usual.";
     private const string Tonight = "How many are eaten that night; the rest can be planned for later days. Leave out to work it out from who's eating.";
 
@@ -97,30 +99,32 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
 
     [Rpc("ListSavedPizzas")]
     [McpServerTool(Name = "list_saved_pizzas", Title = "Saved pizzas", ReadOnly = true, OpenWorld = false)]
-    [Description("The pizzas the home keeps by name, with their toppings.")]
-    public async Task<string> List(CancellationToken ct) => McpJson.Of(("savedPizzas", await api.ListSavedPizzasAsync(ct)));
+    [Description("The pizzas the home keeps by name, with their toppings. With savedMealId, another saved meal's kinds instead: its ready-made burgers.")]
+    public async Task<string> List([Description(KindOf)] string? savedMealId = null, CancellationToken ct = default) => McpJson.Of(("savedPizzas", await api.ListSavedPizzasAsync(ct, savedMealId)));
 
-    [Rpc("CreateSavedPizza", "ParseIngredients")]
+    [Rpc("CreateSavedPizza", "ParseIngredients", "ListSavedMeals")]
     [McpServerTool(Name = "save_pizza", Title = "Save a pizza", Destructive = false, OpenWorld = false)]
-    [Description("Keeps a pizza by name, to put on a pizza night again.")]
-    public async Task<string> Save(string name, [Description(Toppings)] string[] toppings, CancellationToken ct = default)
+    [Description("Keeps a pizza by name, to put on a pizza night again. With savedMealId it's a kind of that meal instead: a burger.")]
+    public async Task<string> Save(string name, [Description(Toppings)] string[] toppings, [Description(KindOf)] string? savedMealId = null, CancellationToken ct = default)
     {
-        var pizza = new SavedPizza { Name = name };
-        pizza.Toppings.AddRange(await api.ParseIngredientsAsync(toppings, ct));
+        var meal = string.IsNullOrEmpty(savedMealId) ? null : (await api.ListSavedMealsAsync(ct)).FirstOrDefault(m => m.Id == savedMealId) ?? throw new McpException("That saved meal isn't there.");
+        var pizza = new SavedPizza { Name = name, SavedMealId = savedMealId ?? "" };
+        pizza.Toppings.AddRange(Placed(await api.ParseIngredientsAsync(toppings, ct), meal));
         return McpJson.Of(await api.CreateSavedPizzaAsync(pizza, ct));
     }
 
-    [Rpc("UpdateSavedPizza", "ListSavedPizzas", "ParseIngredients")]
+    [Rpc("UpdateSavedPizza", "ListSavedPizzas", "ParseIngredients", "ListSavedMeals")]
     [McpServerTool(Name = "update_saved_pizza", Title = "Change a saved pizza", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a saved pizza. Only what's given changes; given toppings replace them all. Meals already planned keep theirs.")]
     public async Task<string> Update([Description(SavedId)] string savedPizzaId, string? name = null, [Description(Toppings)] string[]? toppings = null, CancellationToken ct = default)
     {
-        var pizza = (await api.ListSavedPizzasAsync(ct)).FirstOrDefault(p => p.Id == savedPizzaId) ?? throw new McpException("That pizza isn't saved.");
+        var meals = await api.ListSavedMealsAsync(ct);
+        var pizza = (await api.ListSavedPizzasAsync(ct)).Concat(meals.SelectMany(m => m.Kinds)).FirstOrDefault(p => p.Id == savedPizzaId) ?? throw new McpException("That isn't saved.");
         if (name is not null) pizza.Name = name;
         if (toppings is not null)
         {
             pizza.Toppings.Clear();
-            pizza.Toppings.AddRange(await api.ParseIngredientsAsync(toppings, ct));
+            pizza.Toppings.AddRange(Placed(await api.ParseIngredientsAsync(toppings, ct), meals.FirstOrDefault(m => m.Id == pizza.SavedMealId)));
             pizza.WrittenMm = 0;
         }
 
@@ -146,6 +150,15 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
     [McpServerTool(Name = "add_starter_pizzas", Title = "Add pizzas to start with", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Copies some of the starter pizzas into the home's saved ones. Any it has by that name already are left alone.")]
     public async Task<string> AddStarters([Description("starterIds from list_starter_pizzas.")] string[] starterIds, CancellationToken ct) => McpJson.Of(("savedPizzas", (await api.AddStarterPizzasAsync(starterIds, ct)).SavedPizzas));
+
+    /// <summary>What's given that's one of the meal's own choices, as that choice: with its part, and its recipe when it has one.</summary>
+    private static IEnumerable<Ingredient> Placed(IEnumerable<Ingredient> lines, SavedMeal? meal) => lines.Select(line =>
+    {
+        if (meal?.Parts.SelectMany(p => p.Choices.Select(c => (Part: p, Choice: c))).FirstOrDefault(c => ShoppingListBuilder.Key(c.Choice.Line.Name) == ShoppingListBuilder.Key(line.Name)) is not { Choice: not null } own) return line;
+        var placed = ChosenMeals.Line(own.Part, own.Choice);
+        if (line.HasQuantity) (placed.Quantity, placed.Unit, placed.OriginalText) = (line.Quantity, line.Unit, "");
+        return placed;
+    });
 
     /// <summary>0 for the home's usual; one too big to be a size is left for the API to refuse.</summary>
     private static int Mm(double? cm) => cm is { } size ? (int)Math.Clamp(Math.Round(size * 10), -1, 100_000) : 0;
@@ -174,7 +187,7 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
         pizza.WrittenMm = writtenMm;
     }
 
-    [Rpc("ListSavedPizzas")]
+    [Rpc("ListSavedPizzas", "ListSavedMeals")]
     private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
-        $"Remove the saved pizza {AsksFirstAttribute.Named(McpJson.Held(call, "savedPizzaId", await api.ListSavedPizzasAsync(ct), x => x.Id).Name)}.";
+        $"Remove the saved pizza {AsksFirstAttribute.Named(McpJson.Held(call, "savedPizzaId", [.. (await api.ListSavedPizzasAsync(ct)).Concat((await api.ListSavedMealsAsync(ct)).SelectMany(m => m.Kinds)).DistinctBy(x => x.Id)], x => x.Id).Name)}.";
 }
