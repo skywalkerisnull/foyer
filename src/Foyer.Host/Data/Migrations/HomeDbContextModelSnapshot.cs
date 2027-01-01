@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101055502_SetupSteps";
+    public override string LastMigrationId => "20270101062659_SetupOwnSteps";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1567,6 +1567,26 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("settings_version", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SetupOwnStepEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Id")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("PersonId", "Id");
+
+                b.ToTable("setup_own_steps", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SetupStepEntity", b =>
             {
                 b.Property<string>("Id")
@@ -2168,6 +2188,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.SetupOwnStepEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.SetupStepEntity", b =>

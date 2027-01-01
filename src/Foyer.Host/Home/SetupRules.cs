@@ -13,13 +13,21 @@ namespace Foyer.Host.Home;
 /// <param name="Zone">"Perth".</param>
 internal sealed record SetupFacts(IReadOnlyList<string> Apps, IReadOnlyList<string> People, string Town, string Zone);
 
+/// <summary>What's so for the one who's asking.</summary>
+/// <param name="HasPhone">Something of theirs is told things.</param>
+/// <param name="Without">The other adults who sign in and have nothing that is.</param>
+/// <param name="Look">"12 hour clock, light or dark as the phone is".</param>
+/// <param name="Runs">They run Foyer.</param>
+/// <param name="AskAgain">How long a word about backups holds.</param>
+internal sealed record SetupMine(bool HasPhone, IReadOnlyList<string> Without, string Look, bool Runs, DateTimeOffset Now, TimeSpan AskAgain);
+
 /// <summary>What an adult said of a step.</summary>
 internal sealed record SetupSaid(SetupState State, string By, DateTimeOffset At);
 
 /// <summary>What's done in setup and what's next, worked out from what's there (ADR-0026).</summary>
 internal static class SetupRules
 {
-    public const string Apps = "home.apps", People = "home.people", Place = "home.place";
+    public const string Apps = "home.apps", People = "home.people", Place = "home.place", Phone = "home.phone", Look = "home.look", Backups = "home.backups", Services = "home.services";
     public const string Page = "/setup";
 
     /// <summary>
@@ -37,7 +45,7 @@ internal static class SetupRules
     /// <summary>The part in plain words.</summary>
     public static PlainWords Plain(ModuleInfo part) => part.Plain ?? new(part.Name, part.About);
 
-    public static GetSetupResponse Of(SetupFacts home, IReadOnlyList<FromPart<List<Foyer.SetupStep>>> parts, IReadOnlyDictionary<string, SetupSaid> said)
+    public static GetSetupResponse Of(SetupFacts home, IReadOnlyList<FromPart<List<Foyer.SetupStep>>> parts, IReadOnlyDictionary<string, SetupSaid> said, SetupMine? mine = null)
     {
         var answer = new GetSetupResponse { IsNew = said.Count == 0, UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) } };
         answer.Areas.Add(Own(Apps, "What you’ll use", said.ContainsKey(Apps) ? home.Apps.Count == 0 ? "No apps are on" : Sentence(home.Apps) : "Choose what you’d like from Foyer", said));
@@ -57,6 +65,21 @@ internal static class SetupRules
             });
         }
 
+        if (mine is not null)
+        {
+            var phone = mine.HasPhone ? mine.Without.Count == 0 ? "You’ll be told what you’ve chosen" : $"You’ll be told. {Listed(mine.Without)} {(mine.Without.Count == 1 ? "has" : "have")} no phone here yet" : "Until it’s set up, nothing can reach your phone";
+            answer.Areas.Add(Area(SetupGroup.You, new(Phone, "This phone", phone, "/setup/phone", Done: mine.HasPhone), said));
+            answer.Areas.Add(Area(SetupGroup.You, new(Look, "How it looks", mine.Look, "/setup/look", IfYouLike: true), said));
+            if (mine.Runs)
+            {
+                // A word that has worn out is none.
+                var kept = said.GetValueOrDefault(Backups) is { } word && word.At > mine.Now - mine.AskAgain ? word : null;
+                answer.Areas.Add(Area(SetupGroup.Running, new(Backups, "Backups", kept is null ? "Nobody has said there are any" : $"{(kept.By.Length > 0 ? kept.By : "Somebody")} says there are some", "/setup/backups", Must: said.ContainsKey(Backups) ? "It’s a while since anyone said there are any" : "Without one, a lost disk loses everything", BySaying: true),
+                    kept is null ? new Dictionary<string, SetupSaid>() : said));
+                answer.Areas.Add(Area(SetupGroup.Running, new(Services, "Extras", "Calendars, sign-in, Lumen and the rest of the server’s", RunningLook.Page, IfYouLike: true), said));
+            }
+        }
+
         var counted = answer.Areas.Where(a => a.Steps.Any(s => !s.IfYouLike)).ToList();
         answer.Total = counted.Count;
         answer.Done = counted.Count(a => a.ToGo == 0);
@@ -68,7 +91,7 @@ internal static class SetupRules
     public static string? Refuses(Step step, SetupState state) => state switch
     {
         SetupState.Done when !step.BySaying => "That's done once it's filled in.",
-        SetupState.NotForUs when step.Must.Length > 0 || step.Id.StartsWith(ModuleSet.Home + ".", StringComparison.Ordinal) => "That one has to be answered.",
+        SetupState.NotForUs when step.Must.Length > 0 || (step.Id != Phone && step.Id.StartsWith(ModuleSet.Home + ".", StringComparison.Ordinal)) => "That one has to be answered.",
         SetupState.Unspecified or SetupState.Done or SetupState.NotForUs => null,
         _ => "Say that it's right, or that it isn't for you.",
     };
@@ -84,11 +107,15 @@ internal static class SetupRules
 
     private static bool IsLeft(Step step) => step is { State: SetupState.Unspecified, IfYouLike: false };
 
-    /// <summary>One of Foyer's own: one question, on one page, that's done once an adult has said so.</summary>
-    private static SetupArea Own(string id, string title, string about, IReadOnlyDictionary<string, SetupSaid> said)
+    /// <summary>One of Foyer's basics: one question, on one page, that's done once an adult has said so.</summary>
+    private static SetupArea Own(string id, string title, string about, IReadOnlyDictionary<string, SetupSaid> said) =>
+        Area(SetupGroup.Basics, new(id, title, about, $"{Page}/{id[(ModuleSet.Home.Length + 1)..]}", BySaying: true), said);
+
+    /// <summary>An area of one step.</summary>
+    private static SetupArea Area(SetupGroup group, Foyer.SetupStep only, IReadOnlyDictionary<string, SetupSaid> said)
     {
-        var step = ToContract(new(id, title, about, $"{Page}/{id[(ModuleSet.Home.Length + 1)..]}", BySaying: true), said.GetValueOrDefault(id));
-        return new() { Id = id, Group = SetupGroup.Basics, Title = title, About = about, Path = step.Path, Steps = { step }, ToGo = IsLeft(step) ? 1 : 0 };
+        var step = ToContract(only, said.GetValueOrDefault(only.Id));
+        return new() { Id = only.Id, Group = group, Title = only.Title, About = step.Must.Length > 0 ? step.Must : only.Detail, Path = only.Path, Steps = { step }, ToGo = IsLeft(step) ? 1 : 0 };
     }
 
     /// <summary>"Meals, money and garden".</summary>

@@ -103,6 +103,37 @@ public sealed class SetupRulesTests
     [InlineData("mise.shop", "/mise/shop", true), InlineData("misery.shop", "/mise/shop", false), InlineData("home.apps", "/mise/shop", false), InlineData("mise.shop", "/miser/shop", false), InlineData("mise.shop", "//mise/x", false)]
     public void A_parts_steps_are_its_own(string id, string path, bool its) => Assert.Equal(its, SetupRules.IsPartsOwn(new(id, "", "", path), "mise"));
 
+    private static readonly SetupMine Mine = new(true, [], "12 hour clock, light or dark as your phone is", false, Then.AddDays(100), TimeSpan.FromDays(365));
+    private static SetupArea Yours(SetupMine mine, string id, params (string, SetupState)[] said) => SetupRules.Of(Home, [], Basics(said), mine).Areas.Single(a => a.Id == id);
+
+    [Fact]
+    public void Your_phone_is_done_when_something_of_yours_is_told()
+    {
+        Assert.Equal((0, "You’ll be told what you’ve chosen"), (Yours(Mine, SetupRules.Phone).ToGo, Yours(Mine, SetupRules.Phone).About));
+        Assert.Equal("You’ll be told. Robin has no phone here yet", Yours(Mine with { Without = ["Robin"] }, SetupRules.Phone).About);
+        Assert.Equal(SetupRules.Phone, SetupRules.Of(Home, [], Basics(), Mine with { HasPhone = false }).Next);
+        // They'd rather not, and it isn't asked again. One that's there all the same is one.
+        Assert.Equal(SetupState.NotForUs, Yours(Mine with { HasPhone = false }, SetupRules.Phone, (SetupRules.Phone, SetupState.NotForUs)).Steps[0].State);
+        Assert.Equal(SetupState.Done, Yours(Mine, SetupRules.Phone, (SetupRules.Phone, SetupState.NotForUs)).Steps[0].State);
+        Assert.Null(SetupRules.Refuses(new() { Id = SetupRules.Phone }, SetupState.NotForUs));
+        Assert.NotNull(SetupRules.Refuses(new() { Id = SetupRules.Phone }, SetupState.Done));
+    }
+
+    [Fact]
+    public void Looks_never_hold_anything_up() => Assert.Equal((3, ""), (SetupRules.Of(Home, [], Basics(), Mine with { HasPhone = false }).Done, SetupRules.Of(Home, [], Basics(), Mine).Next));
+
+    [Fact]
+    public void Backups_are_asked_of_whoever_runs_it_and_asked_again()
+    {
+        Assert.DoesNotContain(SetupRules.Of(Home, [], Basics(), Mine).Areas, a => a.Group == SetupGroup.Running);
+        var runs = Mine with { Runs = true };
+        Assert.Equal((1, "Without one, a lost disk loses everything"), (Yours(runs, SetupRules.Backups).ToGo, Yours(runs, SetupRules.Backups).About));
+        var said = (SetupRules.Backups, SetupState.Done);
+        Assert.Equal((0, "Alex says there are some"), (Yours(runs, SetupRules.Backups, said).ToGo, Yours(runs, SetupRules.Backups, said).About));
+        Assert.Equal(1, Yours(runs with { AskAgain = TimeSpan.FromDays(99) }, SetupRules.Backups, said).ToGo);
+        Assert.NotNull(SetupRules.Refuses(new() { Id = SetupRules.Backups, Must = "x", BySaying = true }, SetupState.NotForUs));
+    }
+
     [Theory]
     // Nobody has said anything: the phone's the best guess.
     [InlineData("Australia/Brisbane", false, false, "Australia/Perth", "Australia/Perth")]

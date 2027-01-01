@@ -1,5 +1,7 @@
+using System.Buffers.Text;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Foyer.Chores;
 using Foyer.Host.Data;
@@ -52,13 +54,19 @@ public sealed class SetupTests(Services services)
         Assert.Equal("/setup/place", (await PostAsync(alex, "/setup/people")).Headers.Location!.ToString());
         Assert.Equal("/setup", (await PostAsync(alex, "/setup/place", ("zone", "Australia/Perth"), ("zoneWas", "Australia/Brisbane"), ("emergency", "000"), ("emergencyWas", "000"))).Headers.Location!.ToString());
         var done = await SetupAsync(api);
-        Assert.Equal(("3", "3", ""), (Said(done, "done"), Said(done, "total"), Said(done, "next")));
+        Assert.Equal(("3", "4", "home.phone"), (Said(done, "done"), Said(done, "total"), Said(done, "next")));
         Assert.Contains("Perth time", Said(Area(done, "home.place"), "about"), StringComparison.Ordinal);
         Assert.Equal("alex", Said(Area(done, "home.apps").GetProperty("steps")[0], "saidBy"));
         // What was answered is where it's always been.
         Assert.Contains("Australia/Perth", await api.GetStringAsync("/v1/settings", Ct), StringComparison.Ordinal);
+        // All that's left is theirs: a phone to be told things on. They'd rather not, and that's only theirs.
+        Assert.Contains("Next in setup: This phone", await PageAsync(alex, "/"), StringComparison.Ordinal);
+        await PostAsync(alex, "/setup/step", ("id", "home.phone"), ("state", "NotForUs"));
         Assert.DoesNotContain("/setup/shown", await PageAsync(alex, "/"), StringComparison.Ordinal);
         Assert.Contains("everything for now", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        Assert.Equal("home.phone", Said(await SetupAsync(api), "next"));
+        await PostAsync(alex, "/setup/step", ("id", "home.phone"), ("state", "Unspecified"));
+        Assert.Contains("Next in setup: This phone", await PageAsync(alex, "/"), StringComparison.Ordinal);
 
         // Turned back on from setup: nothing of it was lost, and what wasn't moved isn't touched.
         await PostAsync(alex, "/setup/apps", ("shown", "alpha"), ("shown", "beta"), ("was", "alpha"), ("on", "alpha"), ("on", "beta"));
@@ -166,13 +174,13 @@ public sealed class SetupTests(Services services)
         Assert.Equal(HttpStatusCode.Forbidden, (await api.GetAsync("/v1/setup", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.PutAsJsonAsync("/v1/setup/steps/home.apps", new { state = "SETUP_STATE_DONE" }, Ct)).StatusCode);
         foreach (var page in new[] { "/setup", "/setup/apps", "/setup/people", "/setup/place" }) Assert.NotEqual(HttpStatusCode.OK, (await child.GetAsync(page, Ct)).StatusCode);
-        Assert.DoesNotContain("/setup", await PageAsync(child, "/"), StringComparison.Ordinal);
+        Assert.DoesNotContain("href=\"/setup\"", await PageAsync(child, "/"), StringComparison.Ordinal);
         Assert.NotEqual(HttpStatusCode.OK, (await PostAsync(child, "/setup/apps", ("shown", "alpha"), ("was", "alpha"), ("on", "beta"))).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/alpha/plan", Ct)).StatusCode);
 
         // No form goes through without its token.
         using var alex = await foyer.SignInAsync("alex");
-        foreach (var to in new[] { "/setup/apps", "/setup/people", "/setup/place", "/setup/place/zone", "/setup/step", "/setup/shown", "/weather/place/house", "/weather/place/stop", "/weather/place/town" })
+        foreach (var to in new[] { "/setup/apps", "/setup/people", "/setup/place", "/setup/place/zone", "/setup/step", "/setup/look", "/setup/shown", "/weather/place/house", "/weather/place/stop", "/weather/place/town" })
             Assert.Equal(HttpStatusCode.BadRequest, (await alex.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("on", "true"), KeyValuePair.Create("id", "home.apps"), KeyValuePair.Create("state", "Done"), KeyValuePair.Create("zone", "UTC")]), Ct)).StatusCode);
     }
 
@@ -219,6 +227,64 @@ public sealed class SetupTests(Services services)
     }
 
     /// <summary>A home from before there was setup has chosen its apps and has its people: it's asked only where it is, if it hasn't said.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_phone_signed_up_in_setup_comes_back_to_setup(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("Until it’s set up", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        var phone = new[] { ("endpoint", "https://web.push.apple.com/" + Guid.NewGuid().ToString("N")), ("p256dh", Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)])), ("auth", Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16))) };
+        Assert.Equal("/setup/phone?done=on", (await PostAsync(alex, "/notifications/devices", [.. phone, ("setup", "true")])).Headers.Location!.ToString());
+        Assert.Contains("You’ll be told", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        Assert.DoesNotContain("I don’t want any", await PageAsync(alex, "/setup/phone"), StringComparison.Ordinal);
+        Assert.StartsWith("/setup/phone?done=test", (await PostAsync(alex, "/notifications/test", ("setup", "true"))).Headers.Location!.ToString(), StringComparison.Ordinal);
+        // From the notifications page it goes back there, as it did.
+        Assert.StartsWith("/notifications?done=test", (await PostAsync(alex, "/notifications/test", ("setup", "false"))).Headers.Location!.ToString(), StringComparison.Ordinal);
+        Assert.StartsWith("/notifications?done=test", (await PostAsync(alex, "/notifications/test")).Headers.Location!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task How_it_looks_is_each_persons_own_and_a_childs_too()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var kid = await foyer.SignInAsync("child-juno");
+        Assert.Equal("/setup/look?saved=1", (await PostAsync(kid, "/setup/look", ("clock", "24"), ("theme", "dark"))).Headers.Location!.ToString());
+        Assert.Contains("data-theme=\"dark\"", await PageAsync(kid, "/setup/look"), StringComparison.Ordinal);
+        Assert.DoesNotContain("data-theme=\"dark\"", await PageAsync(alex, "/setup/look"), StringComparison.Ordinal);
+        Assert.Contains("12 hour clock", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        Assert.Contains("/setup/look?error=", (await PostAsync(kid, "/setup/look", ("clock", "13"), ("theme", "dark"))).Headers.Location!.ToString(), StringComparison.Ordinal);
+        // The rest of setup isn't a child's, and nothing on these two pages sends them there.
+        foreach (var path in new[] { "/setup/phone", "/setup/look" }) Assert.DoesNotContain("href=\"/setup\"", await PageAsync(kid, path), StringComparison.Ordinal);
+        Assert.Contains("href=\"/setup/phone\"", await PageAsync(kid, "/"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Setting("home.backups_asked")]
+    public async Task Backups_are_asked_only_of_whoever_runs_it_and_again_in_a_while()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Foyer:RunBy=alex");
+        using var alex = await foyer.SignInAsync("alex");
+        using var robin = await foyer.SignInAsync("robin");
+        using var api = await foyer.ApiAsync("parent");
+        Assert.Contains("Without one, a lost disk", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        Assert.DoesNotContain("/setup/backups", await PageAsync(robin, "/setup"), StringComparison.Ordinal);
+        Assert.NotEqual(HttpStatusCode.OK, (await robin.GetAsync("/setup/backups", Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.PutAsJsonAsync("/v1/setup/steps/home.backups", new { state = "SETUP_STATE_DONE" }, Ct)).StatusCode);
+
+        await PostAsync(alex, "/setup/step", ("id", "home.backups"), ("state", "Done"));
+        Assert.Contains("alex says there are some", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+
+        // Forty days on it still holds, as it does for a year; and doesn't once it's to be asked every thirty.
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var then = DateTimeOffset.UtcNow.AddDays(-40);
+        await scope.ServiceProvider.GetRequiredService<HomeDbContext>().SetupSteps.Where(s => s.Id == "home.backups").ExecuteUpdateAsync(s => s.SetProperty(x => x.At, then), Ct);
+        Assert.Contains("alex says there are some", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+        (await api.PutAsJsonAsync("/v1/settings/home.backups_asked", new { value = "30" }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Contains("It’s a while since anyone said", await PageAsync(alex, "/setup"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_home_already_in_use_isnt_asked_what_it_has_answered()
     {

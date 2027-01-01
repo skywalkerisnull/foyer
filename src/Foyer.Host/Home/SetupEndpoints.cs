@@ -39,6 +39,22 @@ internal static class SetupEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        // Theirs alone, and for a child too. The theme chosen on this phone goes, or what's just been chosen wouldn't be seen on it.
+        app.MapPost("/setup/look", async ([FromForm] string clock, [FromForm] string theme, HttpContext http, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ChooseYourSettingAsync(HouseSettings.Clock.Id, clock, ct);
+                await api.ChooseYourSettingAsync(HouseSettings.Theme.Id, theme, ct);
+                http.Response.Cookies.Delete(HouseSettings.Theme.Cookie!);
+                return Results.LocalRedirect("/setup/look?saved=1");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/setup/look?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).RequireAuthorization(Policies.Member);
+
         app.MapPost("/setup/step", async ([FromForm] string id, [FromForm] SetupState state, HomeClient api, CancellationToken ct) =>
         {
             try

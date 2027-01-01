@@ -20,6 +20,10 @@ A new home met five apps with names that say nothing, and the questions that mat
 
 **People come in by the home's own sign-in provider.** Foyer can't send an invitation, so the page says what to do there, in the words the provider has to send.
 
+**Your own part of it is yours.** Your phone and how Foyer looks are each person's. A phone counts once one of your devices is told things. "I don't want any" is kept for you alone (`home.setup_own_steps`) and changes nothing for anyone else. A child has both pages, from their own menu, and the rest of setup isn't theirs.
+
+**Backups are somebody's word.** Foyer can't see one, so only whoever runs Foyer is asked, and the answer says who gave it and when. It wears out: after a year, or as `home.backups_asked` has it, the question comes back. It can't be waved away as not for them.
+
 **A home already in use** is taken to have chosen its apps and to have its people, and its place if it has one. The migration says so, for no one in particular.
 
 ## Consequences
@@ -27,4 +31,4 @@ A new home met five apps with names that say nothing, and the questions that mat
 - A step's id is kept for good: a changed one is asked again.
 - Home asks each app once more as it's drawn, for adults, while setup is shown there.
 - Assistants can't read or answer setup. It would tell one who lives here and which town it is, which each has to be let see by itself.
-- Later steps (this phone, each app's own, moving home) need no change here but their own pages.
+- Later steps (each app's own, moving home) need no change here but their own pages.

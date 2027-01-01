@@ -37,6 +37,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     public DbSet<SetupStepEntity> SetupSteps => Set<SetupStepEntity>();
+    public DbSet<SetupOwnStepEntity> SetupOwnSteps => Set<SetupOwnStepEntity>();
 
     public DbSet<FileEntity> Files => Set<FileEntity>();
     public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
@@ -555,6 +556,15 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.PersonId).HasColumnName("person_id");
             e.Property(s => s.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<SetupOwnStepEntity>(e =>
+        {
+            e.ToTable("setup_own_steps");
+            e.HasKey(s => new { s.PersonId, s.Id });
+            e.Property(s => s.PersonId).HasColumnName("person_id");
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NoticeEntity>(e =>
         {

@@ -63,6 +63,7 @@ internal static class People
 
         // A home that's been going a while has answered these.
         foreach (var step in new[] { "home.apps", "home.people", "home.place" }) await home.PutAsync("Alex", "v1/setup/steps/" + step, new { state = "SETUP_STATE_DONE" });
+        await home.PutAsync("Alex", "v1/setup/steps/home.phone", new { state = "SETUP_STATE_NOT_FOR_US" });
         // The kitchen has people of its own, with what each eats.
         foreach (var (name, portion, age, allergies, dislikes) in new (string, double, int, string[], string[])[]
         {

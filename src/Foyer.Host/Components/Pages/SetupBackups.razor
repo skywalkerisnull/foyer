@@ -1,0 +1,46 @@
+@page "/setup/backups"
+@attribute [Authorize(Policy = Policies.RunsFoyer)]
+@inject HomeClient Api
+@inject ISettings Settings
+@inject IZones Zones
+<PageTitle>Backups</PageTitle>
+@if (step is not null)
+{
+    <div class="wrap narrow setup">
+        <div class="head"><a class="backto" href="/setup">All of setup</a><h1>Are there backups?</h1><p class="lead">Foyer can’t see any, so it goes by your word.</p></div>
+        <section>
+            <h2>What has to be in one</h2>
+            <ul class="how kinds">
+                <li><strong>The database</strong>, with every record.</li>
+                <li><strong>Foyer’s keys</strong>, which open what’s locked in the database. Without them some of it can’t be read.</li>
+                <li><strong>The files</strong>, such as photos, unless you keep those in the database.</li>
+            </ul>
+            <p>Keep the copy somewhere else: one on the same disk goes with the disk. And try putting one back, once, before you need to.</p>
+            <p class="n">“Back it up, and prove it” in Foyer’s getting started guide has the commands.</p>
+        </section>
+        @if (step.State == SetupState.Done)
+        {
+            <section>
+                <h2>@step.Detail</h2>
+                <p>Said on @TimeZoneInfo.ConvertTime(step.SaidAt.ToDateTimeOffset(), zone).ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-AU")). Setup asks again after @Settings.Get(HomeSettings.BackupsAsked) days.</p>
+                <form method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@step.Id" /><input type="hidden" name="state" value="@SetupState.Unspecified" /><div class="btns"><button class="btn">There aren’t any more</button></div></form>
+            </section>
+        }
+        <div class="btns end">
+            <form method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@step.Id" /><input type="hidden" name="state" value="@SetupState.Done" /><button class="btn p">@(step.State == SetupState.Done ? "Yes, still" : "Yes, all of that is backed up")</button></form>
+            <a class="btn" href="/setup">Not yet</a>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Contracts.Home.V1.SetupStep? step;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        step = (await Api.SetupAsync(Context.RequestAborted)).Areas.First(a => a.Id == SetupRules.Backups).Steps[0];
+    }
+}

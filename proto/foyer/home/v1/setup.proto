@@ -9,6 +9,7 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // Setting Foyer up, a few questions at a time. Adults only. Nothing that's answered is kept here: it's in the settings, the people, the parts and each
 // part's own records, and what's done is worked out from those. All that's kept is what an adult said of a step: that it's right, or that it isn't for them.
+// What the caller says of their own phone is theirs alone.
 service SetupService {
   // What there is to settle and how far along it is. Foyer's own comes first, then each part the caller can open.
   rpc GetSetup(GetSetupRequest) returns (GetSetupResponse) {
@@ -31,6 +32,10 @@ enum SetupGroup {
   SETUP_GROUP_BASICS = 1;
   // One for each part that has anything to ask.
   SETUP_GROUP_PARTS = 2;
+  // The caller's own: their phone, and how it looks to them.
+  SETUP_GROUP_YOU = 3;
+  // Looking after Foyer itself. Only for whoever runs it.
+  SETUP_GROUP_RUNNING = 4;
 }
 
 enum SetupState {

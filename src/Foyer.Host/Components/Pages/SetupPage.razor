@@ -36,10 +36,21 @@
                     <h2>Each app</h2>
                     @Rows(SetupGroup.Parts)
                     @foreach (var id in setup.UnavailableParts) { <p class="n">@(Modules.Known.FirstOrDefault(m => m.Id == id)?.Name ?? id) isn’t available just now, so what it has to ask isn’t here.</p> }
+                </section>
+            }
+            <section><h2>Just for you</h2>@Rows(SetupGroup.You)</section>
+            @if (setup.Areas.Any(a => a.Group == SetupGroup.Running))
+            {
+                <section><h2>Looking after Foyer</h2><p class="n">Only whoever runs it sees this.</p>@Rows(SetupGroup.Running)</section>
+            }
+            @if (setup.Areas.Any(a => a.Steps.Any(s => s.State == SetupState.NotForUs)))
+            {
+                <section>
+                    <h2>Not for you</h2>
                     @foreach (var step in setup.Areas.SelectMany(a => a.Steps).Where(s => s.State == SetupState.NotForUs))
                     {
                         <form class="li" method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@step.Id" /><input type="hidden" name="state" value="@SetupState.Unspecified" />
-                            <span class="grow"><strong>@step.Title</strong><small>Not for you</small></span><button class="btn">Ask again</button></form>
+                            <span class="grow"><strong>@step.Title</strong></span><button class="btn">Ask again</button></form>
                     }
                 </section>
             }

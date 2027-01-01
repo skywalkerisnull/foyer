@@ -163,7 +163,7 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 .its{font-weight:400;color:var(--soft)}.must{color:var(--warn);font-weight:640}.next small{font-size:15px}.next h2{font-size:26px;margin:2px 0 6px}.next p{max-width:62ch}
 fieldset{border:0;padding:0;margin:0}.choose{cursor:pointer;align-items:flex-start}.choose small{display:block;font-size:15px}.choose input[type=checkbox]{flex:none;width:26px;height:26px;margin:6px 0 0;accent-color:var(--ink)}
 .end{margin:0 6px}.ask{display:grid;gap:16px}.use{margin:12px 0 0;color:var(--soft);font-size:15px}.use b{font-weight:640;color:var(--ink)}.n{margin-top:10px}select.box{margin-top:12px}
-.instead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}.goes{display:inline-flex;align-items:center}.li>.i{flex:none}.how{margin:12px 0 0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px}.address{overflow-wrap:anywhere;user-select:all}section>p{margin-top:8px}
+.instead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}.goes{display:inline-flex;align-items:center}.li>.i{flex:none}.how{margin:12px 0 0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px}.kinds{list-style:disc}.address{overflow-wrap:anywhere;user-select:all}section>p,section form+p,section>div>p{margin-top:8px}.elsewhere{display:none}@media(hover:hover) and (pointer:fine){.elsewhere{display:block}}legend h2{margin-bottom:6px}[data-push-status]+p{margin-top:8px}
 .btns form{display:contents}
 }
 /* About Foyer */
