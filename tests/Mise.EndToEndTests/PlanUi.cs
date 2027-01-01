@@ -31,9 +31,11 @@ public static class PlanUi
     /// <summary>Today in Brisbane, as yyyy-MM-dd (the app's configured zone).</summary>
     public static string Today()
     {
-        var zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime).ToString("yyyy-MM-dd");
+        return DateOnly.FromDateTime(Now()).ToString("yyyy-MM-dd");
     }
+
+    /// <summary>The time there.</summary>
+    public static DateTime Now() => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).DateTime;
 
     /// <summary>The Saturday that starts the week holding <paramref name="date"/>, as yyyy-MM-dd.</summary>
     public static string WeekOf(string date)

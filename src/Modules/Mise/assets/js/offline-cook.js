@@ -768,8 +768,12 @@
       && !cook.timers.some(function (t) { return ['running', 'paused'].indexOf(state(t, Date.now())) >= 0; });
   }
 
+  // Well before the time to eat, Finish asks first, on the finish screen (CookSessionModel.AsksFirst).
+  function early() { return calc.early(cook.plan, Date.now()); }
+  function eatingAt() { var at = Date.parse(cook.plan.serveTime); return "It's for " + (cook.plan.parts && cook.plan.parts.length ? calc.dated(at) + ', ' : '') + calc.clock(at) + '.'; }
+
   function finishView() {
-    var html = '<div class="cook-body cook-finish-body">' + progress() + '<section class="cook-finish__head"><h2 class="t-display">Ready to eat</h2><p class="muted">' + esc(doneCount(cook)) + '. ' + cook.servings + ' to eat' + (cook.extra > 0 ? ', ' + cook.extra + ' to freeze' : '') + (cook.later > 0 ? ', ' + cook.later + ' for later' : '') + '.</p></section>' + freezeNow() + '<form id="oc-finish" class="cook-finish form-stack">';
+    var html = '<div class="cook-body cook-finish-body">' + progress() + '<section class="cook-finish__head"><h2 class="t-display">' + (early() ? 'Finish now?</h2><p>' + esc(eatingAt()) + '</p>' : 'Ready to eat</h2>') + '<p class="muted">' + esc(doneCount(cook)) + '. ' + cook.servings + ' to eat' + (cook.extra > 0 ? ', ' + cook.extra + ' to freeze' : '') + (cook.later > 0 ? ', ' + cook.later + ' for later' : '') + '.</p></section>' + freezeNow() + '<form id="oc-finish" class="cook-finish form-stack">';
     if (data.canMarkCooked) {
       if (cook.entryId) html += checkbox('cooked', 'Mark as cooked');
       if (cook.extra > 0) html += checkbox('freeze', 'Freeze ' + (cook.extra === 1 ? '1 portion' : cook.extra + ' portions'));
@@ -869,8 +873,8 @@
     view: function (v) { show(v, step); },
     step: function (v) { show('step', Number(v)); },
     next: function () {
-      var last = canFinish();
-      if (last && Date.now() - shownAt < 700) return; // the second tap of a double tap on "Next"
+      var ready = canFinish(), last = ready && !early();
+      if (ready && Date.now() - shownAt < 700) return; // the second tap of a double tap on "Next"
       if (cook.plan.steps.length > 0 && !cook.taken[step]) complete(step, true);
       keep();
       if (last) { finish(!!(data.canMarkCooked && cook.entryId), 0, ''); return; }

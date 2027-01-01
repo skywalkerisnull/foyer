@@ -116,7 +116,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   never a state change and never a circuit. Cook mode (`/mise/cook/sessions/{id}`, `/steps`, `/ingredients`, `/finish`,
   `/timeline`; `CookLayout`) is one `#cook-live` region; every action is a form post (`Web/CookEndpoints.cs`) that htmx
   swaps in, and `assets/js/cook-live.js` re-fetches it when a newer version arrives and counts timers down from
-  server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`); with extra to
+  server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`), or, `mise.finish_asks` minutes or more before the plan's time to eat, asks "Finish now?" on `/finish`; with extra to
   freeze, or a step or timer still going, it opens `/finish`. Either way the finisher lands on `/mise/cook?finished=`. Finish goes through `Plans/MealCooking`, the same code as `:cook`: marking cooked and freezing the
   extra need `mise.freezer`. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
   `/mise/what-can-we-make`.

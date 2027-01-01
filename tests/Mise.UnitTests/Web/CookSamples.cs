@@ -154,6 +154,8 @@ internal static class CookSamples
         session.Timers.Clear();
         var by = new[] { "mum", "ella", "mum", "dad", "mum", "dad", "ella", "ella", "mum" };
         for (var n = 1; n <= 9; n++) Done(session.Plan, n, by[n - 1]);
+        // Nearly time to eat, so Finish has nothing to ask.
+        session.Plan.ServeTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(At(17, 45));
         return session;
     }
 

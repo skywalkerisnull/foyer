@@ -24,6 +24,8 @@ public sealed record CookWays
 
     /// <summary>Whether the screen stays on in cook mode and while a timer runs.</summary>
     public bool ScreenOn { get; init; } = MiseSettings.ScreenOn.Usually();
+    /// <summary>How many minutes before the time to eat Finish asks first; 0 never does.</summary>
+    public int FinishAsks { get; init; } = MiseSettings.FinishAsks.Usually();
 
     public static CookWays Usual { get; } = new();
 
@@ -32,7 +34,7 @@ public sealed record CookWays
     public static CookWays For(ISettings settings, HttpContext? http) => new()
     {
         EatAt = settings.Get(MiseSettings.EatAt, http), EarlyStepsAt = settings.Get(MiseSettings.EarlyStepsAt, http), Heats = HeatingUp.Of(settings), Inches = settings.Inches(), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
-        AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http), ScreenOn = settings.Get(MiseSettings.ScreenOn, http),
+        AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http), ScreenOn = settings.Get(MiseSettings.ScreenOn, http), FinishAsks = settings.Get(MiseSettings.FinishAsks, http),
     };
 
     /// <summary>For <c>js/cook-calc.js</c> and <c>js/cook-sound.js</c>, which have no figures of their own but these.</summary>
@@ -49,5 +51,6 @@ public sealed record CookWays
         ["alarmFor"] = (int)AlarmFor.TotalSeconds,
         ["loud"] = Loud,
         ["screenOn"] = ScreenOn,
+        ["finishAsks"] = FinishAsks,
     };
 }
