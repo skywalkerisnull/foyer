@@ -24,7 +24,7 @@ public partial class MapJourneyTests
         await phone.DragAsync(await phone.AtAsync(100, 400), await phone.AtAsync(700, 650));
         await Expect(page.Locator("#x1")).Not.ToHaveValueAsync("");
         await phone.PictureAsync("lawn-drawn");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await phone.PressAsync(page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }));
         await Expect(page.Locator("h1")).ToHaveTextAsync("Back lawn");
         var at = Assert.Single(await ListAsync(phone.Api, "grounds"))["place"]!;
         Assert.InRange((int)at["x1Cm"]!, 70, 130);

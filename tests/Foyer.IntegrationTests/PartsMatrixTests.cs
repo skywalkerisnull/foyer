@@ -245,20 +245,14 @@ public class PartsMatrixTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split);
         await using var c = new Npgsql.NpgsqlConnection(foyer.Database);
         await c.OpenAsync(TestContext.Current.CancellationToken);
+        // Said by a newer container of it, so the heartbeat here doesn't say the real one again. What's kept of the parts from before that is let go first.
+        await new Npgsql.NpgsqlCommand("UPDATE home.parts SET features = '{costs.v0}', instance = gen_random_uuid(), started_at = now() + interval '1 hour', seen_at = now() + interval '1 hour' WHERE id = 'beta'", c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        await Arrangement.SettleAsync();
         var alex = await foyer.SignInAsync("alex");
-        // The heartbeat says the real one again every five seconds: only a page asked for with none in between counts.
-        string plan;
-        do
-        {
-            await SayAsync("UPDATE home.parts SET features = '{costs.v0}' WHERE id = 'beta'");
-            plan = await alex.GetStringAsync("/alpha/plan", TestContext.Current.CancellationToken);
-        }
-        while (await SayAsync("UPDATE home.parts SET features = features WHERE id = 'beta' AND features = '{costs.v0}'") == 0);
+        var plan = await alex.GetStringAsync("/alpha/plan", TestContext.Current.CancellationToken);
         Assert.Contains("Roast chicken", plan);
         Assert.DoesNotContain("$38", plan);
         Assert.DoesNotContain("available just now", plan);
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", TestContext.Current.CancellationToken)).StatusCode);
-
-        Task<int> SayAsync(string sql) => new Npgsql.NpgsqlCommand(sql, c).ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
     }
 }
