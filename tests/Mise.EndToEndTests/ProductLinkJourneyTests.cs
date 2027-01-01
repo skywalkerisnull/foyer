@@ -67,6 +67,10 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await page.GotoAsync(recipe + "/products");
         await Expect(page.GetByText("Our usual", new() { Exact = true })).ToBeVisibleAsync();
         await page.ClickAsync("text=Change here");
+        // To the search, for this recipe alone; and so is an address pasted instead.
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/products/search");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Paste an address" }).ClickAsync();
+        await Expect(page.Locator("input[name=onlyRecipe]")).ToBeCheckedAsync();
         await page.FillAsync("#p-url", "https://www.aldi.com.au/product/lean-mince-1kg-00001");
         await page.ClickAsync("button:has-text('Save')");
         await Expect(page.GetByText("Only in this recipe")).ToBeVisibleAsync();
@@ -246,8 +250,13 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         await Expect(page.GetByLabel($"Only in {title}")).Not.ToBeCheckedAsync();
         await page.GotoAsync($"{fixture.BaseUrl}/mise/products/new?ingredient={Uri.EscapeDataString("nibs " + cocoa)}&recipe={new Uri(recipe).Segments[^1]}");
         await Expect(page.GetByLabel($"Only in {title}")).Not.ToBeCheckedAsync();
-        await page.GotoAsync($"{fixture.BaseUrl}/mise/products/search?ingredient={Uri.EscapeDataString(cocoa)}&recipe={new Uri(recipe).Segments[^1]}&q=cocoa");
+        await page.GotoAsync(recipe + "/products");
+        await page.GetByRole(AriaRole.Link, new() { Name = $"Use another product for {cocoa} here" }).ClickAsync();
+        await Expect(page.Locator("#q")).ToHaveValueAsync(cocoa);
+        if (!javaScript) await search.ClickAsync();
+        await Expect(page.Locator("#found li")).ToHaveCountAsync(2);
         await Expect(page.GetByLabel($"Only in {title}")).ToBeCheckedAsync();
+        if (javaScript && Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } own) await page.ScreenshotAsync(new() { Path = Path.Combine(own, "change-here.png") });
         await page.GetByRole(AriaRole.Button, new() { Name = "Use Nestle Bakers' Choice Baking Cocoa Powder 190g" }).ClickAsync();
         await Expect(page.GetByText("Only in this recipe")).ToBeVisibleAsync();
     }

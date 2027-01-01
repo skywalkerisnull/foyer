@@ -69,8 +69,8 @@ else if (Coles.Value.CanSearch)
 <p>@(Coles.Value.CanSearch && !HasStore ? "Or find it yourself" : "Can't see it?")</p>
 <div class="form-stack">
     <Button Href="@ProductText.Find(Ingredient, Recipe, Week)" Variant="ButtonVariant.Secondary" Icon="IconName.Search" target="_blank" rel="noopener"
-            data-then="@ProductText.New(Ingredient, Recipe, Week)">Search Coles' website</Button>
-    <Button Href="@ProductText.New(Ingredient, Recipe, Week)" Variant="ButtonVariant.Ghost">Paste an address</Button>
+            data-then="@Paste">Search Coles' website</Button>
+    <Button Href="@Paste" Variant="ButtonVariant.Ghost">Paste an address</Button>
 </div>
 
 @code {
@@ -84,6 +84,7 @@ else if (Coles.Value.CanSearch)
     /// <summary>Asked for just the recipe.</summary>
     [SupplyParameterFromQuery] public bool Only { get; set; }
 
+    private string Paste => ProductText.New(Ingredient, Recipe, Week) + (Only ? "&everywhere=false" : "");
     private bool HasStore => Settings.Get(MiseSettings.ColesStore) != 0;
     private SearchProductsResponse? found;
     private string? recipeTitle;
