@@ -127,4 +127,12 @@ public class MealTextTests
         Assert.Equal("Freezer cook · 8 portions", MealText.Detail(bulk, people: 4)); // not "nobody's home"
         Assert.Equal(KindTone.Recipe, MealText.Tone(new MealEntry { Kind = MealKind.Recipe }));
     }
+
+    [Fact]
+    public void A_meal_of_parts_says_cook_only_when_there_is_something_to_cook_from()
+    {
+        Assert.Equal("No recipe", MealText.Word(new MealEntry { Kind = MealKind.Note, MealName = "Tacos" }));
+        Assert.Equal("Cook", MealText.Word(new MealEntry { Kind = MealKind.Note, MealName = "Tacos", CookRecipeId = "r1" }));
+        Assert.Equal("Cook", MealText.Word(new MealEntry { Kind = MealKind.Recipe, MealName = "Roast", RecipeId = "r1" }));
+    }
 }

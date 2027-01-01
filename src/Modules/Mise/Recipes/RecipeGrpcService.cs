@@ -147,7 +147,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
             .Select(r => new { r.Id, r.Title, Names = r.Ingredients.OrderBy(i => i.Position).Select(i => i.Name).ToList() })
             .ToListAsync(ct);
 
-        var matches = recipes
+        var looked = recipes
             .Select(r =>
             {
                 var lines = r.Names.Select(n => (Name: n, Words: Pantry.IngredientMatch.Words(n))).Where(l => l.Words.Length > 0).ToList();
@@ -159,12 +159,16 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
                     .ToList();
                 return (r.Id, r.Title, Used: used, Missing: missing, Count: lines.Count);
             })
+            .ToList();
+        var matches = looked
             .Where(m => m.Used.Count > 0)
             .OrderByDescending(m => m.Used.Count).ThenBy(m => m.Missing.Count).ThenBy(m => m.Title, StringComparer.OrdinalIgnoreCase)
-            .Take(size);
+            .ToList();
 
         var response = new MatchRecipesResponse();
-        foreach (var m in matches)
+        response.Meals.AddRange(Plans.MealMatches.Of(await Plans.SavedMealReader.ReadAsync(db, settings, ct), wanted, onHand,
+            looked.ToDictionary(r => r.Id.ToString(), r => (r.Missing.Count == 0 && r.Count > 0, (IReadOnlyList<string>)r.Used), StringComparer.Ordinal)).Take(size));
+        foreach (var m in matches.Take(size))
         {
             var match = new RecipeMatch { RecipeId = m.Id.ToString(), Title = m.Title, IngredientCount = m.Count };
             match.Used.AddRange(m.Used);

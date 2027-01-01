@@ -16,7 +16,7 @@ namespace Mise.Server.Notifications;
 /// active cook sessions and kitchen timers, timers that are done and heat changes that are due.
 /// </summary>
 public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners, MealServings servings, CookSessionStore sessions,
-    MealParts parts, IZones zones, ISettings settings, ILogger<NotificationScheduler> log)
+    MealParts parts, IZones zones, ISettings settings, MealCooking cooking, ILogger<NotificationScheduler> log)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
 
@@ -45,7 +45,9 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var meals = await (await ToCookAsync(ct)).Include(m => m.Eaters).Include(m => m.Cooks).Include(m => m.FreezerBatch)
             .Where(m => m.Date >= today && m.Date <= today.AddDays(1) && m.WithEntryId == null
                 // A freezer meal is started by the recipe that finishes it; with none there's nothing to start.
-                && ((m.Kind == (short)MealKind.Recipe && m.RecipeId != null) || (m.Kind == (short)MealKind.Freezer && m.FreezerBatch!.FinishRecipeId != null))
+                && ((m.Kind == (short)MealKind.Recipe && m.RecipeId != null) || (m.Kind == (short)MealKind.Freezer && m.FreezerBatch!.FinishRecipeId != null)
+                    // One that's only a name, by what's made for it.
+                    || (m.Kind == (short)MealKind.Note && db.MealEntries.Any(d => d.WithEntryId == m.Id && d.Kind == (short)MealKind.Recipe && d.RecipeId != null && !d.Cooked)))
                 && m.ServeTime != null)
             .AsSplitQuery()
             .ToListAsync(ct);
@@ -187,23 +189,25 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
     /// <summary>The first thing to do for a meal served at <paramref name="serve"/>, as the Cook tab works it out; null when it can't (a roast with no weight kept).</summary>
     private async Task<TimelineRow?> StartAsync(MealEntryEntity meal, int mealServings, DateTimeOffset serve, TimeZoneInfo zone, DateTimeOffset now, CancellationToken ct)
     {
-        if (await CookPlanSource.LoadAsync(db, MealCooking.RecipeToCook(meal)!.Value, ct) is not var (recipe, profile)) return null;
+        if (await CookPlanSource.OwnAsync(db, cooking, meal, ct) is not { } own || (meal.Kind == (short)MealKind.Note ? own.RecipeId : MealCooking.RecipeToCook(meal)) is not { } toCook
+            || await CookPlanSource.LoadAsync(db, toCook, ct) is not var (recipe, profile)) return null;
         // A roast is worked back from the weight kept on the meal; without one it waits for the start sheet.
         var grams = 0;
         var liked = await RoastsLiked.ForAsync(db, settings, meal.Id, null, ct);
         var doneness = profile is null ? Doneness.Unspecified : RoastCalculator.DonenessOr(profile, liked);
         if (CookPlanner.NeedsWeight(recipe))
         {
-            if (MealRoasts.Stored(meal.WeightGrams, meal.Doneness, profile, liked) is not { } roast) return null;
+            if (MealRoasts.Stored(own.WeightGrams, own.Doneness, profile, liked) is not { } roast) return null;
             (grams, doneness) = (roast.Grams, roast.Doneness);
         }
 
-        var later = (await servings.LaterAsync([meal.Id], ct))[meal.Id].Sum(m => m.Servings);
-        var input = new CookPlanInput(recipe, profile, Math.Min(100, mealServings + meal.ExtraToFreeze + later), grams, doneness, serve, null, now, IngredientPicking.Load(meal.Picks)) { Heats = HeatingUp.Of(settings) };
+        var cookedFor = own == meal ? Math.Min(100, mealServings + meal.ExtraToFreeze + (await servings.LaterAsync([meal.Id], ct))[meal.Id].Sum(m => m.Servings))
+            : await CookPlanSource.DishServingsAsync(servings, own, mealServings, ct);
+        var input = new CookPlanInput(recipe, profile, cookedFor, grams, doneness, serve, null, now, IngredientPicking.Load(own.Picks)) { Heats = HeatingUp.Of(settings) };
         if (CookPlanner.Validate(input).Count > 0) return null;
         try
         {
-            var (dishes, _) = await CookPlanSource.DishesAsync(db, servings, meal.Id, liked, ct);
+            var (dishes, _) = await CookPlanSource.DishesAsync(db, servings, meal.Id, liked, ct, null, own == meal ? null : own.Id);
             var each = mealServings > 0 ? mealServings : recipe.Servings;
             input = input with { Days = MealParts.Days(settings, zone, null) };
             List<CookPlanInput> others = [.. dishes.Select(d => CookPlanSource.Input(input, d, each))];

@@ -1,0 +1,33 @@
+@* One part of a meal as chips to tick, what the pantry has first (ADR-0017). Each posts its whole line, so nothing is looked up again.
+   Ticking one under htmx only brings what's said of the choice up to date; the chips themselves stay as they are. *@
+<fieldset class="fieldset meal-part" id="@($"part-{Prefix}-{Index}")">
+    <legend class="field__label">@Part.ShownWord<span class="meal-part__rule">@Rule</span></legend>
+    <div class="tags meal-chips" data-pick-one="@(Part.PickMany ? null : Part.Required ? "" : "or-none")">
+        @foreach (var choice in Choices)
+        {
+            var line = choice.Line;
+            <Chip Element="ChipElement.Label" class="check-label" data-thing="@line.Name">
+                <input type="checkbox" name="@Name" value="@choice.Value" id="@($"pick-{Prefix}-{choice.Id}")" class="sr-only" checked="@choice.Ticked" @attributes="Changed" />
+                <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
+                <span>@Capital(line.Name)</span>
+                @if (MealChoiceText.Amount(line) is { Length: > 0 } amount) { <span class="meal-chip__much">@amount</span> }
+                @if (Have(line)) { <span class="meal-chip__have">in the pantry</span> }
+            </Chip>
+        }
+    </div>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public SavedMealPart Part { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<PartChoice> Choices { get; set; } = [];
+    /// <summary>The field the ticks post as.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>Keeps ids apart: the card's number, or "all".</summary>
+    [Parameter, EditorRequired] public string Prefix { get; set; } = "";
+    [Parameter] public int Index { get; set; }
+    [Parameter] public Func<Ingredient, bool> Have { get; set; } = _ => false;
+    [Parameter] public IReadOnlyDictionary<string, object>? Changed { get; set; }
+
+    private string Rule => MealChoiceText.Rule(Part);
+    private static string Capital(string text) => MealChoiceText.Capital(text);
+}

@@ -1,5 +1,7 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Connections;
+using Foyer.Host.Models;
+using Foyer.Host.Services;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
@@ -13,7 +15,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Running Foyer (ADR-0019): what's said of each setting above the household, and how much is left to those below.</summary>
 [Authorize(Policy = Policies.RunsFoyer)]
-internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, IConfiguration configuration, GoogleClients google) : RunningService.RunningServiceBase
+internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, IConfiguration configuration, ServiceStore services, ServiceChanges changes, ServiceTries tries) : RunningService.RunningServiceBase
 {
     public override async Task<ListRunningSettingsResponse> ListRunningSettings(ListRunningSettingsRequest request, ServerCallContext context)
     {
@@ -82,37 +84,118 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
 
     public override async Task<UpdateGoogleClientResponse> UpdateGoogleClient(UpdateGoogleClientRequest request, ServerCallContext context)
     {
-        NotInFiles();
-        var (id, secret) = (request.ClientId.Trim(), request.ClientSecret.Trim());
-        if (GoogleClients.Wrong(id, secret) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
-        if (!await google.SaveAsync(id, secret, await MeAsync(context), context.CancellationToken)) throw RpcErrors.Invalid("client_secret", "Give this client ID's secret too.");
+        NotInFiles(ServiceKind.Google);
+        var given = new ServiceValues(new Dictionary<string, string> { ["client_id"] = request.ClientId, ["client_secret"] = request.ClientSecret }, []);
+        if (await changes.SaveAsync(ServiceKind.Google, given, await MeAsync(context), context.CancellationToken) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
         return new() { Client = await GoogleAsync(context.CancellationToken) };
     }
 
     public override async Task<DeleteGoogleClientResponse> DeleteGoogleClient(DeleteGoogleClientRequest request, ServerCallContext context)
     {
-        NotInFiles();
-        await google.RemoveAsync(await MeAsync(context), context.CancellationToken);
+        NotInFiles(ServiceKind.Google);
+        await changes.RemoveAsync(ServiceKind.Google, await MeAsync(context), context.CancellationToken);
         return new();
     }
 
-    private void NotInFiles()
+    public override async Task<ListServicesResponse> ListServices(ListServicesRequest request, ServerCallContext context)
     {
-        if (google.InFiles) throw RpcErrors.FailedPrecondition("The server's files give Google's client, so it's changed there.");
+        var all = new ListServicesResponse();
+        foreach (var kind in ServiceKind.All.Where(Installed)) all.Services.Add(await ToServiceAsync(kind, context.CancellationToken));
+        return all;
+    }
+
+    public override async Task<GetServiceResponse> GetService(GetServiceRequest request, ServerCallContext context) =>
+        new() { Service = await ToServiceAsync(Kind(request.Id), context.CancellationToken) };
+
+    public override async Task<UpdateServiceResponse> UpdateService(UpdateServiceRequest request, ServerCallContext context)
+    {
+        var kind = Kind(request.Id);
+        NotInFiles(kind);
+        if (request.Values.Keys.Order(StringComparer.Ordinal).FirstOrDefault(k => !kind.Given.Contains(k)) is { } field) throw RpcErrors.Invalid(field, $"{field} isn't something that can be given for this.");
+        if (kind != ServiceKind.Gateway && request.Models.Count > 0) throw RpcErrors.Invalid("models", "Only the AI gateway has models.");
+        var given = new ServiceValues(request.Values.ToDictionary(v => v.Key, v => v.Value, StringComparer.Ordinal), [.. request.Models.Select(m => new ModelLine(m.Alias, m.Title, m.SentTo))]);
+        if (await changes.SaveAsync(kind, given, await MeAsync(context), context.CancellationToken) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
+        return new() { Service = await ToServiceAsync(kind, context.CancellationToken) };
+    }
+
+    public override async Task<DeleteServiceResponse> DeleteService(DeleteServiceRequest request, ServerCallContext context)
+    {
+        var kind = Kind(request.Id);
+        NotInFiles(kind);
+        await changes.RemoveAsync(kind, await MeAsync(context), context.CancellationToken);
+        return new();
+    }
+
+    public override async Task<KeepServiceFromFilesResponse> KeepServiceFromFiles(KeepServiceFromFilesRequest request, ServerCallContext context)
+    {
+        var kind = Kind(request.Id);
+        if (await changes.KeepFromFilesAsync(kind, await MeAsync(context), context.CancellationToken) is { } wrong) throw RpcErrors.Invalid(wrong.Field, wrong.Says);
+        return new() { Service = await ToServiceAsync(kind, context.CancellationToken) };
+    }
+
+    public override async Task<TryServiceResponse> TryService(TryServiceRequest request, ServerCallContext context)
+    {
+        var kind = Kind(request.Id);
+        if (!ServiceTries.Can(kind)) throw RpcErrors.Invalid("id", "There's nothing to try it with.");
+        var (answered, says) = await tries.TryAsync(kind, context.CancellationToken);
+        return new() { Answered = answered, Says = says };
+    }
+
+    private bool Installed(ServiceKind kind) => kind.Part == ModuleSet.Home || modules.IsInstalled(kind.Part);
+
+    private ServiceKind Kind(string id) => ServiceKind.All.FirstOrDefault(k => k.Id == id && Installed(k)) ?? throw RpcErrors.NotFound("Service");
+
+    private void NotInFiles(ServiceKind kind)
+    {
+        if (services.InFiles(kind)) throw RpcErrors.FailedPrecondition($"The server's files give {(kind == ServiceKind.Google ? "Google's client" : "this")}, so it's changed there.");
+    }
+
+    private async Task<(string By, Timestamp? At)> ChangedAsync(ServiceKind kind, CancellationToken ct)
+    {
+        var history = ServiceStore.History(kind);
+        var last = await db.Set<SettingChangeEntity>().Where(c => c.Setting == history).OrderByDescending(c => c.Id)
+            .Select(c => new { c.At, By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault() }).FirstOrDefaultAsync(ct);
+        return last is null ? ("", null) : (last.By ?? "", Timestamp.FromDateTimeOffset(last.At));
+    }
+
+    private async Task<OutsideService> ToServiceAsync(ServiceKind kind, CancellationToken ct)
+    {
+        var state = await services.StateAsync(kind, ct);
+        var (by, at) = await ChangedAsync(kind, ct);
+        var service = new OutsideService { Id = kind.Id, Title = kind.Title, Set = state.Set, InFiles = state.InFiles, Kept = state.Kept, Unreadable = state.Unreadable, DiffersFromFiles = state.Differs, ChangedBy = by, ChangedAt = at };
+        foreach (var (name, value) in state.Values.Fields)
+        {
+            // The whole of a camera's address from the files, password and all, is never given back.
+            if (value.Length == 0 || name == "source") continue;
+            if (kind.Secrets.Contains(name)) service.SecretsSet.Add(name);
+            else if (name == "address" && (kind == ServiceKind.Camera || state.InFiles))
+            {
+                // Where it leads and no more: what follows can have a password in it, and what the files say was never looked over.
+                if (HomeAddress.Split(value) is not var (_, origin, rest)) continue;
+                service.Values[name] = origin;
+                if (kind == ServiceKind.Camera && rest is not ("" or "/")) service.SecretsSet.Add("path");
+            }
+            else service.Values[name] = value;
+        }
+
+        service.Models.AddRange(state.Values.Models.Select(m => new ServiceModel { Alias = m.Alias, Title = m.Title, SentTo = m.SentTo }));
+        if (state.InFiles)
+        {
+            service.FileLines.AddRange(kind.Files.Where(f => !string.IsNullOrWhiteSpace(configuration[f.Key])).Select(f => f.Line));
+            if (kind == ServiceKind.Gateway && configuration.GetSection(ModelList.Section).GetChildren().Any()) service.FileLines.Add("Lumen__Models__…");
+        }
+        return service;
     }
 
     private async Task<GoogleClient> GoogleAsync(CancellationToken ct)
     {
-        var state = await google.StateAsync(ct);
-        var client = new GoogleClient
+        var state = await services.StateAsync(ServiceKind.Google, ct);
+        var (by, at) = await ChangedAsync(ServiceKind.Google, ct);
+        return new()
         {
-            ClientId = state.Id, Set = state.Set, InFiles = state.InFiles, Unreadable = state.Unreadable, Scopes = { GoogleLink.ListScope, GoogleLink.EventsScope },
-            Connected = await db.Connections.CountAsync(c => c.Service == ConnectionStore.Google && c.PersonId != null, ct),
+            ClientId = state.Values["client_id"], Set = state.Set, InFiles = state.InFiles, Unreadable = state.Unreadable, Scopes = { GoogleLink.ListScope, GoogleLink.EventsScope },
+            Connected = await db.Connections.CountAsync(c => c.Service == ConnectionStore.Google && c.PersonId != null, ct), ChangedBy = by, ChangedAt = at,
         };
-        var last = await db.Set<SettingChangeEntity>().Where(c => c.Setting == GoogleClients.History).OrderByDescending(c => c.Id)
-            .Select(c => new { c.At, By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault() }).FirstOrDefaultAsync(ct);
-        if (last is not null) (client.ChangedBy, client.ChangedAt) = (last.By ?? "", Timestamp.FromDateTimeOffset(last.At));
-        return client;
     }
 
     private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn

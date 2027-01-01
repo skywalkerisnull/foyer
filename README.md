@@ -26,6 +26,7 @@ Recipes, the week's meals, the shopping list, and cooking.
 |---|---|
 
 - Say when you want to eat, and it works back to when each step starts, across every dish. Two people can cook from their own phones, with the same timers.
+- A meal is made of parts you choose from: pizza, tacos, burgers, a roast and its sides. Fifteen come with it, to make your own.
 - Anyone can suggest a dinner and vote. An adult has the last word.
 - The shopping list is made from the plan, less what's in the pantry. It knows who is home, how much they eat, and what they can't.
 - Freezer meals, leftovers and takeaway nights are part of the plan.
@@ -34,6 +35,11 @@ Recipes, the week's meals, the shopping list, and cooking.
 
 | ![The shopping list, made from the plan](docs/screenshots/mise-shopping-phone.webp) | ![A recipe, with its timed steps](docs/screenshots/mise-recipe-desktop.webp) |
 |---|---|
+
+**Pizza night, start to finish.** Search for "pizza" and the meal comes before its dough. Say what goes on each of the six, and it tells you when to start a three-day dough and reminds you. What you need is on the shopping list, once. On the night, one step says what goes on each before the oven, and another what goes on after. The spares are leftovers for the week.
+
+| ![Searching for pizza: the meal first, then the recipes that are only part of it](docs/screenshots/mise-pizza-search-phone.webp) | ![Planning pizza: how many of each kind, and what's on them](docs/screenshots/mise-pizza-choose-phone.webp) | ![Topping them: what goes on each pizza before the oven](docs/screenshots/mise-pizza-top-phone.webp) | ![Out of the oven: the basil and parmesan that go on last](docs/screenshots/mise-pizza-garnish-phone.webp) |
+|---|---|---|---|
 
 ### Prospera: money
 

@@ -24,6 +24,9 @@ public static class LeftoversRules
 
     private static readonly CultureInfo AuEnglish = CultureInfo.GetCultureInfo("en-AU");
 
+    /// <summary>A meal's kind as far as leftovers go: one that makes several leaves some whatever it's made of, as a recipe does.</summary>
+    public static MealKind KindOf(Data.MealEntryEntity meal) => meal.PizzaMm is not null ? MealKind.Recipe : (MealKind)meal.Kind;
+
     /// <summary>Null when leftovers on <paramref name="leftoversDate"/> may come from the source, no more than <paramref name="latest"/> days on; else why not.</summary>
     public static string? CheckSource(MealKind sourceKind, MealEntryStatus sourceStatus, DateOnly sourceDate, DateOnly leftoversDate, int latest)
     {

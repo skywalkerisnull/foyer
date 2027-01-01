@@ -1,0 +1,145 @@
+@page "/running/services/{Id}"
+@attribute [Authorize(Policy = Policies.RunsFoyer)]
+@inject HomeClient Api
+@inject IZones Zones
+<PageTitle>@(service?.Title ?? "Service")</PageTitle>
+@if (service is not null)
+{
+    <div class="wrap narrow settings-page">
+        <div class="head"><h1>@service.Title</h1><p class="n"><a href="/running">Back to Running Foyer</a></p></div>
+        @if (Error is { Length: > 0 } wrong) { <p class="note wrong" role="alert">@Short(wrong)</p> }
+        else if (Done == "tried" && Tried is { Length: > 0 } heard) { <p class="note @(Ok == "true" ? "" : "wrong")" role="status">@Short(heard)</p> }
+        else if (Said is { } said) { <p class="note" role="status">@said</p> }
+        <section aria-labelledby="how-it-is">
+            <h2 id="how-it-is">@(service.Set ? "Set up" : "Not set up")</h2>
+            <p>@What</p>
+            @if (service.Values.ContainsKey("off")) { <p class="note">It's turned off, as the server's files had it.@(service.InFiles ? "" : " Saving turns it on.")</p> }
+            @if (service.Unreadable) { <p class="note wrong">What's kept here can't be read any more, as Foyer's keys have changed. Give it again.</p> }
+            @if (service.ChangedAt is not null) { <p class="n">@SettingsLook.Changed(service.ChangedBy, service.ChangedAt, zone) <a href="/running/changes">Past changes</a></p> }
+            @if (Id != "coles" && service.Set)
+            {
+                <form method="post" action="/running/services/@Id/try" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn">Try it</button></div></form>
+            }
+        </section>
+        @if (service.InFiles)
+        {
+            @if (service.DiffersFromFiles) { <p class="note">The copy kept here says something else than the server's files. The files are used; once their lines are gone the copy is, and every app has to be agreed to again if that changes the gateway.</p> }
+            <FromTheFiles Service="service" Action="@($"/running/services/{Id}/keep")" />
+            @if (Id == "gateway")
+            {
+                <section aria-labelledby="models-there">
+                    <h2 id="models-there">Models</h2>
+                    <ul>@foreach (var m in service.Models) { <li><code>@m.Alias</code> — @m.SentTo</li> }</ul>
+                </section>
+            }
+        }
+        else
+        {
+            <section aria-labelledby="here">
+                <h2 id="here">@(service.Kept ? "Change it" : "Give it to Foyer")</h2>
+                <form method="post" action="/running/services/@Id" hx-boost="false">
+                    <AntiforgeryToken />
+                    @switch (Id)
+                    {
+                        case "gateway":
+                            <div class="field"><label for="address">LiteLLM's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", null)" autocomplete="off" maxlength="250" required placeholder="http://litellm:4000" /></div>
+                            <div class="field"><label for="key">Key</label><input class="box" id="key" name="key" type="password" autocomplete="off" maxlength="500" aria-describedby="key-how" />
+                                <p class="n" id="key-how">@SecretHow("key")</p></div>
+                            <h3>Models</h3>
+                            <p class="n">Who receives it is what adults are asked to agree to, app by app, so say it plainly: the company, then the country. To take one out, empty its row. A new one is used nowhere until it's chosen in Settings.</p>
+                            <p class="n">Change who one sends to and it has to be chosen and agreed to again. Change the address and every app has to be agreed to again.</p>
+                            @foreach (var (m, i) in Rows.Select((m, i) => (m, i)))
+                            {
+                                <fieldset class="field">
+                                    <legend>Model @(i + 1)</legend>
+                                    <label for="alias-@i">Name at LiteLLM</label><input class="box" id="alias-@i" name="alias" value="@m.Alias" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" />
+                                    <label for="sent-@i">Who receives what's sent to it</label><input class="box" id="sent-@i" name="sent" value="@m.SentTo" maxlength="200" placeholder="A company, in a country" />
+                                    <label for="title-@i">What Settings calls it (may be left empty)</label><input class="box" id="title-@i" name="title" value="@m.Title" maxlength="200" />
+                                </fieldset>
+                            }
+                            break;
+                        case "camera":
+                            <div class="field"><label for="address">The camera's stream address</label><input class="box" id="address" name="address" value="@Value("address", null)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" required placeholder="rtsp://192.168.1.20:554/stream" aria-describedby="address-how" />
+                                <p class="n" id="address-how">@(service.SecretsSet.Contains("path") ? "There's more after this address. It's kept and not shown: leave this as it is to keep it, or give the whole address again." : "A whole address with the name and password in it can be pasted here.")</p></div>
+                            <div class="field"><label for="user">Name</label><input class="box" id="user" name="user" value="@Value("user", User)" autocomplete="off" autocapitalize="off" maxlength="100" /></div>
+                            <div class="field"><label for="password">Password</label><input class="box" id="password" name="password" type="password" autocomplete="off" maxlength="200" aria-describedby="password-how" />
+                                <p class="n" id="password-how">@SecretHow("password")</p></div>
+                            break;
+                        case "station":
+                            <div class="field"><label for="address">The station gateway's address</label><input class="box" id="address" name="address" type="url" value="@Value("address", null)" autocomplete="off" maxlength="250" required placeholder="http://192.168.1.30" /></div>
+                            <div class="field"><label for="channel">The nursery's sensor (channel)</label><input class="box" id="channel" name="channel" inputmode="numeric" value="@Value("channel", Channel)" maxlength="1" aria-describedby="channel-how" />
+                                <p class="n" id="channel-how">0 is the station's own sensor. Leave it empty for none.</p></div>
+                            break;
+                        case "coles":
+                            <div class="field"><label for="partner">Partner name</label><input class="box" id="partner" name="partner" value="@Value("partner", Partner)" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" required /></div>
+                            break;
+                    }
+                    <div class="btns"><button class="btn p">Save</button></div>
+                </form>
+                @if (service.Kept)
+                {
+                    <form method="post" action="/running/services/@Id/remove" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn danger">Remove it</button></div></form>
+                }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Tried { get; set; }
+    [SupplyParameterFromQuery] public string? Ok { get; set; }
+    // What was typed with what was refused. Never a secret.
+    [SupplyParameterFromQuery] public string? User { get; set; }
+    [SupplyParameterFromQuery] public string? Channel { get; set; }
+    [SupplyParameterFromQuery] public string? Partner { get; set; }
+    [SupplyParameterFromQuery] public string[]? Alias { get; set; }
+    [SupplyParameterFromQuery] public string[]? Sent { get; set; }
+    [SupplyParameterFromQuery] public string[]? Title { get; set; }
+    private Contracts.Home.V1.OutsideService? service;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    private string What => Id switch
+    {
+        "gateway" => "Every app's AI goes through one LiteLLM gateway. Nothing is sent to it until an adult agrees, app by app.",
+        "camera" => "Foyer tells the camera's own server (mediamtx, beside Foyer) where the camera is. Its password stays on the server side.",
+        "station" => "Foyer reads the room's temperature from the weather station's gateway on the home network.",
+        _ => "The partner name Coles' product search is asked under. Without one, there's no search.",
+    };
+
+    private string? Said => Done switch
+    {
+        "saved" => "Saved. It's in use within a few seconds.",
+        "removed" => "Removed.",
+        "kept" => "Copied.",
+        _ => null,
+    };
+
+    private IEnumerable<(string Alias, string SentTo, string Title)> Rows => Alias is { Length: > 0 }
+        ? Alias.Select((a, i) => (a, Sent?.ElementAtOrDefault(i) ?? "", Title?.ElementAtOrDefault(i) ?? ""))
+        : service!.Models.Select(m => (m.Alias, m.SentTo, m.Title)).Concat(Enumerable.Repeat(("", "", ""), service.Models.Count == 0 ? 3 : 2));
+
+    private string Value(string name, string? typed) => typed ?? (service!.Values.TryGetValue(name, out var value) ? value : "");
+
+    private string SecretHow(string name) => service!.SecretsSet.Contains(name)
+        ? "There is one. Leave this empty to keep it. A different address needs it given again."
+        : "Foyer keeps it encrypted and never shows it again.";
+
+    private static string Short(string text) => text.Length > 300 ? text[..300] : text;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        try
+        {
+            service = await Api.ServiceAsync(Id, Context.RequestAborted);
+        }
+        catch (ApiNotFoundException)
+        {
+            Context.Response.StatusCode = StatusCodes.Status404NotFound;
+        }
+    }
+}

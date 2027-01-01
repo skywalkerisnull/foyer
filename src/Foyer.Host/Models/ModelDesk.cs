@@ -106,12 +106,14 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
             using var limit = new CancellationTokenSource(settings.Get(ServerSettings.ModelAnswer), clock);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
             // The gateway may have been a while saying what it has, and a yes can have been taken back since.
+            // Read before the yes is looked at, and sent there (Gateway.Now).
+            var way = gateway.Now();
             var (_, now, whyNow) = await AllowedAsync(question.Use, question.Alone, ct);
             if (whyNow is null && now != to) whyNow = NoAnswer.NoModel;
             if (whyNow is not null) throw new NoAnswerException("", whyNow.Value);
             going = GoingFor(question, its, to!);
             var (said, end) = (new System.Text.StringBuilder(), (Ending?)null);
-            await foreach (var piece in gateway.AskAsync(going, [], false, LongestOf(question), SchemaOf(question), either.Token))
+            await foreach (var piece in gateway.AskAsync(way, going, [], false, LongestOf(question), SchemaOf(question), either.Token))
             {
                 said.Append(piece.Text);
                 end = piece.End ?? end;

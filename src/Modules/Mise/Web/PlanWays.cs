@@ -28,6 +28,8 @@ public sealed record PlanWays
     public int FreezerPortions { get; init; } = MiseSettings.FreezerOnlyPortions.Usually();
     /// <summary>What a meal serves while the household has nobody in it.</summary>
     public int Serves { get; init; } = MiseSettings.ServesWhenUnknown.Usually();
+    /// <summary>Whether a search puts meals above recipes, or among them.</summary>
+    public bool MealsFirst { get; init; } = MiseSettings.MealsFirst.Usually() == "first";
     public int ShelfResults { get; init; } = MiseSettings.ShelfResults.Usually();
     public int ShelfGarden { get; init; } = MiseSettings.ShelfGarden.Usually();
 
@@ -44,7 +46,7 @@ public sealed record PlanWays
             SnacksAlways = Get(MiseSettings.SnacksAlways), SupperAlways = Get(MiseSettings.SupperAlways),
             NewMeal = Slot(Get(MiseSettings.NewMealSlot)), WhichDays = Get(MiseSettings.WhichDaysSlots), FreeNightReach = Get(MiseSettings.FreeNightReach),
             LeftoversLatest = Get(MiseSettings.LeftoversLatest), FridgeDays = Get(MiseSettings.FridgeDays), FreezerPortions = Get(MiseSettings.FreezerOnlyPortions), Serves = Get(MiseSettings.ServesWhenUnknown),
-            ShelfResults = Get(MiseSettings.ShelfResults), ShelfGarden = Get(MiseSettings.ShelfGarden),
+            MealsFirst = Get(MiseSettings.MealsFirst) == "first", ShelfResults = Get(MiseSettings.ShelfResults), ShelfGarden = Get(MiseSettings.ShelfGarden),
         };
     }
 

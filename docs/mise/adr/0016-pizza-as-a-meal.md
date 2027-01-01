@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. [ADR-0017](0017-meals-made-of-parts.md) makes pizza one of the meals with parts: it replaces what's said here about saved meals and the add sheet.
 **Date:** 2027-01-01
 **Applies:** ARCH-001 to 008 (contract), ARCH-020 to 022 (storage); Mise's ADR-0010 (amounts in steps), ADR-0011 (cooking over several days), ADR-0013 (leftovers); Foyer's ADR-0019 (settings) and ADR-0021 (no raw SQL)
 

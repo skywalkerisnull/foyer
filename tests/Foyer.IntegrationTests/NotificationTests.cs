@@ -157,12 +157,14 @@ public class NotificationTests(Services services)
         };
         ActivitySource.AddActivityListener(listener);
 
+        // The listener hears every server in this process, other tests' too, so only what carries this test's own trace is looked at.
+        using var mine = new Activity("test").Start();
         var mark = "words" + Guid.NewGuid().ToString("N");
         (await alex.GetAsync("/alpha/plan?q=" + mark, Ct)).EnsureSuccessStatusCode();
         (await alex.GetAsync("/", Ct)).EnsureSuccessStatusCode();
         await Task.Delay(200, Ct);
 
-        string?[] Parts(string path) => [.. seen.Where(a => a.GetTagItem("url.path") as string == path).Select(a => a.GetTagItem(Telemetry.PartTag) as string).Distinct()];
+        string?[] Parts(string path) => [.. seen.Where(a => a.TraceId == mine.TraceId).Where(a => a.GetTagItem("url.path") as string == path).Select(a => a.GetTagItem(Telemetry.PartTag) as string).Distinct()];
         Assert.Equal(["alpha"], Parts("/alpha/plan"));
         Assert.Equal(["home"], Parts("/"));
         Assert.DoesNotContain(seen.SelectMany(a => a.TagObjects), t => t.Value?.ToString()?.Contains(mark, StringComparison.Ordinal) == true);

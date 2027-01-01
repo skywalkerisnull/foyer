@@ -18,7 +18,7 @@ internal static class LumenSetup
         services.AddScoped<LumenWriter>();
         // Straight to the one address, and nowhere it says to go next. How long it may be quiet is Gateway's to say.
         services.AddHttpClient(Gateway.Client, c => c.Timeout = Timeout.InfiniteTimeSpan)
-            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+            .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler { ConnectCallback = HomeAddress.Connect(() => sp.GetRequiredService<IConfiguration>()[HomeAddress.FromPage("gateway")] == "true", () => HomeAddress.Ours(sp.GetRequiredService<IConfiguration>())), AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(10), PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
             .RemoveAllLoggers();
     }
 

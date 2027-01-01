@@ -82,6 +82,11 @@ message MealPizza {
   bool dough_measured = 10;
   // The size as the home says it, with the other measure beside it: 30 cm (12"). Output only.
   string size_shown = 11;
+  // What they are when they aren't pizzas ("burger"), and of no size: every line is then for one, and size_mm is 0. Only for a
+  // meal planned from a saved one that makes several. Empty is a pizza.
+  string each = 12;
+  // The word for more than one of them: "pizzas", "burgers". Output only.
+  string each_many = 13;
 }
 
 // One kind of pizza on a pizza meal.
@@ -90,7 +95,8 @@ message Pizza {
   string name = 1;
   // How many of it, 1 to 40.
   int32 count = 2;
-  // What goes on one, at the size in written_mm; at most 30. None is a plain base.
+  // What goes on one, at the size in written_mm; at most 30. None is a plain base. Each may say which part of the meal it's for
+  // (Ingredient.meal): a garnish goes on after the oven. One that says nothing is a topping.
   repeated mise.recipes.v1.Ingredient toppings = 3;
   // The size its toppings are written for, in millimetres. 0 on input is the home's usual (mise.pizza_size).
   int32 written_mm = 4;
@@ -104,6 +110,8 @@ message LeftoverPizza {
   string name = 1;
   // How many, 1 to 40.
   int32 count = 2;
+  // What one is called when it isn't a pizza: "burger". Output only.
+  string each = 3;
 }
 
 // A pizza kept to use again.
@@ -112,15 +120,20 @@ message SavedPizza {
   string id = 1;
   // What it's called. Required, at most 80 characters, unique ignoring case.
   string name = 2;
-  // What goes on one, at the size in written_mm; at most 30.
+  // What goes on one, at the size in written_mm; at most 30. Each may say which part it's for, as Pizza.toppings do.
   repeated mise.recipes.v1.Ingredient toppings = 3;
   // The size its toppings are written for, in millimetres, 100 to 600. 0 on input is the home's usual (mise.pizza_size).
   int32 written_mm = 4;
   // When it was saved. Output only.
   google.protobuf.Timestamp create_time = 5;
+  // The saved meal it's a kind of, when that isn't pizza: a burger's or a loaded potato's. Names are unique within it. Set on create.
+  string saved_meal_id = 6;
 }
 
-message ListSavedPizzasRequest {}
+message ListSavedPizzasRequest {
+  // Only this saved meal's own kinds. Empty lists the pizzas.
+  string saved_meal_id = 1;
+}
 
 message ListSavedPizzasResponse {
   // Saved pizzas, by name.

@@ -203,12 +203,14 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
         // A pizza's toppings are the meal's own; its leftovers are of the ones they say, or any of them.
         var meals = rows.Select(r => r.OfPizza ?? r.Id).Concat(rows.Where(r => r.OfPizza is not null).Select(r => r.Id)).Distinct().ToList();
         var pizzas = (await db.Pizzas.AsNoTracking().Include(p => p.Toppings).Where(p => p.EntryId != null && meals.Contains(p.EntryId.Value)).ToListAsync(ct)).ToLookup(p => p.EntryId!.Value);
-        var people = pizzas.Count == 0 ? [] : await PeopleWithFoodsAsync(null, ct);
+        // And what's for everyone at it that isn't a recipe; a dish has its own.
+        var lines = (await db.MealLines.AsNoTracking().Where(l => l.EntryId != null && meals.Contains(l.EntryId.Value) && !l.Make && l.FreezerBatchId == null).OrderBy(l => l.Position).Select(l => new { l.EntryId, l.Name }).ToListAsync(ct)).ToLookup(l => l.EntryId!.Value, l => l.Name);
+        var people = pizzas.Count == 0 && lines.Count == 0 ? [] : await PeopleWithFoodsAsync(null, ct);
         foreach (var (row, recipeIds) in rows.Zip(recipes.Select(r => r.Recipes)))
         {
             var had = pizzas[row.OfPizza ?? row.Id].ToList();
             if (row.OfPizza is not null && pizzas[row.Id].Select(p => p.NameKey).ToHashSet() is { Count: > 0 } named && !named.Contains("")) had.RemoveAll(p => !named.Contains(p.NameKey));
-            var toppings = had.OrderBy(p => p.Position).SelectMany(p => p.Toppings.OrderBy(t => t.Position)).Select(t => t.Name).ToList();
+            var toppings = had.OrderBy(p => p.Position).SelectMany(p => p.Toppings.OrderBy(t => t.Position)).Select(t => t.Name).Concat(lines[row.OfPizza ?? row.Id]).ToList();
             var eaters = eating.TryGetValue(row.Id, out var e) ? e.PersonIds.Select(p => p.ToString()).ToHashSet() : [];
             result[row.Id] = recipeIds.SelectMany(r => warnings[r])
                 .Concat(toppings.Count == 0 ? [] : FoodWarnings.Find(recipeIds.FirstOrDefault(), toppings, people))
@@ -250,6 +252,10 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     /// <summary>The servings an entry shows: what a planned freezer meal took out of its batch, else what who's eating works out to.</summary>
     public static int ServingsOf(MealEntryEntity entry, Eating eating) =>
         entry is { Kind: FreezerKind, Status: Planned } ? entry.PortionsTaken : eating.Servings;
+
+    /// <summary>How many a meal's own lines are for, before its leftovers on later days: who's eating, or the servings typed, and never the rest of a whole batch.</summary>
+    public static int LinesFor(MealEntryEntity entry, Eating eating) =>
+        entry.Kind == FreezerKind ? FinishServings(entry, eating) : !eating.Fixed && eating.Needed > 0 ? eating.Needed : eating.Servings;
 
     /// <summary>
     /// The servings a freezer meal's finishing recipe is bought and cooked for: everyone it should feed (typed servings, else
