@@ -609,4 +609,17 @@ public sealed partial class SettingsPageTests
         mine.Locked = true;
         Assert.DoesNotContain("<form", await Row());
     }
+
+    /// <summary>There's no "at home" to what is nobody's but each person's.</summary>
+    [Fact]
+    public async Task What_is_theirs_alone_is_as_usual_and_not_as_at_home()
+    {
+        YourSetting mine = new() { Id = "alpha.calendar_leftovers", Title = "Calendar: leftovers", Kind = Kind.Flag, Value = "true", Household = "true" };
+        async Task<string> RowAsync() => Plain(await DrawAsync<YourSettingRow>(new() { ["Of"] = mine, ["IsTheirsAlone"] = true }));
+        Assert.Contains("As usual: on.", await RowAsync());
+        (mine.Value, mine.Chosen) = ("false", "false");
+        var row = await RowAsync();
+        Assert.Contains("Usual: on. You: off.", row);
+        Assert.DoesNotContain("home", row);
+    }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Foyer.Chores;
+using Foyer.Host.Calendar;
 using Foyer.Host.Home;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
@@ -55,6 +56,7 @@ public sealed partial class AllSettingsTests
     [InlineData("prospera.bills_whose", "bills"), InlineData("prospera.match_amount", "bill"), InlineData("prospera.settle_older", "card"), InlineData("prospera.settle_after", "card"), InlineData("prospera.index_day", "prices")]
     [InlineData("prospera.what_if_rate", "What if"), InlineData("prospera.what_if_deposit", "What if"), InlineData("prospera.changes_shown", "Past changes"), InlineData("prospera.likely_range", "money at hand"), InlineData("prospera.old_valuation", "Values")]
     [InlineData("tablinum.search_shows", "House"), InlineData("tablinum.card_shows", "House"), InlineData("tablinum.still_worth", "house"), InlineData("tablinum.reminders_look", "house")]
+    [InlineData("tablinum.calendar_bins", "Calendar"), InlineData("prospera.calendar_bills", "Calendar"), InlineData("prospera.calendar_paid", "Calendar"), InlineData("prospera.calendar_income", "Calendar"), InlineData("prospera.calendar_transfers", "Calendar")]
     public void A_title_says_by_itself_what_its_about(string id, string about) => Assert.Contains(about, Real.Settings.Single(s => s.Setting.Id == id).Setting.Title, StringComparison.Ordinal);
 
     [Fact]
@@ -222,7 +224,7 @@ public sealed partial class AllSettingsTests
         .Where(f => !f.Contains("/obj/", StringComparison.Ordinal) && !f.Contains("/bin/", StringComparison.Ordinal) && !f.Contains("/Migrations/", StringComparison.Ordinal));
 
     /// <summary>Settings made from something else a part lists are each made the same way, so one test of that is enough.</summary>
-    private static bool IsMade(Setting setting) => NotificationSettings.KindOf(setting.Id) is not null || Real.Features.ContainsKey(setting.Id) || setting.Id.EndsWith("_daily", StringComparison.Ordinal) && Real.ModelUses.Any(u => u.Id + "_daily" == setting.Id);
+    private static bool IsMade(Setting setting) => NotificationSettings.KindOf(setting.Id) is not null || setting.Id.EndsWith(CalendarShown.Ends, StringComparison.Ordinal) || Real.Features.ContainsKey(setting.Id) || setting.Id.EndsWith("_daily", StringComparison.Ordinal) && Real.ModelUses.Any(u => u.Id + "_daily" == setting.Id);
 
     [GeneratedRegex("""[\[ .]Setting\("([^"]+)"\)""")]
     private static partial Regex Named();

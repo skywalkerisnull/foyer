@@ -105,6 +105,21 @@ service RecurringService {
       body: "*"
     };
   }
+
+  // Lists the categories that bills use, by group then name, and which of them the caller keeps off their own
+  // calendar. A category no bill uses any more is listed only while it is hidden.
+  rpc ListCalendarCategories(ListCalendarCategoriesRequest) returns (ListCalendarCategoriesResponse) {
+    option (google.api.http) = {get: "/v1/calendar-categories"};
+  }
+
+  // Shows or hides categories of bills on the caller's own calendar. Nobody else's changes, and nothing but the
+  // calendar goes by it. Those that aren't named stay as they are, and one that is gone is passed over.
+  rpc SetCalendarCategories(SetCalendarCategoriesRequest) returns (SetCalendarCategoriesResponse) {
+    option (google.api.http) = {
+      put: "/v1/calendar-categories"
+      body: "*"
+    };
+  }
 }
 
 // What a recurring item is.
@@ -378,6 +393,8 @@ message ListOccurrencesRequest {
   string account_id = 3;
   // Only those in or out of this budget's accounts, at either end; empty for all.
   string budget_id = 4;
+  // Leaves out bills in a category the caller keeps off their own calendar.
+  bool on_my_calendar = 5;
 }
 
 // What is due in a period.
@@ -490,3 +507,35 @@ message DismissRecurringSuggestionRequest {
 
 // The suggestion is dismissed.
 message DismissRecurringSuggestionResponse {}
+
+// A category that bills use, on the caller's calendar.
+message CalendarCategory {
+  // The category's id.
+  string category_id = 1;
+  // What it is called.
+  string name = 2;
+  // The group it is in.
+  string group = 3;
+  // Whether the caller keeps its bills off their calendar.
+  bool hidden = 4;
+}
+
+// Asks for the categories that bills use.
+message ListCalendarCategoriesRequest {}
+
+// The categories that bills use.
+message ListCalendarCategoriesResponse {
+  // The categories, by group then name.
+  repeated CalendarCategory categories = 1;
+}
+
+// Shows or hides categories on the caller's calendar.
+message SetCalendarCategoriesRequest {
+  // The ids of those to show.
+  repeated string show_category_ids = 1;
+  // The ids of those to hide.
+  repeated string hide_category_ids = 2;
+}
+
+// They are as asked.
+message SetCalendarCategoriesResponse {}

@@ -51,6 +51,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO feed_pending (feed_account_id, place, date, amount_cents, description) SELECT id, 0, '2026-12-24', -100, 'EXAMPLE' FROM feed_accounts LIMIT 1",
         "INSERT INTO feed_paces (limited_by, next_call_at) VALUES ('example', now())",
         "INSERT INTO feed_turns (connection_id, due_at, failures) SELECT id, now(), 0 FROM feed_connections LIMIT 1",
+        "INSERT INTO calendar_hidden_categories (person_id, category_id) SELECT p.id, c.id FROM people p, categories c LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
         "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",

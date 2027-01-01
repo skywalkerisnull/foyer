@@ -12,10 +12,20 @@ namespace Prospera.Server.Web;
 internal static class RecurringForms
 {
     public const string Page = "/prospera/recurring";
+    /// <summary>Which bills a person's calendar shows. Foyer's "What shows on your calendar" leads here.</summary>
+    public const string CalendarPage = "/prospera/recurring/calendar";
     public const string ItemPage = "/prospera/recurring/{id:guid}";
 
     public static void MapRecurringForms(this IEndpointRouteBuilder app)
     {
+        app.MapForm(CalendarPage + "/choose", CalendarPage, async (IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            // Only what the page had: a category that came since is as it was.
+            var shown = form["category"].OfType<string>().ToHashSet(StringComparer.Ordinal);
+            await api.SetCalendarCategoriesAsync(new() { ShowCategoryIds = { shown }, HideCategoryIds = { form["listed"].OfType<string>().Distinct().Where(id => !shown.Contains(id)) } }, ct);
+            return Results.Redirect(CalendarPage + "?saved=true");
+        }, changes: false);
+
         app.MapForm("/prospera/recurring/add", Page, async (HttpContext context, ProsperaApiClient api, HouseholdClock clock, HomeChoices home, CancellationToken ct) =>
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);

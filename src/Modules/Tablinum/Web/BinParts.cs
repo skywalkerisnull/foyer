@@ -30,7 +30,7 @@ internal sealed class BinParts(BinClient api, HomeClock clock, ISettings setting
 
     internal static DatedItem Dated(BinDay d, bool night) => new(Text.Date(night ? d.OutOn : d.Day)!.Value, null, night ? "Bins out" : "Bins collected",
         $"{BinWords.Which(d.Names, d.IfFull)}. {(night ? $"Collected on {Weekday(d.Day)}" : $"Out {Weekday(d.OutOn)} night")}{(d.PersonName.Length > 0 ? $", {d.PersonName}" : "")}", Page,
-        Around: new(AroundKind.Bins, Guid.TryParse(d.PersonId, out var who) ? who : null, GardenWaste: d.Bins.Any(b => b.GardenWaste), Bins: [.. d.Bins.Select(Drawn)]));
+        Around: new(AroundKind.Bins, Guid.TryParse(d.PersonId, out var who) ? who : null, GardenWaste: d.Bins.Any(b => b.GardenWaste), Bins: [.. d.Bins.Select(Drawn)]), Kinds: [BinSettings.OnCalendar.Id]);
 
     private static string Weekday(string iso) => Text.Date(iso)!.Value.ToString("dddd", Here);
 
