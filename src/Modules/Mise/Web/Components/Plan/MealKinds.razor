@@ -1,0 +1,51 @@
+@* A meal's saved kinds, on its own page: the pizzas of a pizza meal, the burgers of burgers, or a favourite way of having a roast. Each is there to
+   pick in one press where the meal is planned. *@
+<section class="list meal-kinds" id="kinds" aria-labelledby="kinds-title">
+    <h2 class="t-h2" id="kinds-title">@KindText.Title(Meal)</h2>
+    <p class="muted">@(Meal.Several is null ? "A favourite way of having it, to pick in one press when you plan it." : "What's on each one. They're there to pick in one press when you plan it.")</p>
+    @if (Meal.Kinds.Count > 0)
+    {
+        <ul class="list" aria-label="@KindText.Title(Meal)">
+            @foreach (var k in Meal.Kinds)
+            {
+                <li class="row">
+                    <div class="row__body">
+                        <span class="row__title"><a href="@KindText.EditUrl(Meal, k.Id)">@k.Name</a></span>
+                        <span class="row__sub">@(k.Toppings.Count == 0 ? "Nothing on it" : string.Join(", ", k.Toppings.Select(t => t.Name)))</span>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    <p><Button Href="@KindText.NewUrl(Meal)" Variant="ButtonVariant.Secondary" Icon="IconName.Plus">@KindText.Add(Meal)</Button></p>
+    @if (Starters.Any(s => !s.Added))
+    {
+        <details class="meal-kinds__ours">
+            <summary class="btn btn--ghost btn--sm">Start with some of ours</summary>
+            <form method="post" action="/mise/meals/@Meal.Id/kinds/starters" class="form-stack">
+                <AntiforgeryToken />
+                <ul class="list list--divided">
+                    @foreach (var s in Starters.Where(s => !s.Added))
+                    {
+                        <li>
+                            <label class="row check-line" for="@($"starter-{s.StarterId}")">
+                                <input type="checkbox" id="@($"starter-{s.StarterId}")" name="starter" value="@s.StarterId" />
+                                <span class="row__body">
+                                    <span class="row__title">@s.Pizza.Name</span>
+                                    <span class="row__sub">@string.Join(", ", s.Pizza.Toppings.Select(t => t.Name))</span>
+                                </span>
+                            </label>
+                        </li>
+                    }
+                </ul>
+                <div class="form-actions"><Button Variant="ButtonVariant.Secondary">Add these</Button></div>
+            </form>
+        </details>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public SavedMeal Meal { get; set; } = null!;
+    /// <summary>The pizzas that come with Mise; none for a meal that isn't pizza.</summary>
+    [Parameter] public IReadOnlyList<StarterPizza> Starters { get; set; } = [];
+}

@@ -76,7 +76,7 @@ else
                 }
                 else
                 {
-                    <p class="t-small muted">Pizzas you save are here to add in one press. <a class="product-link" href="/mise/pizzas">Start with some of ours</a></p>
+                    <p class="t-small muted">Pizzas you save are here to add in one press. <a class="product-link" href="/mise/pizzas#kinds">Start with some of ours</a></p>
                 }
                 @for (var i = 0; i < Form.Kinds.Count; i++)
                 {
@@ -149,17 +149,20 @@ else
                 </div>
             </section>
 
-            <div class="form-actions pizza-do" id="pizza-do">
-                <Button Size="UiSize.Lg">@SaveText</Button>
-                @if (Form.NotAll is not null)
-                {
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.MakeChosen" formnovalidate id="pizza-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
-                }
-                else if (entry is null)
-                {
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.Vote">Add as an option to vote on</Button>
-                }
-                <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button>
+            <div class="pizza-do" id="pizza-do">
+                @* In sight wherever the page is scrolled to, as the add sheet's. *@
+                <div class="actionbar pizza-bar">
+                    <Button Size="UiSize.Lg">@SaveText</Button>
+                    @if (Form.NotAll is not null)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.MakeChosen" formnovalidate id="pizza-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
+                    }
+                    else if (entry is null)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.Vote">Add as an option to vote on</Button>
+                    }
+                </div>
+                <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg" class="only-wide">Cancel</Button>
             </div>
         </div>
     </EditForm>

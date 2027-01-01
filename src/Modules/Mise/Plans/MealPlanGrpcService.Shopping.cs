@@ -281,6 +281,7 @@ public sealed partial class MealPlanGrpcService
             ServingsToBuy = read.List.ServingsToBuy.GetValueOrDefault(m.Id),
             EarlyPartOnly = !read.List.Whole(m),
         }));
+        await SayMeatAsync(list, read.List, ct);
         if (scope.IsWeek && (await ShoppedMarks.ReadAsync(db, [scope.From], ct)).GetValueOrDefault(scope.From) is { } shopped)
         {
             list.ShoppedTime = Timestamp.FromDateTimeOffset(shopped.At);
@@ -296,6 +297,25 @@ public sealed partial class MealPlanGrpcService
         if (coles.Value.Enabled)
             foreach (var product in list.Items.Select(i => i.Product).Where(p => p is { Store: Contracts.Products.V1.Store.Coles })) product.ImageUrl = Coles.FoundProduct.Photo(product.Stockcode);
         return list;
+    }
+
+    /// <summary>Which meals' meat can be weighed, and which item it is (<see cref="RoastMeat"/>).</summary>
+    private async Task SayMeatAsync(ShoppingList list, Loaded loaded, CancellationToken ct)
+    {
+        var roasts = loaded.Meals.Where(m => m.Kind == RecipeKind && m is { Recipe: not null, PizzaMm: null, Cooked: false }).ToDictionary(m => m.Id.ToString());
+        if (roasts.Count == 0) return;
+        var recipes = roasts.Values.Select(m => m.RecipeId!.Value).Distinct().ToList();
+        // As CookPlanner.NeedsWeight.
+        var guides = await db.Recipes.AsNoTracking().Where(r => recipes.Contains(r.Id) && (r.RoastProfileId != null || r.Steps.Any(s => s.TimingKind == (short)Contracts.Recipes.V1.StepTimingKind.PerKg)))
+            .Select(r => new { r.Id, Name = db.RoastProfiles.Where(p => p.Id == r.RoastProfileId).Select(p => p.Name).FirstOrDefault() }).ToDictionaryAsync(r => r.Id, r => r.Name ?? "", ct);
+        foreach (var meal in list.Meals)
+        {
+            if (!roasts.TryGetValue(meal.Entry.Id, out var entry) || !guides.TryGetValue(entry.RecipeId!.Value, out var guide)) continue;
+            meal.TakesWeight = true;
+            if (RoastMeat.Find(IngredientPicking.Used(entry.Recipe!.ToContract().Ingredients, IngredientPicking.Load(entry.Picks)), guide) is not { } meat) continue;
+            var key = ShoppingListBuilder.Key(meat.Name);
+            meal.MeatKey = loaded.Items.FirstOrDefault(i => i.Needs.Any(n => n.Entry == meal.Entry.Id && n.Ingredient == key))?.Item.Key ?? "";
+        }
     }
 
     private ColesTrolley Trolley(Read read, bool again)

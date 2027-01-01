@@ -1,0 +1,38 @@
+@* "Weight on the pack": how heavy a planned roast's meat is, typed where it's bought, for the times to be worked out from (MealEntry.weight_grams).
+   It's nothing to do with what's on the list. Once it's there it reads "1.85 kg · Change". Anyone in the household may. *@
+@if (Meal.WeightGrams > 0)
+{
+    <details class="pack-weight" id="@($"weight-{Meal.Id}")" data-pack-weight>
+        <summary class="t-small"><span>@(For is null ? "" : For + ": ")<b class="t-num" data-weight>@MealRoasts.KgText(Meal.WeightGrams) kg</b> · <span class="product-link">Change</span></span></summary>
+        @Form
+    </details>
+}
+else
+{
+    <div class="pack-weight" id="@($"weight-{Meal.Id}")" data-pack-weight>@Form</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public MealEntry Meal { get; set; } = null!;
+    /// <summary>The list it's on, to come back to.</summary>
+    [Parameter, EditorRequired] public string List { get; set; } = "";
+    /// <summary>Which meal, when the line is the meat of several: "Sat dinner".</summary>
+    [Parameter] public string? For { get; set; }
+
+    private string Action => $"/mise/shopping/meals/{Meal.Id}/weight";
+
+    private RenderFragment Form => __builder =>
+    {
+        <form method="post" action="@Action" hx-post="@Action" hx-target="#shopping-list" hx-swap="outerHTML" class="inline-form pack-weight__form">
+            <AntiforgeryToken />
+            <input type="hidden" name="list" value="@List" />
+            <label class="t-small" for="@($"pack-{Meal.Id}")">Weight on the pack@(For is null ? "" : $", {For}")</label>
+            <span class="input-unit">
+                <input id="@($"pack-{Meal.Id}")" class="input input--sm t-num" name="kg" inputmode="decimal" autocomplete="off" maxlength="12" placeholder="1.85" required="@(Meal.WeightGrams <= 0)" data-keep-value
+                       value="@(Meal.WeightGrams > 0 ? MealRoasts.KgText(Meal.WeightGrams) : "")" pattern="\s*\d{1,2}([.,]\d{1,3})?\s*([kK][gG])?\s*|\s*\d{1,2},?\d{3}\s*[gG]?\s*|\s*\d{3}\s*[gG]?\s*" title="In kg, like 1.85, or in grams, like 1850 g" />
+                <span>kg</span>
+            </span>
+            <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save the weight for {Meal.RecipeTitle}{(For is null ? "" : ", " + For)}")">Save</Button>
+        </form>
+    };
+}

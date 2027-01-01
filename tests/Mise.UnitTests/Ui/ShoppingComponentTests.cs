@@ -38,6 +38,52 @@ public class ShoppingComponentTests
         });
     }
 
+    /// <summary>The list with a roast or two on it; the meat is the mince, unless nobody can say.</summary>
+    private static Task<IElement> RoastsAsync(bool known, params int[] grams)
+    {
+        var mince = Sample().Items[0];
+        ShoppingMeal Roast(int weight, int n)
+        {
+            var entry = Entry($"roast{n}", $"2026-12-2{n + 2}", $"Roast {n}", MealKind.Recipe, servings: 4);
+            entry.WeightGrams = weight;
+            mince.EntryIds.Add(entry.Id);
+            return new ShoppingMeal { Entry = entry, ServingsToBuy = 4, TakesWeight = true, MeatKey = known ? mince.Key : "" };
+        }
+
+        return UiRenderer.RenderAsync<ShoppingListView>(new Dictionary<string, object?>
+        {
+            ["WeekStart"] = WeekStart, ["Items"] = (IReadOnlyList<ShoppingItem>)[mince], ["Meals"] = (IReadOnlyList<ShoppingMeal>)[.. grams.Select(Roast)], ["People"] = (IReadOnlyList<Person>)PeopleTextTests.Household(), ["CanShop"] = true,
+        });
+    }
+
+    [Fact]
+    public async Task The_meats_line_takes_the_weight_on_the_pack()
+    {
+        // A child may too: as on the day sheet, it's whoever is there.
+        var weight = Assert.Single((await RoastsAsync(true, 0)).QuerySelectorAll(".pack-weight"));
+        Assert.Null(weight.Closest(".shopping-meals"));
+        Assert.Equal("/mise/shopping/meals/roast0/weight", weight.QuerySelector("form")!.GetAttribute("action"));
+        Assert.Equal("Weight on the pack", weight.QuerySelector("label")!.TextContent.Trim());
+        Assert.NotNull(weight.QuerySelector("input[name=__RequestVerificationToken], input[name=list]"));
+        Assert.True(weight.QuerySelector("input[name=kg]")!.HasAttribute("required"));
+
+        weight = Assert.Single((await RoastsAsync(true, 1850)).QuerySelectorAll("details.pack-weight"));
+        Assert.Equal("1.85 kg · Change", weight.QuerySelector("summary")!.TextContent.Trim());
+        Assert.False(weight.QuerySelector("input[name=kg]")!.HasAttribute("required"));
+    }
+
+    [Fact]
+    public async Task Meat_for_two_roasts_has_a_weight_for_each_and_says_which()
+    {
+        var root = await RoastsAsync(true, 1850, 0);
+        Assert.Equal("Tue 22 · Dinner: 1.85 kg · Change", root.QuerySelector("#weight-roast0 summary")!.TextContent.Trim());
+        Assert.Equal("Weight on the pack, Wed 23 · Dinner", root.QuerySelector("#weight-roast1 label")!.TextContent.Trim());
+    }
+
+    [Fact]
+    public async Task When_nobody_can_say_which_line_is_the_meat_its_asked_by_the_dish() =>
+        Assert.NotNull(Assert.Single((await RoastsAsync(false, 0)).QuerySelectorAll(".pack-weight")).Closest(".shopping-meals"));
+
     [Fact]
     public async Task Parents_see_who_a_meal_feeds_and_step_its_extra_for_the_freezer()
     {

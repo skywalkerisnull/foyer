@@ -49,6 +49,7 @@ public sealed partial class MealPlanGrpcService
         await db.SaveChangesAsync(ct);
         await TakeForAsync(entry, ct);
         var dishes = await AddDishesAsync(entry, plan.Dishes, ct);
+        await SayOfMadeAsync(entry, chosen, ct);
         // Named eaters leave the other meals in the slot; a freezer meal there gives back what they'd have had.
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
         await tx.CommitAsync(ct);
@@ -144,11 +145,13 @@ public sealed partial class MealPlanGrpcService
         await db.SaveChangesAsync(ct);
         if (newMain) await TakeForAsync(entry, ct);
         await AddDishesAsync(entry, [.. plan.Dishes.Where(p => !dishes.Any(d => Is(d, p)))], ct);
+        var roasts = await SayOfMadeAsync(entry, chosen, ct);
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
         var cooking = await cooks.PizzasChangedAsync(entry, ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(cooking);
         if (newMain) await listeners.WithdrawAsync(Notifications.MealNotices.Part(id));
+        if (roasts) await listeners.WithdrawAsync(Notifications.MealNotices.Start(id));
         if (going.Count > 0) await listeners.WithdrawMealsAsync(going.Select(d => d.Id));
 
         db.ChangeTracker.Clear();
@@ -161,7 +164,38 @@ public sealed partial class MealPlanGrpcService
     {
         var last = await db.MealEntries.AsNoTracking().Where(m => m.SavedMealId == savedMealId && m.WithEntryId == null).OrderByDescending(m => m.CreatedAt).Include(m => m.Lines).Include(m => m.Pizzas).ThenInclude(p => p.Toppings)
             .AsSplitQuery().FirstOrDefaultAsync(ct);
-        return last is null ? null : ChosenOf(last);
+        if (last is null) return null;
+        var chosen = ChosenOf(last);
+        // What was picked from each recipe goes with it. How it was cooked was for that day's meat.
+        var made = await db.MealEntries.AsNoTracking().Where(m => (m.Id == last.Id || (m.WithEntryId == last.Id && m.ForChoice)) && m.RecipeId != null && m.Kind == RecipeKind && m.Picks != null)
+            .OrderBy(m => m.Course).ThenBy(m => m.PlacedAt).ThenBy(m => m.Id).Select(m => new { m.RecipeId, m.Picks }).ToListAsync(ct);
+        chosen.Made.AddRange(made.DistinctBy(m => m.RecipeId).Select(m => new MadeRecipe { RecipeId = m.RecipeId.ToString(), Picks = IngredientPicking.Load(m.Picks) }));
+        return chosen;
+    }
+
+    /// <summary>Puts what <see cref="MealChosen.Made"/> says of each recipe on the meal, or on the dish it's made as. What it doesn't say stays as it is. True when how well done one is has changed.</summary>
+    private async Task<bool> SayOfMadeAsync(MealEntryEntity meal, MealChosen chosen, CancellationToken ct)
+    {
+        if (chosen.Made.Count == 0) return false;
+        if (chosen.Made.Select(m => m.RecipeId).Distinct(StringComparer.OrdinalIgnoreCase).Count() < chosen.Made.Count) throw RpcErrors.Invalid("chosen", "Say how each recipe is made once.");
+        var dishes = await db.MealEntries.Where(m => m.WithEntryId == meal.Id && m.ForChoice).ToListAsync(ct);
+        var done = false;
+        foreach (var made in chosen.Made)
+        {
+            var id = Guid.TryParse(made.RecipeId, out var recipe) ? recipe : Guid.Empty;
+            if (new[] { meal }.Concat(dishes).FirstOrDefault(m => m.Kind == RecipeKind && m.RecipeId == id && id != Guid.Empty) is not { } entry) throw RpcErrors.Invalid("chosen", "One of those recipes isn't being made for it.");
+            if (PicksProblem(made.Picks) is { } problem) throw RpcErrors.Invalid("chosen", problem);
+            if (made.Picks is not null) entry.Picks = IngredientPicking.Store(made.Picks);
+            if (made.Doneness == Contracts.Cooking.V1.Doneness.Unspecified) continue;
+            if (await Cooking.CookPlanSource.LoadAsync(db, id, ct) is not (_, { } guide)) throw RpcErrors.Invalid("chosen", "Only a recipe with a roast guide can be said to be rare or well done.");
+            if (!System.Enum.IsDefined(made.Doneness)) throw RpcErrors.Invalid("chosen", "Unknown doneness.");
+            if (Cooking.CookPlanner.DonenessError(guide, made.Doneness) is { } wrong) throw RpcErrors.Invalid("chosen", wrong);
+            done |= entry.Doneness != (short)made.Doneness;
+            entry.Doneness = (short)made.Doneness;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return done;
     }
 
     /// <summary>What a planned meal has chosen, as it would be sent.</summary>

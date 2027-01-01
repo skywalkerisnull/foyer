@@ -96,6 +96,51 @@ public class MealRoastApiTests(MiseFixture fixture)
         Assert.Equal(0, Grams(await EntryAsync(parent, saturday, id)));
     }
 
+    private static async Task<JsonNode> ListAsync(HttpClient client, string list) => await ReadAsync(await client.GetAsync($"/mise/v1/{list}", Ct));
+
+    private static (bool Takes, string Meat) Meat(JsonNode list, string id) =>
+        list["meals"]!.AsArray().Single(m => Text(m!["entry"]!, "id") == id) is { } meal ? (meal["takesWeight"]?.GetValue<bool>() ?? false, Text(meal, "meatKey")) : default;
+
+    [Fact]
+    public async Task The_shopping_list_says_which_item_is_a_roasts_meat_and_weighing_it_changes_nothing_else()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var sunday = DateOnly.Parse(saturday).AddDays(1).ToString("yyyy-MM-dd");
+        var roast = await RoastRecipeAsync(parent);
+        var (first, second) = (Text(await PlanAsync(parent, saturday, roast), "id"), Text(await PlanAsync(parent, sunday, roast), "id"));
+        var plain = Text(await PlanAsync(parent, sunday, await PlainRecipeAsync(parent)), "id");
+
+        // Two roasts of the same meat are one item, and each has its own weight.
+        var before = await ListAsync(parent, $"weeks/{saturday}/shopping-list");
+        Assert.Equal([(true, "rolled rib eye"), (true, "rolled rib eye"), (false, "")], new[] { first, second, plain }.Select(id => Meat(before, id)));
+        Assert.Contains(before["items"]!.AsArray(), i => Text(i!, "key") == "rolled rib eye");
+
+        // Whoever is at the shop may say it.
+        var child = await fixture.ApiClientAsync("child");
+        await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{first}:roast", new { weightGrams = 1850, weightOnly = true }, Ct));
+        var after = await ListAsync(parent, $"weeks/{saturday}/shopping-list");
+        Assert.Equal(before["items"]!.ToJsonString(), after["items"]!.ToJsonString());
+        Assert.Equal([1850, 0], new[] { first, second }.Select(id => Grams(after["meals"]!.AsArray().Single(m => Text(m!["entry"]!, "id") == id)!["entry"]!)));
+
+        // Once it's cooked there's nothing to time.
+        await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{first}:cook", new { }, Ct));
+        Assert.Equal((false, ""), Meat(await ListAsync(parent, $"weeks/{saturday}/shopping-list"), first));
+    }
+
+    [Fact]
+    public async Task A_weight_alone_leaves_how_well_done_it_is()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var id = Text(await PlanAsync(parent, saturday, await RoastRecipeAsync(parent), new { weightGrams = 2000, doneness = "DONENESS_RARE" }), "id");
+        async Task<(int, string)> WeighAsync(int weightGrams) =>
+            await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:roast", new { weightGrams, doneness = "DONENESS_MEDIUM", weightOnly = true }, Ct)) is var entry ? (Grams(entry), Doneness(entry)) : default;
+        Assert.Equal((1850, "DONENESS_RARE"), await WeighAsync(1850));
+        Assert.Equal((0, "DONENESS_RARE"), await WeighAsync(0));
+        Assert.Equal((0, "DONENESS_UNSPECIFIED"), (Grams(await ReadAsync(await SetAsync(parent, id, 0))), Doneness(await EntryAsync(parent, saturday, id))));
+    }
+
     [Fact]
     public async Task A_roast_can_be_planned_with_its_weight()
     {

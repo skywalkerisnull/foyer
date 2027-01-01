@@ -28,6 +28,17 @@
                        Error="@Model.Errors.GetValueOrDefault("kg")" inputmode="decimal" autocomplete="off" class="t-num start-sheet__kg" />
         }
 
+        @if (Model.Changes is { } changes)
+        {
+            @* A meal planned from choices: what goes with it is changed where it was chosen, which comes back here. *@
+            <div class="field start-sheet__in">
+                <span class="field__label">What's in it</span>
+                <p class="start-sheet__in-list">@MealChoiceText.Capital(MealChoiceText.Words([.. changes.Lines.Select(l => l.Name.Trim())]))</p>
+                <AuthorizeView Policy="@MisePolicies.Plan">
+                    <Button Href="@StartSheetLink.To(changes, Model.Url(start: false))" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Change what's in it</Button>
+                </AuthorizeView>
+            </div>
+        }
         @if (Model.Dishes.Count > 0)
         {
             <input type="hidden" name="dishes_posted" value="1" />
@@ -97,7 +108,7 @@
                         {
                             var kgId = $"with-kg-{w}";
                             <input type="hidden" name="wkg_for" value="@dish.Recipe.Id" />
-                            <TextField Id="@kgId" Name="wkg" Label="@($"How heavy is the {dish.Recipe.Title.ToLowerInvariant()}?")" Value="@dish.KgText" Unit="kg"
+                            <TextField Id="@kgId" Name="wkg" Label="@($"How heavy is the {dish.Recipe.Title}?")" Value="@dish.KgText" Unit="kg"
                                        Error="@Model.Errors.GetValueOrDefault($"with:{dish.Recipe.Id}")" inputmode="decimal" autocomplete="off" class="t-num start-sheet__kg" />
                             @if (dish.Profile is { Timings.Count: > 0 } dishProfile)
                             {
@@ -186,7 +197,7 @@
                 <span class="field__label">@PizzaText.Made(pizza)</span>
                 <PizzaList Meal="pizza" />
                 <AuthorizeView Policy="@MisePolicies.Plan">
-                    <Button Href="@MealChoiceText.EditUrl(Model.Entry!)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Change what's in it</Button>
+                    <Button Href="@StartSheetLink.To(Model.Entry!, Model.Url(start: false))" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Change what's in it</Button>
                 </AuthorizeView>
             </div>
         }

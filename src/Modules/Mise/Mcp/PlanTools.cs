@@ -258,10 +258,11 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
     [McpServerTool(Name = "set_meal_roast", Title = "Meat weight", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Keeps how heavy a planned roast is (and how well done) on the meal, so the start sheet opens with it and the Cook tab and start-by reminders can say when to start. For a recipe with a roast guide or a per-kg step only. A dish's weight is its own. Anyone in the household may, until it's cooked.")]
     public async Task<string> Roast([Description(MealId)] string mealId,
-        [Description("How heavy the meat is, in grams (100 to 15000), e.g. 2900 for 2.9 kg. 0 clears the weight and doneness.")] int weightGrams,
+        [Description("How heavy the meat is, in grams (100 to 15000), e.g. 2900 for 2.9 kg. 0 clears the weight, and the doneness unless weightOnly.")] int weightGrams,
         [Description("How well done: one the recipe's guide has (list_roast_guides). Leave out for the guide's default.")] Done? doneness = null,
+        [Description("True when only the weight is being said, as off the pack at the shop: how well done stays as it was.")] bool weightOnly = false,
         CancellationToken ct = default) =>
-        McpJson.Of(await api.SetMealEntryRoastAsync(mealId, weightGrams, doneness.ToDoneness(), ct));
+        McpJson.Of(await api.SetMealEntryRoastAsync(mealId, weightGrams, doneness.ToDoneness(), ct, weightOnly));
 
     [Rpc("SetMealEntryCooks")]
     [McpServerTool(Name = "set_meal_cooks", Title = "Who's cooking", Destructive = false, Idempotent = true, OpenWorld = false)]

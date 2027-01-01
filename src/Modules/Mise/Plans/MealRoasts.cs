@@ -19,14 +19,22 @@ public static class MealRoasts
     /// <summary>Whether <paramref name="grams"/> is a weight to keep (0 is "not set", and fine too).</summary>
     public static bool IsWeight(int grams) => grams is >= MinGrams and <= MaxGrams;
 
-    /// <summary>"2.6", "2,6", "2.6 kg", " 2.6KG " → 2600; null when it isn't a weight between 100 g and 15 kg.</summary>
+    /// <summary>
+    /// "2.6", "2,6", "2.6 kg", " 2.6KG " → 2600, and so are "2600 g", "2,600g" and, as nobody roasts 2600 kg, "2600"; null when it isn't a
+    /// weight between 100 g and 15 kg. <c>js/cook-calc.js</c> has a copy.
+    /// </summary>
     public static int? ParseKg(string? text)
     {
         var t = (text ?? "").Trim();
-        if (t.EndsWith("kg", StringComparison.OrdinalIgnoreCase)) t = t[..^2].TrimEnd();
+        var kilos = t.EndsWith("kg", StringComparison.OrdinalIgnoreCase);
+        var inGrams = !kilos && t.EndsWith("g", StringComparison.OrdinalIgnoreCase);
+        if (kilos) t = t[..^2].TrimEnd();
+        else if (inGrams) t = t[..^1].TrimEnd();
+        // In grams a comma is between the thousands.
+        if (inGrams && t.Length > 4 && t[^4] == ',') t = t.Remove(t.Length - 4, 1);
         t = t.Replace(',', '.');
-        if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var kg) || double.IsNaN(kg) || double.IsInfinity(kg)) return null;
-        var grams = Math.Round(kg * 1000, MidpointRounding.AwayFromZero);
+        if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var amount) || double.IsNaN(amount) || double.IsInfinity(amount)) return null;
+        var grams = Math.Round(inGrams || (!kilos && amount >= MinGrams) ? amount : amount * 1000, MidpointRounding.AwayFromZero);
         return grams is >= MinGrams and <= MaxGrams ? (int)grams : null;
     }
 

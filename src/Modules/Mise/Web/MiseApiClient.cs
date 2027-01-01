@@ -237,9 +237,9 @@ public sealed class MiseApiClient(HttpClient http)
             new SetMealPartDoneRequest { Id = id, Number = number, Done = done, DoneTime = at is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null }, ct);
 
     /// <summary>Sets how heavy a planned roast is (grams) and how well done; 0 grams clears both. A dish's id sets the dish's own.</summary>
-    public Task<MealEntry> SetMealEntryRoastAsync(string id, int weightGrams, Mise.Contracts.Cooking.V1.Doneness doneness, CancellationToken ct = default) =>
+    public Task<MealEntry> SetMealEntryRoastAsync(string id, int weightGrams, Mise.Contracts.Cooking.V1.Doneness doneness, CancellationToken ct = default, bool weightOnly = false) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:roast",
-            new SetMealEntryRoastRequest { WeightGrams = weightGrams, Doneness = doneness }, ct);
+            new SetMealEntryRoastRequest { WeightGrams = weightGrams, Doneness = doneness, WeightOnly = weightOnly }, ct);
 
     public Task<MealEntry> SetMealEntryExtraToFreezeAsync(string id, int extraToFreeze, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:extraToFreeze",
@@ -330,8 +330,8 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<MealEntry> SetMealEntryPizzaAsync(string id, MealPizza pizza, string recipeId = "", CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:pizza", new SetMealEntryPizzaRequest { Pizza = pizza, RecipeId = recipeId }, ct);
 
-    public async Task<IReadOnlyList<SavedPizza>> ListSavedPizzasAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListSavedPizzasResponse>(HttpMethod.Get, "mise/v1/saved-pizzas", null, ct)).SavedPizzas;
+    public async Task<IReadOnlyList<SavedPizza>> ListSavedPizzasAsync(CancellationToken ct = default, string? savedMealId = null) =>
+        (await SendAsync<ListSavedPizzasResponse>(HttpMethod.Get, "mise/v1/saved-pizzas" + (string.IsNullOrEmpty(savedMealId) ? "" : $"?savedMealId={Uri.EscapeDataString(savedMealId)}"), null, ct)).SavedPizzas;
 
     public Task<SavedPizza> CreateSavedPizzaAsync(SavedPizza pizza, CancellationToken ct = default) =>
         SendAsync<SavedPizza>(HttpMethod.Post, "mise/v1/saved-pizzas", pizza, ct);

@@ -65,8 +65,17 @@ public static class MealChoiceText
     }
 
     /// <summary>The page that plans a meal with parts.</summary>
-    public static string PlanUrl(string weekStart, string savedMealId, DateOnly? date, MealSlot slot) =>
-        $"/mise/plan/{weekStart}/meal/{Uri.EscapeDataString(savedMealId)}?slot={(int)slot}{(date is { } day ? "&date=" + Weeks.ToText(day) : "")}";
+    /// <param name="main">The recipe to begin with as its main.</param>
+    public static string PlanUrl(string weekStart, string savedMealId, DateOnly? date, MealSlot slot, string? main = null) =>
+        $"/mise/plan/{weekStart}/meal/{Uri.EscapeDataString(savedMealId)}?slot={(int)slot}{(date is { } day ? "&date=" + Weeks.ToText(day) : "")}{(main is null ? "" : "&main=" + Uri.EscapeDataString(main))}";
+
+    /// <summary>The meals <paramref name="recipe"/> can be the main of, with other parts to choose: at most two.</summary>
+    public static IReadOnlyList<SavedMeal> MainOf(IEnumerable<SavedMeal> meals, string recipe) =>
+        [.. meals.Where(m => m is { HasChoices: true, Several: null, Parts.Count: > 1 } && m.Parts.Any(p => p.Kind == MealPartKind.Main && p.Choices.Any(c => c.Line.Meal is { } l && l.RecipeId == recipe))).Take(2)];
+
+    /// <summary>"Choose its sauce and sides", and which meal's when there are two.</summary>
+    public static string ChooseIts(SavedMeal meal, bool named) =>
+        $"Choose its {Words([.. meal.Parts.Where(p => p.Kind != MealPartKind.Main).Select(p => p.ShownWord.ToLowerInvariant()).Distinct(StringComparer.Ordinal)])}{(named ? $", as {meal.Name}" : "")}";
 
     /// <summary>The page that changes what was chosen for a planned one.</summary>
     public static string EditUrl(MealEntry entry) => entry.SavedMealId.Length > 0 || entry.MealName.Length > 0 ? $"/mise/plan/{entry.Date}/chosen/{Uri.EscapeDataString(entry.Id)}" : PizzaText.EditUrl(entry);

@@ -46,8 +46,8 @@
                                 @foreach (var row in group.Rows)
                                 {
                                     // Said, so nobody wonders whether it was forgotten.
-                                    if (row.Got) { <li class="shopping-got__one">@GotLine(row.Item)</li> }
-                                    else { @Row(row.Item, row.AlsoIn, row.Amount) }
+                                    if (row.Got) { <li class="shopping-got__one"><span>@GotLine(row.Item)</span>@Weights(row.Item, group.Dish)</li> }
+                                    else { @Row(row.Item, row.AlsoIn, row.Amount, group.Dish) }
                                 }
                             </ul>
                         </section>
@@ -81,6 +81,7 @@
                         {
                             <li class="shopping-got__one" data-got-key="@item.Key">
                                 <span>@GotLine(item)</span>
+                                @Weights(item)
                                 <form method="post" action="/mise/shopping/@FormList/check" hx-post="/mise/shopping/@FormList/check" hx-target="#shopping-list" hx-swap="outerHTML">
                                     <AntiforgeryToken />
                                     <input type="hidden" name="key" value="@item.Key" />
@@ -299,6 +300,7 @@
                     <span class="t-small t-num shopping-meal__buying"><strong>@(entry.Pizza is { } pizza ? $"Buying for {PizzaText.Made(pizza)}" : ShoppingMealText.BuyingFor(dish.ServingsToBuy))</strong>@(toFreeze > 0 ? $", {toFreeze} for the freezer" : "") · @ShoppingMealText.ToBuy(dish.EntryIds, Items)</span>
                 }
             </div>
+            @foreach (var meal in dish.Meals.Where(WeighsByDish)) { <PackWeight @key="meal.Entry.Id" Meal="meal.Entry" List="@FormList" For="@(one ? null : ShoppingMealText.When(meal.Entry))" /> }
             @if (canChange || !one || FeedsText(entry).Length > 0)
             {
                 <details class="shopping-meal__more" id="@($"dish-{entry.Id}")" data-keep-open>
@@ -527,7 +529,17 @@
     };
 
     /// <summary>An item to tick. By meal, <paramref name="sub"/> names the other meals using it and <paramref name="amount"/> is this meal's share.</summary>
-    private RenderFragment Row(ShoppingItem item, string? sub = null, string? amount = null) => __builder =>
+    /// <summary>The weight on the pack, for each meal the item is the meat of. By meal, only that dish's.</summary>
+    private RenderFragment Weights(ShoppingItem item, ShoppingDish? dish = null) => __builder =>
+    {
+        var all = Meals.Where(m => m.TakesWeight && m.MeatKey == item.Key).ToList();
+        foreach (var m in all.Where(m => dish is null || dish.EntryIds.Contains(m.Entry.Id))) { <PackWeight @key="m.Entry.Id" Meal="m.Entry" List="@FormList" For="@(all.Count > 1 ? ShoppingMealText.When(m.Entry) : null)" /> }
+    };
+
+    /// <summary>Whether the meat's weight is asked for by the dish: nobody can say which line is the meat, or it isn't on the list to buy.</summary>
+    private bool WeighsByDish(ShoppingMeal meal) => meal.TakesWeight && !Items.Any(i => i.Key == meal.MeatKey && !ShoppingCheckText.Asks(i));
+
+    private RenderFragment Row(ShoppingItem item, string? sub = null, string? amount = null, ShoppingDish? dish = null) => __builder =>
     {
         <li class="@(item.Checked ? "shopping-item checked" : "shopping-item")" data-item-key="@item.Key">
             <form method="post" action="/mise/shopping/@FormList/check" hx-post="/mise/shopping/@FormList/check" hx-target="#shopping-list" hx-swap="outerHTML">
@@ -550,6 +562,7 @@
             {
                 <a class="product-link shopping-item__product" href="@ProductText.Search(item.Name, week: List.Text)" aria-label="@($"Find {item.Name} on Coles")">Find on Coles</a>
             }
+            @Weights(item, dish)
         </li>
     };
 }

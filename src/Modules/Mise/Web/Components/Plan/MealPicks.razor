@@ -1,0 +1,103 @@
+@* One set of a meal's parts to choose from (ADR-0017): the chips, what's ticked that none of them is for, how much and whether it's made, and
+   a box for anything else. Card says which of several it is; none is what's for everyone. Shared by the page that plans and the one that keeps a way of having it. *@
+@foreach (var (part, i) in Parts.Select((p, i) => (p, i)))
+{
+    <MealPartChips Part="part" Index="i" Prefix="@Where" Name="@Field("Pick")" Choices="MealForm.Offer(part, Lines, Have, Times)" Have="Have" Changed="Changed" Made="Made" />
+}
+@if (MealForm.Besides(Parts, Lines) is { Count: > 0 } besides)
+{
+    <MealPartChips Part="@(new SavedMealPart { ShownWord = "Besides", PickMany = true })" Index="99" Prefix="@Where" Name="@Field("Pick")" Choices="@([.. besides.Select(l => new PartChoice(l, true, null))])" Changed="Changed" />
+}
+@Chosen
+@if (Else && Parts.Count > 0)
+{
+    <div class="meal-else">
+        <TextField Id="@($"else-{Where}")" Name="@Field("New")" Label="Something else" Hint="@ElseHint" placeholder="30 g pineapple" maxlength="200" autocomplete="off" list="meal-recipes" />
+        @if (Parts.Count > 1)
+        {
+            <SelectField Id="@($"else-{Where}-part")" Name="@Field("NewPart")" Label="For" Value="@Number(NewPart > 0 ? NewPart : Usually)" Options="@([.. Parts.Select((p, i) => new SelectOption(Number(i), p.ShownWord))])" />
+        }
+        <Button Variant="ButtonVariant.Secondary" Icon="IconName.Plus" name="Form.Command" value="@(MealForm.TakeNew + Where)" formnovalidate id="@($"else-{Where}-add")" @attributes="Again">Add it</Button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public MealForm Form { get; set; } = null!;
+    [Parameter, EditorRequired] public SavedMeal Meal { get; set; } = null!;
+    [Parameter] public int? Card { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<SavedMealPart> Parts { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<Ingredient> Lines { get; set; } = [];
+    [Parameter] public double Times { get; set; } = 1;
+    [Parameter] public Func<Ingredient, bool> Have { get; set; } = _ => false;
+    /// <summary>What can be said of a recipe that's made: what's picked from it, and how well done. None for a card, where it isn't one dish.</summary>
+    [Parameter] public Func<Ingredient, MadeChoice?>? Made { get; set; }
+    [Parameter] public bool Else { get; set; } = true;
+    [Parameter] public string ElseHint { get; set; } = "A recipe's name, or anything with an amount, just for this time.";
+    /// <summary>A choice can be kept for the meal from here on.</summary>
+    [Parameter] public bool CanKeep { get; set; } = true;
+    [Parameter] public IReadOnlyDictionary<string, object>? Changed { get; set; }
+    [Parameter] public IReadOnlyDictionary<string, object>? Again { get; set; }
+
+    private string Where => Card is { } n ? Number(n) : MealForm.Everyone;
+    private string Field(string name) => Card is { } n ? $"Form.Kinds[{n}].{name}" : $"Form.{name}";
+    private int NewPart => Card is { } n ? Form.Kinds[n].NewPart : Form.NewPart;
+
+    /// <summary>What's typed is mostly one more of whatever several go on.</summary>
+    private int Usually => Math.Max(0, Parts.ToList().FindIndex(p => p.PickMany));
+
+    private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>What's ticked, each with how much and whether it's made: recipes to make or buy in sight, the amounts folded away.</summary>
+    private RenderFragment Chosen => __builder =>
+    {
+        var choices = Parts.SelectMany(p => MealForm.Offer(p, Lines, _ => false)).Where(c => c.Ticked).ToList();
+        var eithers = choices.Where(c => c.Line.Meal is { RecipeId.Length: > 0 } && (c.Choice is null or { CanBuy: true } || c.Choice.Frozen.Count > 0)).ToList();
+        var amounts = choices.Where(c => c.Line.HasQuantity || c.Choice is null).ToList();
+        <div class="meal-how" id="@($"how-{Where}")">
+            @foreach (var c in eithers)
+            {
+                var (line, frozen) = (c.Line, c.Line.Meal.FreezerBatchId);
+                <div class="meal-how__row" role="group" aria-label="@line.Name">
+                    <span class="meal-how__what">@MealChoiceText.Capital(line.Name)</span>
+                    <span class="tags">
+                        @Press(c, MealForm.Make, "Make it", line.Meal.Make && frozen.Length == 0)
+                        @if (c.Choice is null or { CanBuy: true }) { @Press(c, MealForm.Buy, "Buy it", !line.Meal.Make && frozen.Length == 0) }
+                        @if (Card is null)
+                        {
+                            foreach (var batch in c.Choice?.Frozen ?? []) { @Press(c, MealForm.Frozen + batch.FreezerBatchId, $"From the freezer ({batch.Portions} left)", frozen == batch.FreezerBatchId) }
+                        }
+                    </span>
+                </div>
+            }
+            @if (amounts.Count > 0)
+            {
+                <details class="meal-amounts">
+                    <summary class="btn btn--ghost btn--sm"><Icon Name="IconName.Edit" Size="16" />Change how much</summary>
+                    @foreach (var c in amounts)
+                    {
+                        var much = Form.HowMuch(c.Line, Meal, Card);
+                        <div class="meal-how__row" role="group" aria-label="@($"How much {c.Line.Name}")">
+                            <span class="meal-how__what">@MealChoiceText.Capital(c.Line.Name) <span class="muted">@MealChoiceText.Amount(c.Line)</span></span>
+                            <span class="tags">
+                                @if (much is not null || Form.UsualOf(c.Line, Meal, Card) is not null)
+                                {
+                                    @Press(c, MealForm.Little, "A little", much == MealForm.Little)
+                                    @Press(c, MealForm.Usual, "Usual", much == MealForm.Usual)
+                                    @Press(c, MealForm.More, "Extra", much == MealForm.More)
+                                }
+                                @if (CanKeep && c.Choice is null && Meal.Id.Length > 0) { @Press(c, MealForm.KeepChoice, $"Keep it as a choice for {Meal.Name}", false) }
+                            </span>
+                        </div>
+                    }
+                    <p class="t-small muted">For another amount, type it below: 55 g ham.</p>
+                </details>
+            }
+        </div>
+    };
+
+    private RenderFragment Press(PartChoice choice, string what, string text, bool pressed) => __builder =>
+    {
+        <Chip Element="ChipElement.Button" Variant="@(pressed ? ChipVariant.Selected : ChipVariant.Outline)" name="Form.Command" value="@($"{MealForm.Do}{Where}:{choice.Id}:{what}")" formnovalidate
+              id="@($"do-{Where}-{choice.Id}-{what}")" aria-pressed="@(pressed ? "true" : "false")" @attributes="Again">@text</Chip>
+    };
+}
