@@ -62,9 +62,11 @@
     private DateOnly start;
     private DateOnly today;
 
+    private DateOnly WeekEnd => Weeks.StartOf(today, Rule.Starts).AddDays(6);
+
     private IEnumerable<(string Text, DateOnly Until)> Choices =>
     [
-        ("Until " + MealText.DayName(Weeks.StartOf(today, Rule.Starts).AddDays(6)), Weeks.StartOf(today, Rule.Starts).AddDays(6)),
+        (WeekEnd == today ? "Today" : "Until " + MealText.DayName(WeekEnd), WeekEnd),
         .. new[] { 3, 5, 7, 14 }.Select(n => ($"{n} days", today.AddDays(n - 1))),
     ];
 

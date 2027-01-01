@@ -113,7 +113,7 @@
         <section class="shopped" aria-label="Done shopping">
             @if (ShoppedOn is { } on)
             {
-                <form method="post" action="/mise/shopping/@FormList/shopped" hx-post="/mise/shopping/@FormList/shopped" hx-target="#shopping-list" hx-swap="outerHTML" class="form-stack">
+                <form method="post" action="/mise/shopping/@FormList/shopped" hx-post="/mise/shopping/@FormList/shopped" hx-target="#shopping-list" hx-swap="outerHTML show:#shopping-list:top" class="form-stack">
                     <AntiforgeryToken />
                     <input type="hidden" name="shopped" value="false" />
                     <Alert Tone="AlertTone.Success">Shopped @MealText.LongDate(on).</Alert>
@@ -215,7 +215,7 @@
             <Alert Tone="AlertTone.Success">@ShopText.Started(start)</Alert>
             @if (CanShop)
             {
-                <form method="post" action="/mise/shopping/@FormList/undo" hx-post="/mise/shopping/@FormList/undo" hx-target="#shopping-list" hx-swap="outerHTML">
+                <form method="post" action="/mise/shopping/@FormList/undo" hx-post="/mise/shopping/@FormList/undo" hx-target="#shopping-list" hx-swap="outerHTML show:#shopping-list:top">
                     <AntiforgeryToken />
                     <input type="hidden" name="number" value="@start.Number" />
                     <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="Undo, and put back what was there">Undo</Button>
@@ -243,7 +243,7 @@
     private RenderFragment Again(string kind, string label, string does, int count) => __builder =>
     {
         if (count == 0) return;
-        <form method="post" action="/mise/shopping/@FormList/again" hx-post="/mise/shopping/@FormList/again" hx-target="#shopping-list" hx-swap="outerHTML" class="start-again__one">
+        <form method="post" action="/mise/shopping/@FormList/again" hx-post="/mise/shopping/@FormList/again" hx-target="#shopping-list" hx-swap="outerHTML show:#shopping-list:top" class="start-again__one">
             <AntiforgeryToken />
             <input type="hidden" name="kind" value="@kind" />
             <p id="@($"again-{kind}")">@does</p>
@@ -253,7 +253,7 @@
 
     private RenderFragment Finish(string label, bool only) => __builder =>
     {
-        <form method="post" action="/mise/shopping/@FormList/shopped" hx-post="/mise/shopping/@FormList/shopped" hx-target="#shopping-list" hx-swap="outerHTML">
+        <form method="post" action="/mise/shopping/@FormList/shopped" hx-post="/mise/shopping/@FormList/shopped" hx-target="#shopping-list" hx-swap="outerHTML show:#shopping-list:top">
             <AntiforgeryToken />
             <input type="hidden" name="shopped" value="true" />
             <input type="hidden" name="only" value="@(only ? "true" : "false")" />

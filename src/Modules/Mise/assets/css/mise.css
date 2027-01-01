@@ -286,6 +286,7 @@ label.row--disabled { cursor: not-allowed; }
 .shop-days__pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0 0; }
 .shop-days__pick label { font-weight: 600; }
 .shop-days__pick .input { width: auto; flex: 0 1 11rem; min-width: 0; }
+.shopping-list { scroll-margin-top: 68px; } /* "Undo" is at its top: shown there once pressed below, clear of a phone's small title bar */
 .shopping-started { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .shopping-started .alert { flex: 1 1 16rem; }
 .shopping-started form { margin: 0; }
@@ -874,7 +875,8 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 .shopping-check__item:last-child { border-bottom: 0; }
 .shopping-check__what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .shopping-check__where { color: var(--muted); }
-.shopping-check__answers { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.shopping-check__answers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.shopping-check__all .answer { white-space: normal; padding-inline: 6px; }
 .shopping-check__answers form { margin: 0; display: flex; }
 .shopping-check__all { padding-bottom: var(--s3); border-bottom: 1px solid var(--border); }
 .answer { flex: 1; min-height: 44px; padding: 0 var(--s3); border: 1.5px solid var(--border); border-radius: var(--r-pill); background: transparent; color: var(--ink);

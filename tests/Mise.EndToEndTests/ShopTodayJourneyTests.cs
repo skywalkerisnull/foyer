@@ -44,6 +44,8 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.GetByRole(AriaRole.Button, new() { Name = "Start a fresh shop" }).ClickAsync();
         await Expect(page.Locator(".shopping-got")).ToContainTextAsync("got today");
         await Expect(row).ToHaveCountAsync(0);
+        // Pressed at the bottom of the list, the way back is at its top, and in view.
+        await Expect(page.Locator(".shopping-started button")).ToBeInViewportAsync();
         await PlanUi.ShotAsync(page, "shop-today-fresh");
         await page.Locator(".shopping-started").GetByRole(AriaRole.Button).ClickAsync();
         await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
