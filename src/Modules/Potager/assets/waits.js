@@ -96,7 +96,7 @@
         if (its) its.textContent = `Finished, ${WAITS}`;
       } },
     { url: SPRAY,
-      label: form => `Sprayed: ${chosen(form.elements['Form.Product'])}, ${[...form.querySelectorAll('[name=beds]:checked,[name=plantings]:checked')].map(box => box.dataset.name).join(', ')}`,
+      label: form => `Sprayed: ${chosen(form.elements['Form.Product'])}, ${[...form.querySelectorAll('[name=grounds]:checked,[name=beds]:checked,[name=plantings]:checked')].map(box => box.dataset.name).join(', ')}`,
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
@@ -141,10 +141,10 @@
 
   // What only the server would have said, and the days the label gives, which the kept form knows.
   function ready(form) {
-    const [first, days, unsaid, option] = [form.querySelector('[name=beds]'), form.elements['Form.Days'], form.elements['Form.Unsaid'], form.elements['Form.Product'].selectedOptions[0]];
-    const its = option.dataset.days;
-    first?.setCustomValidity(form.querySelector('[name=beds]:checked,[name=plantings]:checked') ? '' : 'Choose what was sprayed.');
-    days?.setCustomValidity(its !== undefined || option.value === '' || (unsaid.checked ? days.value.trim() === '' : /^\d{1,3}$/.test(days.value.trim())) ? '' : "Give the label's days, or tick that it doesn't say.");
+    const [first, days, unsaid, option] = [form.querySelector('[name=beds],[name=grounds]'), form.elements['Form.Days'], form.elements['Form.Unsaid'], form.elements['Form.Product'].selectedOptions[0]];
+    const its = option.dataset.days, picked = form.querySelector('[name=beds]:checked,[name=plantings]:checked');
+    first?.setCustomValidity(picked || form.querySelector('[name=grounds]:checked') ? '' : 'Choose what was sprayed.');
+    days?.setCustomValidity(!picked || its !== undefined || option.value === '' || (unsaid.checked ? days.value.trim() === '' : /^\d{1,3}$/.test(days.value.trim())) ? '' : "Give the label's days, or tick that it doesn't say.");
     // Kept with the change, for the phone. The server goes by the product's own.
     let said = form.elements['label-days'];
     if (!said) form.append(said = Object.assign(document.createElement('input'), { type: 'hidden', name: 'label-days' }));
@@ -175,7 +175,7 @@
     const form = document.querySelector('main form[data-home]');
     if (!form || form.dataset.filled) return;
     form.dataset.filled = '1';
-    for (const box of form.querySelectorAll('[name=beds],[name=plantings]')) box.checked = ticked(change, box.name).includes(box.value);
+    for (const box of form.querySelectorAll('[name=beds],[name=plantings],[name=grounds]')) box.checked = ticked(change, box.name).includes(box.value);
     form.querySelector('[name=plantings]:checked')?.closest('details')?.setAttribute('open', '');
     for (const name of ['Form.Id', 'Form.Product', 'Form.Days', 'Form.At', 'Form.Note']) {
       const said = foyer.field(change, name), box = form.elements[name];

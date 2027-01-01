@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Claims;
+using Potager.Api;
 using Potager.Contracts.Garden.V1;
 using Potager.Notifications;
 using Potager.Rules;
@@ -7,18 +8,21 @@ using Potager.Rules;
 namespace Potager.Web;
 
 /// <summary>The garden in Foyer's search: plants, beds with what's in them, packets of seed and what's sprayed.</summary>
-internal sealed class GardenSearch(PotagerClient api, IFeatures features) : ISearch
+internal sealed class GardenSearch(PotagerClient api, IFeatures features, GardenClock clock) : ISearch
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports", "ListSprayProducts")]
+    [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports", "ListSprayProducts", "ListGrounds", "ListChores")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
         var (plants, beds, seeds, supports) = (api.PlantsAsync(ct), api.BedsAsync(ct), features.On(Switches.Seeds) ? api.SeedsAsync(ct: ct) : Task.FromResult<IReadOnlyList<SeedPacket>>([]), api.SupportsAsync(ct));
+        var (grounds, chores) = (api.GroundsAsync(ct), api.ChoresAsync(ct: ct));
         bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
             .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/beds/" + b.Id));
         found = found.Concat((await supports).Where(s => Has(s.Called)).Select(s => new SearchHit(s.Called, GardenText.Support(s), "/potager/supports/" + s.Id)));
+        found = found.Concat((await grounds).Where(g => Has(g.Name)).Select(g => new SearchHit(g.Name, GardenText.Ground(g), "/potager/grounds/" + g.Id)))
+            .Concat((await chores).Chores.Where(c => Has(c.Title)).Select(c => new SearchHit(c.Title, "Garden chore. " + GardenText.When(c, clock.Today), "/potager/chores/" + c.Id)));
         // Its page is for whoever looks after spraying.
         if (user.May(PotagerPolicies.Spray) && features.On(Switches.Spraying)) found = found.Concat((await api.SprayProductsAsync(ct)).Where(p => !p.PutAway && Has(p.Name)).Select(p => new SearchHit(p.Name, "Something you spray, " + GardenText.Withheld(p), "/potager/spray/products/" + p.Id)));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
@@ -27,14 +31,14 @@ internal sealed class GardenSearch(PotagerClient api, IFeatures features) : ISea
 }
 
 /// <summary>
-/// What's expected to be ready, on the calendar, on the first day of it, the day a spray's days before picking are over, and the last day to sow what's on the family's list and isn't in. Watering and the like come round too often to be there, and stay
+/// What's expected to be ready, on the calendar, on the first day of it, the day a spray's days before picking are over, and the last day to sow what's on the family's list and isn't in, and the next time of each of the home's own chores. Watering and the like come round too often to be there, and stay
 /// on the garden's own list.
 /// </summary>
 internal sealed class GardenDates(PotagerClient api) : IDates
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlantings", "GetPlantingGuide", "ListSprays")]
+    [Rpc("ListPlantings", "GetPlantingGuide", "ListSprays", "ListChores")]
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
     {
         var sprayed = (await api.SpraysAsync(ct: ct)).NoPicking;
@@ -48,8 +52,19 @@ internal sealed class GardenDates(PotagerClient api) : IDates
             // Only once every day that was asked for is known.
             .. sprayed.Where(h => h.AskProductId.Length == 0 && string.CompareOrdinal(h.Until, Iso(first)) >= 0 && string.CompareOrdinal(h.Until, Iso(last)) <= 0)
                 .Select(h => new DatedItem(DateOnly.ParseExact(h.Until, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, "The label's days are over", h.Name, h.PlantingId.Length > 0 ? "/potager/plantings/" + h.PlantingId : "/potager/beds/" + h.BedId)),
+            .. (await api.ChoresAsync(ct: ct)).Chores.Select(Item).OfType<DatedItem>().Where(d => d.Day >= first && d.Day <= last),
             .. (await api.GuideAsync(ct: ct)).Advice.Where(p => p.Plant.Chosen).SelectMany(p => LastDays(p, first, last)),
         ];
+    }
+
+    /// <summary>A chore's next time. One whose day has gone stays on it, until it's done.</summary>
+    internal static DatedItem? Item(Chore c)
+    {
+        if (GardenText.Day(c.OfferedOn) is not { } on) return null;
+        static TimeOnly? Time(string at) => at.Length == 0 ? null : TimeOnly.ParseExact(at, "HH:mm", CultureInfo.InvariantCulture);
+        var detail = c.Booking is { } b ? string.Join(". ", new[] { b.Who, b.Note, c.PersonName }.Where(t => t.Length > 0)) : string.Join(". ", new[] { c.Says.StartsWith("Due", StringComparison.Ordinal) ? c.Says.TrimEnd('.') : "Due", c.PersonName }.Where(t => t.Length > 0));
+        return new(on, Time(c.Booking?.From ?? ""), c.Title + (c.Booking is null ? "" : ", booked"), detail, "/potager/chores/" + c.Id, Until: Time(c.Booking?.To ?? ""),
+            Around: new(AroundKind.Garden, Guid.TryParse(c.PersonId, out var person) ? person : null, c.Booking is not null, c.MakesWaste));
     }
 
     /// <summary>The end of its months, each time they come round. Not of the run it's already in for.</summary>
@@ -67,7 +82,7 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>What won't wait: a frost tonight, wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+/// <summary>What won't wait: a frost tonight, wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list, where to keep children and pets off, and a booking nobody has said happened. Only what this person may do something about.</summary>
 internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IAttention
 {
     public string Module => PotagerModule.Id;
@@ -83,6 +98,11 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
             .. all.Frost is { } frost && user.May(PotagerPolicies.Jobs) ? (AttentionItem[])[new(frost.Title, frost.Detail, "/potager/garden", "Cover", frost.Night, FrostNotices.About)] : [],
             .. all.Wind.Length > 0 && user.May(PotagerPolicies.Jobs) ? (AttentionItem[])[new("Strong wind on the way", all.Wind, "/potager/garden", "Look", Iso(clock.Today), "wind")] : [],
             .. fills.Count > 0 ? (AttentionItem[])[Fill(fills, GardenClock.At(clock.Today, TimeOnly.MinValue, clock.Zone))] : [],
+            // For everyone: it's they who'd walk there.
+            .. all.KeepOff.Select((says, i) => new AttentionItem(says.Split('.')[0], "By the label of what was sprayed", "/potager/garden", "Look", Iso(clock.Today), "keep-off:" + i)),
+            .. from j in jobs
+               where j.DidItHappen && user.May(PotagerPolicies.Jobs)
+               select new AttentionItem(j.Title, j.Detail, Do(j), "Say", j.DueFrom, Chores.AboutOf(Guid.Parse(j.AboutId))),
             .. from j in jobs
                where j.Kind == JobKind.FirstFill && user.May(PotagerPolicies.Jobs)
                select new AttentionItem(j.Title, j.Detail, "/potager/jobs", "Say", j.AboutId, "boxes-new"),
@@ -116,6 +136,7 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
         JobKind.Harvest => "/potager/harvests/new?planting=" + job.AboutId,
         JobKind.Sow => "/potager/plantings/new?plant=" + job.AboutId,
         JobKind.Fill => "/potager/beds/" + job.AboutId,
+        JobKind.Chore => "/potager/chores/" + job.AboutId,
         _ => "/potager/jobs",
     };
 }

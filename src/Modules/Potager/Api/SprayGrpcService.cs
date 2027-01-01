@@ -10,7 +10,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, ISettings settings, INotifier notifier, IFeatures features) : SprayService.SprayServiceBase
+public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, ISettings settings, INotifier notifier, IFeatures features, Chores chores) : SprayService.SprayServiceBase
 {
 
     [NeedsFeature(Switches.Spraying)]
@@ -167,6 +167,8 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         product.BeeWarning = said.BeeWarning;
         product.WithholdingDays = said.HasWithholdingDays ? Days(problems, said.WithholdingDays) : null;
         product.ReapplyDays = problems.Number(said.ReapplyDays, "reapply_days", 365);
+        product.KeepOffHours = problems.Number(said.KeepOffHours, "keep_off_hours", KeepOff.MostHours);
+        product.KeepOffUntilDry = said.KeepOffUntilDry;
         product.Note = problems.Text(said.Note, "note", 500);
         problems.Throw();
         product.UpdatedAt = MapPlaces.After(product.UpdatedAt, clock.Now);
@@ -182,7 +184,7 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
 
     private static SprayProduct ToContract(SprayProductEntity p)
     {
-        var its = new SprayProduct { Id = p.Id.ToString(), Name = p.Name, UsedFor = p.UsedFor, RainFreeHours = p.RainFreeHours ?? 0, MaxC = p.MaxC ?? 0, BeeWarning = p.BeeWarning, ReapplyDays = p.ReapplyDays ?? 0, PutAway = p.PutAway, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt) };
+        var its = new SprayProduct { Id = p.Id.ToString(), Name = p.Name, UsedFor = p.UsedFor, RainFreeHours = p.RainFreeHours ?? 0, MaxC = p.MaxC ?? 0, BeeWarning = p.BeeWarning, ReapplyDays = p.ReapplyDays ?? 0, KeepOffHours = p.KeepOffHours ?? 0, KeepOffUntilDry = p.KeepOffUntilDry, PutAway = p.PutAway, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt) };
         if (p.WithholdingDays is { } days) its.WithholdingDays = days;
         return its;
     }

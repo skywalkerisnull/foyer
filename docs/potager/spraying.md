@@ -28,6 +28,10 @@ never have started. A browser may stop its clock while a phone sleeps, so the he
 **Days before picking** are the label's, typed by the family. The day of spraying isn't counted, so one day on the label is a whole day between: sprayed on Sunday, it's picked from Tuesday. That's our own way of counting, chosen as it's never shorter
 than the label. The rule is in `src/Modules/Potager/Rules/Withholding.cs`, and `assets/waits.js` has it again for a phone without a connection. Days before spraying again are counted the same way.
 
+**Keeping children and pets off** a lawn or hedge is the label's too: hours, and until it's dry, typed by the family and kept with each spray. Hours run from the time of spraying. Nobody can tell from here when it's dry, so that's said for the
+rest of that day, and six hours at least. When nothing was typed it says to check the label, and never that there's nothing to wait for. Everyone is told, whoever may spray, and turning spraying off doesn't stop it. The rule is in
+`src/Modules/Potager/Rules/KeepOff.cs`. Nothing is picked from a lawn or hedge, so the days before picking aren't asked for one.
+
 **When something has changed since the spray**, the longer or stricter goes until somebody says:
 
 - **The days were typed wrong.** The product's page lists what was sprayed with others that either figure would still hold back, and asks "Was this wrong before too?". Until that's answered the longer goes. Emptied, because the label

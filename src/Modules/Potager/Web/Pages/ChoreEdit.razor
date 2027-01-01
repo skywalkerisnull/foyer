@@ -1,0 +1,226 @@
+@page "/potager/chores/new"
+@page "/potager/chores/{Id:guid}/edit"
+@using System.Globalization
+@inject PotagerClient Api
+@inject IFeatures Features
+@inject NavigationManager Nav
+@inject GardenClock Clock
+<PageTitle>@title</PageTitle>
+@if (Form is null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>A garden chore</h1></div>
+        <section>
+            <h2>What is it?</h2>
+            <div class="btns">@foreach (var (kind, name) in Kinds) { <a class="btn" href="@Start(kind)">@Quick(kind, name)</a> }</div>
+        </section>
+    </div>
+}
+else
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if ((Error("revision") ?? Error("id")) is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="chore" novalidate>
+                <AntiforgeryToken /><input type="hidden" name="Form.Revision" value="@Form.Revision" /><input type="hidden" name="Form.Id" value="@Form.Id" /><input type="hidden" name="Form.NextWas" value="@Form.NextWas" />
+                <Field Id="chore-kind" Label="What it is" Error="@Error("kind")"><select class="box" id="chore-kind" name="Form.Kind" aria-describedby="chore-kind-error">@foreach (var (value, name) in Kinds) { <option value="@value" selected="@(Form.Kind == value)">@name</option> }</select></Field>
+                <Field Id="name" Label="Your own name for it" Hint="Leave it empty to use the word above." Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="80" autocomplete="off" aria-describedby="name-hint name-error" /></Field>
+                <Field Id="about" Label="Where" Error="@(Error("about") ?? Error("about.ground_id") ?? Error("about.bed_id") ?? Error("about.area_id"))">
+                    <select class="box" id="about" name="Form.About" aria-describedby="about-error">
+                        <option value="">The whole garden</option>
+                        @if (grounds.Count > 0) { <optgroup label="Lawns and hedges">@foreach (var g in grounds) { <option value="ground:@g.Id" selected="@(Form.About == "ground:" + g.Id)">@JobRules.In(g.Name, g.AreaName)</option> }</optgroup> }
+                        @if (beds.Count > 0) { <optgroup label="Beds, pots and trees">@foreach (var b in beds) { <option value="bed:@b.Id" selected="@(Form.About == "bed:" + b.Id)">@JobRules.In(b.Name, b.AreaName)</option> }</optgroup> }
+                        @if (areas.Count > 1) { <optgroup label="Areas">@foreach (var a in areas) { <option value="area:@a.Id" selected="@(Form.About == "area:" + a.Id)">@a.Name</option> }</optgroup> }
+                    </select>
+                </Field>
+                @if (Id is null && Form.Kind is ChoreKind.Mow or ChoreKind.Trim or ChoreKind.Edge && grounds.Count == 0) { <p class="n"><a href="/potager/grounds/new?kind=@(Form.Kind == ChoreKind.Trim ? "hedge" : "lawn")">Add the @(Form.Kind == ChoreKind.Trim ? "hedge" : "lawn") first</a>, and its chores are kept with it.</p> }
+                <fieldset aria-describedby="often-error">
+                    <legend>How often</legend>
+                    <label class="pick"><input type="radio" name="Form.How" value="every" checked="@(Form.How == "every")" />Every so often</label>
+                    <div class="if-every">
+                        <div class="often"><span>Every</span><input class="box" type="number" name="Form.Count" value="@Form.Count" min="1" max="365" aria-label="Every how many" /><select class="box" name="Form.Unit" aria-label="Days, weeks or months">@Units(Form.Unit)</select></div>
+                        <details open="@(months.Count > 0)">
+                            <summary class="opens">Only in some months</summary>
+                            <div class="months">@for (var m = 1; m <= 12; m++) { <label class="pick"><input type="checkbox" name="months" value="@m" checked="@months.Contains(m)" />@GardenText.Months[m - 1]</label> }</div>
+                            <div class="often"><span>In the other months, every</span><input class="box" type="number" name="Form.OtherCount" value="@Form.OtherCount" min="1" max="365" aria-label="In the other months, every how many" /><select class="box" name="Form.OtherUnit" aria-label="In the other months, days, weeks or months">@Units(Form.OtherUnit)</select></div>
+                            <p class="n">Leave that empty for not at all.</p>
+                        </details>
+                    </div>
+                    <label class="pick"><input type="radio" name="Form.How" value="once" checked="@(Form.How == "once")" />Just once, on a day</label>
+                    <div class="if-once"><div class="often"><input class="box" type="date" name="Form.Once" value="@Form.Once" aria-label="The day" /></div></div>
+                    <label class="pick"><input type="radio" name="Form.How" value="wanted" checked="@(Form.How == "wanted")" />Only when it's needed</label>
+                    <p class="wrong" id="often-error">@string.Join(" ", errors.Where(e => e.Key == "when" || e.Key.StartsWith("when.", StringComparison.Ordinal)).Select(e => e.Value).Distinct())</p>
+                </fieldset>
+                <div class="if-next"><Field Id="next" Label="Next due" Hint="@(Id is null ? "Leave it empty to count from today. In months of its own, that's the first day in them." : "Change it to put it off. Empty works it out again from when it was last done.")" Error="@Error("next_due")"><input class="box" type="date" id="next" name="Form.Next" value="@Form.Next" aria-describedby="next-hint next-error" /></Field></div>
+                <fieldset aria-describedby="wants-hint">
+                    <legend>It wants</legend>
+                    @foreach (var (value, name) in GardenText.DaysWanted) { <label class="pick"><input type="checkbox" name="wants" value="@value" checked="@wants.Contains(value)" />@name</label> }
+                    <p class="n" id="wants-hint">Then it's offered on the next day that suits, by the forecast. A day you chose yourself is never moved.</p>
+                    <p class="wrong">@Error("days_wanted")</p>
+                </fieldset>
+                <Field Id="person" Label="Whose job" Error="@Error("person_id")"><select class="box" id="person" name="Form.Person" aria-describedby="person-error"><option value="">Anyone's</option>@foreach (var p in people) { <option value="@p.Id" selected="@(Form.Person == p.Id)">@p.Name@(p.IsMe ? " (you)" : "")</option> }</select></Field>
+                <div class="if-sprays">
+                    <Field Id="spray" Label="What you spray" Hint="From your own list, by its label. Foyer suggests none." Error="@Error("spray_product_id")"><select class="box" id="spray" name="Form.Spray" aria-describedby="spray-hint spray-error"><option value="">Decide on the day</option>@foreach (var p in products) { <option value="@p.Id" selected="@(Form.Spray == p.Id)">@p.Name</option> }</select></Field>
+                </div>
+                <div class="if-feeds">
+                    <Field Id="product" Label="What you use, if you like" Error="@Error("product")"><input class="box" id="product" name="Form.Product" value="@Form.Product" maxlength="80" autocomplete="off" aria-describedby="product-error" /></Field>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.WaterIn" value="true" checked="@Form.WaterIn" />Its pack says to water it in</label></div>
+                </div>
+                <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Waste" value="true" checked="@Form.Waste" />What comes off goes in the garden waste bin</label></div>
+                <Field Id="steps" Label="Steps, one on each line" Error="@Error("steps")"><textarea class="box" id="steps" name="Form.Steps" rows="4" aria-describedby="steps-error">@Form.Steps</textarea></Field>
+                <Field Id="tools" Label="Tools" Error="@Error("tools")"><input class="box" id="tools" name="Form.Tools" value="@Form.Tools" maxlength="300" autocomplete="off" aria-describedby="tools-error" /></Field>
+                <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="@(Id is null ? "/potager/chores" : "/potager/chores/" + Id)">Cancel</a></div>
+            </form>
+        </section>
+        @if (Id is not null)
+        {
+            <section>
+                <h2>Remove it</h2>
+                <p class="n">What was done stays with what it was done to.</p>
+                <form method="post" action="/potager/chores/@Id/delete"><AntiforgeryToken /><div class="btns"><button class="btn danger">Remove</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Revision { get; set; }
+        /// <summary>A new one's own, so sent twice it's there once.</summary>
+        public string? Id { get; set; }
+        public ChoreKind Kind { get; set; }
+        public string? Name { get; set; }
+        /// <summary>Empty for the whole garden, or "ground:", "bed:" or "area:" and its id.</summary>
+        public string? About { get; set; }
+        /// <summary>"every", "once" or "wanted".</summary>
+        public string? How { get; set; } = "every";
+        public string? Count { get; set; }
+        public EveryUnit Unit { get; set; } = EveryUnit.Weeks;
+        public string? OtherCount { get; set; }
+        public EveryUnit OtherUnit { get; set; } = EveryUnit.Weeks;
+        public string? Once { get; set; }
+        public string? Next { get; set; }
+        /// <summary>The day the form began with. Left alone, a newer one is taken up rather than put back.</summary>
+        public string? NextWas { get; set; }
+        public string? Person { get; set; }
+        public string? Spray { get; set; }
+        public string? Product { get; set; }
+        public bool WaterIn { get; set; }
+        public bool Waste { get; set; }
+        public string? Steps { get; set; }
+        public string? Tools { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "chore")] private Input? Form { get; set; }
+    [SupplyParameterFromQuery(Name = "kind")] private string? Which { get; set; }
+    [SupplyParameterFromQuery(Name = "ground")] private string? OfGround { get; set; }
+    [SupplyParameterFromQuery(Name = "bed")] private string? OfBed { get; set; }
+    [SupplyParameterFromQuery(Name = "on")] private string? On { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Chore? chore;
+    private IReadOnlyList<Ground> grounds = [];
+    private IReadOnlyList<Bed> beds = [];
+    private IReadOnlyList<Area> areas = [];
+    private IReadOnlyList<SprayProduct> products = [];
+    private IReadOnlyList<ChorePerson> people = [];
+    private HashSet<int> months = [];
+    private HashSet<DayWanted> wants = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "A garden chore";
+
+    private IEnumerable<(ChoreKind Value, string Name)> Kinds => GardenText.ChoreKinds.Where(k => k.Value != ChoreKind.Spray || Features.On(Switches.Spraying));
+    private static string Quick(ChoreKind kind, string name) => kind switch { ChoreKind.Fertilise => "Fertilise the lawn", ChoreKind.Trim => "Trim the hedge", _ => name };
+    private string Start(ChoreKind kind) => $"/potager/chores/new?kind={kind.ToString().ToLowerInvariant()}{(OfGround is null ? "" : "&ground=" + Uri.EscapeDataString(OfGround))}{(OfBed is null ? "" : "&bed=" + Uri.EscapeDataString(OfBed))}{(On is null ? "" : "&on=" + Uri.EscapeDataString(On))}";
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private static RenderFragment Units(EveryUnit chosen) => @<text>@foreach (var (value, name) in GardenText.Everys) { <option value="@value" selected="@(value == chosen)">@name</option> }</text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Context.User.May(PotagerPolicies.Plan)) throw new ApiForbiddenException();
+        var ct = Context.RequestAborted;
+        if (Id is null && Form is null && !(Enum.TryParse<ChoreKind>(Which, true, out var said) && Kinds.Any(k => k.Value == said))) return;
+        var garden = await Api.GardenAsync(ct);
+        (beds, areas, grounds, people) = (garden.Beds, garden.Areas, await Api.GroundsAsync(ct), await Api.ChorePeopleAsync(ct));
+        if (Features.On(Switches.Spraying)) products = [.. (await Api.SprayProductsAsync(ct)).Where(p => !p.PutAway)];
+        if (Id is not null) await ReadAsync();
+        if (Form is not null)
+        {
+            months = [.. Context.Request.Form["months"].Select(m => int.TryParse(m, out var n) ? n : 0).Where(n => n > 0)];
+            wants = [.. Context.Request.Form["wants"].Select(w => Enum.TryParse<DayWanted>(w, out var day) ? day : 0).Where(d => d != DayWanted.Unspecified)];
+            return;
+        }
+
+        Form = chore is not null ? From(chore) : New(Enum.Parse<ChoreKind>(Which!, true));
+    }
+
+    /// <summary>Its kind and where are filled in. How often is theirs to say.</summary>
+    private Input New(ChoreKind kind)
+    {
+        // The only one there is, most likely.
+        var likely = grounds.Where(g => g.Kind == (kind == ChoreKind.Trim ? GroundKind.Hedge : GroundKind.Lawn)).ToList();
+        var day = GardenText.Day(On ?? "") is { } on && on >= Clock.Today ? On : null;
+        return new()
+        {
+            Id = Guid.CreateVersion7().ToString(), Kind = kind, Waste = kind == ChoreKind.Trim, How = day is null ? "every" : "once", Once = day,
+            About = OfGround is not null ? "ground:" + OfGround : OfBed is not null ? "bed:" + OfBed : kind is ChoreKind.Mow or ChoreKind.Fertilise or ChoreKind.Trim or ChoreKind.Edge && likely.Count == 1 ? "ground:" + likely[0].Id : "",
+        };
+    }
+
+    private async Task ReadAsync()
+    {
+        chore = (await Api.ChoresAsync(over: true, ct: Context.RequestAborted)).Chores.FirstOrDefault(c => c.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        title = chore.Title;
+    }
+
+    private Input From(Chore c)
+    {
+        var often = c.When.Repeat;
+        (months, wants) = ([.. often?.Months ?? []], [.. c.DaysWanted]);
+        // A booking says its own day, and is moved on the chore's page.
+        var next = c.Booking is null && c.When.HowCase != When.HowOneofCase.Once ? c.NextDue : "";
+        return new()
+        {
+            Revision = c.Revision, Kind = c.Kind, Name = c.Name == ChoreRules.Verb(c.Kind) ? "" : c.Name, About = c.About.HasGroundId ? "ground:" + c.About.GroundId : c.About.HasBedId ? "bed:" + c.About.BedId : c.About.HasAreaId ? "area:" + c.About.AreaId : "",
+            How = often is not null ? "every" : c.When.HasOnce ? "once" : "wanted", Count = Numbers.Box(often?.Every.Count ?? 0), Unit = often?.Every.Unit ?? EveryUnit.Weeks, OtherCount = Numbers.Box(often?.Otherwise?.Count ?? 0), OtherUnit = often?.Otherwise?.Unit ?? EveryUnit.Weeks,
+            Once = !c.When.HasOnce ? "" : c.NextDue.Length > 0 && c.Booking is null ? c.NextDue : c.When.Once, Next = next, NextWas = next, Person = c.PersonId, Spray = c.SprayProductId, Product = c.Product, WaterIn = c.WaterIn, Waste = c.MakesWaste, Steps = string.Join('\n', c.Steps), Tools = c.Tools, Note = c.Note,
+        };
+    }
+
+    private async Task SaveAsync()
+    {
+        var said = new Chore
+        {
+            Id = Id?.ToString() ?? Form!.Id ?? "", Revision = Form!.Revision ?? "", Kind = Form.Kind, Name = Form.Name ?? "", PersonId = Form.Person ?? "", Steps = { (Form.Steps ?? "").Split('\n') }, Tools = Form.Tools ?? "", Note = Form.Note ?? "", DaysWanted = { wants }, MakesWaste = Form.Waste,
+            Product = Form.Product ?? "", WaterIn = Form.WaterIn, SprayProductId = Form.Kind == ChoreKind.Spray ? Form.Spray ?? "" : "", About = new(), When = new(),
+        };
+        if (Form.About?.Split(':', 2) is [var what, var its]) _ = what switch { "ground" => said.About.GroundId = its, "bed" => said.About.BedId = its, _ => said.About.AreaId = its };
+        if (Form.How == "once") said.When.Once = Form.Once ?? "";
+        else if (Form.How == "wanted") said.When.WhenWanted = true;
+        else
+        {
+            said.When.Repeat = new() { Every = new() { Count = Numbers.Read(Form.Count), Unit = Form.Unit }, Months = { months } };
+            if (months.Count > 0 && !string.IsNullOrWhiteSpace(Form.OtherCount)) said.When.Repeat.Otherwise = new() { Count = Numbers.Read(Form.OtherCount), Unit = Form.OtherUnit };
+        }
+
+        // Left alone, it's as it is now, so that a new "how often" is counted again.
+        if (Form.How != "once") said.NextDue = Id is not null && Form.Next == Form.NextWas ? chore!.NextDue : Form.Next ?? "";
+        try
+        {
+            var saved = Id is null ? await Api.AddChoreAsync(said, Context.RequestAborted) : await Api.SaveChoreAsync(said, Context.RequestAborted);
+            Nav.NavigateTo("/potager/chores/" + saved.Id);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (Error("id") is not null) Form.Id = Guid.CreateVersion7().ToString();
+            if (Error("revision") is null) return;
+            await ReadAsync();
+            Form = From(chore!);
+        }
+    }
+}

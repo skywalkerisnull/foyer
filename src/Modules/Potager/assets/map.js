@@ -387,6 +387,12 @@
     const said = $('[data-no-line]');
     if (said) said.style.visibility = 'hidden';
     // As Web/Parts/GardenMap.Drawn has it.
+    if (its.dataset.drawn === 'box') {
+      const box = $('.shape', its), [wide, high] = [Math.abs(x2 - x1), Math.abs(y2 - y1)], round = Boolean(line()['Form.Round']?.checked);
+      for (const [name, value] of Object.entries({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: wide, height: high, rx: round ? wide / 2 : 0, ry: round ? high / 2 : 0 })) box.setAttribute(name, value);
+      its.querySelectorAll('.end').forEach((el, i) => { el.style.transform = i === 0 ? scaled(x1, y1) : scaled(x2, y2); });
+      return;
+    }
     const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
     first.setAttribute('class', tent ? 'tent' : '');
     first.style.transform = tent ? scaled(x1, y1) : '';

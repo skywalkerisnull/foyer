@@ -94,7 +94,7 @@ else if (ready)
             @foreach (var s in diary.Take(Shown))
             {
                 <div class="li part">
-                    <span class="grow"><strong>@s.ProductName</strong><small>@string.Join(" · ", new[] { At(s.SprayedAt), s.Where, s.SprayedBy, s.HasWithholdingDays ? "" : "no days before picking recorded", s.Note }.Where(t => t.Length > 0))</small></span>
+                    <span class="grow"><strong>@s.ProductName</strong><small>@string.Join(" · ", new[] { At(s.SprayedAt), s.Where, s.SprayedBy, s.HasWithholdingDays ? "" : "no days before picking recorded", s.Note }.Where(t => t.Length > 0))</small>@if (s.KeepOff.Length > 0) { <small class="marked">@s.KeepOff</small> }</span>
                     @if (s.MayDelete) { <a class="btn" href="/potager/spray/@s.Id/remove" aria-label="Remove @s.ProductName, @At(s.SprayedAt)">Remove</a> }
                 </div>
             }

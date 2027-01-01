@@ -21,7 +21,7 @@
         {
             <section>
                 <form method="post" action="/potager/spray/new" @onsubmit="SaveAsync" @formname="spray" data-home="@Clock.Zone.Id" novalidate>
-                    <AntiforgeryToken /><input type="hidden" name="Form.Id" value="@Form.Id" />
+                    <AntiforgeryToken /><input type="hidden" name="Form.Id" value="@Form.Id" /><input type="hidden" name="Form.Chore" value="@Form.Chore" />
                     <Field Id="product" Label="What" Error="@Error("product_id")">
                         <select class="box" id="product" name="Form.Product" required aria-describedby="product-error">
                             <option value="">Choose what you sprayed</option>
@@ -31,18 +31,19 @@
                     @if (products.Any(p => !p.HasWithholdingDays))
                     {
                         <div class="ask-days">
-                            <Field Id="days" Label="Days before picking" Hint="From its label, as none are recorded yet. 0 if it says there are none." Error="@Error("withholding_days")"><input class="box" id="days" name="Form.Days" value="@Form.Days" inputmode="numeric" autocomplete="off" aria-describedby="days-hint days-error" /></Field>
+                            <Field Id="days" Label="Days before picking" Hint="From its label, as none are recorded yet. 0 if it says there are none. Leave it for a lawn or hedge, where nothing is picked." Error="@Error("withholding_days")"><input class="box" id="days" name="Form.Days" value="@Form.Days" inputmode="numeric" autocomplete="off" aria-describedby="days-hint days-error" /></Field>
                             <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" id="unsaid" name="Form.Unsaid" value="true" checked="@Form.Unsaid" aria-describedby="unsaid-hint" />The label doesn't say</label><p class="n" id="unsaid-hint">You'll be reminded to check before picking, until the days are entered.</p></div>
                         </div>
                     }
                     else if (Error("withholding_days") is { } days) { <p class="wrong" role="alert">@days</p> }
                     <fieldset class="field" aria-describedby="where-error">
                         <legend>Where</legend>
+                        @foreach (var g in grounds) { <label class="pick"><input type="checkbox" name="grounds" value="@g.Id" checked="@On("grounds", g.Id)" data-name="@g.Name" />@JobRules.In(g.Name, g.AreaName)</label> }
                         @foreach (var b in beds)
                         {
                             <label class="pick"><input type="checkbox" name="beds" value="@b.Id" checked="@On("beds", b.Id)" data-name="@b.Name" /><span>@JobRules.In(b.Name, b.AreaName)@if (b.Growing.Count > 0) { <small> · @string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())</small> }</span></label>
                         }
-                        <p class="wrong" id="where-error">@(Error("bed_ids") ?? Error("planting_ids"))</p>
+                        <p class="wrong" id="where-error">@(Error("bed_ids") ?? Error("planting_ids") ?? Error("ground_ids"))</p>
                     </fieldset>
                     @if (beds.Any(b => b.Growing.Count > 1))
                     {
@@ -68,6 +69,8 @@
     {
         public string? Id { get; set; }
         public string? Product { get; set; }
+        /// <summary>The chore this is, which it finishes.</summary>
+        public string? Chore { get; set; }
         public string? Days { get; set; }
         public bool Unsaid { get; set; }
         public string? At { get; set; }
@@ -78,6 +81,9 @@
     [SupplyParameterFromForm(FormName = "spray")] private Input? Form { get; set; }
     [SupplyParameterFromQuery(Name = "for")] private string? For { get; set; }
     [SupplyParameterFromQuery(Name = "bed")] private string? Bed { get; set; }
+    [SupplyParameterFromQuery(Name = "ground")] private string? InGround { get; set; }
+    [SupplyParameterFromQuery(Name = "chore")] private string? ForChore { get; set; }
+    private IReadOnlyList<Ground> grounds = [];
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<SprayProduct> products = [];
     private IReadOnlyList<Bed> beds = [];
@@ -87,7 +93,7 @@
     [SupplyParameterFromQuery(Name = "again")] private string? Again { get; set; }
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private IReadOnlyList<string> Ticked(string box) => Context.Request.HasFormContentType ? [.. Context.Request.Form[box].OfType<string>()] : [];
-    private bool On(string box, string id) => Ticked(box).Contains(id) || (box == "beds" && Bed == id && !Context.Request.HasFormContentType);
+    private bool On(string box, string id) => Ticked(box).Contains(id) || ((box == "beds" ? Bed : box == "grounds" ? InGround : null) == id && !Context.Request.HasFormContentType);
 
     protected override async Task OnInitializedAsync()
     {
@@ -97,12 +103,13 @@
         var (p, b) = (Api.SprayProductsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         products = [.. (await p).Where(x => !x.PutAway)];
         beds = [.. (await b).OrderBy(x => x.AreaName, StringComparer.CurrentCulture)];
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Product = For, At = Now };
+        grounds = await Api.GroundsAsync(Context.RequestAborted);
+        Form ??= new() { Chore = ForChore, Id = Guid.CreateVersion7().ToString(), Product = For, At = Now };
     }
 
     private async Task SaveAsync()
     {
-        var spray = new Spray { Id = Form!.Id ?? "", ProductId = Form.Product ?? "", Note = Form.Note ?? "", BedIds = { Ticked("beds") }, PlantingIds = { Ticked("plantings") } };
+        var spray = new Spray { Id = Form!.Id ?? "", ProductId = Form.Product ?? "", Note = Form.Note ?? "", BedIds = { Ticked("beds") }, PlantingIds = { Ticked("plantings") }, GroundIds = { Ticked("grounds") } };
         // Nothing, for a time that can't be read, would be now.
         spray.SprayedAt = DateTime.TryParse(Form.At, CultureInfo.InvariantCulture, out var wall) ? GardenClock.At(DateOnly.FromDateTime(wall), TimeOnly.FromDateTime(wall), Clock.Zone).ToString("O", CultureInfo.InvariantCulture) : "?";
         // What was typed for another before this one was chosen isn't about it.
@@ -110,7 +117,7 @@
         if (asks && !string.IsNullOrWhiteSpace(Form.Days)) spray.WithholdingDays = int.TryParse(Form.Days.Trim(), out var days) ? days : -1;
         try
         {
-            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, queued: Later.Is(Context), form: true);
+            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, queued: Later.Is(Context), form: true, chore: Form.Chore ?? "");
             Nav.NavigateTo("/potager/spray?recorded=" + saved.Id);
         }
         catch (ApiValidationException ex)

@@ -3,6 +3,7 @@
 @* The garden, on Foyer's Home. *@
 <section>
     <div class="sh"><h2>In the garden</h2><a href="/potager/garden">See it</a></div>
+    @foreach (var off in jobs.KeepOff) { <p class="marked">@off</p> }
     @if (jobs.Jobs.Count == 0)
     {
         <p>@(jobs.DoneToday.Count > 0 ? "Everything's done for today." : "Nothing to do today.")</p>

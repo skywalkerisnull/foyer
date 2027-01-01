@@ -45,6 +45,9 @@ public sealed record SpraysNow(DateOnly Today, ILookup<Guid, Sprayed> ByPlanting
     }
 }
 
+/// <summary>What a label says of walking on something that was sprayed.</summary>
+public sealed record KeptOff(string Name, string Says);
+
 public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings settings, IFeatures features)
 {
     public int Ahead => settings.Get(GardenSettings.SprayAgain);
@@ -84,9 +87,28 @@ public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings 
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.FinishedOn == null && sprayed.Contains(p.Id)).ToListAsync(ct))
             .Select(p => (Where: p.Bed is { } bed ? JobRules.In(bed.Name, areas.Of(bed)) : p.Plant.Name, Its: now.ByPlanting[p.Id]));
         var bare = (await db.Beds.AsNoTracking().Where(b => trees.Contains(b.Id)).ToListAsync(ct)).Select(b => (Where: JobRules.In(b.Name, areas.Of(b)), Its: (IEnumerable<Sprayed>)now.Trees[b.Id].Its));
-        return [.. growing.Concat(bare).SelectMany(g => g.Its.Where(s => every.ContainsKey(s.ProductId)).GroupBy(s => s.ProductId).Select(s => (g.Where, Last: s.MaxBy(x => x.At)!)))
+        // A chore for it says so itself.
+        var since = GardenClock.At(clock.Today.AddDays(-367), TimeOnly.MinValue, clock.Zone);
+        var grounds = (await db.SprayGrounds.AsNoTracking().Where(g => g.Spray.SprayedAt >= since && !db.Chores.Any(c => c.Kind == (short)Contracts.Garden.V1.ChoreKind.Spray && c.GroundId == g.GroundId))
+            .Select(g => new { g.GroundId, g.Ground.Name, g.Ground.AreaId, g.SprayId, g.Spray.ProductId, Product = g.Spray.Product.Name, g.Spray.SprayedAt }).ToListAsync(ct))
+            .GroupBy(g => g.GroundId).Select(g => (Where: JobRules.In(g.First().Name, areas.Of(g.First().AreaId)), Its: g.Select(s => new Sprayed(s.SprayId, s.ProductId, s.Product, s.SprayedAt, clock.DayOf(s.SprayedAt), null))));
+        return [.. growing.Concat(bare).Concat(grounds).SelectMany(g => g.Its.Where(s => every.ContainsKey(s.ProductId)).GroupBy(s => s.ProductId).Select(s => (g.Where, Last: s.MaxBy(x => x.At)!)))
             .GroupBy(x => x.Last.SprayId).Select(g => (g.First().Last, Where: g.Select(x => x.Where).Distinct().Order(StringComparer.CurrentCulture).ToList()))
             .OrderBy(x => x.Last.At).Select(x => new SprayToRepeat(x.Last.SprayId, x.Last.Product, JobRules.List(x.Where), x.Last.On, Withholding.Clear(x.Last.On, every[x.Last.ProductId])))];
+    }
+
+    /// <summary>Where children and pets are to keep off now, by lawn, hedge or bed. For a lawn or a hedge, when nobody has typed what its label says, it says to look.</summary>
+    internal async Task<IReadOnlyDictionary<Guid, KeptOff>> KeepOffAsync(CancellationToken ct, Guid? spray = null)
+    {
+        var (now, since) = (clock.Now, clock.Now.AddHours(-KeepOff.MostHours));
+        var grounds = await db.SprayGrounds.AsNoTracking().Where(g => g.Spray.SprayedAt > since && (spray == null || g.SprayId == spray))
+            .Select(g => new { Id = g.GroundId, g.Ground.Name, Ask = true, g.Spray.SprayedAt, Then = g.Spray.KeepOffHours, Now = g.Spray.Product.KeepOffHours, Dry = g.Spray.KeepOffUntilDry || g.Spray.Product.KeepOffUntilDry }).ToListAsync(ct);
+        var beds = await db.Sprays.AsNoTracking().Where(s => s.SprayedAt > since && (spray == null || s.Id == spray))
+            .SelectMany(s => s.Beds.Select(b => new { Id = b.BedId, b.Bed.Name, Ask = false, s.SprayedAt, Then = s.KeepOffHours, Now = s.Product.KeepOffHours, Dry = s.KeepOffUntilDry || s.Product.KeepOffUntilDry })).ToListAsync(ct);
+        // The longer of what the label said that day and says now.
+        return grounds.Concat(beds).GroupBy(s => (s.Id, s.Name, s.Ask)).OrderBy(g => g.Key.Name, StringComparer.CurrentCulture)
+            .Select(g => (g.Key.Id, g.Key.Name, Says: KeepOff.Says(g.Select(s => new SprayedThere(s.SprayedAt, s.Then > s.Now ? s.Then : s.Now ?? s.Then, s.Dry)), g.Key.Name, now, clock.Zone, g.Key.Ask)))
+            .Where(g => g.Says is not null).ToDictionary(g => g.Id, g => new KeptOff(g.Name, g.Says!));
     }
 
     /// <summary>

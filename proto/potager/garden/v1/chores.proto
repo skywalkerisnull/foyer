@@ -1,0 +1,390 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// The chores somebody set up themselves: mowing, trimming the hedge, mulching. They're in JobService.ListJobs on the day they're for, beside
+// the jobs that follow from the garden. Anyone who can open the garden may look, and with the permission "potager.jobs" say one was done.
+// Setting them up, skipping, putting off and booking need "potager.plan". Dates are YYYY-MM-DD at home.
+service ChoreService {
+  // Every chore, the soonest first, then those that are only done when wanted. One that was for once and is over is left out, unless it's asked for.
+  rpc ListChores(ListChoresRequest) returns (ListChoresResponse) {
+    option (google.api.http) = {get: "/v1/chores"};
+  }
+
+  // Adds one.
+  rpc CreateChore(CreateChoreRequest) returns (CreateChoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores"
+      body: "chore"
+      response_body: "chore"
+    };
+  }
+
+  // Changes one. Everything is as sent, but for its booking. With next_due empty, or how often changed and next_due as it was, the day is worked out again from when it was last done.
+  rpc UpdateChore(UpdateChoreRequest) returns (UpdateChoreResponse) {
+    option (google.api.http) = {
+      put: "/v1/chores/{chore.id}"
+      body: "chore"
+      response_body: "chore"
+    };
+  }
+
+  // Removes one. What was done stays with the lawn, hedge, bed or area it was done to.
+  rpc DeleteChore(DeleteChoreRequest) returns (DeleteChoreResponse) {
+    option (google.api.http) = {delete: "/v1/chores/{id}"};
+  }
+
+  // Says it was done. Twice for one day is once. Spraying is recorded with SprayService.RecordSpray instead, which finishes its chore.
+  rpc FinishChore(FinishChoreRequest) returns (FinishChoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores/{id}:finish"
+      body: "*"
+      response_body: "chore"
+    };
+  }
+
+  // Leaves it out this time. The next is counted from the day it was for, or from today when that's gone by.
+  rpc SkipChore(SkipChoreRequest) returns (SkipChoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores/{id}:skip"
+      body: "*"
+      response_body: "chore"
+    };
+  }
+
+  // Puts it off to another day, which nothing then moves it from. On one that's only done when wanted, says when it's wanted.
+  rpc PutOffChore(PutOffChoreRequest) returns (PutOffChoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores/{id}:putOff"
+      body: "*"
+      response_body: "chore"
+    };
+  }
+
+  // Books somebody in to do it, or moves the booking there is. Until then it isn't due on any other day.
+  rpc BookChore(BookChoreRequest) returns (BookChoreResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores/{id}:book"
+      body: "*"
+      response_body: "chore"
+    };
+  }
+
+  // Cancels the booking: it's due again when it was.
+  rpc CancelChoreBooking(CancelChoreBookingRequest) returns (CancelChoreBookingResponse) {
+    option (google.api.http) = {
+      post: "/v1/chores/{id}:cancelBooking"
+      body: "*"
+      response_body: "chore"
+    };
+  }
+
+  // What was done or skipped, the latest first.
+  rpc ListChoreRecords(ListChoreRecordsRequest) returns (ListChoreRecordsResponse) {
+    option (google.api.http) = {get: "/v1/chore-records"};
+  }
+
+  // Takes a record back, and the chore is due as if it had never been. One made by recording a spray goes with the spray. For whoever recorded it, or with "potager.plan".
+  rpc DeleteChoreRecord(DeleteChoreRecordRequest) returns (DeleteChoreRecordResponse) {
+    option (google.api.http) = {delete: "/v1/chore-records/{id}"};
+  }
+
+  // The people a chore can be given to: everyone in the household.
+  rpc ListChorePeople(ListChorePeopleRequest) returns (ListChorePeopleResponse) {
+    option (google.api.http) = {get: "/v1/chore-people"};
+  }
+}
+
+enum ChoreKind {
+  CHORE_KIND_UNSPECIFIED = 0;
+  CHORE_KIND_MOW = 1;
+  CHORE_KIND_FERTILISE = 2;
+  // By the family's own products and their labels. Only of a lawn, a hedge, a bed or a tree, and there only while spraying is used.
+  CHORE_KIND_SPRAY = 3;
+  CHORE_KIND_TRIM = 4;
+  CHORE_KIND_MULCH = 5;
+  CHORE_KIND_WEED = 6;
+  CHORE_KIND_EDGE = 7;
+  // In their own words.
+  CHORE_KIND_OWN = 8;
+}
+
+enum EveryUnit {
+  EVERY_UNIT_UNSPECIFIED = 0;
+  EVERY_UNIT_DAYS = 1;
+  EVERY_UNIT_WEEKS = 2;
+  EVERY_UNIT_MONTHS = 3;
+}
+
+// Counted from when it was last done.
+message Every {
+  // 1 to 365 days, 1 to 104 weeks or 1 to 60 months.
+  int32 count = 1;
+  EveryUnit unit = 2;
+}
+
+// Every so often, in all months or only some.
+message Repeat {
+  Every every = 1;
+  // 1 to 12: the months it's for. Empty is all year.
+  repeated int32 months = 2;
+  // How often in the other months: mowing each fortnight from September to April, and each month otherwise. Unset, not at all.
+  Every otherwise = 3;
+}
+
+message When {
+  // One is needed.
+  oneof how {
+    Repeat repeat = 1;
+    // Just once, on this day.
+    string once = 2;
+    // Only when somebody wants it done. Never due by itself.
+    bool when_wanted = 3;
+  }
+}
+
+// What the day has to be like, by the forecast the home has.
+enum DayWanted {
+  DAY_WANTED_UNSPECIFIED = 0;
+  DAY_WANTED_DRY = 1;
+  DAY_WANTED_NOT_WINDY = 2;
+  // Rain is forecast for the day after.
+  DAY_WANTED_BEFORE_RAIN = 3;
+  // It rained the day before.
+  DAY_WANTED_AFTER_RAIN = 4;
+}
+
+// What it's done to. All empty is the whole garden.
+message ChoreAbout {
+  oneof what {
+    // A lawn or a hedge.
+    string ground_id = 1;
+    // A bed, a pot or a tree.
+    string bed_id = 2;
+    string area_id = 3;
+  }
+  // "Back lawn". Empty for the whole garden. Output only.
+  string name = 4;
+}
+
+// Somebody coming to do it.
+message ChoreBooking {
+  string on = 1;
+  // HH:mm at home, or empty. An end needs a start.
+  string from = 2;
+  string to = 3;
+  // Who's coming, up to 80 characters.
+  string who = 4;
+  // Up to 40 characters.
+  string phone = 5;
+  // What to do first, up to 300 characters: "Side gate unlocked".
+  string note = 6;
+}
+
+message Chore {
+  // Server-assigned identifier (UUID). Empty on create, or the client's own, so that sending the same one twice adds it once.
+  string id = 1;
+  ChoreKind kind = 2;
+  // Up to 80 characters. Empty is its kind's own word, and is needed for one in their own words.
+  string name = 3;
+  ChoreAbout about = 4;
+  When when = 5;
+  // All of them have to be so.
+  repeated DayWanted days_wanted = 6;
+  // Whose job it is. Empty for anyone.
+  string person_id = 7;
+  // In order, up to 30 of up to 300 characters.
+  repeated string steps = 8;
+  // Up to 300 characters.
+  string tools = 9;
+  // Up to 500 characters.
+  string note = 10;
+  // What comes off goes in the garden waste bin.
+  bool makes_waste = 11;
+  // For fertilising: what it's done with, up to 80 characters. Theirs to say.
+  string product = 12;
+  // For fertilising: what's on that product's pack says to water it in, so that's asked for once it's done.
+  bool water_in = 13;
+  // For spraying: one of the family's products. Empty for any.
+  string spray_product_id = 14;
+  // The day it's due. On create empty counts from today; given, it's that day, and nothing moves it. Empty when it's never due by itself.
+  string next_due = 15;
+  // Which state of it this is. Sent with an update, that's refused when it has changed since.
+  string revision = 16;
+
+  // What follows is output only.
+
+  // "Mow Back lawn".
+  string title = 17;
+  // "Every 2 weeks from September to April, every month otherwise".
+  string how_often = 18;
+  string person_name = 19;
+  bool is_mine = 20;
+  // The day it's offered: next_due, unless the weather or a label says a later one. Empty when it isn't due.
+  string offered_on = 21;
+  // Why that isn't next_due, or what the forecast says of the day: "Due Tuesday. Rain is likely, and Thursday is the next day that suits."
+  string says = 22;
+  // "Last trimmed 3 October". Empty when it never was.
+  string last = 23;
+  // Unset without one.
+  ChoreBooking booking = 24;
+  // It was booked for a day that's gone by, and nobody has said whether it happened.
+  bool did_it_happen = 25;
+  // It was for once, and it's over.
+  bool over = 26;
+  string spray_product_name = 27;
+  // Somebody chose next_due, so the weather doesn't move it.
+  bool fixed = 28;
+  // The last day it was done, not counting those skipped. Empty when it never was.
+  string last_done = 29;
+}
+
+// One time it was done, or left out.
+message ChoreRecord {
+  string id = 1;
+  // Empty once the chore has gone.
+  string chore_id = 2;
+  // "Mow Back lawn".
+  string title = 3;
+  ChoreKind kind = 4;
+  string done_on = 5;
+  bool skipped = 6;
+  // Whoever did it: one of the household, or who came.
+  string who = 7;
+  string note = 8;
+  // For fertilising, what with and how much, as they said it.
+  string product = 9;
+  string amount = 10;
+  // It was to be watered in, and the day it was. Empty while it waits.
+  bool water_in = 11;
+  string watered_on = 12;
+  // What was sprayed, when that's what made this record.
+  string spray_id = 13;
+  // Whether the caller may take it back.
+  bool may_undo = 14;
+}
+
+message ChorePerson {
+  string id = 1;
+  string name = 2;
+  bool is_me = 3;
+}
+
+message ListChoresRequest {
+  // Only those of this lawn or hedge, or of this bed.
+  string ground_id = 1;
+  string bed_id = 2;
+  // Those that were for once and are over as well.
+  bool over = 3;
+}
+
+message ListChoresResponse {
+  repeated Chore chores = 1;
+  // Whom the weather is from, to be shown with what's said of it. Empty when nothing is.
+  string credit = 2;
+  string credit_url = 3;
+}
+
+message CreateChoreRequest {
+  Chore chore = 1;
+}
+
+message CreateChoreResponse {
+  Chore chore = 1;
+}
+
+message UpdateChoreRequest {
+  Chore chore = 1;
+}
+
+message UpdateChoreResponse {
+  Chore chore = 1;
+}
+
+message DeleteChoreRequest {
+  string id = 1;
+}
+
+message DeleteChoreResponse {}
+
+message FinishChoreRequest {
+  string id = 1;
+  // Today or before. Empty is today.
+  string done_on = 2;
+  // One of the household. Empty is the caller, or who was booked.
+  string person_id = 3;
+  // Up to 500 characters.
+  string note = 4;
+  // For fertilising: what with, when it isn't the chore's own, and how much, as they'd say it, up to 60 characters.
+  string product = 5;
+  string amount = 6;
+}
+
+message FinishChoreResponse {
+  Chore chore = 1;
+}
+
+message SkipChoreRequest {
+  string id = 1;
+  // The day it was for, as it was seen: when that has gone since, it was skipped or done already and nothing more happens. Empty is whatever it is now.
+  string due = 2;
+}
+
+message SkipChoreResponse {
+  Chore chore = 1;
+}
+
+message PutOffChoreRequest {
+  string id = 1;
+  // Today or later.
+  string to = 2;
+}
+
+message PutOffChoreResponse {
+  Chore chore = 1;
+}
+
+message BookChoreRequest {
+  string id = 1;
+  ChoreBooking booking = 2;
+}
+
+message BookChoreResponse {
+  Chore chore = 1;
+}
+
+message CancelChoreBookingRequest {
+  string id = 1;
+}
+
+message CancelChoreBookingResponse {
+  Chore chore = 1;
+}
+
+message ListChoreRecordsRequest {
+  // Only this chore's, this lawn's or hedge's, or this bed's.
+  string chore_id = 1;
+  string ground_id = 2;
+  string bed_id = 3;
+}
+
+message ListChoreRecordsResponse {
+  // At most 200.
+  repeated ChoreRecord records = 1;
+}
+
+message DeleteChoreRecordRequest {
+  string id = 1;
+}
+
+message DeleteChoreRecordResponse {}
+
+message ListChorePeopleRequest {}
+
+message ListChorePeopleResponse {
+  repeated ChorePerson people = 1;
+}
