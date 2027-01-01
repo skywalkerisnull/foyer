@@ -18,7 +18,7 @@ public sealed class KitchenSetupTests
     }
 
     private static SetupStep Step(string id, IReadOnlyList<Person> people, IReadOnlyList<HomePerson>? missing = null, int recipes = 0, int meals = 0) =>
-        KitchenSetup.Steps(people, missing ?? [], recipes, meals, new Chosen()).Single(s => s.Id == id);
+        KitchenSetup.Steps(people, missing ?? [], recipes, meals, new Chosen(), false).Single(s => s.Id == id);
 
     [Fact]
     public void None_and_nobody_has_asked_are_different()
@@ -38,6 +38,17 @@ public sealed class KitchenSetupTests
         Assert.Equal(["Kit"], missing.Select(p => p.Name));
         Assert.Equal((false, "Kit isn’t in Mise yet"), (Step(KitchenSetup.Eating, [], missing).Done, Step(KitchenSetup.Eating, [], missing).Detail));
         Assert.True(Step(KitchenSetup.Eating, []).Done);
+    }
+
+    /// <summary>A home that searches needs a store of its own. Nobody is given one.</summary>
+    [Theory]
+    [InlineData(true, true, 0, true), InlineData(true, true, 7, false), InlineData(true, false, 0, false), InlineData(false, true, 0, false)]
+    public void The_store_is_asked_for_where_products_are_looked_up(bool canSearch, bool coles, int store, bool asked)
+    {
+        var settings = new Chosen().With(MiseSettings.Coles, coles).With(MiseSettings.ColesStore, store);
+        var shop = KitchenSetup.Steps([], [], 1, 0, settings, canSearch).Single(s => s.Id == KitchenSetup.Shop);
+        Assert.Equal(asked, shop.Must is not null);
+        Assert.True(shop.BySaying);
     }
 
     [Fact]

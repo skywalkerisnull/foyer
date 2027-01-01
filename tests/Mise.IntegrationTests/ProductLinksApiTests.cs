@@ -210,5 +210,11 @@ public class ProductLinksApiTests(MiseFixture fixture)
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync("/mise/v1/products:search?query=cocoa", Ct)).StatusCode);
         var off = await fixture.ApiClientAsync("parent");
         Assert.Equal(HttpStatusCode.BadRequest, (await off.GetAsync("/mise/v1/products:search?query=cocoa", Ct)).StatusCode);
+
+        // No store is anyone's until they choose one.
+        using var nowhere = await fixture.ColesEnabledApiClientAsync("parent", store: "0");
+        using var refused = await nowhere.GetAsync("/mise/v1/products:search?query=cocoa", Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("Choose your Coles store in Settings first", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 }

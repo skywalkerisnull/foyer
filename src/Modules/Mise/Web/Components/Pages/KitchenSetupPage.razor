@@ -69,7 +69,7 @@
                     <label class="check-line"><input type="radio" name="@($"set:{MiseSettings.Coles.Id}")" value="true" checked="@coles" required /><span><b>Coles</b><span class="field__hint">Finds products there, and fills your trolley when you open the link.</span></span></label>
                     <label class="check-line"><input type="radio" name="@($"set:{MiseSettings.Coles.Id}")" value="false" required /><span><b>Somewhere else</b><span class="field__hint">You get a plain list to take with you.</span></span></label>
                 </fieldset>
-                <TextField Id="store" Name="@($"set:{MiseSettings.ColesStore.Id}")" Label="Your Coles store’s number" Type="number" Value="@Settings.Get(MiseSettings.ColesStore).ToString(System.Globalization.CultureInfo.InvariantCulture)" Hint="Prices and what’s stocked are that store’s. If you don’t know it, leave this as it is." min="1" max="9999" required />
+                <TextField Id="store" Name="@($"set:{MiseSettings.ColesStore.Id}")" Label="Your Coles store’s number" Type="number" Value="@(Settings.Get(MiseSettings.ColesStore) is var store and > 0 ? store.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" Hint="Products are looked up there, with its prices. If you don’t know it, leave this empty: you’re asked again when you look for one." min="1" max="9999" />
                 <div><Button Variant="ButtonVariant.Secondary">Save</Button></div>
             </form>
         </Card>

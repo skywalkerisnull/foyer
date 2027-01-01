@@ -70,4 +70,42 @@ public class KitchenSetupTests(Services services, Browser browser)
         await Expect(page.Locator("#meals")).ToHaveCountAsync(0);
         Assert.All((await StepsAsync()).Values, v => Assert.Equal("SETUP_STATE_DONE", v));
     }
+
+    /// <summary>Nobody is given a store. A home that looks products up is asked for its own, in setup and where it would have looked. Without script, so nothing is ever searched for here.</summary>
+    [Fact]
+    public async Task Products_wait_for_the_home_to_choose_its_store()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["mise"], () => [new Mise.Server.MiseModule()], null, "--Coles:Enabled=true", "--Coles:SearchPartner=someone");
+        using var api = await foyer.ApiAsync("parent");
+        (await api.PutAsJsonAsync("/v1/settings/mise.coles", new { value = "true" }, Ct)).EnsureSuccessStatusCode();
+        foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (1440, ColorScheme.Dark), (390, ColorScheme.Light) })
+        {
+            var page = await SetupJourneyTests.SignedInAsync(browser, foyer, script: false, scheme, width);
+            await page.GotoAsync(foyer.Address + "mise/products/search?ingredient=flour&q=flour");
+            await Expect(page.GetByText("Which Coles store is yours?")).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveCountAsync(0);
+            await SetupJourneyTests.ShotAsync(page, $"find-no-store-{width}-{scheme}".ToLowerInvariant());
+            if (width != 390)
+            {
+                await page.Context.CloseAsync();
+                continue;
+            }
+
+            await page.GetByRole(AriaRole.Link, new() { Name = "Choose your store" }).ClickAsync();
+            await Expect(page.GetByText("Coles store searched").First).ToBeVisibleAsync();
+
+            await page.GotoAsync(foyer.Address + "setup/part/mise");
+            await Expect(page.GetByText("Which Coles store is yours? Products can’t be looked up until you say")).ToBeVisibleAsync();
+            await page.GotoAsync(foyer.Address + "mise/setup");
+            var store = page.GetByLabel("Your Coles store’s number");
+            await Expect(store).ToHaveValueAsync("");
+            await store.FillAsync("7");
+            await page.Locator("#shop").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+            await Expect(page.GetByLabel("Your Coles store’s number")).ToHaveValueAsync("7");
+            await page.GotoAsync(foyer.Address + "setup/part/mise");
+            await Expect(page.GetByText("Which Coles store is yours?")).ToHaveCountAsync(0);
+            await page.GotoAsync(foyer.Address + "mise/products/search?ingredient=flour");
+            await Expect(page.GetByRole(AriaRole.Searchbox)).ToBeVisibleAsync();
+        }
+    }
 }

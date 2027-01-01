@@ -1,13 +1,15 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Mise.Contracts.Household.V1;
 using Mise.Server.Auth;
+using Mise.Server.Coles;
 using Mise.Server.Household;
 
 namespace Mise.Server.Web;
 
 /// <summary>What Mise would like settled while Foyer is being set up (Foyer's ADR-0026), and its own page for it, /mise/setup.</summary>
-internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings settings) : ISetup
+internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings settings, IOptionsSnapshot<ColesOptions> coles) : ISetup
 {
     public const string Page = "/mise/setup";
     public const string Eating = "mise.people", Allergies = "mise.allergies", Dinner = "mise.dinner", Shop = "mise.shop", Starters = "mise.starters", Meals = "mise.meals";
@@ -18,11 +20,11 @@ internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings se
     {
         var (asked, recipes, meals) = (api.ListPeopleAsync(ct), api.ListRecipesAsync(null, ct), api.ListSavedMealsAsync(ct));
         var people = await asked;
-        return Steps(people, NotHere(await home.AllAsync(ct), people), (await recipes).Recipes.Count, (await meals).Count, settings);
+        return Steps(people, NotHere(await home.AllAsync(ct), people), (await recipes).Recipes.Count, (await meals).Count, settings, coles.Value.CanSearch);
     }
 
     /// <summary>The steps, from what's there. Pure.</summary>
-    public static IReadOnlyList<SetupStep> Steps(IReadOnlyList<Person> people, IReadOnlyList<HomePerson> missing, int recipes, int meals, ISettings settings)
+    public static IReadOnlyList<SetupStep> Steps(IReadOnlyList<Person> people, IReadOnlyList<HomePerson> missing, int recipes, int meals, ISettings settings, bool canSearch)
     {
         var unsaid = people.Where(p => !p.AllergiesSaid).Select(p => p.Name).ToList();
         return
@@ -31,7 +33,9 @@ internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings se
             new(Allergies, "Any allergies?", "Used to warn you on recipes and the plan", Page, unsaid.Count == 0,
                 unsaid.Count == 0 ? null : $"Nobody has said if {Listed(unsaid, "or")} has an allergy"),
             new(Dinner, "When’s dinner, usually?", "Used to work out when to start cooking", Page, BySaying: true),
-            new(Shop, "Where do you shop?", settings.Get(MiseSettings.Coles) ? "Coles" : "Used to find products and fill your trolley", Page, BySaying: true),
+            new(Shop, "Where do you shop?", settings.Get(MiseSettings.Coles) ? "Coles" : "Used to find products and fill your trolley", Page, BySaying: true,
+                // Products were being looked up in a store nobody here had chosen, or can't be yet.
+                Must: canSearch && settings.Get(MiseSettings.Coles) && settings.Get(MiseSettings.ColesStore) == 0 ? "Which Coles store is yours? Products can’t be looked up until you say" : null),
             new(Starters, "Some recipes to start with?", "Only the ones you tick are added", Page, recipes > 0),
             new(Meals, "Some meals to start with?", "Pizza, say, with its parts to choose from", Page, meals > 0, IfYouLike: true),
         ];

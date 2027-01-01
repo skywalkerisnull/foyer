@@ -61,7 +61,8 @@ internal static class SetupEndpoints
             var page = SetupRules.BackTo(back, id);
             try
             {
-                foreach (var (key, value) in form.Where(f => f.Key.StartsWith("set:", StringComparison.Ordinal))) await api.ChooseSettingAsync(key["set:".Length..], value[^1] ?? "", null, ct);
+                // A box left empty says nothing.
+                foreach (var (key, value) in form.Where(f => f.Key.StartsWith("set:", StringComparison.Ordinal) && !string.IsNullOrWhiteSpace(f.Value[^1]))) await api.ChooseSettingAsync(key["set:".Length..], value[^1] ?? "", null, ct);
                 await api.SaySetupStepAsync(id, state, ct);
                 return Results.LocalRedirect(page == SetupRules.Page ? page : page + "?saved=" + Uri.EscapeDataString(id));
             }

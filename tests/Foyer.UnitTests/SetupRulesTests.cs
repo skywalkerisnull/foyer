@@ -22,11 +22,12 @@ public sealed class SetupRulesTests
     [InlineData(true, true, true), InlineData(true, false, false), InlineData(false, true, false)]
     public void What_a_home_has_used_as_it_is_isnt_asked(bool before, bool hasSome, bool settled)
     {
-        var setup = Of(before ? Basics((SetupRules.Before, SetupState.Done)) : Basics(), Ask("starters", done: hasSome), Ask("dinner", bySaying: true), Ask("allergies", must: "Nobody has said"));
+        var setup = Of(before ? Basics((SetupRules.Before, SetupState.Done)) : Basics(), Ask("starters", done: hasSome), Ask("dinner", bySaying: true), Ask("shop", bySaying: true, must: "Which store?"), Ask("allergies", must: "Nobody has said"));
         Assert.Equal(before, setup.WasInUse);
         Assert.Equal(settled, setup.Areas.Single(a => a.Id == "mise").Steps.Single(s => s.Id == "mise.dinner").State == SetupState.Done);
-        // Never what matters for safety.
-        Assert.Equal("Nobody has said", setup.Areas.Single(a => a.Id == "mise").About);
+        // Never what has to be answered.
+        Assert.Equal(SetupState.Unspecified, setup.Areas.Single(a => a.Id == "mise").Steps.Single(s => s.Id == "mise.shop").State);
+        Assert.Equal("Which store?", setup.Areas.Single(a => a.Id == "mise").About);
     }
 
     [Fact]

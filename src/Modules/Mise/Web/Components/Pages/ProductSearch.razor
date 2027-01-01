@@ -2,13 +2,19 @@
 @attribute [Authorize(Policy = MisePolicies.Shopping)]
 @inject MiseApiClient Api
 @inject IOptionsSnapshot<ColesOptions> Coles
+@inject ISettings Settings
 
 @* "Find on Coles": an ingredient's products, one tap to link one. The page opens at once and htmx asks for the products as it
    loads, so a finger landing on a link (which fetches the page ahead) doesn't search; without JavaScript, Search does it. *@
 <PageTitle>Find on Coles · Mise</PageTitle>
 
 <PageHeader Title="@($"Find {Ingredient}")" BackHref="@ProductText.Back(Recipe, Week)" BackLabel="Back" />
-@if (Coles.Value.CanSearch)
+@if (Coles.Value.CanSearch && !HasStore)
+{
+    <Alert>Which Coles store is yours? Products are looked up there, so none can be found until it’s chosen.</Alert>
+    <Button Href="@($"/settings/at/{MiseSettings.ColesStore.Id}")">Choose your store</Button>
+}
+else if (Coles.Value.CanSearch)
 {
     <form method="get" action="/mise/products/search" class="form-stack product-search" role="search"
           hx-get="/mise/products/search" hx-trigger="@(Q is null && Ingredient.Length > 0 ? "load, submit" : "submit")" hx-target="#found" hx-select="#found" hx-swap="outerHTML" hx-indicator="#found">
@@ -78,6 +84,7 @@
     /// <summary>Asked for just the recipe.</summary>
     [SupplyParameterFromQuery] public bool Only { get; set; }
 
+    private bool HasStore => Settings.Get(MiseSettings.ColesStore) != 0;
     private SearchProductsResponse? found;
     private string? recipeTitle;
     private string? error;
@@ -87,7 +94,7 @@
     protected override async Task OnInitializedAsync()
     {
         Ingredient ??= "";
-        if (string.IsNullOrWhiteSpace(Q) || !Coles.Value.CanSearch) return;
+        if (string.IsNullOrWhiteSpace(Q) || !Coles.Value.CanSearch || !HasStore) return;
         try
         {
             found = await Api.SearchProductsAsync(Q);

@@ -36,7 +36,7 @@ A part's page sends what Foyer keeps to `/setup/step`, with the setting the answ
 
 **The services are for whoever runs Foyer.** Google Calendar, Lumen's gateway, the nursery camera, the weather station and the Coles search belong to the Foyer that's running and not to anyone's setup (ADR-0019). "Extras" leads to them on Running Foyer, for who runs it, and asks nothing itself. Each starts empty. The name Mise's search asks Coles under is an agreement between one household and a partner, so it's never given along: not in the compose files, the example settings or a starter. A new household asks for its own, or does without.
 
-**A home already in use** is taken to have chosen its apps and to have its people, and its place if it has one. The migration says so, for no one in particular. An app with something in it already has been used as it is, so what would only take somebody's word there (when dinner is, where they shop) isn't asked. Its adults never get the card on Home: one line says how many things are still to do, and "Don't show this" puts it away for both, for good.
+**A home already in use** is taken to have chosen its apps and to have its people, and its place if it has one. The migration says so, for no one in particular. An app with something in it already has been used as it is, so what would only take somebody's word there (when dinner is, where they shop) isn't asked. What has to be answered still is: one that looked up products at Coles without ever choosing a store is asked for its store, in setup and where it looks for a product. Its adults never get the card on Home: one line says how many things are still to do, and "Don't show this" puts it away for both, for good.
 
 ## Consequences
 

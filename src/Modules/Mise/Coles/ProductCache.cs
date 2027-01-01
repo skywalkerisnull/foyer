@@ -38,12 +38,15 @@ public sealed partial class ProductCache(MiseDbContext db, IProductSearch search
         return found;
     }
 
-    /// <summary>The same words however they're typed: lower case, single spaces. Another store than the usual one has answers of its own.</summary>
+    /// <summary>The same words however they're typed: lower case, single spaces. Each store has answers of its own, and those of the one every home began with are still under the words alone.</summary>
     public static string Key(string words, int store)
     {
         var key = Gaps().Replace(words, " ").Trim().ToLowerInvariant();
-        return store == MiseSettings.ColesStore.Usually() ? key : $"{key} @{store}";
+        return store == First ? key : $"{key} @{store}";
     }
+
+    /// <summary>Searched in every home before a home chose its own.</summary>
+    private const int First = 584;
 
     private static List<FoundProduct> Read(ProductSearchEntity kept) =>
         [.. kept.Results.OrderBy(r => r.Position).Select(r => r.Product!).Select(p =>

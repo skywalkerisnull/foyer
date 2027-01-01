@@ -63,6 +63,7 @@ public class E2eFixture : IAsyncLifetime
             b.UseSetting("Coles:Enabled", "true");
             b.UseSetting("Coles:PartnerHost", "partner");
             b.UseSetting("Coles:SearchPartner", "partner");
+            b.UseSetting("Mise:ColesStore", "7");
             b.UseSetting("Files:Folder", Files);
             ConfigureHost(b);
             b.UseUrls(BaseUrl);

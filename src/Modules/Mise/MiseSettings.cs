@@ -109,8 +109,8 @@ public static class MiseSettings
 
     public static readonly Setting<int> ProductsFirst = Homes(Setting.Number("mise.products_first", "Mise:ProductsFirst", "Ingredients without a product, shown first", "The most used of them. The rest are behind “Show all”.", 25, 4, 50)) with { Group = Shopping };
 
-    /// <summary>Kept as a number, and four digits when it's sent.</summary>
-    public static readonly Setting<int> ColesStore = Setting.Number("mise.coles_store", "Mise:ColesStore", "Coles store searched", "Its number, without any noughts in front. Prices and what's stocked are that store's.", 584, 1, 9999) with { Group = Shopping };
+    /// <summary>Kept as a number, and four digits when it's sent. 0 until the home chooses: nobody is given another's.</summary>
+    public static readonly Setting<int> ColesStore = Setting.Number("mise.coles_store", "Mise:ColesStore", "Coles store searched", "Its number, without any noughts in front. Prices and what's stocked are that store's. At 0 none is chosen, and products aren't looked up.", 0, 0, 9999) with { Group = Shopping };
 
     public static readonly Setting<int> ShelfResults = Homes(Setting.Number("mise.shelf_results", "Mise:ShelfResults", "Search results beside the plan", "On a wide screen, under “Add to the week”.", 12, 4, 50)) with { Group = Planning };
 

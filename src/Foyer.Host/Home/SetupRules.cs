@@ -64,7 +64,7 @@ internal static class SetupRules
             if (steps is not { Count: > 0 }) continue;
             // An app with something in it from before setup came has been used as it is: that's the word that would be asked for.
             var used = answer.WasInUse && steps.Any(s => s.Done);
-            var (plain, all) = (Plain(part), steps.Select(s => ToContract(used && s.BySaying ? s with { Done = true } : s, said.GetValueOrDefault(s.Id))).ToList());
+            var (plain, all) = (Plain(part), steps.Select(s => ToContract(used && s.BySaying && s.Must is null ? s with { Done = true } : s, said.GetValueOrDefault(s.Id))).ToList());
             var left = all.Where(IsLeft).ToList();
             var first = left.FirstOrDefault(s => s.Must.Length > 0) ?? left.FirstOrDefault();
             answer.Areas.Add(new SetupArea
