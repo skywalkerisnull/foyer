@@ -12,7 +12,7 @@
 {
     <PageHeader Title="@Heading" BackHref="/mise/meals" BackLabel="Back to meals" />
     @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@Error</Alert> }
-    @if (current is { HasChoices: true, Several: not null })
+    @if (current is { HasChoices: true })
     {
         <MealKinds Meal="current" Starters="starters" />
         <h2 class="t-h2">The meal</h2>

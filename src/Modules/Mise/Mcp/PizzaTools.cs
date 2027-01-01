@@ -99,12 +99,12 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
 
     [Rpc("ListSavedPizzas")]
     [McpServerTool(Name = "list_saved_pizzas", Title = "Saved pizzas", ReadOnly = true, OpenWorld = false)]
-    [Description("The pizzas the home keeps by name, with their toppings. With savedMealId, another saved meal's kinds instead: its ready-made burgers.")]
+    [Description("The pizzas the home keeps by name, with their toppings. With savedMealId, another saved meal's kinds instead: its ready-made burgers, or the ways the home likes to have a roast.")]
     public async Task<string> List([Description(KindOf)] string? savedMealId = null, CancellationToken ct = default) => McpJson.Of(("savedPizzas", await api.ListSavedPizzasAsync(ct, savedMealId)));
 
     [Rpc("CreateSavedPizza", "ParseIngredients", "ListSavedMeals")]
     [McpServerTool(Name = "save_pizza", Title = "Save a pizza", Destructive = false, OpenWorld = false)]
-    [Description("Keeps a pizza by name, to put on a pizza night again. With savedMealId it's a kind of that meal instead: a burger.")]
+    [Description("Keeps a pizza by name, to put on a pizza night again. With savedMealId it's a kind of that meal instead: a burger, or for a meal that's the same for everyone a way of having it, with what's chosen of every part as the toppings.")]
     public async Task<string> Save(string name, [Description(Toppings)] string[] toppings, [Description(KindOf)] string? savedMealId = null, CancellationToken ct = default)
     {
         var meal = string.IsNullOrEmpty(savedMealId) ? null : (await api.ListSavedMealsAsync(ct)).FirstOrDefault(m => m.Id == savedMealId) ?? throw new McpException("That saved meal isn't there.");

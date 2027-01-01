@@ -51,11 +51,31 @@ else
                         <InputStepper Id="meal-total" Name="Form.Total" Label="How many" Value="Form.Total" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {One} fewer")" IncreaseLabel="@($"One {One} more")" @attributes="Recount" />
                     </div>
                 }
+                @if (meal.Several is null && meal.Kinds.Count > 0)
+                {
+                    <div class="tags meal-ways" role="group" aria-label="Favourites">
+                        @foreach (var k in meal.Kinds)
+                        {
+                            var on = ChosenMeals.SameLines(k.Toppings, AllLines);
+                            <Chip Element="ChipElement.Button" Variant="@(on ? ChipVariant.Selected : ChipVariant.Outline)" name="Form.Command" value="@(MealForm.Ready + PizzaRules.Key(k.Name))" formnovalidate aria-pressed="@(on ? "true" : "false")" id="@($"meal-ready-{k.Id}")" @attributes="Again">@k.Name</Chip>
+                        }
+                    </div>
+                }
                 @if (ForAll.Count > 0)
                 {
                     <div class="meal-parts" role="group" aria-label="@(meal.Several is null ? "What's in it" : "For all of them")">
                         @* Of several, each has its own box for something else: here it wouldn't be clear which one it goes on. *@
                         <MealPicks Form="Form" Meal="meal" Parts="ForAll" Lines="AllLines" Have="Have" Made="MadeOf" Else="@(meal.Several is null)" Changed="Recount" Again="Again" />
+                        @if (meal.Several is null && meal.Id.Length > 0)
+                        {
+                            <details class="meal-keep" id="meal-keep" open="@(keepWrong)">
+                                <summary class="btn btn--ghost btn--sm"><Icon Name="IconName.Book" Size="16" />Keep it as a favourite</summary>
+                                <div class="meal-keep__as">
+                                    <TextField Id="meal-keep-name" Name="Form.KeepName" Label="What to call it" Value="@Form.KeepName" Hint="@($"It's there to pick in one press the next time you have {meal.Name.ToLowerInvariant()}.")" maxlength="80" autocomplete="off" placeholder="@($"{meal.Name} with everything")" />
+                                    <Button Variant="ButtonVariant.Secondary" name="Form.Command" value="@MealForm.KeepAll" formnovalidate id="meal-keep-all" @attributes="Again">Keep it</Button>
+                                </div>
+                            </details>
+                        }
                     </div>
                 }
             </div>
@@ -213,7 +233,7 @@ else
     [SupplyParameterFromQuery(Name = "back")] public string? From { get; set; }
     [SupplyParameterFromForm(FormName = "meal")] public MealForm? Form { get; set; }
 
-    private bool loaded, inches;
+    private bool loaded, inches, keepWrong;
     private int usualMm, serves;
     private string? error, kept;
     private MealEntry? entry;
@@ -373,6 +393,14 @@ else
             return;
         }
 
+        if (form.Command == MealForm.KeepAll)
+        {
+            form.Command = null;
+            error = string.IsNullOrWhiteSpace(form.KeepName) ? "Say what to call it." : await TryAsync(KeepAllAsync);
+            keepWrong = error is not null;
+            return;
+        }
+
         if (MakingForm.At(form.Command, MealForm.Keep) is { } keep)
         {
             form.Command = null;
@@ -470,6 +498,18 @@ else
         kind = there is null ? await Api.CreateSavedPizzaAsync(kind) : await Api.UpdateSavedPizzaAsync(kind);
         meal = meal!.Id.Length > 0 ? (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == meal.Id) ?? meal : meal;
         kept = there is null ? $"{kind.Name} is there to choose from now on." : $"Changed our {kind.Name}. Meals already planned keep theirs.";
+    }
+
+    /// <summary>Keeps what's ticked by the name typed, over the one there is.</summary>
+    private async Task KeepAllAsync()
+    {
+        var name = Form!.KeepName!.Trim();
+        var there = meal!.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == PizzaRules.Key(name));
+        var kind = new SavedPizza { Id = there?.Id ?? "", Name = name, SavedMealId = meal.Id, Toppings = { AllLines.Select(MealForm.Fresh) } };
+        kind = there is null ? await Api.CreateSavedPizzaAsync(kind) : await Api.UpdateSavedPizzaAsync(kind);
+        meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == meal.Id) ?? meal;
+        Form.KeepName = null;
+        kept = there is null ? $"{kind.Name} is there to pick from now on." : $"Changed our {kind.Name}. Meals already planned keep theirs.";
     }
 
     /// <summary>What the recipes being made have in them that someone can't eat.</summary>

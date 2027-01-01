@@ -99,11 +99,11 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         // It stays a kind of what it was made for, whatever the request says.
         var was = id is null ? null : await Kept().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
         var of = was is not null ? was.SavedMealId : input.SavedMealId.Length > 0 ? Guid.TryParse(input.SavedMealId, out var said) ? said : Guid.Empty : null;
-        var meal = of is null ? null : await db.SavedMeals.AsNoTracking().Where(m => m.Id == of).Select(m => new { m.Several, m.Sized, m.Each }).FirstOrDefaultAsync(ct)
+        var meal = of is null ? null : await db.SavedMeals.AsNoTracking().Where(m => m.Id == of).Select(m => new { m.Several, m.Sized, m.Each, Parts = m.Parts.Count }).FirstOrDefaultAsync(ct)
             ?? throw RpcErrors.Invalid("saved_meal_id", "That meal isn't there any more.");
-        if (meal is { Several: false }) throw RpcErrors.Invalid("saved_meal_id", "That meal doesn't make several.");
+        if (meal is { Several: false, Parts: 0 }) throw RpcErrors.Invalid("saved_meal_id", "That meal has nothing to choose.");
         var sized = meal is null or { Sized: true };
-        var one = sized ? PizzaRules.Pizza : PizzaRules.One(meal!.Each);
+        var one = sized ? PizzaRules.Pizza : meal!.Several ? PizzaRules.One(meal.Each) : "favourite";
         if (PizzaRules.Problem(input.Name, input.Toppings, input.WrittenMm, one) is { } problem)
             throw RpcErrors.Invalid(input.Name.Trim().Length is 0 or > PizzaRules.NameMax ? "name" : input.WrittenMm != 0 && !PizzaSize.IsSize(input.WrittenMm) ? "written_mm" : "toppings", problem);
         var key = PizzaRules.Key(input.Name);

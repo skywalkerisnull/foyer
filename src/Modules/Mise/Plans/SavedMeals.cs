@@ -348,7 +348,7 @@ public static class SavedMealReader
         List<Guid> recipes = [.. rows.SelectMany(m => m.Parts).SelectMany(p => p.Choices).Where(c => c.RecipeId is not null).Select(c => c.RecipeId!.Value).Distinct()];
         var frozen = (recipes.Count == 0 ? [] : await db.FreezerBatches.AsNoTracking().Where(b => b.Portions > 0 && b.RecipeId != null && recipes.Contains(b.RecipeId.Value)).OrderBy(b => b.FrozenOn).ThenBy(b => b.Id)
             .Select(b => new { b.Id, Recipe = b.RecipeId!.Value, b.Name, b.Portions }).ToListAsync(ct)).ToLookup(b => b.Recipe, b => new FrozenChoice { FreezerBatchId = b.Id.ToString(), Name = b.Name, Portions = b.Portions });
-        var kept = rows.Any(m => m.Several) ? await db.Pizzas.AsNoTracking().Where(p => p.EntryId == null && p.SessionId == null).Include(p => p.Toppings).ToListAsync(ct) : [];
+        var kept = rows.Any(m => m.Several || m.Parts.Count > 0) ? await db.Pizzas.AsNoTracking().Where(p => p.EntryId == null && p.SessionId == null).Include(p => p.Toppings).ToListAsync(ct) : [];
         var words = PartKinds.Words(settings.Get(MiseSettings.PartWords));
         var madeWith = rows.SelectMany(m => m.Dishes.Select(d => d.Recipe).Concat(m.Parts.SelectMany(p => p.Choices).Select(c => c.Recipe))).OfType<RecipeEntity>()
             .DistinctBy(r => r.Id).ToDictionary(r => r.Id.ToString(), RecipeEquipment.Shown, StringComparer.Ordinal);
@@ -370,7 +370,7 @@ public static class SavedMealReader
                     return choice;
                 }) },
             }));
-            if (m.Several) meal.Kinds.AddRange(kept.Where(k => k.SavedMealId == m.Id || (m.Sized && k.SavedMealId is null)).OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase).Select(PizzaRules.ToSaved));
+            if (m.Several || m.Parts.Count > 0) meal.Kinds.AddRange(kept.Where(k => k.SavedMealId == m.Id || (m.Sized && k.SavedMealId is null)).OrderBy(k => k.Name, StringComparer.OrdinalIgnoreCase).Select(PizzaRules.ToSaved));
             Finish(meal, words).ShownEquipment = SavedMealRules.ShownEquipment(meal, madeWith);
             return meal;
         })];

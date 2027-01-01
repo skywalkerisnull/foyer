@@ -87,6 +87,9 @@ public sealed class MealForm : MakingForm
     public const string Ready = "ready:";
     /// <summary>"do:{card, or all}:{id}:{what}", about one ticked line.</summary>
     public const string Do = "do:", TakeNew = "new:";
+    /// <summary>Keeps all of it by the name typed, for a meal that's the same for everyone.</summary>
+    public const string KeepAll = "keepall";
+    public string? KeepName { get; set; }
     public const string Everyone = "all";
     public const string Little = "little", Usual = "usual", More = "more", Make = "make", Buy = "buy", Off = "off", KeepChoice = "choice", Frozen = "batch-";
 
@@ -149,6 +152,15 @@ public sealed class MealForm : MakingForm
         if (ForAll(meal).FirstOrDefault(p => p.Kind == MealPartKind.Main && p.Choices.Any(c => c.Line.Meal?.RecipeId == recipe)) is not { } part) return;
         var line = ChosenMeals.Line(part, part.Choices.First(c => c.Line.Meal?.RecipeId == recipe));
         Pick = [.. Pick.Where(p => MealPick.Unpack(p) is { } l && !(ChosenMeals.IsIn(l, part) && (!part.PickMany || MealPick.Thing(l) == recipe))), MealPick.Pack(line)];
+    }
+
+    /// <summary>A line as it's kept to have again: what came out of the freezer this time is made the next.</summary>
+    public static Ingredient Fresh(Ingredient line)
+    {
+        if (line.Meal is not { FreezerBatchId.Length: > 0 }) return line;
+        var fresh = line.Clone();
+        (fresh.Meal.FreezerBatchId, fresh.Meal.Make) = ("", fresh.Meal.RecipeId.Length > 0);
+        return fresh;
     }
 
     /// <summary>A line in the part it's for: one that says only what kind goes in the first of that kind, whatever that one is called here.</summary>
@@ -224,7 +236,11 @@ public sealed class MealForm : MakingForm
         if (ApplyLater(command, latest, that)) return Done();
         if (command.StartsWith(Ready, StringComparison.Ordinal))
         {
-            if (meal.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == command[Ready.Length..]) is { } kind) Put(kind, meal);
+            if (meal.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == command[Ready.Length..]) is { } kind)
+            {
+                if (meal.Several is null) Pick = [.. kind.Toppings.Select(l => MealPick.Pack(Placed(l, ForAll(meal))))];
+                else Put(kind, meal);
+            }
 
             return Done();
         }
