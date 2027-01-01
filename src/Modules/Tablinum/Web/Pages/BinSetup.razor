@@ -1,0 +1,112 @@
+@page "/tablinum/bins/setup"
+@attribute [Authorize(Policy = TablinumPermissions.Upkeep)]
+@inject BinClient Api
+@inject HomeClock Clock
+@inject ISettings Settings
+@inject NavigationManager Nav
+<PageTitle>Set up the bins</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow tablinum">
+        <div class="head"><h1>Set up the bins</h1><p class="n">Lid colours and days are your council's. Anything here can be changed later, and bins of other colours added.</p></div>
+        <section>
+            <form method="post" @onsubmit="SaveAsync" @formname="bins" novalidate>
+                <AntiforgeryToken />
+                @if (wrong is not null) { <p class="wrong" role="alert">@wrong</p> }
+                <input type="hidden" name="Form.Checked" value="@Form.Checked" />
+                @for (var i = 0; i < Form.Bins.Count; i++)
+                {
+                    var (n, one, usual) = (i, Form.Bins[i], BinColours.Usual[i]);
+                    <fieldset class="set-bin">
+                        <legend class="unseen">@BinWords.Bin(usual.Name)</legend>
+                        <input type="hidden" name="Form.Bins[@n].Id" value="@one.Id" />
+                        <label class="pick"><input type="checkbox" name="Form.Bins[@n].Have" value="true" checked="@one.Have" /><BinPicture Of="@(new(usual.Name, BinColours.Of(usual.Name)))" Silent="true" /><span><strong>@usual.Name</strong><small>@usual.Holds</small></span></label>
+                        <div class="pair">
+                            <div class="field"><label for="weeks-@n">Collected</label><select class="box" id="weeks-@n" name="Form.Bins[@n].Weeks">@foreach (var (value, name) in Weeks) { <option value="@value" selected="@(value == one.Weeks)">@name</option> }</select></div>
+                            <div class="field"><label for="count-@n">How many</label><input class="box" type="number" id="count-@n" name="Form.Bins[@n].Count" value="@one.Count" min="1" max="9" /></div>
+                        </div>
+                        <label class="pick"><input type="checkbox" name="Form.Bins[@n].Last" value="true" checked="@one.Last" />It went out last time</label>
+                    </fieldset>
+                }
+                <TextField Label="When was last time?" Name="Form.When" Type="date" Value="@Form.When" Hint="The day those were collected. The others are taken to be the week after." Error="@when" />
+                <ChoiceField Label="Collected on" Name="Form.Day" Value="@Form.Day" Options="@BinEdit.Days(Settings)" />
+                @if (weeks is not null)
+                {
+                    <h2>The next six weeks</h2>
+                    <p class="n">Look these over. If one is out, change it above.</p>
+                    <BinWeeks Of="weeks" />
+                }
+                <div class="btns"><button class="btn p">@(weeks is null ? "See the next six weeks" : "That's right, save")</button><a class="btn" href="/tablinum/bins">Cancel</a></div>
+            </form>
+        </section>
+        <p class="n"><a href="/tablinum/bins/new">Add one bin of another colour instead</a></p>
+    </div>
+}
+
+@code {
+    public sealed class One
+    {
+        public string? Id { get; set; }
+        public bool Have { get; set; }
+        public int Weeks { get; set; }
+        public int Count { get; set; } = 1;
+        public bool Last { get; set; }
+    }
+
+    public sealed class Input
+    {
+        public List<One> Bins { get; set; } = [];
+        public string? When { get; set; }
+        public string? Day { get; set; }
+        /// <summary>The days that were shown: others are shown before they're saved.</summary>
+        public string? Checked { get; set; }
+    }
+
+    private static readonly (int, string)[] Weeks = [(1, "Every week"), (2, "Every 2 weeks"), (3, "Every 3 weeks"), (4, "Every 4 weeks")];
+    [SupplyParameterFromForm(FormName = "bins")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private PreviewBinsResponse? weeks;
+    private string? wrong, when;
+
+    protected override void OnInitialized()
+    {
+        if (Form is null || Form.Bins.Count != BinColours.Usual.Count)
+        {
+            Form = new() { Bins = [.. BinColours.Usual.Select(u => new One { Id = Guid.CreateVersion7().ToString(), Have = true, Weeks = u.Weeks, Last = u.Weeks == 1 })] };
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        var ct = Context.RequestAborted;
+        var last = Text.Date(Form!.When);
+        var chosen = Form.Bins.Zip(BinColours.Usual).Where(b => b.First.Have).ToList();
+        if (chosen.Count == 0) { wrong = "Tick the bins you have."; return; }
+        if (last is null && chosen.Any(b => b.First.Weeks > 1)) { when = "Say a day, so the weeks come out right."; return; }
+        var bins = chosen.Select(b => new Bin
+        {
+            Id = b.First.Id ?? "", Name = b.Second.Name, Holds = b.Second.Holds, Lid = BinColours.Of(b.Second.Name), Count = b.First.Count == 0 ? -1 : b.First.Count, GardenWaste = b.Second.Garden,
+            Schedule = new() { Every = new() { Weeks = b.First.Weeks, Day = BinEdit.DayOf(Form.Day), Known = b.First.Weeks == 1 ? "" : (b.First.Last ? last : last!.Value.AddDays(7)).Iso() } },
+        }).ToList();
+        try
+        {
+            weeks = await Api.PreviewAsync(bins, ct);
+            // By what was looked over, so that what's saved is never something else.
+            var now = string.Join('|', bins.Select(b => b.Name + b.Schedule));
+            if (Form.Checked != now) { Form.Checked = now; return; }
+            foreach (var bin in bins)
+            {
+                try { await Api.SaveAsync(bin, true, ct); }
+                // Sent twice: it's there.
+                catch (ApiValidationException e) when (e.Fields.ContainsKey("id")) { }
+            }
+        }
+        catch (ApiValidationException e)
+        {
+            (wrong, weeks) = (string.Join(' ', e.Fields.Values), null);
+            return;
+        }
+
+        Nav.NavigateTo("/tablinum/bins");
+    }
+}
