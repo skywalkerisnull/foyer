@@ -151,11 +151,11 @@ public class JourneyTests(Services services, Browser browser)
         await Expect(main).ToContainTextAsync("Look these over");
         await Press(main, "That's right, save").ClickAsync();
         // A week after red and yellow it's red and green, and that's tomorrow.
-        await Expect(page.Locator("#now h2")).ToHaveTextAsync("Red and green");
+        await Expect(page.Locator("#next h2")).ToHaveTextAsync("Red and green");
 
         // One press for everybody, and it can be taken back.
         await Press(main, "Bins are out").ClickAsync();
-        await Expect(page.Locator("#now")).ToContainTextAsync("They're out");
+        await Expect(page.Locator("#next")).ToContainTextAsync("They're out");
         await Press(main, "They aren't out").ClickAsync();
         await Expect(Press(main, "Bins are out")).ToBeVisibleAsync();
 

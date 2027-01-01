@@ -19,7 +19,7 @@
             }
             else
             {
-                <section id="now">
+                <section id="next">
                     @if (Wrong("day") is { } wrong) { <p class="wrong" role="alert">@wrong</p> }
                     <p class="n">@BinParts.When(next, today)@(next.Day == today.Iso() || next.OutOn == today.Iso() ? $", for {BinParts.Long(next.Day)}" : "")</p>
                     <h2 class="big">@(next.Names.Length > 0 ? next.Names : next.IfFull)</h2>

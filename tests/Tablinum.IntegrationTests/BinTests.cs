@@ -170,6 +170,9 @@ public class BinTests(Services services)
         // Out with one press, by a child, and taken back.
         await robin.SendFormAsync("/tablinum/bins", "/tablinum/bins/out", ("day", House.In(1)));
         var page1 = await alex.GetStringAsync("/tablinum/bins", Ct);
+        // Nothing on it is called the same as another thing on it.
+        var ids = System.Text.RegularExpressions.Regex.Matches(page1, " id=\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(ids.Distinct(), ids);
         Assert.Contains("They're out, thanks to", WebUtility.HtmlDecode(page1));
         await robin.SendFormAsync("/tablinum/bins", "/tablinum/bins/out", ("day", House.In(1)), ("undo", "true"));
         Assert.Contains("Bins are out", await alex.GetStringAsync("/tablinum/bins", Ct));
