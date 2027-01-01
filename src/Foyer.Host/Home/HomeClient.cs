@@ -81,7 +81,7 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         return SendAsync<YourSetting>(HttpMethod.Put, "v1/people/me/settings/" + Uri.EscapeDataString(id), change, ct);
     }
 
-    public async Task<IReadOnlyList<Connection>> ConnectionsAsync(CancellationToken ct = default) => (await SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct)).Connections;
+    public Task<ListConnectionsResponse> ConnectionsAsync(CancellationToken ct = default) => SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct);
     public Task TestConnectionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, $"v1/connections/{Uri.EscapeDataString(id)}/test", new TestConnectionRequest(), ct);
     public Task DisconnectAsync(string id, CancellationToken ct = default) => SendAsync<DisconnectResponse>(HttpMethod.Delete, "v1/connections/" + Uri.EscapeDataString(id), null, ct);
@@ -91,6 +91,11 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         SendAsync<BeginMicrosoft365Response>(HttpMethod.Post, "v1/connections/microsoft-365/begin", new BeginMicrosoft365Request { ReturnTo = returnTo }, ct);
     public Task FinishMicrosoft365Async(string handshake, string state, string code, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, "v1/connections/microsoft-365/finish", new FinishMicrosoft365Request { Handshake = handshake, State = state, Code = code }, ct);
+
+    public Task<BeginGoogleResponse> BeginGoogleAsync(string returnTo, CancellationToken ct = default) =>
+        SendAsync<BeginGoogleResponse>(HttpMethod.Post, "v1/connections/google/begin", new BeginGoogleRequest { ReturnTo = returnTo }, ct);
+    public Task FinishGoogleAsync(string handshake, string state, string code, CancellationToken ct = default) =>
+        SendAsync<Connection>(HttpMethod.Post, "v1/connections/google/finish", new FinishGoogleRequest { Handshake = handshake, State = state, Code = code }, ct);
 
     public Task<ListCalendarEntriesResponse> CalendarEntriesAsync(string first, string last, CancellationToken ct = default) =>
         SendAsync<ListCalendarEntriesResponse>(HttpMethod.Get, $"v1/calendar?first_day={Uri.EscapeDataString(first)}&last_day={Uri.EscapeDataString(last)}", null, ct);

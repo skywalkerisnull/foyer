@@ -9,16 +9,27 @@
         {
             <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
         }
+        else if (Connected is { } service)
+        {
+            <p class="note" role="status">@service is connected. Choose what the family sees of each calendar, then Save.</p>
+            @if (!mine.Calendars.Any(c => c.Service == service))
+            {
+                <p class="n">Its calendars haven't been read yet. Look again in a minute.</p>
+            }
+        }
         <section aria-labelledby="yours">
             <h2 id="yours">What the family sees</h2>
             @if (!mine.Connected)
             {
-                <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
-                <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+                @if (mine.Offered.Count > 0)
+                {
+                    <p class="n">Connect @string.Join(" or ", mine.Offered) to see your appointments here. The family sees only when you're busy, until you share more.</p>
+                    <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+                }
             }
             else if (mine.Calendars.All(c => c.FromWeb))
             {
-                <p class="n">Your Microsoft 365 calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
+                <p class="n">Your @string.Join(" and ", mine.Services) calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
             }
             @if (mine.Calendars.Count > 0)
             {
@@ -30,7 +41,7 @@
                             <AntiforgeryToken />
                             <input type="hidden" name="id" value="@c.Id" />
                             <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@Says(c)</small></span>
-                            <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id" data-land="@(Added == c.Id)">
+                            <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id" data-land="@(Added == c.Id || Choose == c.Id || First == c.Id)" autofocus="@(First == c.Id || Choose == c.Id)">
                                 @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
                             </select>
                             <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
@@ -41,6 +52,10 @@
                         }
                     </div>
                 }
+            }
+            @if (mine.Offered.Count > 0)
+            {
+                <p class="n"><a href="@SettingsPlace.To(HomeSettings.NewCalendarSharing.Id)">What a calendar you connect from now on starts as</a></p>
             }
         </section>
         <section aria-labelledby="add">
@@ -58,7 +73,7 @@
                 <div class="field">
                     <label for="web-sharing">What the family sees</label>
                     <select class="box" id="web-sharing" name="sharing">
-                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)" selected="@(value == CalendarSharing.Busy)">@name</option> }
+                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)" selected="@(value == starts)">@name</option> }
                     </select>
                 </div>
                 <div class="btns"><button class="btn p">Add</button></div>
@@ -98,16 +113,30 @@
     [SupplyParameterFromQuery] public string? Added { get; set; }
     [SupplyParameterFromQuery] public string? Refused { get; set; }
     [SupplyParameterFromQuery] public string? Weeks { get; set; }
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public string? Which { get; set; }
+    [SupplyParameterFromQuery] public string? Choose { get; set; }
     private ListCalendarsResponse? mine;
+    private CalendarSharing starts = CalendarSharing.Busy;
     private YourSetting? weeks;
+
+    // Only what they've really connected, whatever the address says.
+    private string? Connected => Done != "connected" ? null : (Which switch { "google" => "Google Calendar", "microsoft-365" => "Microsoft 365", _ => null }) is { } name && mine!.Services.Contains(name) ? name : null;
+
+    /// <summary>Where the choice is ready to be made: the main one of what was just connected.</summary>
+    private string? First => Connected is { } service ? mine!.Calendars.FirstOrDefault(c => c.Service == service)?.Id : null;
 
     protected override async Task OnInitializedAsync()
     {
-        weeks = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings.FirstOrDefault(s => s.Id == HouseWeeks.Setting.Id);
+        var yours = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings;
+        weeks = yours.FirstOrDefault(s => s.Id == HouseWeeks.Setting.Id);
+        // Nothing can't be chosen for one being added, so that's offered as busy.
+        if (yours.FirstOrDefault(s => s.Id == HomeSettings.NewCalendarSharing.Id)?.Value == "everything") starts = CalendarSharing.Full;
         mine = await Api.CalendarsAsync(Context.RequestAborted);
     }
 
     private static string DayName(string day) => HouseWeeks.Setting.Choices!.First(c => c.Value == day).Name;
 
-    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
+    // Where each is from is said only when there's more than one place it could be.
+    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : mine!.Services.Count > 1 ? c.Service : "";
 }

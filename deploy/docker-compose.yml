@@ -47,6 +47,9 @@ services:
       # "true" starts Foyer without what's chosen on its settings pages, when one of those keeps it from working. Nothing is deleted, and what was turned off stays off.
       Foyer__Settings__Ignore: ${FOYER_SETTINGS_IGNORE:-}
       Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
+      # Google Calendar (docs/getting-started.md). Without both, nobody is offered it.
+      Google__ClientId: ${FOYER_GOOGLE_CLIENT_ID:-}
+      Google__ClientSecret: ${FOYER_GOOGLE_CLIENT_SECRET:-}
       Coles__Enabled: "true"
       # Whose name Mise's product search asks under. Empty, there's none, and "Find on Coles" opens Coles' own site.
       Coles__SearchPartner: ${COLES_SEARCH_PARTNER:-}

@@ -50,6 +50,9 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>The settings that say there's a gateway.</summary>
     public static readonly string[] WithLumen = ["--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:ApiKey=" + MockGateway.Key, "--Lumen:LiteLlm:DefaultModel=mock", "--Lumen:SentTo=Nobody Pty Ltd"];
 
+    /// <summary>The settings that give Foyer a client at Google, which is <see cref="Outside"/>.</summary>
+    public static readonly string[] WithGoogle = ["--Google:ClientId=made-up.apps.example", "--Google:ClientSecret=made-up-secret"];
+
     /// <summary>What would have gone to the push services.</summary>
     public Recorded Pushes { get; } = new();
 
@@ -91,7 +94,7 @@ public sealed class Arrangement : IAsyncDisposable
         ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s =>
         {
             s.AddSingleton<IPushTransport>(Pushes);
-            foreach (var client in (string[])["home-assistant", "microsoft-365", "web-calendars"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            foreach (var client in (string[])["home-assistant", "microsoft-365", "google-calendar", "web-calendars"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             s.AddHttpClient("weather").ConfigurePrimaryHttpMessageHandler(() => Weather).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             s.AddHttpClient("lumen-gateway").ConfigurePrimaryHttpMessageHandler(() => Gateway).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             also?.Invoke(s);

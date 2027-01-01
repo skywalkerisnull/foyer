@@ -6,7 +6,7 @@ public sealed class ConnectionEntity
     public const short Working = 1, Failing = 2, NeedsAgain = 3;
 
     public Guid Id { get; set; }
-    /// <summary>"home-assistant", "microsoft-365".</summary>
+    /// <summary>"home-assistant", "microsoft-365", "google".</summary>
     public required string Service { get; set; }
     /// <summary>Null when it's the household's.</summary>
     public Guid? PersonId { get; set; }

@@ -20,6 +20,13 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
 - **Read every 15 minutes**, from six weeks back to three months ahead (a week back until the month view came), and straight away after a choice. When it can't be read the last copy stays and the page says how old it is.
 - **Times are kept in UTC** and shown by the home's clock. All-day events are kept as days, so they don't move with the time zone.
 
+- **Google Calendar, by the same rules** (1 January 2027). "Theirs" is their main calendar and those Google says they own the data of; private and confidential stay "busy";
+  declined and cancelled events are left out. Their source ids begin `google:`, which tells the two services' apart without a column. When Google says to slow down, the
+  connection is left alone for longer each time.
+
+- **"Busy" says why to its owner, and to nobody else** (1 January 2027): by their choice, with a link to change it, or marked private where it's kept. Connecting a service
+  lands on that choice, and what a new calendar starts as is each person's setting, "Only when I'm busy" unless they say otherwise.
+
 ### Calendars by their address
 
 A school, a club, Google and Apple give a calendar an address on the web (iCalendar), and Foyer reads it. Anyone may add their own, ten at most.

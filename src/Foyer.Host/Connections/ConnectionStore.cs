@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 /// <summary>Why a service couldn't be used, in words for the person.</summary>
-internal sealed class ConnectionException(string message, bool again = false, bool onlyThis = false) : Exception(message)
+internal sealed class ConnectionException(string message, bool again = false, bool onlyThis = false, bool slow = false) : Exception(message)
 {
+    /// <summary>Too much has been asked: nothing more for a while.</summary>
+    public bool Slow { get; } = slow;
+
     /// <summary>It's the one thing asked for that can't be had. The connection itself is as it was.</summary>
     public bool OnlyThis { get; } = onlyThis;
 
@@ -18,7 +21,12 @@ internal sealed class ConnectionException(string message, bool again = false, bo
 /// <summary>What's connected, in <c>home.connections</c>. Secrets go in encrypted and come out only to be used.</summary>
 internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtectionProvider keys, TimeProvider clock)
 {
-    public const string HomeAssistant = "home-assistant", Microsoft365 = "microsoft-365";
+    public const string HomeAssistant = "home-assistant", Microsoft365 = "microsoft-365", Google = "google";
+    /// <summary>Before the source id of each calendar from Google. Microsoft's have none, as they were here before there was a second service.</summary>
+    public const string GooglePrefix = "google:";
+
+    /// <summary>The services with calendars.</summary>
+    public static readonly string[] WithCalendars = [Microsoft365, Google];
 
     /// <summary>How often that it's still working is written down.</summary>
     private static readonly TimeSpan Note = TimeSpan.FromMinutes(5);
@@ -29,6 +37,9 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
 
     public Task<List<ConnectionEntity>> OfAsync(Guid? person, CancellationToken ct) =>
         AskAsync(db => db.Connections.AsNoTracking().Where(c => c.PersonId == null || c.PersonId == person).ToListAsync(ct));
+
+    public Task<bool> IsAnothersAsync(string service, string account, Guid person, CancellationToken ct) =>
+        AskAsync(db => db.Connections.AnyAsync(c => c.Service == service && c.PersonId != person && c.Account == account, ct));
 
     public string SecretOf(ConnectionEntity connection)
     {
@@ -63,7 +74,7 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
         await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
         // First, so anything being kept just then is finished and goes too.
         await db.Connections.Where(c => c.Service == service && c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
-        if (service == Microsoft365) await db.Calendars.Where(c => c.PersonId == person && c.Address == null).ExecuteDeleteAsync(CancellationToken.None);
+        if (WithCalendars.Contains(service)) await db.Calendars.ComingFrom(service).Where(c => c.PersonId == person).ExecuteDeleteAsync(CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         return true;
     });

@@ -1,0 +1,13 @@
+@* Why one of one's own says only "Busy", said to them alone (the API says it to nobody else). *@
+@if (Of.Hidden == CalendarHidden.ByChoice)
+{
+    <a class="cal-why" href="/calendar/calendars?choose=@Of.CalendarId#s-@Of.CalendarId">Only you can change this: show what's on</a>
+}
+else if (Of.Hidden == CalendarHidden.Private)
+{
+    <small class="cal-why">@(Of.PrivateIn.Length > 0 ? $"Marked private in {Of.PrivateIn}" : "Marked private in its calendar")</small>
+}
+
+@code {
+    [Parameter, EditorRequired] public CalendarEntry Of { get; set; } = null!;
+}

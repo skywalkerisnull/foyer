@@ -8,6 +8,7 @@
             <dt>When</dt><dd>@CalendarLook.Whole(one)</dd>
             @if (one.Entry.Detail.Length > 0) { <dt>Where</dt><dd>@one.Entry.Detail</dd> }
         </dl>
+        <CalendarWhy Of="one.Entry" />
         <button type="button" class="btn" popovertarget="e-@one.At.Id" popovertargetaction="hide" autofocus>Close</button>
     </div>
 }

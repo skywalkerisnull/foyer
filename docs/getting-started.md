@@ -300,6 +300,36 @@ If you add these later, each has its own page:
 - The camera and the baby's room: [deploy/feeding/README.md](../deploy/feeding/README.md)
 - An AI assistant of your own, such as Claude: [assistants.md](assistants.md). It gets only what each person allows. Not yet tried with a real Entra ID
 - Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide
+- Google Calendar: below
+
+### Google Calendar
+
+Each person can connect their own Google account on **Connections**, once you've given Foyer a client of your own at Google. Foyer only reads: the list of their calendars, and what's on in the ones that are theirs. Calendars shared with them, or subscribed to, come by their address instead. **Not tried** against Google: these steps follow Google's documentation as read on 1 January 2027, and its pages move.
+
+In the [Google Cloud console](https://console.cloud.google.com):
+
+1. Make a project.
+2. **APIs & Services, Library**: find the **Google Calendar API** and **Enable** it.
+3. **Google Auth platform, Branding**: give the app a name, such as Foyer, and a support email.
+4. **Audience**: choose **External**. (**Internal** is only for a Google Workspace organisation, and only its own accounts can connect then.) Don't set the project up as one for personal use: that limits it to your own account for good.
+5. **Data Access, Add or remove scopes**: add `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and `https://www.googleapis.com/auth/calendar.events.owned.readonly`.
+6. **Clients, Create client**: type **Web application**, with the authorised redirect URI `https://foyer.home.example/connections/google/callback`. It must be `https` and a name, not a bare IP address. Copy the secret then: Google shows it in full only once.
+7. **Audience, Publish app**, so the status is **In production**.
+
+**Don't leave it in Testing.** There, only the test users you list can connect, and what they agree to runs out **after 7 days**: everyone would have to connect again each week.
+
+Published but not verified by Google, the app shows each person a warning that Google hasn't verified it before they can agree. For a few people who all know you, Google's documentation says verification isn't needed: go on past the warning. Google limits how many accounts may agree to an unverified app (100).
+
+Then add both to `.env`, run `docker compose up -d`, and each person presses **Connect** under Google Calendar and ticks both permissions:
+
+```
+FOYER_GOOGLE_CLIENT_ID=…apps.googleusercontent.com
+FOYER_GOOGLE_CLIENT_SECRET=…
+```
+
+A connection also stops if its person removes Foyer at Google, or if it isn't used for six months; Connections then says to connect again. Google deletes a client nothing has used for six months, after emailing a warning. A work or school account may not be allowed by its administrator.
+
+Sources: [refresh tokens](https://developers.google.com/identity/protocols/oauth2), [audience and Testing](https://support.google.com/cloud/answer/15549945), [clients](https://support.google.com/cloud/answer/15549257), [when verification isn't needed](https://support.google.com/cloud/answer/13464323), [Calendar scopes](https://developers.google.com/workspace/calendar/api/auth).
 
 ## On your phone
 

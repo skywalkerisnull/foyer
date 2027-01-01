@@ -37,10 +37,17 @@ internal static class HomeSettings
     public static Setting<bool> Assistants { get; } =
         Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true) with { Group = "Assistants", Everyday = true };
 
+    /// <summary>Anyone's own, and nobody's for them all: what a person shares of their calendars is theirs to say.</summary>
+    public static Setting<string> NewCalendarSharing { get; } =
+        Setting.Choice("home.calendar_sharing", null, "Calendar: what the family sees of one you connect", "What a calendar of yours starts as. Those already here stay as they are.", "busy",
+                [("everything", "Everything"), ("busy", "Only when I'm busy"), ("nothing", "Nothing")])
+            with { Highest = SettingLevel.Person, Lowest = SettingLevel.Person, Children = true, Group = "Calendar and weather" };
+
     public static IReadOnlyList<Setting> All { get; } =
     [
         TimeZone,
         CalendarDays,
+        NewCalendarSharing,
         WeatherHours,
         WeatherDays,
         ClearedFor,
