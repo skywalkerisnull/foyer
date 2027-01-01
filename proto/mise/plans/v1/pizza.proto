@@ -126,7 +126,8 @@ message SavedPizza {
   int32 written_mm = 4;
   // When it was saved. Output only.
   google.protobuf.Timestamp create_time = 5;
-  // The saved meal it's a kind of, when that isn't pizza: a burger's or a loaded potato's. Names are unique within it. Set on create.
+  // The saved meal it's a kind of, when that isn't pizza: a burger's or a loaded potato's, or a way of having a whole meal with
+  // choices, whose toppings are then what's chosen of every part. Names are unique within it. Set on create.
   string saved_meal_id = 6;
 }
 

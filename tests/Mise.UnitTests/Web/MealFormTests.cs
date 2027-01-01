@@ -52,6 +52,32 @@ public class MealFormTests
     private static string On(MealKindRow row) => string.Join(", ", row.Lines.Select(l => $"{l.Quantity:0.##} {l.Name}"));
 
     [Fact]
+    public void A_favourite_replaces_everything_thats_ticked()
+    {
+        var meal = SavedMealReader.Finish(new SavedMeal
+        {
+            Id = "r", Name = "Roast",
+            Parts = { Part(MealPartKind.Main, false, true, One(Line("beef", "beef", true), true), One(Line("lamb", "lamb", true))), Part(MealPartKind.Sauce, true, true, One(Line("50 ml gravy"), true), One(Line("1 tsp mustard"))) },
+            Kinds = { new SavedPizza { Name = "Lamb and mustard", Toppings = { With(Line("lamb"), new MealLine { RecipeId = "lamb", Make = true, Part = MealPartKind.Main }), With(Line("1 tsp mustard"), new MealLine { Part = MealPartKind.Sauce }) } } },
+        }, new Dictionary<MealPartKind, string>());
+        var form = new MealForm { Pick = [.. meal.Parts.Select(p => MealPick.Pack(ChosenMeals.Line(p, p.Choices[0])))] };
+        Assert.Equal("beef, gravy", string.Join(", ", form.Lines.Select(l => l.Name)));
+        Do(form, meal, MealForm.Ready + PizzaRules.Key("Lamb and mustard"));
+        Assert.Equal("lamb, mustard", string.Join(", ", form.Lines.Select(l => l.Name)));
+        Assert.Empty(form.Kinds);
+        Assert.True(ChosenMeals.SameLines(meal.Kinds[0].Toppings, [.. form.Lines]));
+    }
+
+    [Fact]
+    public void Whats_from_the_freezer_this_time_is_made_when_its_kept()
+    {
+        var line = With(Line("lamb"), new MealLine { RecipeId = "lamb", FreezerBatchId = "b1" });
+        var fresh = MealForm.Fresh(line);
+        Assert.Equal(("", true, "b1"), (fresh.Meal.FreezerBatchId, fresh.Meal.Make, line.Meal.FreezerBatchId));
+        Assert.Same(fresh, MealForm.Fresh(fresh));
+    }
+
+    [Fact]
     public void A_ready_made_kind_then_add_and_take_off()
     {
         var meal = Pizza();

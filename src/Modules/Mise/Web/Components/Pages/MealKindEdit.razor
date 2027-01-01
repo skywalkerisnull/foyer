@@ -74,7 +74,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == MealId && m is { HasChoices: true, Several: not null });
+        meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == MealId && m.HasChoices);
         kind = Id is null ? null : meal?.Kinds.FirstOrDefault(k => k.Id == Id);
         if (meal is not null && (Id is null || kind is not null))
         {
