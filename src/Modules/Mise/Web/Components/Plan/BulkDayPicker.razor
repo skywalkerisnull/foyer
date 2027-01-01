@@ -90,11 +90,11 @@
                     </select>
                     @if (Model.Ahead is not null)
                     {
-                        <label class="t-small muted" for="ahead-at">start at</label>
+                        <label class="sr-only" for="ahead-at">Time to start</label>
                         <input id="ahead-at" class="input t-num serve-time__input" type="time" name="aheadAt" value="@(Model.AheadAt ?? ServeTimes.ToText(Settings.Get(MiseSettings.EarlyStepsAt)))" />
                     }
                 </div>
-                <p class="field__hint">To cook it before the day it's first eaten.@(Model.AheadWhy is { } why ? " " + why : "")</p>
+                <p class="field__hint">@(Model.Ahead is null ? "To cook it before the day it's first eaten." : "The time is when to start.")@(Model.AheadWhy is { } why ? " " + why : "")</p>
             </div>
         }
         @if (Model.CookOnceProblem is { } problem)

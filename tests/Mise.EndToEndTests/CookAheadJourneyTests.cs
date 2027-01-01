@@ -80,7 +80,7 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var (bake, bakeTitle) = await RecipeAsync(api, "Potato Bake", 180, "");
         var week = FreshWeek();
         var (sunday, monday) = (week.AddDays(1), week.AddDays(2));
-        await PlanAsync(api, sunday, bake, "MEAL_SLOT_DINNER", "17:00");
+        await PlanAsync(api, sunday, bake, "MEAL_SLOT_DINNER", "16:45");
 
         // Cooked before them all, chosen as they're planned.
         var page = await fixture.SignInAsync("aubrey", javaScript, width: 390, height: 844);
@@ -93,7 +93,8 @@ public sealed class CookAheadJourneyTests(E2eFixture fixture) : IAsyncDisposable
         {
             await panel.Locator("#ahead-at").FillAsync("15:00");
             await Expect(panel.Locator("#ahead-at")).ToHaveValueAsync("15:00");
-            await panel.Locator("[data-cook-ahead-days]").ScrollIntoViewIfNeededAsync();
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle); // the sheet is drawn again with each change
+            await panel.Locator("#ahead-at").EvaluateAsync("e => e.scrollIntoView({ block: 'center' })");
             await ShotsAsync(page, "days");
         }
 

@@ -55,7 +55,7 @@ public static class CookAheads
     {
         var fridge = eaten.AddDays(-keeps);
         if (lastLeftovers is { } last && last.AddDays(-latest) is var tied && tied > fridge)
-            return tied <= today ? null : $"Leftovers are eaten within {(latest == 1 ? "a day" : $"{latest} days")} of cooking, and its last are on {last.ToString("dddd", Au)}.";
+            return tied <= today ? null : $"Leftovers are eaten within {(latest == 1 ? "a day" : $"{latest} days")} of cooking, and the last are on {last.ToString("dddd", Au)}.";
         return fridge <= today ? null : Keeps(keeps);
     }
 

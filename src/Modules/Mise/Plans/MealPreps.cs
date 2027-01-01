@@ -133,7 +133,7 @@ public sealed class MealPreps(MiseDbContext db, TimeProvider clock, IZones zones
             EntryId = meal.Id.ToString(), Title = onClock is not null && meal.Kind == (short)MealKind.Freezer ? onClock.Recipe.Title : PizzaRules.TitleOf(meal), Date = Weeks.ToText(meal.CookAheadOn!.Value), StartTime = Timestamp.FromDateTimeOffset(StartOf(meal)),
             ReadyTime = onClock is { Weighed: true } && !meal.Cooked ? Timestamp.FromDateTimeOffset(onClock.Ready) : null, Servings = cookedFor, ExtraToFreeze = meal.ExtraToFreeze, Cooked = meal.Cooked,
             RecipeId = onClock?.Recipe.Id ?? meal.RecipeId?.ToString() ?? "", Equipment = onClock?.Recipe.ShownEquipment ?? Contracts.Recipes.V1.Equipment.Unspecified,
-            Makes = onClock is not null && meal.PizzaMm is null ? MakesText.Count(onClock.Recipe, (double)cookedFor / Math.Max(onClock.Recipe.Servings, 1)) ?? "" : "",
+            Makes = onClock is not null && meal.PizzaMm is null ? MakesText.Count(onClock.Recipe, (double)Batches.Servings(onClock.Recipe, cookedFor) / Math.Max(onClock.Recipe.Servings, 1)) ?? "" : "",
         };
         prep.Eaten.Add(new MealDay { Date = Weeks.ToText(meal.Date), Slot = (MealSlot)meal.Slot });
         prep.Eaten.AddRange(later.Select(l => new MealDay { Date = Weeks.ToText(l.Date), Slot = (MealSlot)slots[l.EntryId] }).Where(d => !prep.Eaten.Contains(d)).Distinct());

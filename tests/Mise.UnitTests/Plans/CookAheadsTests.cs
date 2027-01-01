@@ -36,7 +36,7 @@ public class CookAheadsTests
         Assert.Null(CookAheads.WhyNotSooner(Monday, Dec(19), 5, 6));
         // Friday's leftovers hold it back.
         Assert.Equal([Dec(19), Sunday], CookAheads.Days(Monday, Dec(10), 5, 6, Friday));
-        Assert.Equal("Leftovers are eaten within 6 days of cooking, and its last are on Friday.", CookAheads.WhyNotSooner(Monday, Dec(10), 5, 6, Friday));
+        Assert.Equal("Leftovers are eaten within 6 days of cooking, and the last are on Friday.", CookAheads.WhyNotSooner(Monday, Dec(10), 5, 6, Friday));
         // Eaten today: no day is left.
         Assert.Empty(CookAheads.Days(Monday, Monday, 5, 6));
     }
