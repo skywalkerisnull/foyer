@@ -40,6 +40,11 @@ public class MealRoastTests
     [InlineData("1.2KG", 1200)]
     [InlineData("0.1", 100)]
     [InlineData("15", 15000)]
+    [InlineData("1,85 kg", 1850)]
+    [InlineData("1850 g", 1850)]
+    [InlineData("1,850g", 1850)]
+    [InlineData("1850", 1850)]
+    [InlineData("450 g", 450)]
     public void A_typed_weight_reads_as_grams(string typed, int grams) => Assert.Equal(grams, MealRoasts.ParseKg(typed));
 
     [Theory]
@@ -47,6 +52,9 @@ public class MealRoastTests
     [InlineData("heavy")]
     [InlineData("0.05")]
     [InlineData("15.1")]
+    [InlineData("50 g")]
+    [InlineData("1850 kg")]
+    [InlineData("99")]
     [InlineData("-2")]
     [InlineData("NaN")]
     [InlineData("Infinity")]

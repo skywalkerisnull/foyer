@@ -10,7 +10,7 @@
                 <div class="form-actions">
                     @foreach (var m in Of.Where(m => m.HasChoices).Take(3))
                     {
-                        <Button Href="@MealChoiceText.PlanUrl(Weeks.ToText(Today), m.Id, null, PlanWays.NewMealOf(Settings, HttpContext))" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Calendar">Plan as @m.Name</Button>
+                        <Button Href="@MealChoiceText.PlanUrl(Weeks.ToText(Today), m.Id, null, PlanWays.NewMealOf(Settings, HttpContext), Recipe.Id)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Calendar">Plan as @m.Name</Button>
                     }
                 </div>
             </AuthorizeView>

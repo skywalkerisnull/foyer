@@ -560,7 +560,7 @@ message MealEntry {
   // sheet, when to start, start-by reminders), and a dish with one is cooked with its meal. A dish's weight is
   // its own: a dish can be a roast too. Set on create or with :roast.
   int32 weight_grams = 43;
-  // How well done the roast is wanted, with weight_grams: one its roast guide has a timing for. Unspecified
+  // How well done the roast is wanted: one its roast guide has a timing for, kept whether or not there's a weight yet. Unspecified
   // means what the home likes where the guide has it, else the guide's default (medium rare, else medium, else its first). Set on create or with :roast.
   mise.cooking.v1.Doneness doneness = 44;
   // How well done its roasts are liked, for when doneness doesn't say: as the one person cooking it chose for
@@ -801,6 +801,12 @@ message ShoppingMeal {
   // For a meal of a later week with an early part (MealPart) in this one: this list has only what that part needs, and
   // the meal's own week has the rest. Output only.
   bool early_part_only = 3;
+  // Whether how heavy the meat is can be said for it (SetMealEntryRoast with weight_only): a recipe meal not cooked yet whose
+  // recipe has a roast guide or a PER_KG step. It changes when things are done, never what's on the list. Output only.
+  bool takes_weight = 4;
+  // With takes_weight, the key of the item on this list that is its meat; empty when that can't be told for sure, or it isn't
+  // on this list. Two roasts can be one item. Output only.
+  string meat_key = 5;
 }
 
 message GetWeekRequest {
@@ -1026,6 +1032,9 @@ message SetMealEntryRoastRequest {
   // How well done: one the recipe's roast guide has a timing for. Unspecified means what the home likes, else the guide's default; ignored
   // for a recipe with no guide (a PER_KG step only) and when clearing.
   mise.cooking.v1.Doneness doneness = 3;
+  // Only the weight is being said, as off the pack at the shop: how well done stays as it was, and doneness here is
+  // ignored. Clearing leaves it too.
+  bool weight_only = 4;
 }
 
 message SetMealEntryRoastResponse {
@@ -1161,6 +1170,20 @@ message MealChosen {
   repeated mise.recipes.v1.Ingredient lines = 1;
   // For a meal that makes several: how many, how big, and each kind with its own lines.
   MealPizza several = 2;
+  // More about the recipes among them that are made, each once. One left out is made as it's written or, in a meal that's
+  // planned already, stays as it was. One that isn't made for the meal is refused.
+  repeated MadeRecipe made = 3;
+}
+
+// How a recipe is made for one meal: which of the things to pick from it has, and how well done a roast is. How heavy the
+// meat is gets said once it's bought (SetMealEntryRoast).
+message MadeRecipe {
+  // The recipe's id.
+  string recipe_id = 1;
+  // For a recipe with pick groups: what's picked. Left out, as MealChosen.made says.
+  mise.recipes.v1.IngredientPicks picks = 2;
+  // For a recipe with a roast guide: how well done, one the guide has a timing for. Unspecified, as MealChosen.made says.
+  mise.cooking.v1.Doneness doneness = 3;
 }
 
 message SetMealEntryChosenRequest {

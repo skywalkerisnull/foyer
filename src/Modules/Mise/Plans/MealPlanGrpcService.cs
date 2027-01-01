@@ -1117,11 +1117,11 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         var entry = await LoadAsync(id, ct);
         if (entry.Status == Skipped) throw RpcErrors.FailedPrecondition("That meal was skipped.");
         if (entry.Cooked) throw RpcErrors.FailedPrecondition("That meal is already cooked.");
-        if (!clearing) await CheckRoastAsync(entry, request.WeightGrams, request.Doneness, ct);
+        if (!clearing) await CheckRoastAsync(entry, request.WeightGrams, request.WeightOnly ? Contracts.Cooking.V1.Doneness.Unspecified : request.Doneness, ct);
 
         var was = (entry.WeightGrams, entry.Doneness);
         entry.WeightGrams = clearing ? null : request.WeightGrams;
-        entry.Doneness = clearing ? null : (short)request.Doneness;
+        if (!request.WeightOnly) entry.Doneness = clearing ? null : (short)request.Doneness;
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         if (was != (entry.WeightGrams, entry.Doneness)) await listeners.WithdrawAsync(Notifications.MealNotices.Start(entry.WithEntryId ?? entry.Id));
@@ -1372,7 +1372,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ServeTime = ServeTimes.ToText(e.WithEntryId is null ? e.ServeTime : e.With?.ServeTime),
             // A dish's weight is its own: it may be the roast.
             WeightGrams = e.WeightGrams ?? 0,
-            Doneness = e.WeightGrams is null ? Contracts.Cooking.V1.Doneness.Unspecified : (Contracts.Cooking.V1.Doneness)(e.Doneness ?? 0),
+            Doneness = (Contracts.Cooking.V1.Doneness)(e.Doneness ?? 0),
             LikedDoneness = liked,
             VotedByMe = e.Votes.Any(v => v.VoterSubject == me),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),

@@ -26,10 +26,10 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     public ModuleInfo Info { get; } = new(Id, "Mise", "Food", "mise", "var(--t-mise)",
         [
             new("/mise/plan", "Plan", "week"),
-            new("/mise/recipes", "Recipes", "book", ["/mise/meals", "/mise/what-can-we-make"]),
+            new("/mise/recipes", "Recipes", "book", ["/mise/what-can-we-make"]),
             new("/mise/cook", "Cook", "flame", Badge: "/mise/_parts/timers", Turning: new(EquipmentText.Shapes, MiseSettings.CookTabTurns)),
             new("/mise/shopping", "Shopping", "cart", Badge: "/mise/_parts/to-buy"),
-            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/pizzas", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
+            new("/mise/more", "Kitchen", "pantry", ["/mise/pantry", "/mise/products", "/mise/meals", "/mise/freezer", "/mise/takeaway", "/mise/people", "/mise/roasts"]),
         ],
         [],
         Stylesheets: [Files + "css/mise.css"],

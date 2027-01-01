@@ -915,10 +915,13 @@
     return ['DONENESS_MEDIUM_RARE', 'DONENESS_MEDIUM'].find(has) || (profile.timings[0] || {}).doneness || 'DONENESS_UNSPECIFIED';
   }
 
-  // "2.6", "2,6 kg" → 2600; null outside 100 g to 15 kg.
+  // As MealRoasts.ParseKg: "2.6", "2,6 kg", "2600 g", "2600" → 2600; null outside 100 g to 15 kg.
   function grams(typed) {
-    var t = typed.trim().replace(/kg$/i, '').trim().replace(',', '.');
-    var g = /^[\d.]+$/.test(t) ? round(Number(t) * 1000) : NaN;
+    var t = typed.trim(), kilos = /kg$/i.test(t), inGrams = !kilos && /g$/.test(t);
+    t = t.replace(/k?g$/i, '').trim();
+    if (inGrams) t = t.replace(/,(\d{3})$/, '$1');
+    t = t.replace(',', '.');
+    var g = /^[\d.]+$/.test(t) ? round(Number(t) * (inGrams || (!kilos && Number(t) >= 100) ? 1 : 1000)) : NaN;
     return g >= 100 && g <= 15000 ? g : null;
   }
 

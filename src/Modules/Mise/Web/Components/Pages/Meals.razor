@@ -4,7 +4,7 @@
 
 <PageTitle>Meals · Mise</PageTitle>
 
-<PageHeader Title="Meals" BackHref="/mise/recipes" BackLabel="Back to recipes">
+<PageHeader Title="Meals" BackHref="/mise/more" BackLabel="Back to Kitchen">
     <Actions>
         <AuthorizeView Policy="@MisePolicies.Plan">
             <Button Href="/mise/meals/new" Icon="IconName.Plus">Add a meal</Button>
@@ -16,6 +16,18 @@
 @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
 @if (meals is not null)
 {
+    if (homeless > 0 && canPlan)
+    {
+        @* Pizzas kept from before they belonged to a meal, in a home that has no meal for them. *@
+        <Alert Tone="AlertTone.Info">
+            <form method="post" action="/mise/meals/starters" class="form-stack">
+                <AntiforgeryToken />
+                <p>You have @homeless saved @(homeless == 1 ? "pizza" : "pizzas") and no pizza meal to have @(homeless == 1 ? "it" : "them") with.</p>
+                <input type="hidden" name="starter" value="pizza" />
+                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Add our Pizza meal</Button>
+            </form>
+        </Alert>
+    }
     if (canPlan)
     {
         foreach (var group in alike)
@@ -43,6 +55,7 @@
                     <div class="row__body">
                         <span class="row__title">@if (canPlan) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
                         <span class="row__sub">@MealChoiceText.Line(m)</span>
+                        @if (m.Kinds.Count > 0) { <span class="row__sub">@KindText.Title(m): @MealChoiceText.Words([.. m.Kinds.Select(k => k.Name)])</span> }
                     </div>
                     @if (canPlan && m.HasChoices) { <Button Href="@($"/mise/plan/meal/{m.Id}")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Plan {m.Name}")">Plan it</Button> }
                 </li>
@@ -60,12 +73,14 @@
     private IReadOnlyList<IReadOnlyList<SavedMeal>> alike = [];
     private IReadOnlyDictionary<MealPartKind, string> words = new Dictionary<MealPartKind, string>();
     private bool canPlan;
+    private int homeless;
 
     protected override async Task OnInitializedAsync()
     {
         canPlan = HttpContext.User.May(MisePolicies.Plan);
         words = Plans.PartKinds.Words(Settings.Get(MiseSettings.PartWords));
         meals = await Api.ListSavedMealsAsync();
+        if (canPlan && KindText.PizzaMeal(meals) is null) homeless = (await Api.ListSavedPizzasAsync()).Count;
         alike = canPlan ? Plans.JoinMeals.Alike(meals) : [];
     }
 }

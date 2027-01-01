@@ -33,9 +33,11 @@
   // "Pick one" groups ([data-pick-one]): ticking one unticks the rest, and one always stays ticked unless it's "or-none". First, so whatever else
   // hears the change (htmx, the sheet) sends the right ticks. Without JavaScript the server takes the one that isn't the usual.
   document.addEventListener('change', function (e) {
-    var group = e.target.type === 'checkbox' && e.target.closest('[data-pick-one]');
-    if (!group) return;
-    group.querySelectorAll('input[type=checkbox]').forEach(function (box) { box.checked = box === e.target && (e.target.checked || group.dataset.pickOne !== 'or-none'); });
+    // What's picked from a recipe sits under its chip ([data-made]), and is neither one of the chips nor untouched by its own groups.
+    var ofWhich = function (box) { return box.closest('[data-pick-one], [data-made]'); };
+    var group = e.target.type === 'checkbox' && ofWhich(e.target);
+    if (!group || group.dataset.pickOne === undefined) return;
+    group.querySelectorAll('input[type=checkbox]').forEach(function (box) { if (ofWhich(box) === group) box.checked = box === e.target && (e.target.checked || group.dataset.pickOne !== 'or-none'); });
   }, true);
 
   function panelHost() { return document.getElementById('panel-host'); }
@@ -203,6 +205,18 @@
       var el = document.getElementById(id);
       if (el) el.open = true;
     });
+  });
+
+  // What's typed into a box that has its own button (a pack's weight) and not saved yet stays when something else on the list is pressed.
+  var unsaved = [];
+  document.addEventListener('htmx:beforeSwap', function (event) {
+    var own = event.detail && event.detail.requestConfig && event.detail.requestConfig.elt;
+    unsaved = Array.prototype.filter.call(document.querySelectorAll('input[data-keep-value]'), function (input) { return input.id && input.value !== input.defaultValue && input.form !== own; })
+      .map(function (input) { return { id: input.id, value: input.value }; });
+  });
+  document.addEventListener('htmx:afterSwap', function () {
+    unsaved.forEach(function (was) { var input = document.getElementById(was.id); if (input) input.value = was.value; });
+    unsaved = [];
   });
 
   // A data-keep-typing form's text fields as its request went out, so the focused one can be compared on the answer.

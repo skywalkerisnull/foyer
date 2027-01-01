@@ -96,7 +96,8 @@ message SavedMeal {
   MealSeveral several = 7;
   // Whether there's anything to choose. Without, planning it is one press. Output only.
   bool has_choices = 8;
-  // Ready-made kinds of it ("Margherita"), for one that makes several: its own, and for one with a size every saved pizza too. Output only.
+  // Its saved kinds, to have in one press: for one that makes several, ready-made ones ("Margherita"), its own and, with a size, every
+  // saved pizza too. PizzaService keeps them. Output only.
   repeated SavedPizza kinds = 9;
   // Which state of it this is. Sent back in an update, a change somebody else made in between is refused instead of undone;
   // left out, the update is taken as it is.

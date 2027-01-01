@@ -1,5 +1,6 @@
 using System.Globalization;
 using Google.Protobuf;
+using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Plans;
@@ -14,6 +15,15 @@ public sealed record PartChoice(Ingredient Line, bool Ticked, SavedMealChoice? C
 {
     public string Id => MealPick.Id(Line);
     public string Value => MealPick.Pack(Line);
+}
+
+/// <summary>A recipe that can be made for the meal and has something to say about it: what's picked from it, or how well done it is.</summary>
+public sealed record MadeChoice(Recipe Recipe, RoastProfile? Guide, IngredientPicks? Picks, Doneness Doneness, Doneness Liked)
+{
+    public IReadOnlyList<(string Group, IReadOnlyList<Ingredient> Lines)> Groups => IngredientPicking.Groups(Recipe.Ingredients);
+    public bool Picked(Ingredient line) => IngredientPicking.Uses(line, Recipe.Ingredients, Picks);
+    /// <summary>"{recipe id}:{what}", as its boxes post.</summary>
+    public string Value(string what) => $"{Recipe.Id}:{what}";
 }
 
 /// <summary>A chosen line as a tick box posts it. Pure.</summary>
@@ -61,6 +71,10 @@ public sealed class MealForm : MakingForm
     /// <summary>Something else, typed, and the part it's for.</summary>
     public string? New { get; set; }
     public int NewPart { get; set; }
+    /// <summary>The recipes something was said of (<see cref="MadeChoice"/>), what's picked from them and how well done they are, each "{recipe id}:{what}".</summary>
+    public string[] MadePosted { get; set => field = value ?? []; } = [];
+    public string[] MadePick { get; set => field = value ?? []; } = [];
+    public string[] MadeDone { get; set => field = value ?? []; } = [];
     public List<MealKindRow> Kinds { get; set => field = value ?? []; } = [];
     public int? Servings { get; set; }
     public int? Extra { get; set; }
@@ -92,6 +106,50 @@ public sealed class MealForm : MakingForm
         Pick = [.. chosen.Lines.Select(l => MealPick.Pack(Placed(l, ForAll(meal))))],
         Kinds = [.. (chosen.Several?.Pizzas ?? []).Select(p => new MealKindRow { Name = p.Name, Count = p.Count, WrittenMm = p.WrittenMm, Pick = [.. p.Toppings.Select(l => MealPick.Pack(Placed(l, ForEach(meal))))] })],
     };
+
+    /// <summary>What's picked from a recipe on this page; null for as it's written.</summary>
+    public IngredientPicks? PicksOf(string recipe) => MadePosted.Contains(recipe, StringComparer.Ordinal) ? new IngredientPicks { Names = { Said(MadePick, recipe) } } : null;
+    public Doneness DonenessOf(string recipe) => Enum.TryParse<Doneness>(Said(MadeDone, recipe).FirstOrDefault(), out var done) && Enum.IsDefined(done) ? done : Doneness.Unspecified;
+
+    private static IEnumerable<string> Said(string[] posted, string recipe) => posted.Where(p => p.StartsWith(recipe + ":", StringComparison.Ordinal)).Select(p => p[(recipe.Length + 1)..]);
+
+    /// <summary>Begins with what's been said of the recipes already: last time's, or a planned meal's.</summary>
+    public void Say(IEnumerable<MadeRecipe> made)
+    {
+        foreach (var m in made)
+        {
+            if (m.Picks is not null) (MadePosted, MadePick) = ([.. MadePosted, m.RecipeId], [.. MadePick, .. m.Picks.Names.Select(n => $"{m.RecipeId}:{n}")]);
+            if (m.Doneness != Doneness.Unspecified) MadeDone = [.. MadeDone, $"{m.RecipeId}:{m.Doneness}"];
+        }
+    }
+
+    /// <summary>What to send of it: for each recipe that's made, only what isn't how it's written, or how it's planned already.</summary>
+    /// <param name="recipes">The recipes, with their lines.</param>
+    /// <param name="planned">The planned meal and its dishes, when that's what is being changed.</param>
+    public IReadOnlyList<MadeRecipe> Made(IEnumerable<Recipe> recipes, IReadOnlyList<MealEntry> planned)
+    {
+        var making = Lines.Where(MealLines.IsDish).Select(l => l.Meal.RecipeId).ToHashSet(StringComparer.Ordinal);
+        List<MadeRecipe> made = [];
+        foreach (var recipe in recipes.Where(r => making.Contains(r.Id) && MadePosted.Contains(r.Id, StringComparer.Ordinal)))
+        {
+            var was = planned.FirstOrDefault(e => e.RecipeId == recipe.Id);
+            var (picks, done) = (PicksOf(recipe.Id), DonenessOf(recipe.Id));
+            var one = new MadeRecipe { RecipeId = recipe.Id };
+            if (!IngredientPicking.Same(recipe.Ingredients, picks, was?.Picks)) one.Picks = IngredientPicking.Resolve(recipe.Ingredients, picks);
+            if (done != (was?.Doneness ?? Doneness.Unspecified)) one.Doneness = done;
+            if (one.Picks is not null || one.Doneness != Doneness.Unspecified) made.Add(one);
+        }
+
+        return made;
+    }
+
+    /// <summary>Ticks <paramref name="recipe"/> as the meal's main, when that's one of its choices, in place of what was.</summary>
+    public void StartWith(string recipe, SavedMeal meal)
+    {
+        if (ForAll(meal).FirstOrDefault(p => p.Kind == MealPartKind.Main && p.Choices.Any(c => c.Line.Meal?.RecipeId == recipe)) is not { } part) return;
+        var line = ChosenMeals.Line(part, part.Choices.First(c => c.Line.Meal?.RecipeId == recipe));
+        Pick = [.. Pick.Where(p => MealPick.Unpack(p) is { } l && !(ChosenMeals.IsIn(l, part) && (!part.PickMany || MealPick.Thing(l) == recipe))), MealPick.Pack(line)];
+    }
 
     /// <summary>A line in the part it's for: one that says only what kind goes in the first of that kind, whatever that one is called here.</summary>
     private static Ingredient Placed(Ingredient line, IReadOnlyList<SavedMealPart> parts)
@@ -167,6 +225,7 @@ public sealed class MealForm : MakingForm
         if (command.StartsWith(Ready, StringComparison.Ordinal))
         {
             if (meal.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == command[Ready.Length..]) is { } kind) Put(kind, meal);
+
             return Done();
         }
 

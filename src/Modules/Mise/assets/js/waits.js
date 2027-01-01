@@ -3,7 +3,7 @@
 // - Ticks on the shopping list ("Have it", "Need to buy" and the rows): each shows at once and is kept in localStorage, the last
 //   answer for an item winning, and a week's go together.
 // - Votes, pantry and freezer changes, meals removed, picked, added or cooked, a meal's "pick from these", serve time, meat
-//   weight and cooks: in order. js/offline-cook.js adds its own.
+//   weight (on the plan or off the pack) and cooks: in order. js/offline-cook.js adds its own.
 // - Live cook mode: a step or an ingredient is kept, and the page becomes the offline cook.
 (function () {
   'use strict';
@@ -129,6 +129,20 @@
     if (button) { button.disabled = true; button.textContent = text; }
   }
 
+  // "1.85" is in kg, as the box says; anything with its own unit, or too much for kg, is as typed.
+  function weight(typed) {
+    var t = typed.trim();
+    return !t || /g$/i.test(t) ? t : Number(t.replace(',', '.')) >= 100 ? t + ' g' : t + ' kg';
+  }
+  // The weight on the pack, as typed: it can be typed again, and the last one sent is the one that stays.
+  function weighed(form, change) {
+    var typed = foyer.field(change, 'kg') || '', button = form.querySelector('button'), there = form.closest('[data-pack-weight]').querySelector('[data-weight]');
+    form.elements.kg.value = form.elements.kg.defaultValue = typed;
+    if (there) there.textContent = weight(typed) || 'No weight';
+    button.textContent = 'Saved';
+    form.elements.kg.addEventListener('input', function () { button.textContent = 'Save'; }, { once: true });
+  }
+
   // Which forms can wait: their address, what the bar calls it, and how it shows on the page meanwhile.
   foyer.canWait([
     { url: /^\/mise\/plan\/entries\/[^/]+\/vote$/,
@@ -148,6 +162,7 @@
     { url: /^\/mise\/plan\/entries\/[^/]+\/parts\/\d+\/move$/, label: function (form) { return title(form) + ': when'; }, show: function (form) { press(form, 'Saved'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/parts\/\d+\/done$/, label: function (form) { return title(form) + (form.querySelector('[name=undo]') ? ': not done' : ': done'); }, show: function (form) { press(form, form.querySelector('[name=undo]') ? 'Not done' : 'Done ✓'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/roast$/, label: function (form) { return title(form) + ': meat weight'; }, show: function (form) { press(form, 'Saved'); } },
+    { url: /^\/mise\/shopping\/meals\/[^/]+\/weight$/, label: function (form) { return title(form) + ': ' + (weight(form.elements.kg.value) || 'no weight'); }, show: weighed },
     { url: /^\/mise\/plan\/entries\/[^/]+\/cooks$/, label: function (form) { return title(form) + ': who\'s cooking'; }, show: function (form) { press(form, 'Saved'); } },
     { url: /^\/mise\/plan\/entries\/[^/]+\/(cook|had)$/, label: function (form) { return title(form) + ': had it'; }, show: function (form) { press(form, 'Cooked ✓'); } },
     { url: /^\/mise\/plan\/[\d-]+\/entries$/, label: null, added: added },

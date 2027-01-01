@@ -193,7 +193,7 @@
       wanted = wanted && 'DONENESS_' + wanted.replace(/([a-z])([A-Z])/g, '$1_$2').toUpperCase();
       // As StartCookingModel.Resolve: the address wins; else the weight and doneness the planned meal keeps.
       var keptGrams = entry && calc.needsWeight(recipe) && entry.weightGrams > 0 ? entry.weightGrams : 0;
-      if (!(profile && profile.timings.some(function (t) { return t.doneness === wanted; })) && entry && entry.weightGrams > 0) wanted = entry.doneness;
+      if (!(profile && profile.timings.some(function (t) { return t.doneness === wanted; })) && entry) wanted = entry.doneness;
       sheet = {
         recipe: recipe, profile: profile, entry: entry, own: own, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
         dishes: entry ? dishes.filter(function (d) { return !calc.needsWeight(d.recipe) || kept(d.entry); }) : [], leftOut: entry ? dishes.filter(function (d) { return calc.needsWeight(d.recipe) && !kept(d.entry); }) : [],

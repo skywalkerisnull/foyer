@@ -1,0 +1,39 @@
+@* What can be said of a recipe chosen for a meal, right under its chip: what's picked from it ("Roast vegetables: pumpkin, beetroot") and how well
+   done a roast is. It's only in sight while the chip is ticked, which the styles see to, so it needs no request and no script. *@
+<div class="meal-made" data-made="@Made.Recipe.Id">
+    <input type="hidden" name="Form.MadePosted" value="@Made.Recipe.Id" />
+    @foreach (var ((group, lines), g) in Made.Groups.Select((x, i) => (x, i)))
+    {
+        <fieldset class="fieldset">
+            <legend class="field__label">@group <span class="sr-only">for @Made.Recipe.Title</span><span class="meal-part__rule">@(lines[0].PickOne ? "pick one" : "pick any")</span></legend>
+            <div class="tags meal-chips" data-pick-one="@(lines[0].PickOne ? "" : null)">
+                @foreach (var (line, n) in lines.Select((l, i) => (l, i)))
+                {
+                    <Chip Element="ChipElement.Label" class="check-label">
+                        <input type="checkbox" name="Form.MadePick" value="@Made.Value(line.Name)" id="@($"made-{Made.Recipe.Id}-{g}-{n}")" class="sr-only" checked="@Made.Picked(line)" />
+                        <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>
+                        <span>@MealChoiceText.Capital(line.Name)</span>
+                    </Chip>
+                }
+            </div>
+        </fieldset>
+    }
+    @if (Made.Guide is { Timings.Count: > 1 } guide)
+    {
+        <div class="field meal-made__done">
+            <label class="field__label" for="@($"done-{Made.Recipe.Id}")">How well done</label>
+            <select class="select" id="@($"done-{Made.Recipe.Id}")" name="Form.MadeDone">
+                @if (Made.Doneness == Doneness.Unspecified) { <option value="@Made.Value("")">As usual (@RoastCalculator.DonenessName(RoastCalculator.DonenessOr(guide, Made.Liked)).ToLowerInvariant())</option> }
+                @foreach (var t in guide.Timings)
+                {
+                    <option value="@Made.Value(t.Doneness.ToString())" selected="@(t.Doneness == Made.Doneness)">@RoastCalculator.DonenessName(t.Doneness)</option>
+                }
+            </select>
+            <span class="field__hint">You can say how heavy it is once it's bought, on the shopping list.</span>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MadeChoice Made { get; set; } = null!;
+}

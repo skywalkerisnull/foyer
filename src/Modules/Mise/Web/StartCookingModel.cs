@@ -165,16 +165,7 @@ public sealed record DishPickChoice(MealEntry Entry, Recipe Recipe, IngredientPi
     public bool Picked(Ingredient line) => IngredientPicking.Uses(line, Recipe.Ingredients, Picks);
 
     /// <summary>Ticked differently from the planned dish: starting saves it back (SetMealEntryPicks).</summary>
-    public bool Changed
-    {
-        get
-        {
-            if (!Posted) return false;
-            var now = IngredientPicking.Resolve(Recipe.Ingredients, Picks)?.Names ?? [];
-            var planned = IngredientPicking.Resolve(Recipe.Ingredients, Entry.Picks)?.Names ?? [];
-            return !now.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(planned);
-        }
-    }
+    public bool Changed => Posted && !IngredientPicking.Same(Recipe.Ingredients, Picks, Entry.Picks);
 
     /// <summary>"{entry id}:{name}", the sheet's <c>dpick</c> value.</summary>
     public string Value(string name) => $"{Entry.Id}:{name}";
@@ -284,6 +275,9 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
 
     /// <summary>Whether <see cref="Running"/> was started by the signed-in person.</summary>
     public bool RunningIsMine => Running is not null && People.Any(p => p.IsMe && p.Id == Running.StartedByPersonId);
+
+    /// <summary>The planned meal whose sides can be changed from here: one with choices that isn't a pizza meal (that has its own line), and isn't being cooked yet.</summary>
+    public MealEntry? Changes => Running is null && Entry is { Pizza: null, Cooked: false, WithEntryId: "", MealName.Length: > 0, Lines.Count: > 0 } meal ? meal : null;
 
     /// <summary>The planned meal's pizzas, when it's a pizza meal; null otherwise.</summary>
     public MealPizza? Pizza => Entry?.Pizza;
@@ -541,10 +535,10 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var doneness = Doneness.Unspecified;
         if (profile is not null)
         {
-            // The address wins; else the planned meal's (kept with its weight); else as its cook or the home likes roasts; off the plan, as whoever is looking does.
+            // The address wins; else the planned meal's (kept with a weight or before it); else as its cook or the home likes roasts; off the plan, as whoever is looking does.
             doneness = Enum.TryParse<Doneness>(q.Doneness, ignoreCase: true, out var d) && d != Doneness.Unspecified && profile.Timings.Any(t => t.Doneness == d)
                 ? d
-                : RoastCalculator.DonenessOr(profile, entry is { WeightGrams: > 0 } meal ? meal.Doneness : Doneness.Unspecified,
+                : RoastCalculator.DonenessOr(profile, entry?.Doneness ?? Doneness.Unspecified,
                     entry?.LikedDoneness ?? ways.Liked);
         }
 

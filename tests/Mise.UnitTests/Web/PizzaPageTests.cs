@@ -95,6 +95,7 @@ public sealed class PizzaPageTests : IAsyncLifetime
     {
         public List<Recipe> Doughs { get; } = [Dough("quick", "Quick dough", false), Dough("slow", "Three-day dough", true)];
         public List<SavedPizza> Saved { get; } = [new() { Id = "s1", Name = "Margherita", WrittenMm = 300, Toppings = { IngredientParser.Parse("80 g tomato passata"), IngredientParser.Parse("100 g mozzarella") } }];
+        public List<SavedMeal> Meals { get; } = [];
         public List<MealEntry> Planned { get; } = [];
         public string? Refuse { get; set; }
 
@@ -113,6 +114,7 @@ public sealed class PizzaPageTests : IAsyncLifetime
             return (request.Method.Method, path) switch
             {
                 ("GET", "recipes") => Ok(new ListRecipesResponse { Recipes = { Doughs } }),
+                ("GET", "saved-meals") => Ok(new ListSavedMealsResponse { SavedMeals = { Meals } }),
                 ("GET", "saved-pizzas") => Ok(new ListSavedPizzasResponse { SavedPizzas = { Saved } }),
                 ("POST", "saved-pizzas") => Ok(Keep(Read<SavedPizza>())),
                 ("GET", "starter-pizzas") => Ok(new ListStarterPizzasResponse { Starters = { StarterPizzas.All.Select(s => new StarterPizza { StarterId = s.Id, Pizza = s.Pizza }) } }),
@@ -328,16 +330,39 @@ public sealed class PizzaPageTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Saved_pizzas_are_listed_added_and_started_from_ours()
+    public async Task A_pizza_is_kept_with_its_meal_from_the_meals_own_choices()
     {
-        const string All = "/mise/pizzas", Add = "/mise/pizzas/new";
-        var page = await OpenAsync(All);
-        Assert.Contains("Margherita tomato passata, mozzarella", Text(page.QuerySelector("ul[aria-label=Pizzas]")), StringComparison.Ordinal);
-        Assert.NotEmpty(page.QuerySelectorAll("input[name=Starter]"));
-        page = await AgainAsync(page, All, "Add these");
-        Assert.Contains("Tick the ones you want first.", Text(page.QuerySelector(".alert")), StringComparison.Ordinal);
-        using var saved = await PressAsync(await OpenAsync(Add), Add, "Save pizza", ("Form.Name", "Corn"), ("Form.Toppings", "100 g corn"));
-        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
-        Assert.Equal("corn", Assert.Single(api.Saved[^1].Toppings).Name);
+        api.Meals.Add(Meal("m1", "Pizza", new MealSeveral { Count = 4, Sized = true, SizeMm = 300, WrittenMm = 300 }, Part(MealPartKind.Base, true, "dough"), Part(MealPartKind.Topping, false, "100 g corn", "80 g mozzarella")));
+        const string Add = "/mise/meals/m1/kinds/new";
+        var page = await OpenAsync(Add);
+        Assert.Equal("Add a pizza", Text(page.QuerySelector("h1")));
+        // The base is the whole meal's, so it isn't asked about for one pizza.
+        Assert.DoesNotContain("dough", Text(page.GetElementById("kind-form")), StringComparison.Ordinal);
+        Tick(page, "corn");
+        using var saved = await PressAsync(page, Add, "Save", ("Form.Kinds[0].Name", "Corn"));
+        Assert.EndsWith("/mise/meals/m1/parts#kinds", saved.Headers.Location?.OriginalString, StringComparison.Ordinal);
+        var kept = api.Saved[^1];
+        Assert.Equal(("Corn", "", "corn"), (kept.Name, kept.SavedMealId, Assert.Single(kept.Toppings).Name));
     }
+
+    [Fact]
+    public async Task A_kind_that_has_gone_says_so()
+    {
+        api.Meals.Add(Meal("m2", "Burgers", new MealSeveral { Count = 4 }, Part(MealPartKind.Main, true, "beef", "lamb")));
+        Assert.Contains("That isn't saved any more", (await OpenAsync("/mise/meals/m2/kinds/gone")).Body!.TextContent, StringComparison.Ordinal);
+        Assert.Contains("That meal isn't there any more", (await OpenAsync("/mise/meals/nope/kinds/new")).Body!.TextContent, StringComparison.Ordinal);
+    }
+
+    private static void Tick(IHtmlDocument page, string choice) =>
+        page.QuerySelectorAll("#kind-form label.chip").Single(l => l.TextContent.Contains(choice, StringComparison.OrdinalIgnoreCase)).QuerySelector<IHtmlInputElement>("input")!.IsChecked = true;
+
+    private static SavedMeal Meal(string id, string name, MealSeveral? several, params SavedMealPart[] parts) =>
+        SavedMealReader.Finish(new SavedMeal { Id = id, Name = name, Several = several, HasChoices = true, Parts = { parts } }, new Dictionary<MealPartKind, string>());
+
+    /// <summary>A part shared by all of several or not, its first choice the usual when it's shared.</summary>
+    private static SavedMealPart Part(MealPartKind kind, bool shared, params string[] lines) => new()
+    {
+        Kind = kind, Shared = shared, PickMany = !shared,
+        Choices = { lines.Select((l, i) => new SavedMealChoice { Line = IngredientParser.Parse(l), Usual = shared && i == 0 }) },
+    };
 }

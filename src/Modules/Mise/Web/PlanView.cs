@@ -156,6 +156,9 @@ public sealed record AddChoice(string Pick, string Title, string Sub, string? No
     /// <summary>Where the row goes instead of being ticked: a meal with parts opens them.</summary>
     public string? Opens { get; init; }
 
+    /// <summary>Under a recipe that's the main of a meal with choices: that meal, begun with it. The row itself still plans it alone.</summary>
+    public IReadOnlyList<(string Text, string Url)> Within { get; init; } = [];
+
     /// <summary>How well the words typed match it, 0 best, to put meals among recipes.</summary>
     public int Rank { get; init; }
 
@@ -710,7 +713,8 @@ public sealed record AddMealModel(
                     saved = [.. saved, AddMealChoices.PizzaNight(PizzaText.NewUrl(Weeks.ToText(start), date, slot))];
                 partOf = MealChoiceText.PartOf(meals);
                 starters = with is null && meals.Count == 0;
-                choices = [.. saved, .. frozen, .. AddMealChoices.Recipes(kept), .. AddMealChoices.Recipes(found)];
+                choices = [.. saved, .. frozen, .. AddMealChoices.Recipes(kept).Concat(AddMealChoices.Recipes(found)).Select(c => MealChoiceText.MainOf(meals, c.Pick[2..]) is { Count: > 0 } of
+                    ? c with { Within = [.. of.Select(m => (MealChoiceText.ChooseIts(m, of.Count > 1), MealChoiceText.PlanUrl(Weeks.ToText(start), m.Id, date, slot, c.Pick[2..])))] } : c)];
                 break;
         }
 

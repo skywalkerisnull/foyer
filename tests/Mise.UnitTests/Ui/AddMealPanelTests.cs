@@ -1,5 +1,6 @@
 using Mise.Contracts.Household.V1;
 using Mise.Contracts.Plans.V1;
+using Mise.Contracts.Recipes.V1;
 using Mise.Server.Web;
 using Mise.Server.Web.Components.Plan;
 using Mise.UnitTests.Web;
@@ -17,6 +18,31 @@ public class AddMealPanelTests
 
     private static Task<AngleSharp.Dom.IElement> RenderAsync(AddMealModel model, bool open = false) =>
         UiRenderer.RenderAsync<AddMealPanel>(new Dictionary<string, object?> { ["Model"] = model, ["Open"] = open });
+
+    [Fact]
+    public async Task A_recipe_that_is_a_meals_main_offers_the_meal_and_is_still_ticked_alone()
+    {
+        var root = await RenderAsync(Model(MealKind.Recipe, [new AddChoice("r:1", "Beef roast", "Serves 4") { Within = [("Choose its side and sauce", "/mise/plan/2026-12-19/meal/m1?slot=3&main=1")] }, new AddChoice("r:2", "Soup", "Serves 4")], Friday), open: true);
+        var link = Assert.Single(root.QuerySelectorAll("a.add-choice__within"));
+        Assert.Equal(("Choose its side and sauce", "/mise/plan/2026-12-19/meal/m1?slot=3&main=1"), (link.TextContent.Trim(), link.GetAttribute("href")));
+        Assert.Null(link.Closest("label"));
+        Assert.NotNull(root.QuerySelector("#pick-r-1"));
+    }
+
+    [Fact]
+    public void Only_a_meal_with_more_to_choose_is_offered_and_two_say_which()
+    {
+        static SavedMeal Meal(string name, MealPartKind part, params MealPartKind[] others) => new()
+        {
+            Id = name, Name = name, HasChoices = true,
+            Parts = { new SavedMealPart { Kind = part, ShownWord = part.ToString(), Choices = { new SavedMealChoice { Line = new() { Meal = new() { RecipeId = "1" } } } } }, others.Select(o => new SavedMealPart { Kind = o, ShownWord = o.ToString() }) },
+        };
+        var roast = Meal("Roast", MealPartKind.Main, MealPartKind.Side, MealPartKind.Sauce);
+        Assert.Equal([roast], MealChoiceText.MainOf([roast, Meal("Alone", MealPartKind.Main), Meal("Its side", MealPartKind.Side, MealPartKind.Main)], "1"));
+        Assert.Empty(MealChoiceText.MainOf([roast], "2"));
+        Assert.Equal("Choose its side and sauce", MealChoiceText.ChooseIts(roast, false));
+        Assert.Equal("Choose its side and sauce, as Roast", MealChoiceText.ChooseIts(roast, true));
+    }
 
     [Fact]
     public async Task Takeaway_panel_offers_places_and_prefills_the_usual_order()

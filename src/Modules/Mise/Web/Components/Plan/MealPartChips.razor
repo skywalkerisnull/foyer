@@ -13,6 +13,7 @@
                 @if (MealChoiceText.Amount(line) is { Length: > 0 } amount) { <span class="meal-chip__much">@amount</span> }
                 @if (Have(line)) { <span class="meal-chip__have">in the pantry</span> }
             </Chip>
+            @if (Made?.Invoke(line) is { } made) { <MealMade Made="made" /> }
         }
     </div>
 </fieldset>
@@ -26,6 +27,8 @@
     [Parameter, EditorRequired] public string Prefix { get; set; } = "";
     [Parameter] public int Index { get; set; }
     [Parameter] public Func<Ingredient, bool> Have { get; set; } = _ => false;
+    /// <summary>What can be said of a choice that's made, under its chip; null for nothing.</summary>
+    [Parameter] public Func<Ingredient, MadeChoice?>? Made { get; set; }
     [Parameter] public IReadOnlyDictionary<string, object>? Changed { get; set; }
 
     private string Rule => MealChoiceText.Rule(Part);

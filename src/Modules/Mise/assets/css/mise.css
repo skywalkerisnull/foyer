@@ -1247,6 +1247,24 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .meal-else > .btn { white-space: nowrap; } .meal-else > .btn:nth-child(2) { grid-column: 1 / -1; } .meal-start { margin: 0; }
 .add-choice--opens { text-decoration: none; color: inherit; } .add-choice__go { margin-left: auto; color: var(--muted); } .add-starters { margin: 0; }
 
+/* What's said of a recipe that's chosen, under its chip: in sight while that's ticked, and always where the styles can't tell. */
+.meal-made { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; gap: var(--s3); margin: 2px 0 var(--s2); padding: var(--s3); border-radius: var(--r-md); border: 1px solid var(--border); }
+@supports selector(:has(a)) { .meal-made { display: none; } .chip:has(> input:checked) + .meal-made { display: flex; } }
+.meal-made .meal-part__rule { margin-left: 4px; }
+.meal-keep > summary { list-style: none; width: fit-content; min-height: 44px; } .meal-keep > summary::-webkit-details-marker { display: none; }
+.meal-keep__as { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: center; margin-top: var(--s2); } .meal-keep__as > .field { grid-column: 1 / -1; }
+.meal-ways .chip { min-height: 44px; max-width: 100%; white-space: normal; }
+.parts-several > .field--stepper { grid-column: 1 / -1; } .meal-kinds { margin-bottom: var(--s5); }
+.meal-kinds__ours > summary { list-style: none; width: fit-content; min-height: 44px; } .meal-kinds__ours > summary::-webkit-details-marker { display: none; }
+.add-choice__within { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: -6px 0 0; padding-left: 52px; font-weight: 600; font-size: 14px; }
+.start-sheet__in { align-items: flex-start; } .start-sheet__in-list { margin: 0; overflow-wrap: anywhere; }
+
+/* The weight on the pack, under the meat's line. */
+.pack-weight { padding: 0 0 var(--s2) 44px; } .shopping-meal .pack-weight, .shopping-got__one .pack-weight { flex: 1 0 100%; padding-left: 0; }
+.pack-weight > summary .product-link { text-decoration: underline; } .pack-weight > summary { display: flex; align-items: center; min-height: 44px; list-style: none; cursor: pointer; } .pack-weight > summary::-webkit-details-marker { display: none; }
+.pack-weight__form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--s2); } .pack-weight__form .input-unit { grid-template-columns: 4.5rem auto; column-gap: 6px; }
+.shopping-got__one:has(.pack-weight) { flex-wrap: wrap; }
+
 /* Putting a meal's parts together. */
 .parts-form { max-width: 44rem; } .parts-card > summary { min-height: 44px; cursor: pointer; } .parts-card[open] > summary { margin-bottom: var(--s3); } .parts-card > summary .row__sub { overflow-wrap: anywhere; }
 .parts-rules { display: flex; flex-wrap: wrap; gap: 4px var(--s4); } .parts-makes { display: flex; flex-direction: column; gap: var(--s2); }
@@ -1284,10 +1302,18 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .cook-pizzas { display: flex; flex-direction: column; gap: var(--s2); }
 .cook-pizzas__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s2); }
 .cook-pizza { padding: var(--s3); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
-.pizza-do { flex-direction: column; }
+/* Planning it is always in sight: the bar stays at the bottom while the form scrolls under it, so on a phone the form is what holds it. */
+.pizza-do { display: contents; }
+.pizza-bar { flex-direction: column; } .pizza-bar > .btn { flex: none; white-space: normal; }
+.pizza-form :is(input, select, button, a, summary) { scroll-margin-bottom: 170px; }
+@media (max-width: 62.499rem) {
+  .pizza-give { display: contents; } .pizza-do > .only-wide { display: none; }
+  .pizza-bar { bottom: calc(-1 * var(--s6)); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s6)); }
+}
 @media (min-width: 62.5rem) {
   .pizza-form { max-width: 88rem; display: grid; grid-template-columns: minmax(0, 1fr) 26rem; align-items: start; gap: var(--s4) var(--s6); }
   .pizza-form > .alert { grid-column: 1 / -1; }
+  .pizza-bar { padding-inline: 0; }
   .pizza-make { grid-column: 1; } .pizza-give { grid-column: 2; position: sticky; top: 22px; }
 }
 .saved-dish { display: grid; grid-template-columns: minmax(0, 1fr) 10rem auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
