@@ -20,20 +20,22 @@
                 <AntiforgeryToken />
                 @foreach (var part in parts)
                 {
-                    <fieldset>
-                        <legend class="unseen">@part.Name</legend>
-                        @Switch(part.Id + CalendarShown.Ends, part.Name, part.Calendar!.Says)
-                        @if (part.Calendar.Kinds is { Count: > 0 } kinds)
-                        {
-                            <div class="may">
-                                @foreach (var kind in kinds.Where(k => on.ContainsKey(k.Shown.Id)))
-                                {
-                                    @Switch(kind.Shown.Id, kind.Name, kind.Shown.Description)
-                                    @if (kind.Choose is { } itsPage) { <p class="li choose"><a href="@itsPage">@kind.ChooseTitle</a></p> }
-                                }
-                            </div>
-                        }
-                    </fieldset>
+                    <section>
+                        <fieldset>
+                            <legend class="unseen">@part.Name</legend>
+                            @Switch(part.Id + CalendarShown.Ends, part.Name, part.Calendar!.Says + ".")
+                            @if (part.Calendar.Kinds is { Count: > 0 } kinds)
+                            {
+                                <div class="may">
+                                    @foreach (var kind in kinds.Where(k => on.ContainsKey(k.Shown.Id)))
+                                    {
+                                        @Switch(kind.Shown.Id, kind.Name, kind.Shown.Description)
+                                        @if (kind.Choose is { } itsPage) { <p class="li choose"><a href="@itsPage">@kind.ChooseTitle</a></p> }
+                                    }
+                                </div>
+                            }
+                        </fieldset>
+                    </section>
                 }
                 <p class="n" id="shows-said" role="status">@(Saved && Error is null ? "Saved." : null)</p>
                 <div class="btns save"><button class="btn p">Save</button></div>

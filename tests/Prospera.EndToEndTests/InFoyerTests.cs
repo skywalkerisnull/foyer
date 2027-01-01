@@ -133,7 +133,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await scene.AddPayAsync();
         var page = await scene.SignInAsync(phone: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
-        await page.GetByRole(AriaRole.Switch, new() { Name = "Money in" }).CheckAsync();
+        await page.Locator("input[value='prospera.calendar_income']").CheckAsync();
         await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
         await page.GotoAsync(scene.Host.BaseUrl + "/calendar?from=2027-01-01");
 
@@ -173,7 +173,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         await page.GetByRole(AriaRole.Link, new() { Name = "What shows on your calendar" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("What shows on your calendar");
-        await page.GetByRole(AriaRole.Switch, new() { Name = "Money in" }).CheckAsync();
+        await page.Locator("input[value='prospera.calendar_income']").CheckAsync();
         if (!javaScript) await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#shows-said")).ToHaveTextAsync("Saved.");
         await page.GetByRole(AriaRole.Link, new() { Name = "Choose which bills, by category" }).ClickAsync();

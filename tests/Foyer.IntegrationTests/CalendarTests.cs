@@ -72,8 +72,8 @@ public sealed class CalendarTests(Services services)
         Assert.Empty(Titles(await OnAsync(child)));
         await ChooseAsync(child, "alpha.on_calendar", true);
         Assert.Equal(["0:Roast chicken"], Titles(await OnAsync(child)));
-        // Nobody sets it for the home.
-        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync("/v1/settings/alpha.on_calendar", new { value = "false" }, Ct)).StatusCode);
+        // Nobody sets it for the home, which has none.
+        Assert.Equal(HttpStatusCode.NotFound, (await parent.PutAsJsonAsync("/v1/settings/alpha.on_calendar", new { value = "false" }, Ct)).StatusCode);
         if (!split) return;
         await ChooseAsync(child, "alpha.on_calendar", false);
         await foyer.StopOneAsync("alpha");
