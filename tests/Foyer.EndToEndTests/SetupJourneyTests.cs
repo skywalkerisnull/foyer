@@ -1,5 +1,7 @@
 using System.Net.Http.Json;
+using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -139,7 +141,7 @@ public class SetupJourneyTests(Services services, Browser browser)
         await using var foyer = await StartAsync(services);
         await using (var scope = foyer.Front.Services.CreateAsyncScope())
         {
-            var db = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
             foreach (var id in new[] { "home.before", "home.apps", "home.people" }) db.SetupSteps.Add(new() { Id = id, State = 1, At = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync(Ct);
         }
@@ -150,7 +152,9 @@ public class SetupJourneyTests(Services services, Browser browser)
             await page.GotoAsync(foyer.Address.ToString());
             await Expect(page.GetByRole(AriaRole.Link, new() { NameRegex = new("still to do in setup$") })).ToBeVisibleAsync();
             await Expect(page.GetByText("Stop showing this")).ToHaveCountAsync(0);
-            await FitsAsync(page);
+            // The apps' cards beside it have links of their own size.
+            Assert.Equal(await page.EvaluateAsync<int>("() => document.documentElement.clientWidth"), await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
+            foreach (var at in new[] { page.Locator(".setup .brief a"), page.Locator(".setup .brief button") }) Assert.InRange((await at.BoundingBoxAsync())!.Height, 43.5f, 60);
             await ShotAsync(page, $"home-in-use-{width}-{scheme}".ToLowerInvariant());
             if (width == 390)
             {
