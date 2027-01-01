@@ -196,4 +196,24 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
             await page.Context.CloseAsync();
         }
     }
+
+    /// <summary>From 800 px the tabs are beside the switcher and the tools. With a count on Shopping and Lumen among the tools, as at home, they're still beside them and not under them.</summary>
+    [Fact]
+    public async Task The_tabs_keep_clear_of_the_switcher_and_the_tools()
+    {
+        var page = await fixture.SignInAsync("aubrey-sweep-tabs", width: 820, height: 600);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
+        await page.EvaluateAsync("""
+            () => { const shopping = document.querySelector("nav.tabs a[href='/mise/shopping']"), tools = document.querySelector('.tools');
+                    shopping.querySelector('b')?.remove(); shopping.append(Object.assign(document.createElement('b'), { textContent: '32' }));
+                    while (tools.children.length < 4) tools.prepend(tools.querySelector('.ib').cloneNode(true)); }
+            """);
+        foreach (var width in new[] { 800, 820, 834, 959, 960, 1024 })
+        {
+            await page.SetViewportSizeAsync(width, 600);
+            var (left, right) = (await page.EvaluateAsync<double>("document.querySelector('nav.tabs').firstElementChild.getBoundingClientRect().left - document.querySelector('header .sw').getBoundingClientRect().right"),
+                await page.EvaluateAsync<double>("document.querySelector('.tools').getBoundingClientRect().left - document.querySelector('nav.tabs').lastElementChild.getBoundingClientRect().right"));
+            Assert.True(left >= 4 && right >= 4, $"At {width} there's {left} before the tabs and {right} after them.");
+        }
+    }
 }
