@@ -50,15 +50,9 @@
             <Alert Tone="tone">@text</Alert>
         }
 
-        @if (Model.What == DidntHappenModel.Skip)
+        @if (Model.Uneaten.Count > 0)
         {
-            @foreach (var l in Model.Leftovers)
-            {
-                if (Weeks.TryParse(l.Date, out var day))
-                {
-                    <Alert Tone="AlertTone.Warn">@LeftoversRules.InUseMessage(day)</Alert>
-                }
-            }
+            <Alert Tone="AlertTone.Warn">@Model.Removal!.Why @(Model.Uneaten.Count == 1 ? "That comes" : "They come") off the plan too.</Alert>
         }
         else if (Model.To is null && Model.Nights.Count > 0)
         {
@@ -72,6 +66,7 @@
                     <AntiforgeryToken />
                     <input type="hidden" name="week" value="@Model.WeekStart" />
                     <input type="hidden" name="reason" value="@DidntHappenModel.Reason" />
+                    @foreach (var meal in Model.Uneaten) { <input type="hidden" name="also" value="@meal.Id" /> }
                     @if (Model.To is { } date)
                     {
                         <input type="hidden" name="date" value="@Weeks.ToText(date)" />

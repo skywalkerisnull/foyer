@@ -194,6 +194,14 @@ public class McpTests(MiseFixture fixture)
         var unsaid = await ReadAsync(client, "plan_meal", new { date = "2021-03-10", recipeId = id });
         Assert.Equal("MEAL_SLOT_DINNER", (string)unsaid["slot"]!);
         await CallAsync(client, "remove_meal", new { mealId = (string)unsaid["id"]! });
+        // One with leftovers says so, and goes with them when that's asked for.
+        var first = (string)(await ReadAsync(client, "plan_meal", new { date = "2021-03-10", recipeId = id }))["id"]!;
+        await ReadAsync(client, "plan_meal", new { date = "2021-03-11", leftoversOfMealId = first });
+        var (failed, why) = await CallAsync(client, "remove_meal", new { mealId = first });
+        Assert.True(failed);
+        Assert.Contains("Thursday's dinner is its leftovers.", why);
+        Assert.False((await CallAsync(client, "remove_meal", new { mealId = first, withLeftovers = true })).Failed);
+        Assert.DoesNotContain(title, (await ReadAsync(client, "get_week", new { date = Date })).ToJsonString());
         var meal = await ReadAsync(client, "plan_meal", new { date = Date, meal = "Dinner", recipeId = id, servings = 4, extraToFreeze = 2 });
         var mealId = (string)meal["id"]!;
         Assert.Equal("MEAL_SLOT_DINNER", (string)meal["slot"]!);

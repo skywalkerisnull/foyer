@@ -1,0 +1,32 @@
+@page "/mise/plan/entries/{Id}/remove"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+@inject TimeProvider Clock
+@inject IZones Zones
+@inject NavigationManager Nav
+
+@* The no-JS form of the remove panel: where a Remove refused for its leftovers comes back to. *@
+<PageTitle>@(model?.Title ?? "Remove a meal") · Mise</PageTitle>
+
+@if (model is not null)
+{
+    <PlanPage Week="@model.WeekStart" />
+    <div id="panel-host"><RemovePanel Model="model" Open="true" /></div>
+}
+
+@code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    [Parameter] public string? Id { get; set; }
+    [SupplyParameterFromQuery] public string? Week { get; set; }
+    [SupplyParameterFromQuery] public bool? Changed { get; set; }
+
+    private RemoveModel? model;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = Weeks.Today(Clock, Zones);
+        model = await RemoveModel.LoadAsync(Api, Id ?? "", Weeks.StartOf(Weeks.TryParse(Week, out var week) ? week : today, PlanWays.For(HttpContext).WeekStarts), default);
+        if (model is null) Nav.NavigateTo(PlanPanels.Gone(Week, today));
+        else model = model with { Changed = Changed == true };
+    }
+}

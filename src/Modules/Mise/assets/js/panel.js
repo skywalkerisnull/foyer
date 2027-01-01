@@ -25,6 +25,7 @@
 // - A form marked data-keep-typing (the start sheet) re-renders whole on each change. If the focused field's value
 //   changed while a request was out (typing into the weight just after ticking a box), the re-rendered field gets
 //   the typed value back and an input event, so nothing typed is lost and the sheet catches up.
+// - A change that's refused brings the person to the reason, wherever in the swapped piece it is.
 // - A data-panel link whose fragment fails to load (an error status, or no answer) follows its href instead, so the
 //   page it names (the no-JS form of the panel) still opens.
 (function () {
@@ -237,6 +238,21 @@
     input.value = kept.value;
     input.focus();
     input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  // A change refused comes back as the list or the panel it was made in, with why at its top: on a phone that's a long way from the
+  // button pressed. js/foyer.js does this for whole pages. What's there whatever was sent (data-standing) isn't an answer.
+  document.addEventListener('htmx:afterSettle', function (event) {
+    var request = event.detail && event.detail.requestConfig, root = event.target;
+    if (!request || request.verb === 'get' || event.detail.boosted || !(root instanceof Element)) return;
+    var all = '.alert--error:not([data-standing]), .field__error';
+    var why = [root].concat(Array.from(root.querySelectorAll(all))).find(function (el) {
+      return el.matches(all) && el.textContent.trim() !== '' && el.getClientRects().length > 0;
+    });
+    if (!why) return;
+    why.tabIndex = -1;
+    why.focus({ preventScroll: true });
+    requestAnimationFrame(function () { why.scrollIntoView({ block: 'center' }); });
   });
 
   function upgrade() { openIn(panelHost()); }

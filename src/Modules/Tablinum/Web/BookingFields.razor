@@ -1,0 +1,28 @@
+@* The day, the time, who's coming and what to do first. *@
+<TextField Label="Day" Name="@(Prefix + ".On")" Type="date" Value="@Said.On" Least="@Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" Error="@Errors.GetValueOrDefault("booking.on")" />
+<div class="pair">
+    <TextField Label="From" Name="@(Prefix + ".From")" Type="time" Value="@Said.From" Error="@Errors.GetValueOrDefault("booking.from")" />
+    <TextField Label="To" Name="@(Prefix + ".Until")" Type="time" Value="@Said.Until" Error="@Errors.GetValueOrDefault("booking.until")" />
+</div>
+@if (Trades.Count > 0)
+{
+    <ChoiceField Label="Who's coming" Name="@(Prefix + ".Trade")" Value="@Said.Trade" Options="@([("", "Nobody chosen"), .. Trades.Select(t => (t.Id, t.Does.Length > 0 ? $"{t.Name} ({t.Does})" : t.Name))])" Error="@Errors.GetValueOrDefault("booking.tradeId")" />
+}
+<div class="pair">
+    <TextField Label="@(Trades.Count > 0 ? "Or somebody new" : "Who's coming")" Name="@(Prefix + ".Name")" Value="@Said.Name" Max="80" Error="@Errors.GetValueOrDefault("booking.tradeName")" />
+    <TextField Label="Their phone" Name="@(Prefix + ".Phone")" Type="tel" Value="@Said.Phone" Max="30" Error="@Errors.GetValueOrDefault("booking.tradePhone")" />
+</div>
+<TextField Label="What to do first" Name="@(Prefix + ".Note")" Rows="2" Value="@Said.Note" Max="300" Hint="Such as: clear the kitchen benches." Error="@Errors.GetValueOrDefault("booking.note")" />
+@if (Costs)
+{
+    <TextField Label="Expected cost, if you know it" Name="@(Prefix + ".Cost")" Mode="decimal" Value="@Said.Cost" Max="14" Error="@Errors.GetValueOrDefault("booking.costCents")" />
+}
+
+@code {
+    [Parameter, EditorRequired] public string Prefix { get; set; } = "";
+    [Parameter, EditorRequired] public BookingInput Said { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, string> Errors { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<Trade> Trades { get; set; } = [];
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public bool Costs { get; set; }
+}

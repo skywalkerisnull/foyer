@@ -773,7 +773,12 @@ public class LumenTests(Services services)
         await PlanAsync(new { date = next.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_LEFTOVERS", leftoversOfEntryId = source });
         foyer.Gateway.Does = (_, found) => found switch { 0 => new(Asks: [("get_week", new { date = day })]), 1 => new(Asks: [("remove_meal", new { mealId = source })]), _ => new("They have to go first.") };
         Assert.Empty(Drafts(await AnswerAsync(parent, "Remove it", part: "mise")));
-        Assert.Contains($"{next.DayOfWeek}'s leftovers come from this meal: remove them first.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+        Assert.Contains($"{next.DayOfWeek}'s dinner is its leftovers. They go together if withLeftovers is true: ask first.", MockGateway.LastFound(foyer.Gateway.Asked.Last()));
+        // Asked for, they're all named, and one yes removes them.
+        var both = await DraftAsync("remove_meal", new { mealId = source, withLeftovers = true });
+        Assert.StartsWith($"Remove “Satay” and what's served with it: “Rice”; and its leftovers: “Leftovers: Satay” on {next:yyyy-MM-dd}.\n{it}", both.GetProperty("says").GetString());
+        Assert.Equal("LUMEN_DRAFT_STATE_DONE", (await PressAsync(parent, both)).GetProperty("state").GetString());
+        Assert.DoesNotContain("Leftovers: Satay", await parent.GetStringAsync("/mise/v1/weeks/" + next.ToString("yyyy-MM-dd"), Ct));
 
         // Choosing one suggestion drops the others.
         var one = await PlanAsync(new { date = day, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, status = "MEAL_ENTRY_STATUS_CANDIDATE" });

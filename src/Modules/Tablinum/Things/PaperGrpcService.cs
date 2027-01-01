@@ -20,20 +20,23 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
     public override async Task<ListPapersResponse> ListPapers(ListPapersRequest request, ServerCallContext context)
     {
         var receipts = SeesReceipts(context);
-        var papers = await db.Papers.AsNoTracking().Include(p => p.Thing).Where(p => receipts || p.Kind != Receipt).OrderByDescending(p => p.AddedAt).ToListAsync(context.CancellationToken);
-        return new ListPapersResponse { Papers = { papers.OrderBy(p => p.Thing.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ThingId).Select(p => ToContract(p, p.Thing.Name, clock)) } };
+        var papers = await db.Papers.AsNoTracking().Include(p => p.Thing).Include(p => p.Work).Where(p => receipts || p.Kind != Receipt).OrderByDescending(p => p.AddedAt).ToListAsync(context.CancellationToken);
+        return new ListPapersResponse { Papers = { papers.OrderBy(p => p.Thing is null).ThenBy(p => p.Thing?.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.ThingId).Select(p => ToContract(p, clock)) } };
     }
 
     [Authorize(Policy = TablinumPermissions.Things)]
     public override async Task<AddPaperResponse> AddPaper(AddPaperRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var id = Checks.Known(request.ThingId, "Thing");
+        Guid? done = request.WorkId.Length > 0 ? Checks.Known(request.WorkId, "Record") : null;
+        // One about what was done to a thing is that thing's too.
+        var id = done is null ? Checks.Known(request.ThingId, "Thing") : await db.Work.Where(w => w.Id == done).Select(w => w.ThingId).FirstOrDefaultAsync(ct);
         var own = Checks.Own("id", request.Id);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.InTurnAsync(own, ct);
-        if (!await db.HoldThingAsync(id, ct)) throw Checks.NotFound("Thing");
-        var thing = await db.Things.AsNoTracking().FirstAsync(t => t.Id == id, ct);
+        if (id is { } its && !await db.HoldThingAsync(its, ct)) throw Checks.NotFound("Thing");
+        var thing = id is null ? null : await db.Things.AsNoTracking().FirstAsync(t => t.Id == id, ct);
+        var work = done is null ? null : (await db.Work.Where(w => w.Id == done).ForKeyShare().AsNoTracking().ToListAsync(ct)).SingleOrDefault() ?? throw Checks.NotFound("Record");
         var check = new Checks();
         var kind = request.Kind == PaperKind.Unspecified ? PaperKind.Other : request.Kind;
         if (!Enum.IsDefined(kind)) check.Wrong("kind", "Choose one of the kinds.");
@@ -50,23 +53,23 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
         if (await db.Papers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == own, ct) is { } there)
         {
             // Sent twice: it's kept, as this.
-            return (there.ThingId, there.Kind, there.Name) == (id, (short)kind, name) && hash.AsSpan().SequenceEqual(there.Sha256) ? new AddPaperResponse { Paper = ToContract(there, thing.Name, clock) } : throw Checks.Invalid("id", Checks.Saved);
+            return (there.ThingId, there.WorkId, there.Kind, there.Name) == (id, done, (short)kind, name) && hash.AsSpan().SequenceEqual(there.Sha256) ? new AddPaperResponse { Paper = ToContract(there, clock, thing?.Name, work) } : throw Checks.Invalid("id", Checks.Saved);
         }
 
         var each = settings.Get(TablinumSettings.PapersEach, Whom.Platform);
-        if (await db.Papers.CountAsync(p => p.ThingId == id, ct) is var has && has >= each) throw Checks.Invalid("content", $"This already has {has} papers. {(has == each ? "Remove one first." : $"Up to {each} are kept now, so it can't take another.")}");
+        if (await db.Papers.CountAsync(p => id != null ? p.ThingId == id : p.WorkId == done, ct) is var has && has >= each) throw Checks.Invalid("content", $"This already has {has} papers. {(has == each ? "Remove one first." : $"Up to {each} are kept now, so it can't take another.")}");
 
         var paper = new PaperEntity
         {
-            Id = own, ThingId = id, Kind = (short)kind, Name = name, ContentType = type!, SizeBytes = request.Content.Length, Sha256 = hash, AddedAt = clock.Now,
+            Id = own, ThingId = id, WorkId = done, Kind = (short)kind, Name = name, ContentType = type!, SizeBytes = request.Content.Length, Sha256 = hash, AddedAt = clock.Now,
         };
         db.Papers.Add(paper);
         await db.SaveChangesAsync(ct);
         // As it came, without a copy: they're big. What's read from JSON or gRPC is an array of its own, and it isn't tracked.
-        var content = MemoryMarshal.TryGetArray(request.Content.Memory, out var its) && its.Array is { } whole && whole.Length == its.Count ? whole : request.Content.ToByteArray();
+        var content = MemoryMarshal.TryGetArray(request.Content.Memory, out var bytes) && bytes.Array is { } whole && whole.Length == bytes.Count ? whole : request.Content.ToByteArray();
         await db.BulkInsertAsync([new PaperFileEntity { PaperId = paper.Id, Content = content }], ct);
         await transaction.CommitAsync(ct);
-        return new AddPaperResponse { Paper = ToContract(paper, thing.Name, clock) };
+        return new AddPaperResponse { Paper = ToContract(paper, clock, thing?.Name, work) };
     }
 
     public override async Task<Google.Api.HttpBody> GetPaperFile(GetPaperFileRequest request, ServerCallContext context)
@@ -98,8 +101,8 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
         return await db.Papers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) is { } paper && (paper.Kind != Receipt || SeesReceipts(context)) ? paper : throw Checks.NotFound("Paper");
     }
 
-    internal static Paper ToContract(PaperEntity p, string thing, HomeClock clock) => new()
+    internal static Paper ToContract(PaperEntity p, HomeClock clock, string? thing = null, WorkEntity? work = null) => new()
     {
-        Id = p.Id.ToString(), ThingId = p.ThingId.ToString(), ThingName = thing, Kind = (PaperKind)p.Kind, Name = p.Name, ContentType = p.ContentType, SizeBytes = p.SizeBytes, AddedOn = clock.DayOf(p.AddedAt).Iso(),
+        Id = p.Id.ToString(), ThingId = p.ThingId?.ToString() ?? "", ThingName = thing ?? p.Thing?.Name ?? "", WorkId = p.WorkId?.ToString() ?? "", WorkWhat = (work ?? p.Work)?.What ?? "", JobId = (work ?? p.Work)?.JobId?.ToString() ?? "", Kind = (PaperKind)p.Kind, Name = p.Name, ContentType = p.ContentType, SizeBytes = p.SizeBytes, AddedOn = clock.DayOf(p.AddedAt).Iso(),
     };
 }

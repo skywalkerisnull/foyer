@@ -1,0 +1,43 @@
+@* Removing a meal its leftovers come from (parents): says which days they are, and removes them together or keeps them all. A Panel, the
+   answer to a Remove that was refused for them: in #panel-host under htmx, and rendered Open by /plan/entries/{id}/remove without JS.
+   The form says which leftovers were shown (also), so none planned since goes unsaid. *@
+<Overlay Kind="OverlayKind.Panel" Id="remove-panel" Title="@Model.Title" Subtitle="@Model.Subtitle" Open="Open">
+    <div class="panel-body remove-meal">
+        @if (Model.Changed) { <Alert Tone="AlertTone.Warn">More leftovers were planned from it since. Look again before you remove them.</Alert> }
+        @if (Model.Leftovers.Count > 0)
+        {
+            <p>@Model.Why</p>
+            <ul class="list">
+                @foreach (var meal in Model.Going)
+                {
+                    <li class="row">
+                        <Magnet Icon="MealText.Icon(meal)" Kind="MealText.Tone(meal)" Size="UiSize.Sm" />
+                        <span class="row__body"><span class="row__title">@meal.RecipeTitle</span><span class="row__sub">@Model.Line(meal)</span></span>
+                    </li>
+                }
+            </ul>
+        }
+        @if (Model.Stay is { } stay) { <p class="t-small muted">@stay</p> }
+        <div class="didnt-happen__actions">
+            <form method="post" action="@Model.PostUrl" hx-post="@Model.PostUrl" hx-target="#plan" hx-swap="outerHTML">
+                <AntiforgeryToken />
+                <input type="hidden" name="date" value="@Model.Entry.Date" />
+                @foreach (var meal in Model.Leftovers) { <input type="hidden" name="also" value="@meal.Id" /> }
+                <Button Variant="ButtonVariant.Danger" Size="UiSize.Lg" Block="true" Icon="IconName.Trash">@Model.Action</Button>
+            </form>
+            @if (Open)
+            {
+                <Button Href="@Model.PlanUrl" Variant="ButtonVariant.Ghost" Size="UiSize.Lg" Block="true">@Model.Keep</Button>
+            }
+            else
+            {
+                <form method="dialog"><Button Variant="ButtonVariant.Ghost" Size="UiSize.Lg" Block="true">@Model.Keep</Button></form>
+            }
+        </div>
+    </div>
+</Overlay>
+
+@code {
+    [Parameter, EditorRequired] public RemoveModel Model { get; set; } = null!;
+    [Parameter] public bool Open { get; set; }
+}

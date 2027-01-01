@@ -46,6 +46,8 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Deleting a thing takes away what was done to it, and this writes to it. One waits for the other from the start.
         await db.HoldThingsAsync(ct);
+        // And so are the jobs they're booked for, as whoever books one or finishes it holds the job first.
+        await db.Jobs.Where(j => j.Bookings.Any(b => b.TradeId == id)).OrderBy(j => j.Id).ForUpdate().Select(j => j.Id).ToListAsync(ct);
         if (await db.Trades.Where(t => t.Id == id).ExecuteDeleteAsync(ct) == 0) throw Checks.NotFound("Trade");
         await transaction.CommitAsync(ct);
         return new DeleteTradeResponse();
@@ -59,7 +61,7 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
         var trades = await which.AsNoTracking().Select(t => new
         {
             Trade = t,
-            Last = t.Work.OrderByDescending(w => w.DoneOn).ThenByDescending(w => w.RecordedAt).Select(w => new { w.What, Thing = w.Thing.Name, w.DoneOn, w.CostCents }).FirstOrDefault(),
+            Last = t.Work.OrderByDescending(w => w.DoneOn).ThenByDescending(w => w.RecordedAt).Select(w => new { w.What, Thing = w.Thing != null ? w.Thing.Name : w.Place, w.DoneOn, w.CostCents }).FirstOrDefault(),
         }).ToListAsync(context.CancellationToken);
         return
         [
@@ -71,15 +73,21 @@ public sealed class TradeGrpcService(TablinumDbContext db) : TradeService.TradeS
         ];
     }
 
+    internal static string Phone(Checks check, string field, string said)
+    {
+        var phone = check.Text(field, said, 30);
+        // It's put in a link that rings it.
+        if (!phone.All(c => char.IsAsciiDigit(c) || c is ' ' or '+' or '(' or ')' or '-')) check.Wrong(field, "Use digits, spaces and + ( ) - only.");
+        return phone;
+    }
+
     private static void Apply(TradeEntity trade, Trade? said)
     {
         said ??= new Trade();
         var check = new Checks();
         trade.Name = check.Text("name", said.Name, 80, "Enter a name.");
         trade.Does = check.Text("does", said.Does, 60);
-        trade.Phone = check.Text("phone", said.Phone, 30);
-        // It's put in a link that rings it.
-        if (!trade.Phone.All(c => char.IsAsciiDigit(c) || c is ' ' or '+' or '(' or ')' or '-')) check.Wrong("phone", "Use digits, spaces and + ( ) - only.");
+        trade.Phone = Phone(check, "phone", said.Phone);
         trade.Note = check.Text("note", said.Note, 1000, lines: true);
         check.Done();
     }

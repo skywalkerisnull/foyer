@@ -8,7 +8,7 @@ import "tablinum/things/v1/things.proto";
 
 option csharp_namespace = "Tablinum.Contracts.Things.V1";
 
-// The papers of the things in the house: manuals, receipts, warranties and photos. Anyone who can open Tablinum can read them,
+// The papers of the things in the house and of the work done on it: manuals, receipts, warranties and photos. Anyone who can open Tablinum can read them,
 // except receipts, which need the permission tablinum.costs. Adding and removing them needs tablinum.things.
 service PaperService {
   // Lists every paper, by its thing's name and then newest first.
@@ -16,13 +16,18 @@ service PaperService {
     option (google.api.http) = {get: "/v1/papers"};
   }
 
-  // Keeps a file with a thing: a PDF, JPEG, PNG or WebP, of up to 10 MB and up to 50 for each thing unless whoever runs Foyer chose otherwise. What it is comes from the
+  // Keeps a file with a thing, or with something that was done (the certificate, the invoice), and then with its thing too when it has one: a PDF, JPEG, PNG or WebP, of up to 10 MB and up to 50 for each thing unless whoever runs Foyer chose otherwise. What it is comes from the
   // file itself, whatever it's called.
   rpc AddPaper(AddPaperRequest) returns (AddPaperResponse) {
     option (google.api.http) = {
       post: "/v1/things/{thing_id}/papers"
       body: "*"
       response_body: "paper"
+      additional_bindings {
+        post: "/v1/work/{work_id}/papers"
+        body: "*"
+        response_body: "paper"
+      }
     };
   }
 
@@ -55,6 +60,8 @@ message AddPaperRequest {
   bytes content = 4;
   // Empty, or a UUID of the client's own, so that sending the same paper twice keeps it once.
   string id = 5;
+  // What was done that it's about. One of this and thing_id is needed.
+  string work_id = 6;
 }
 
 message AddPaperResponse {
