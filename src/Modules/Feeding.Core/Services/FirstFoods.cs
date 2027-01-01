@@ -36,7 +36,7 @@ public static class FirstFoods
         .. Plain(Legume, "Chickpeas", "Lentils"), new("Peanuts", Legume, true), new("Soy", Legume, true, AlsoCalled: ["Soya", "Soybean", "Soy bean"]),
         new("Poppy Seeds", Seed), new("Mustard Seeds", Seed, true, AlsoCalled: ["Mustard"]), new("Sesame", Seed, true, AlsoCalled: ["Sesame seed"]),
         new("Cheese", Dairy, true), new("Cow's Milk", Dairy, true, AlsoCalled: ["Milk", "Dairy milk"]),
-        .. Plain(Meat, "Beef", "Chicken", "Pork", "Turkey"), new("Tofu", Meat, MadeFrom: "Soy"), new("Egg", Meat, true), new("Fish", Meat, true), new("Shellfish", Meat, true),
+        .. Plain(Meat, "Beef", "Chicken", "Pork", "Turkey"), new("Tofu", Meat, true, MadeFrom: "Soy"), new("Egg", Meat, true), new("Fish", Meat, true), new("Shellfish", Meat, true),
         .. ((string[])["Almond", "Brazil Nut", "Cashew", "Hazelnut", "Pecan", "Pine Nut", "Pistachio", "Walnut"]).Select(n => new FirstFood(n, TreeNut, true)),
     ];
 

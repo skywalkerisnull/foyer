@@ -49,6 +49,7 @@ public class KitchenSetupTests(Services services, Browser browser)
         await page.Locator("#dinner").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.GetByText("Saved.")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Radio, new() { NameRegex = new("^Somewhere else") }).CheckAsync();
+        await Expect(page.GetByLabel("Your Coles store’s number")).ToBeHiddenAsync();
         await page.Locator("#shop").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("saved=mise.shop"));
         Assert.Equal(["mise.starters"], (await StepsAsync()).Where(s => s.Value != "SETUP_STATE_DONE").Select(s => s.Key));

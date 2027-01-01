@@ -194,6 +194,8 @@ message FirstFood {
   bool reacted = 5;
   // It was on the list and somebody deleted it, so it isn't added from here: RestoreFood brings it back.
   bool deleted = 6;
+  // Another of these that it's made from. Empty for most. That one being on the list says it's an allergen; without it, this says so itself.
+  string made_from = 7;
 }
 message ListFirstFoodsRequest {}
 message ListFirstFoodsResponse { repeated FirstFood foods = 1; }

@@ -121,7 +121,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, Turns turn
             {
                 FirstFoods.All.Select(f => (Food: f, Theirs: foods.Where(has => f.Is(has.Name)).OrderBy(has => has.IsDeleted).FirstOrDefault())).Select(f => new Contracts.V1.FirstFood
                 {
-                    Name = f.Food.Name, Kind = f.Food.Kind, Allergen = f.Food.Allergen, Here = f.Theirs is { IsDeleted: false } theirs ? theirs.Name : "", Deleted = f.Theirs is { IsDeleted: true }, Reacted = held.Contains(f.Food.Name),
+                    Name = f.Food.Name, Kind = f.Food.Kind, MadeFrom = f.Food.MadeFrom ?? "", Allergen = f.Food.Allergen, Here = f.Theirs is { IsDeleted: false } theirs ? theirs.Name : "", Deleted = f.Theirs is { IsDeleted: true }, Reacted = held.Contains(f.Food.Name),
                 }),
             },
         };
@@ -155,18 +155,17 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, Turns turn
                 }
 
                 if (!kind.IsDeleted) row.Classifications.Add(kind);
-                // How often is by its kinds, as for any other food that doesn't say.
-                if (food.Allergen) row.Classifications.Add(await FoodBook.AllergenAsync(db, now, ct));
+                SolidFood? parent = null;
                 if (food.MadeFrom is { } from && FirstFoods.All.First(f => f.Name == from) is var source)
                 {
                     row.Tier = Models.Solids.FoodTier.Food;
-                    if ((db.SolidFoods.Local.FirstOrDefault(f => source.Is(f.Name)) ?? foods.FirstOrDefault(f => !f.IsDeleted && source.Is(f.Name))) is { } parent)
-                    {
-                        if (parent.Id > 0) row.HierarchyAsChild.Add(new() { ParentId = parent.Id });
-                        else row.HierarchyAsChild.Add(new() { Parent = parent });
-                    }
+                    parent = db.SolidFoods.Local.FirstOrDefault(f => source.Is(f.Name)) ?? foods.FirstOrDefault(f => !f.IsDeleted && source.Is(f.Name));
+                    if (parent is { Id: > 0 }) row.HierarchyAsChild.Add(new() { ParentId = parent.Id });
+                    else if (parent is not null) row.HierarchyAsChild.Add(new() { Parent = parent });
                 }
 
+                // Made from one that's here, it's in that one's group. How often is by its kinds, as for any other food that doesn't say.
+                if (food.Allergen && parent is null) row.Classifications.Add(await FoodBook.AllergenAsync(db, now, ct));
                 db.Add(row);
             }
 

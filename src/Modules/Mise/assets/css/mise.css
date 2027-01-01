@@ -548,6 +548,7 @@ dialog.panel-dialog { overflow: hidden; }
 .kitchen-setup details > summary { cursor: pointer; min-height: 44px; display: inline-flex; align-items: center; gap: .3em; list-style: none; }
 .kitchen-setup details > summary::-webkit-details-marker { display: none; }
 .kitchen-setup details > summary { text-decoration: underline; text-underline-offset: .2em; font-weight: 640; } .kitchen-setup .row { padding-inline: 0; }
+.kitchen-setup #shop form:has(input[type="radio"][value="false"]:checked) .field:has(#store) { display: none; }
 .kitchen-setup .warn-text { color: var(--warn); font-weight: 640; }
 .week-starts { display: flex; flex-direction: column; gap: var(--s4); max-width: 40rem; } .week-starts ul { margin: 0; }
 /* A field with its button beside the input: label on top, button level with the input, hint and error below. */

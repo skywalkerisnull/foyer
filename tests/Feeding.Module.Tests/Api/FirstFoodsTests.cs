@@ -43,6 +43,27 @@ public class FirstFoodsTests(Containers containers)
         Assert.Empty((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines);
     }
 
+    /// <summary>Tofu is soy. Without soy on the list to say so for it, it says so itself.</summary>
+    [Fact]
+    public async Task Tofu_is_an_allergen_with_soy_on_the_list_or_without()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        Assert.Equal((true, "Soy"), (await OfferedAsync(api)).Where(f => f.Name == "Tofu").Select(f => (f.Allergen, f.MadeFrom)).Single());
+        await AddAsync(api, "Tofu");
+        var alone = Assert.Single((await api.GetAsync<ListFoodsResponse>("foods")).Foods);
+        Assert.Equal((true, 0, 7), (alone.Allergen, alone.MadeFrom.Count, alone.UsualEveryDays));
+        Assert.Equal(["Tofu"], (await api.GetAsync<ListAllergensResponse>("allergens")).Allergens.Select(a => a.Name));
+
+        // Taken off, soy says nothing for it either.
+        await using var other = await FeedingApp.StartAsync(containers);
+        using var theirs = await other.ApiAsync();
+        var soy = await theirs.FoodAsync("Soy", allergen: true);
+        using (await theirs.DeleteAsync($"/feeding/v1/foods/{soy.Id}", Ct)) { }
+        await AddAsync(theirs, "Tofu");
+        Assert.True(Assert.Single((await theirs.GetAsync<ListFoodsResponse>("foods")).Foods).Allergen);
+    }
+
     [Fact]
     public async Task What_the_home_has_is_left_as_it_is()
     {

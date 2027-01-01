@@ -23,7 +23,7 @@
                     {
                         <fieldset><legend>@kind.Key</legend>
                             <div class="picks">
-                                @foreach (var food in kind) { <label class="pick"><input type="checkbox" name="names" value="@food.Name" checked /><span class="grow">@food.Name@if (food.Allergen) { <small>Allergen</small> }</span></label> }
+                                @foreach (var food in kind) { <label class="pick"><input type="checkbox" name="names" value="@food.Name" checked /><span class="grow">@food.Name@if (food.Allergen) { <small>@(food.MadeFrom.Length > 0 ? $"Made from {food.MadeFrom.ToLowerInvariant()} · " : "")Allergen</small> }</span></label> }
                             </div>
                         </fieldset>
                     }

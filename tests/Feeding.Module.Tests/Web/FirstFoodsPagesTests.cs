@@ -30,6 +30,7 @@ public class FirstFoodsPagesTests(Containers containers)
         var page = await sam.PageAsync("/feeding/foods/first?setup=true");
         Assert.Equal(67, page.Split("name=\"names\"").Length - 1);
         Assert.Contains("can choke a baby", page, StringComparison.Ordinal);
+        Assert.Contains("Made from soy", page, StringComparison.Ordinal);
         Assert.Contains("/feeding/foods/first", await sam.PageAsync("/feeding/foods"), StringComparison.Ordinal);
 
         async Task<string> AddAsync(params string[] names)

@@ -91,13 +91,24 @@ public class PartsSetupTests(Services services, Browser browser)
     [Fact]
     public async Task Its_pages_fit_a_phone_and_a_computer()
     {
-        await using var foyer = await StartAsync(services, split: false);
+        await using var foyer = await StartAsync(services, split: false, "--Home:FirstIn=test-parent");
         using var api = await foyer.ApiAsync("parent");
         await BasicsAsync(api);
+        // Someone who's in opens it to the other adult, whose pictures these are. Both have said who they are.
+        var me = (await api.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString();
+        (await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/parts/prospera", new { letInOnly = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var first = await SetupJourneyTests.SignedInAsync(browser, foyer);
+        await first.GotoAsync(foyer.Address + "prospera/accounts");
+        await first.GetByLabel("I'm new").CheckAsync(new() { Force = true });
+        await first.GetByRole(AriaRole.Button, new() { Name = "Continue" }).ClickAsync();
+        await Expect(first.GetByText("Add your first account")).ToBeVisibleAsync();
+        await first.Context.CloseAsync();
         foreach (var (width, scheme) in new[] { (320, ColorScheme.Light), (390, ColorScheme.Light), (390, ColorScheme.Dark), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
             var page = await SetupJourneyTests.SignedInAsync(browser, foyer, scheme: scheme, width: width);
-            foreach (var (path, name) in new[] { ("setup", "all"), ("setup/part/potager", "garden"), ("setup/part/tablinum", "house"), ("setup/part/feeding", "baby"), ("feeding/foods/first?setup=true", "foods") })
+            foreach (var (path, name) in new[] { ("setup", "all"), ("setup/part/potager", "garden"), ("setup/part/tablinum", "house"), ("setup/part/feeding", "baby"), ("setup/part/prospera", "money"), ("feeding/foods/first?setup=true", "foods") })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await SetupJourneyTests.FitsAsync(page);
