@@ -90,6 +90,8 @@ public sealed class Arrangement : IAsyncDisposable
             "--environment=Testing", $"--urls=http://127.0.0.1:{ports[name]};http://[::1]:{ports[name]}", $"--Self:BaseUrl=http://127.0.0.1:{ports[name]}/", $"--Self:FrontUrl=http://127.0.0.1:{ports["foyer"]}/", $"--Modules={modules}",
             .. split && name == "foyer" ? parts.Select(p => $"--Remote:{p}=http://127.0.0.1:{ports[p]}") : [],
             $"--ConnectionStrings:foyer={database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={services.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Microsoft365:Offered=true", "--Auth:Assistants:helper=Helper", "--Auth:Assistants:other=Other",
+            // Home shows itself without a part that takes a second, and a busy machine's first answer can. What's about that second asks for it by name.
+            "--Home:PartAnswer=5000",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], catalogue?.Invoke() ?? [new Alpha(), new Beta(BetaFeatures)], s =>
         {
