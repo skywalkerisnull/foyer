@@ -6,7 +6,7 @@ using Foyer.Host.Parts;
 namespace Foyer.Host.Calendar;
 
 /// <summary>What a page of the calendar is made from, for the whole of it and for one day.</summary>
-internal sealed class CalendarDesk(HomeClient api, ShellData shell, IZones zones, IWeeks weeks, TimeProvider clock)
+internal sealed class CalendarDesk(HomeClient api, ShellData shell, IZones zones, IWeeks weeks, PartsStore parts, TimeProvider clock)
 {
     /// <summary>An empty page for whoever is looking, by their clock: what's on is read once it's known which days.</summary>
     public async Task<(CalendarLook Look, DateTimeOffset At)> BeginAsync(ClaimsPrincipal user, CancellationToken ct)
@@ -14,9 +14,11 @@ internal sealed class CalendarDesk(HomeClient api, ShellData shell, IZones zones
         var (zone, at) = (await zones.OfAsync(user, ct), clock.GetUtcNow());
         var now = TimeZoneInfo.ConvertTime(at, zone).DateTime;
         var today = DateOnly.FromDateTime(now);
+        // Beside a sign-in there's only what it may do in the part whose page this is, and this is no part's.
+        var may = await parts.PermissionsAsync(user, ct);
         return (new(CalendarViews.Month, today, today, now, await weeks.OfAsync(user, ct), false, zone, [])
         {
-            Adds = [.. (await shell.AreasAsync()).Where(a => a.Answering).SelectMany(a => a.Info.OnADay ?? []).Where(a => a.Needs is null || user.May(a.Needs))],
+            Adds = [.. (await shell.AreasAsync()).Where(a => a.Answering).SelectMany(a => a.Info.OnADay ?? []).Where(a => a.Needs is null || may.Contains(a.Needs))],
         }, at);
     }
 

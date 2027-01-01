@@ -101,7 +101,8 @@
         public string[]? Also { get; set; }
         /// <summary>The list was there to tick: none ticked is none, and not "as it was".</summary>
         public bool AlsoAsked { get; set; }
-        public BookingInput Booking { get; set; } = new();
+        /// <summary>Never null, though a form sent without it says so.</summary>
+        public BookingInput Booking { get; set => field = value ?? new(); } = new();
         public string? How { get; set; } = "every";
         public string? Count { get; set; } = "3";
         public string? Unit { get; set; } = "months";
