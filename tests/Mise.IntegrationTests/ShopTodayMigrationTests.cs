@@ -82,7 +82,7 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
                 await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, $2, $3, $4)", saturday, key, ticked, shop);
             foreach (var (packs, i) in new[] { 2, 2, 1, 1, 1, 1, 1, 1, 1 }.Select((p, i) => (p, i)))
                 await SqlAsync($"INSERT INTO {mise}.coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ($1, $2, $3, $4, 'made up', $5)", saturday, $"900000{i}", "Made up " + products[i], packs, shop);
-            await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'cucumber', true, $2), ($1, 'feta', true, $2)", saturday.AddDays(-7), shop);
+            await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'cucumber', true, $2)", saturday.AddDays(-7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ($1, 1, 'made up', $2)", saturday.AddDays(-7), shop);
             await db.Database.MigrateAsync(Ct);
         }
@@ -99,7 +99,9 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
         Assert.Equal(toSend, Packs(list, "lines"));
         Assert.Equal(9, Packs(list, "sent").Length);
         var last = await ListAsync($"weeks/{On(-7)}/shopping-list");
-        Assert.Empty(Keys(last, false));
+        // Marked done with something unticked: nobody was asked whether they'd got it, so it's still listed, on either list.
+        Assert.Equal(["feta"], Keys(last, false));
+        Assert.Equal(["feta"], Keys(await ListAsync($"shopping-days?days.fromDate={On(-7)}&days.untilDate={On(-1)}"), false));
         Assert.NotNull(last["shoppedTime"]);
 
         // Shop today has the same over those days, and sends the same, once.

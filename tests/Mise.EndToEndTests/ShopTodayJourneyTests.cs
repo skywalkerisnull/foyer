@@ -13,7 +13,7 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
         await page.FillAsync("#title", $"Noodles {tag}");
         await page.FillAsync("#servings", "4");
-        await page.FillAsync("#ingredients", $"40 g noodles{tag}");
+        await page.FillAsync("#ingredients", $"40 g noodles{tag}\n1 tsp salt {tag}\n1 tsp pepper {tag}");
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync($"Noodles {tag}");
         var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).AddDays(1);
@@ -29,6 +29,10 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
         await page.GetByRole(AriaRole.Link, new() { Name = "Shop today" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Shop today");
+
+        // The list comes before what it's for, which is folded.
+        await Expect(page.Locator("#shopping-for")).Not.ToHaveAttributeAsync("open", "");
+        Assert.True((await page.Locator("#shopping-to-buy").BoundingBoxAsync())!.Y < (await page.Locator("#shopping-for").BoundingBoxAsync())!.Y);
 
         // The days are changed without typing anything.
         await page.Locator("#shop-days > summary").ClickAsync();
@@ -63,6 +67,9 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await page.Context.SetOfflineAsync(true);
         await row.GetByRole(AriaRole.Button).First.ClickAsync();
         await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+        // Everything answered folds to one line, here too.
+        await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Have (them all|the rest)") }).ClickAsync();
+        await Expect(page.Locator("details#shopping-check > summary")).ToContainTextAsync("All checked");
         var sent = page.WaitForResponseAsync(r => r.Request.Method == "POST" && r.Url.EndsWith("/check", StringComparison.Ordinal));
         await page.Context.SetOfflineAsync(false);
         await sent;

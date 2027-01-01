@@ -83,6 +83,17 @@
     });
   }
 
+  // Everything answered: one line, as Mise draws it.
+  function fold(check) {
+    var done = document.createElement('details');
+    done.id = check.id;
+    done.className = 'shopping-check shopping-check--done';
+    done.innerHTML = '<summary class="shopping-check__head"><span class="section-title shopping-check__done">All checked ✓</span><span class="shopping-check__edit">Edit</span></summary>';
+    check.querySelector('.shopping-check__head').remove();
+    done.append(...check.childNodes);
+    check.replaceWith(done);
+  }
+
   function count() {
     var list = document.getElementById('shopping-list');
     if (!list || (!foyer.saved && waiting().length === 0)) return;
@@ -93,7 +104,8 @@
     var chip = list.querySelector('.shopping-check__count');
     if (chip) {
       var open = list.querySelectorAll('.shopping-check__item:not(.shopping-check__item--answered)').length;
-      chip.textContent = open === 0 ? 'All checked ✓' : open + ' to check';
+      chip.textContent = open + ' to check';
+      if (open === 0) fold(chip.closest('.shopping-check'));
     }
   }
 

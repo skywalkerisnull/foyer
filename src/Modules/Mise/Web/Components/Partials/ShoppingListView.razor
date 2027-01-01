@@ -9,17 +9,12 @@
     @Started
     @CheckSection
     <div class="shopping-layout">
-    @if (Meals.Count > 0)
+    @* The week's page is for planning, so its meals come first. In the shop the list does. *@
+    @if (List.IsWeek && Meals.Count > 0)
     {
         <section class="shopping-meals" aria-labelledby="shopping-meals-title">
-            <h2 class="section-title" id="shopping-meals-title">@(List.IsWeek ? "This week's meals" : "What it's for")</h2>
-            <ul class="list list--divided shopping-meal-list">
-                @foreach (var dish in ShoppingDish.From(Meals)) { @DishRow(dish) }
-            </ul>
-            @if (!List.IsWeek && Meals.Any(m => m.Entry.Date == Weeks.ToText(today)))
-            {
-                <p class="t-small muted">Today's meals stay here until they're marked cooked on the plan.</p>
-            }
+            <h2 class="section-title" id="shopping-meals-title">This week's meals</h2>
+            @MealList
         </section>
     }
     <div class="shopping-main">
@@ -98,6 +93,17 @@
                 </section>
             }
         </div>
+    }
+    @if (!List.IsWeek && Meals.Count > 0)
+    {
+        <details class="shopping-for" id="shopping-for" data-keep-open>
+            <summary>What it's for: @ShopText.Meals(Meals)</summary>
+            @MealList
+            @if (Meals.Any(m => m.Entry.Date == Weeks.ToText(today)))
+            {
+                <p class="t-small muted">Today's meals stay here until they're marked cooked on the plan.</p>
+            }
+        </details>
     }
     @if (CanShop && Items.Count > 0)
     {
@@ -207,6 +213,13 @@
 
     /// <summary>"Onions: got Saturday".</summary>
     private string GotLine(ShoppingItem item) => $"{ProductText.Sentence(item.Name)}: {(item.GotTime is null ? "at home" : $"got {ShopText.Day(item.GotTime, today, Zones)}")}";
+
+    private RenderFragment MealList => __builder =>
+    {
+        <ul class="list list--divided shopping-meal-list">
+            @foreach (var dish in ShoppingDish.From(Meals)) { @DishRow(dish) }
+        </ul>
+    };
 
     private RenderFragment Started => __builder =>
     {

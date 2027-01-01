@@ -22,10 +22,10 @@ public sealed record SaidAtHome(string Ingredient, DateOnly From, DateOnly Until
 public sealed record OldTick(bool Checked, DateTimeOffset At, bool Covers);
 
 /// <summary>What the old records say of a need, if anything; none for one somebody has unticked since.</summary>
-/// <param name="Shopped">When its week was marked shopped, if the meal was planned by then.</param>
-public sealed record OldRecords(Func<BuiltItem, ShoppingNeed, OldTick?> Tick, Func<ShoppingNeed, DateTimeOffset?> Shopped)
+/// <remarks>A week marked shopped says nothing of what wasn't ticked: nobody was asked whether they'd got it.</remarks>
+public sealed record OldRecords(Func<BuiltItem, ShoppingNeed, OldTick?> Tick)
 {
-    public static OldRecords None { get; } = new((_, _) => null, _ => null);
+    public static OldRecords None { get; } = new((_, _) => null);
 }
 
 /// <summary>How far a need is met.</summary>
@@ -93,7 +93,7 @@ public static class ShoppingCover
 
                 return OldAt() is { } when ? new MetNeed(need, true, need.Quantity, when, at, ByOld: true) : new MetNeed(need, false, 0, null, at);
 
-                DateTimeOffset? OldAt() => !asked && tick is { Checked: true, Covers: true } ? tick.At : !asked || at == HomeAnswer.Need ? old.Shopped(need) : null;
+                DateTimeOffset? OldAt() => !asked && tick is { Checked: true, Covers: true } ? tick.At : null;
             }
         }
 

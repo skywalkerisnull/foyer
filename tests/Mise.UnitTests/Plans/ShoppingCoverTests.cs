@@ -169,20 +169,12 @@ public class ShoppingCoverTests
     [Fact]
     public void An_old_tick_covers_the_whole_amount_of_a_meal_planned_before_it()
     {
-        OldRecords Ticked(bool covers) => new((_, n) => new OldTick(true, Shop, covers || n.Entry != Friday), _ => null);
+        OldRecords Ticked(bool covers) => new((_, n) => new OldTick(true, Shop, covers || n.Entry != Friday));
 
         Assert.True(One(Build(null, Meal(Thursday, "onion", 200)), old: Ticked(true)).Item.Checked);
         Assert.Equal("1", Text(One(Build(null, Meal(Thursday, "onion", 2), Meal(Friday, "onion", 1)), old: Ticked(false)).Item.ToBuy));
         // On something that's asked about, it said it's at home: for the week, as it always did.
         Assert.True(One(Build(null, Meal(Friday, "salt", 1)), old: Ticked(false), check: ShoppingItemCheck.Staple).Item.Checked);
-    }
-
-    [Fact]
-    public void A_week_marked_shopped_before_is_got_but_for_whats_still_asked()
-    {
-        var shopped = new OldRecords((_, _) => null, _ => Shop);
-        Assert.True(One(Build(null, Meal(Thursday, "onion", 2)), old: shopped).Item.Checked);
-        Assert.False(One(Build(null, Meal(Thursday, "salt", 2)), old: shopped, check: ShoppingItemCheck.Staple).Item.Answered);
     }
 
     // ---- What a tick gives back ----

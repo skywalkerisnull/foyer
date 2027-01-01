@@ -292,6 +292,9 @@ label.row--disabled { cursor: not-allowed; }
 .shopping-started form { margin: 0; }
 .shopping-got__one { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; color: var(--muted); overflow-wrap: anywhere; }
 .shopping-got__one form { margin: 0; flex: none; }
+.shopping-for > summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; font-weight: 680; }
+.shopping-for > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px 0 2px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(-45deg); }
+.shopping-for[open] > summary::before { transform: rotate(45deg); }
 .start-again > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .start-again__choices { display: flex; flex-direction: column; gap: var(--s4); }
 .start-again__one { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin: 0; }

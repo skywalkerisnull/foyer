@@ -203,7 +203,6 @@ public sealed partial class MealPlanGrpcService
         var weekOf = needs.Select(n => n.Key).Zip(needs.Select(list.WeekOf)).ToDictionary(n => n.First, n => n.Second);
         var weeks = weekOf.Values.Concat(list.Meals.Select(m => m.ShoppingWeek)).Distinct().ToList();
         var ticks = (await db.ShoppingChecks.AsNoTracking().Where(c => weeks.Contains(c.WeekStart)).ToListAsync(ct)).ToDictionary(c => (c.WeekStart, c.ItemKey));
-        var marks = (await ShoppedMarks.ReadAsync(db, weeks, ct)).Where(m => m.Value.Number is null).ToDictionary(m => m.Key, m => m.Value.At);
         var plannedAt = list.Meals.ToDictionary(m => m.Id.ToString(), PlannedAt);
         var began = ticks.Count == 0 ? default : await db.ShoppingBegan.Select(b => b.At).SingleAsync(ct);
         var unticked = got.Where(g => g.Needed).Select(g => (g.EntryId.ToString(), g.Ingredient, g.Early)).ToHashSet();
@@ -219,7 +218,6 @@ public sealed partial class MealPlanGrpcService
 
         OldTick? Tick(BuiltItem item, ShoppingNeed n) => !Since(n) && ticks.GetValueOrDefault((weekOf[n.Key], scope.IsWeek ? item.Item.Key : keys.GetValueOrDefault(n.Key, item.Item.Key))) is { } tick
             ? new OldTick(tick.Checked, tick.CheckedAt, plannedAt[n.Entry] <= (tick.CheckedAt > began ? tick.CheckedAt : began)) : null;
-        DateTimeOffset? Shopped(ShoppingNeed n) => !Since(n) && marks.TryGetValue(weekOf[n.Key], out var at) && plannedAt[n.Entry] <= at ? at : null;
 
         var pantry = await db.PantryItems.AsNoTracking().OrderBy(p => p.Location).ToListAsync(ct);
         var garden = (short)Contracts.Pantry.V1.PantryLocation.Garden;
@@ -230,7 +228,7 @@ public sealed partial class MealPlanGrpcService
 
         var covered = ShoppingCover.Apply(list.Items, checks.Classify,
             [.. got.Where(g => !g.Needed).Select(g => new GotFor(g.Press, new NeedKey(g.EntryId.ToString(), g.Ingredient, g.Early, g.Unit), g.Quantity, g.At))],
-            [.. home.Select(h => new SaidAtHome(h.Ingredient, h.FromDate, h.UntilDate, (HomeAnswer)h.Answer, h.At))], fresh, new OldRecords(Tick, Shopped));
+            [.. home.Select(h => new SaidAtHome(h.Ingredient, h.FromDate, h.UntilDate, (HomeAnswer)h.Answer, h.At))], fresh, new OldRecords(Tick));
 
         // What went to Coles for any of these meals, unless it was all sent again since.
         var mine = db.ShoppingSendShares.Where(s => ids.Contains(s.EntryId)).Select(s => s.SendId);
@@ -261,7 +259,7 @@ public sealed partial class MealPlanGrpcService
                 .Where(n => placed[n.Entry] <= s.SentAt).DistinctBy(n => n.Key).ToDictionary(n => n.Key, n => n.Quantity), ByWeek: true);
         }));
 
-        return new Read(list, covered, starts, fresh, got, (item, n) => Tick(item, n) is { Checked: true, Covers: true } || Shopped(n) is not null, sent);
+        return new Read(list, covered, starts, fresh, got, (item, n) => Tick(item, n) is { Checked: true, Covers: true }, sent);
     }
 
     /// <summary>A list as it's read, by anyone.</summary>

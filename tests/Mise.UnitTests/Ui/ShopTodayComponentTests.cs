@@ -159,6 +159,13 @@ public class ShopTodayComponentTests
         Assert.Equal("Flour: got Saturday", first.QuerySelector("li")!.TextContent.Trim());
         Assert.Equal("Nothing left to buy", first.QuerySelector(".shopping-group__count")!.TextContent);
         Assert.NotNull(root.QuerySelector(".shopping-group[data-entry-id=b] .shopping-item"));
+        // In the shop the list comes first: the meals are folded below it, with how many there are.
+        var meals = root.QuerySelector("details#shopping-for")!;
+        Assert.False(meals.HasAttribute("open"));
+        Assert.Equal("What it's for: 2 meals", meals.QuerySelector("summary")!.TextContent);
+        Assert.True(root.QuerySelector("#shopping-items")!.CompareDocumentPosition(meals).HasFlag(DocumentPositions.Following));
+        Assert.Equal(2, meals.QuerySelectorAll(".shopping-meal").Length);
+        Assert.Null(root.QuerySelector(".shopping-meals"));
         // Today's meals stay until they're marked cooked, and it says so.
         Assert.Contains("until they're marked cooked", root.TextContent);
         Assert.Contains("/eaters?week=2031-03-05&from=2031-03-05_2031-03-11", root.QuerySelector(".shopping-meal__feeds a")!.GetAttribute("href"));
