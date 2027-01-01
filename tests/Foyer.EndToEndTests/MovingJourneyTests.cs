@@ -92,6 +92,39 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await AddAsync("/potager/v1/beds", new { name, kind, widthCm = 180, lengthCm = 90, placement = new { areaId = area, xCm = x, yCm = 100 } });
     }
 
+    /// <summary>Some bills, for somebody who's been let in to Prospera.</summary>
+    private async Task BillsAsync(Arrangement foyer)
+    {
+        using var api = await foyer.ApiAsync("parent");
+        async Task<System.Text.Json.JsonElement> AskAsync(HttpMethod method, string path, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+            using var answer = await api.SendAsync(request, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, $"{path} {said}");
+            return System.Text.Json.JsonDocument.Parse(said).RootElement.Clone();
+        }
+
+        static string Id(System.Text.Json.JsonElement of) => of.GetProperty("id").GetString()!;
+        // The first in lets themselves in, then alex.
+        var page = await SetupJourneyTests.SignedInAsync(browser, foyer);
+        foreach (var person in (await AskAsync(HttpMethod.Get, "/v1/people")).GetProperty("people").EnumerateArray().OrderBy(p => p.GetProperty("name").GetString() == "alex"))
+            await AskAsync(HttpMethod.Patch, $"/v1/people/{Id(person)}/access", new { changes = new { prospera = true } });
+        await Arrangement.SettleAsync();
+        var owner = Id(await AskAsync(HttpMethod.Post, "/prospera/v1/me:link", new { newDisplayName = "Tests" }));
+        var account = Id(await AskAsync(HttpMethod.Post, "/prospera/v1/accounts", new { name = "Everyday", institution = "Made-up Bank", kind = "ACCOUNT_KIND_TRANSACTION", openingDate = new { year = 2026, month = 1, day = 1 }, owners = new[] { new { personId = owner, basisPoints = 10000 } } }));
+        var bills = Id(await AskAsync(HttpMethod.Post, "/prospera/v1/categories", new { name = "Made-up bills", group = "Home", kind = "CATEGORY_KIND_SPENDING" }));
+        foreach (var name in new[] { "Brightspark Energy", "Otter Mobile", "Puddle Water and Sewerage for the whole of the house" })
+            await AskAsync(HttpMethod.Post, "/prospera/v1/recurring", new { name, kind = "RECURRING_KIND_BILL", accountId = account, categoryId = bills, amountCents = -5000, frequency = "FREQUENCY_MONTHLY", firstDue = new { year = 2027, month = 3, day = 1 }, matchText = name });
+
+        await page.GotoAsync(foyer.Address + "prospera/choose");
+        await page.Locator("form[action$='choose/link'] [name=person_id][value=new]").CheckAsync();
+        await page.Locator("form[action$='choose/link'] [name=new_display_name]").FillAsync("Alex");
+        await page.Locator("form[action$='choose/link']").GetByRole(AriaRole.Button).Last.ClickAsync();
+        await Expect(page).Not.ToHaveURLAsync(new System.Text.RegularExpressions.Regex("choose"));
+        await page.Context.CloseAsync();
+    }
+
     [Theory, InlineData(true), InlineData(false)]
     public async Task Room_by_room_what_stays_is_kept_with_the_old_home(bool script)
     {
@@ -139,12 +172,43 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("Dishwasher")).ToBeVisibleAsync();
     }
 
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Jobs_are_ticked_off_one_by_one(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await HomeAsync(foyer);
+        var page = await SetupJourneyTests.SignedInAsync(browser, foyer, script);
+        await page.GotoAsync(foyer.Address + "moving?typed=1");
+        await SayAsync(page);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Moving jobs") }).ClickAsync();
+        await page.GetByLabel("Hand over the keys").UncheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked ones" }).First.ClickAsync();
+        await Expect(page.GetByText("0 of 8 done")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Done: Book movers or a truck" }).ClickAsync();
+        await Expect(page.GetByText("1 of 8 done")).ToBeVisibleAsync();
+        // Its name opens the rest of it, with a script or without.
+        await page.GetByText("Have the mail sent on").ClickAsync();
+        var mail = page.Locator(".job", new() { HasText = "Have the mail sent on" });
+        await mail.GetByLabel("Note").FillAsync("At the post office");
+        await mail.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.GetByText("At the post office")).ToBeVisibleAsync();
+        await page.Locator("#name-new").FillAsync("The piano teacher");
+        await page.GetByLabel("It’s someone to tell you’ve moved").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
+        await Expect(page.GetByText("1 of 9 done")).ToBeVisibleAsync();
+        await page.GetByText("The piano teacher").ClickAsync();
+        await page.Locator(".job", new() { HasText = "The piano teacher" }).GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
+        await Expect(page.GetByText("The piano teacher")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task Its_pages_fit_a_phone_and_a_computer()
     {
         await using var foyer = await WithPartsAsync("--Home:FirstIn=test-parent");
         await HomeAsync(foyer);
         await ThingsAsync(foyer);
+        await BillsAsync(foyer);
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (320, ColorScheme.Light), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
             var page = await SetupJourneyTests.SignedInAsync(browser, foyer, scheme: scheme, width: width);
@@ -164,6 +228,18 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
             await Expect(page.GetByText("Nothing else changes")).ToBeVisibleAsync();
             await SeeAsync("coming");
+            await page.GotoAsync(foyer.Address + "moving/jobs");
+            await Expect(page.GetByText("From your bills")).ToBeVisibleAsync();
+            await SeeAsync("jobs");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked ones" }).First.ClickAsync();
+            // Each press is waited for: one pressed while the page before is still going takes its place.
+            await Expect(page.GetByText("0 of 10 done")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Add the ticked ones" }).Last.ClickAsync();
+            await Expect(page.GetByText("0 of 17 done")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Done: Book movers or a truck" }).ClickAsync();
+            await Expect(page.GetByText("1 of 17 done")).ToBeVisibleAsync();
+            await page.GetByText("Have the mail sent on").ClickAsync();
+            await SeeAsync("jobs2");
             await page.GotoAsync(foyer.Address + "moving/things?room=Kitchen");
             await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Dishwasher") }).GetByLabel("Stays").CheckAsync();
             await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save, then") }).ClickAsync();
@@ -175,7 +251,7 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await page.GetByRole(AriaRole.Button, new() { Name = "We’ve moved: change it all" }).ClickAsync();
             await Expect(page.Locator("h1")).ToHaveTextAsync("Welcome to Fernmere");
             await SeeAsync("moved");
-            await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Gullhaven") }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Gullhaven Until") }).ClickAsync();
             await Expect(page.Locator("h1")).ToHaveTextAsync("Gullhaven");
             await SeeAsync("lived");
             await page.GotoAsync(foyer.Address + "moving");

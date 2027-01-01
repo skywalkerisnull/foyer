@@ -49,6 +49,49 @@ service MovingService {
     };
   }
 
+  // What there is to do for the move, and some to start with. One that came from an app's records, such as who sends the bills, is shown only to those who may open that app.
+  rpc ListMovingJobs(ListMovingJobsRequest) returns (ListMovingJobsResponse) {
+    option (google.api.http) = {get: "/v1/moving/jobs"};
+  }
+
+  // Adds some of those to start with. Nobody is written to, whatever is added.
+  rpc AddMovingStarters(AddMovingStartersRequest) returns (AddMovingStartersResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs:start"
+      body: "*"
+    };
+  }
+
+  // Adds one of their own.
+  rpc CreateMovingJob(CreateMovingJobRequest) returns (CreateMovingJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Changes its name, note, day or whose it is, and whether it's done.
+  rpc UpdateMovingJob(UpdateMovingJobRequest) returns (UpdateMovingJobResponse) {
+    option (google.api.http) = {
+      put: "/v1/moving/jobs/{job.id}"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Ticks it, or takes the tick back.
+  rpc FinishMovingJob(FinishMovingJobRequest) returns (FinishMovingJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs/{id}:finish"
+      body: "*"
+    };
+  }
+
+  rpc DeleteMovingJob(DeleteMovingJobRequest) returns (DeleteMovingJobResponse) {
+    option (google.api.http) = {delete: "/v1/moving/jobs/{id}"};
+  }
+
   // They've moved: changes it all over, as of this moment.
   rpc SwitchMove(SwitchMoveRequest) returns (SwitchMoveResponse) {
     option (google.api.http) = {
@@ -280,3 +323,89 @@ message GetHomeLivedInResponse {
   // What was left there, as much of it as the one asking may see.
   repeated LeftBehind left = 2;
 }
+
+enum MovingJobKind {
+  MOVING_JOB_KIND_UNSPECIFIED = 0;
+  // Something to do.
+  MOVING_JOB_KIND_DO = 1;
+  // Someone to tell the new address.
+  MOVING_JOB_KIND_TELL = 2;
+}
+
+message MovingJob {
+  string id = 1;
+  MovingJobKind kind = 2;
+  // 1 to 120 characters.
+  string name = 3;
+  // Up to 300.
+  string note = 4;
+  // YYYY-MM-DD, or empty. One to start with moves with the day they're moving until somebody gives it a day.
+  string day = 5;
+  // Whose it is: a grown-up of the household's, or empty for anyone.
+  string person_id = 6;
+  // Output only.
+  string person_name = 7;
+  // Output only. The app it came from, whose people alone see it. Empty for most.
+  string part = 8;
+  // Output only.
+  bool done = 9;
+  string done_by = 10;
+}
+
+// One to start with. It's added by its key.
+message MovingStarter {
+  string key = 1;
+  MovingJobKind kind = 2;
+  string name = 3;
+  string note = 4;
+  string day = 5;
+  // The app whose records it's from, such as a bill. Empty for Foyer's own.
+  string part = 6;
+  // It suits nearly everyone, so a form can tick it.
+  bool usual = 7;
+}
+
+message ListMovingJobsRequest {}
+
+message ListMovingJobsResponse {
+  // By day, those with none last.
+  repeated MovingJob jobs = 1;
+  // Those not added yet.
+  repeated MovingStarter starters = 2;
+}
+
+message AddMovingStartersRequest {
+  // Up to 200. One that's there already, or isn't offered to this person, is passed over.
+  repeated string keys = 1;
+}
+
+message AddMovingStartersResponse {}
+
+message CreateMovingJobRequest {
+  MovingJob job = 1;
+}
+
+message CreateMovingJobResponse {
+  MovingJob job = 1;
+}
+
+message UpdateMovingJobRequest {
+  MovingJob job = 1;
+}
+
+message UpdateMovingJobResponse {
+  MovingJob job = 1;
+}
+
+message FinishMovingJobRequest {
+  string id = 1;
+  bool done = 2;
+}
+
+message FinishMovingJobResponse {}
+
+message DeleteMovingJobRequest {
+  string id = 1;
+}
+
+message DeleteMovingJobResponse {}

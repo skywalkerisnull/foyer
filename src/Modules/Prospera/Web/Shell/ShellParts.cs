@@ -109,7 +109,7 @@ internal sealed class ShellSetup(ProsperaApiClient api) : ISetup
 /// <summary>
 /// The money when the household moves (Foyer's ADR-0027): nothing ends by itself. The old home's value, loan, rates and rent are for whoever knows to close, so they're pointed to and never guessed.
 /// </summary>
-internal sealed class ShellMove : IMovesHome
+internal sealed class ShellMove(ProsperaApiClient api) : IMovesHome
 {
     public string Module => ProsperaModule.Id;
 
@@ -122,4 +122,9 @@ internal sealed class ShellMove : IMovesHome
 
     public Task<IReadOnlyList<MovingNeed>> NeedsAsync(HomeMove move, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<MovingNeed>>([new($"{move.From}’s loan, value, rates or rent", "Close what’s finished. Nothing was changed for you", "/prospera/accounts")]);
+
+    /// <summary>The names of the bills that go on, once each: whoever sends one may need the new address. Never an amount, nor money in or moved between their own accounts.</summary>
+    public async Task<IReadOnlyList<WhoToTell>> TellAsync(HomeMove move, ClaimsPrincipal user, CancellationToken ct) =>
+        !ShellAsker.MayBeTold(user) || (await api.GetMeAsync(ct)).Person is null ? []
+            : [.. (await api.ListRecurringItemsAsync(ct: ct)).Where(i => i.Kind == RecurringKind.Bill).DistinctBy(i => i.Name, StringComparer.OrdinalIgnoreCase).Select(i => new WhoToTell(i.Id, i.Name))];
 }

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101081000_HomesLivedIn";
+    public override string LastMigrationId => "20270101085709_MovingJobs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1159,6 +1159,88 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("moves", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.MovingJobEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<Guid?>("AddedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by");
+
+                b.Property<DateOnly?>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<short?>("DaysFrom")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_from");
+
+                b.Property<DateTimeOffset?>("DoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("done_at");
+
+                b.Property<Guid?>("DoneBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("done_by");
+
+                b.Property<string>("Key")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("key");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("note");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AddedBy");
+
+                b.HasIndex("DoneBy");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("MoveId", "Key")
+                    .IsUnique();
+
+                b.ToTable("moving_jobs", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_moving_jobs_kind", "kind BETWEEN 1 AND 2");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
@@ -2382,6 +2464,30 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("ToHome")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.MovingJobEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AddedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("DoneBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.MoveEntity", null)
+                    .WithMany()
+                    .HasForeignKey("MoveId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>

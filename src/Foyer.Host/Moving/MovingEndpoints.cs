@@ -28,6 +28,17 @@ internal static class MovingEndpoints
             var (room, next) = (Uri.EscapeDataString(form["room"].ToString()), Uri.EscapeDataString(form["next"].ToString()));
             return await PressAsync($"{Things}?room={room}", $"{Things}?said=saved&room={next}", () => api.SayMovingThingsAsync(said, ct));
         }).RequireAuthorization(Policies.Adult);
+        app.MapPost(MovingJobs.Page + "/start", ([FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+            PressAsync(MovingJobs.Page, MovingJobs.Page, () => api.AddMovingStartersAsync(form["key"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost(MovingJobs.Page + "/save", ([FromForm] string? id, [FromForm] string? name, [FromForm] string? note, [FromForm] string? day, [FromForm] string? person, [FromForm] bool? tell, HomeClient api, CancellationToken ct) =>
+            PressAsync(MovingJobs.Page, MovingJobs.Page, () => api.SaveMovingJobAsync(new()
+            {
+                Id = id ?? "", Name = name ?? "", Note = note ?? "", Day = day ?? "", PersonId = person ?? "", Kind = tell == true ? MovingJobKind.Tell : MovingJobKind.Do,
+            }, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost(MovingJobs.Page + "/finish", ([FromForm] string id, [FromForm] bool done, HomeClient api, CancellationToken ct) =>
+            PressAsync(MovingJobs.Page, MovingJobs.Page, () => api.FinishMovingJobAsync(id, done, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost(MovingJobs.Page + "/remove", ([FromForm] string id, HomeClient api, CancellationToken ct) =>
+            PressAsync(MovingJobs.Page, MovingJobs.Page, () => api.DeleteMovingJobAsync(id, ct))).RequireAuthorization(Policies.Adult);
         app.MapPost("/moving/switch", ([FromForm] string id, [FromForm] string to, HomeClient api, CancellationToken ct) => PressAsync(Preview, Page, () => api.SwitchMoveAsync(id, to, ct))).RequireAuthorization(Policies.Adult);
         app.MapPost("/moving/take-back", ([FromForm] string id, HomeClient api, CancellationToken ct) => PressAsync(Page, Page + "?said=back", () => api.TakeBackMoveAsync(id, ct))).RequireAuthorization(Policies.Adult);
     }

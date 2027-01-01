@@ -14,9 +14,9 @@ namespace Foyer.Host.Moving;
 
 /// <summary>Moving home (ADR-0027). Either adult may plan it, change it all over and take that back.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock, PartsGateway parts) : MovingService.MovingServiceBase
+internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock, PartsGateway parts, MovingJobs jobs) : MovingService.MovingServiceBase
 {
-    private const int LongestName = 80, MostSaid = 1000;
+    private const int LongestName = 80, MostSaid = 1000, MostStarters = 200;
 
     public override async Task<GetMovingResponse> GetMoving(GetMovingRequest request, ServerCallContext context)
     {
@@ -139,6 +139,56 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
         if (answers.Where(a => a.Answer is null).Select(a => a.Part.Name).ToList() is { Count: > 0 } silent) throw RpcErrors.FailedPrecondition($"{MoveRules.List(silent)} didn’t answer, so what you said there may not be saved. Look again in a moment.");
         if (answers.Count < of.Count) throw RpcErrors.FailedPrecondition("One of those apps isn’t running, or isn’t open to you.");
         return new();
+    }
+
+    public override async Task<ListMovingJobsResponse> ListMovingJobs(ListMovingJobsRequest request, ServerCallContext context)
+    {
+        var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
+        if (await mover.CurrentAsync(ct) is not { } there) return new();
+        var kept = await jobs.SeenAsync(there, user, ct);
+        return new() { Jobs = { await jobs.ToContractAsync(there, kept, ct) }, Starters = { await jobs.StartersAsync(there, user, ct) } };
+    }
+
+    public override async Task<AddMovingStartersResponse> AddMovingStarters(AddMovingStartersRequest request, ServerCallContext context)
+    {
+        if (request.Keys.Count > MostStarters) throw RpcErrors.Invalid("keys", $"Add up to {MostStarters} at once.");
+        await jobs.StartAsync(await ThereAsync(context.CancellationToken), request.Keys, context.GetHttpContext().User, await MeAsync(context), context.CancellationToken);
+        return new();
+    }
+
+    public override async Task<CreateMovingJobResponse> CreateMovingJob(CreateMovingJobRequest request, ServerCallContext context)
+    {
+        var there = await ThereAsync(context.CancellationToken);
+        return new() { Job = await jobs.SaveAsync(there, null, request.Job ?? new(), await MeAsync(context), context.CancellationToken) };
+    }
+
+    public override async Task<UpdateMovingJobResponse> UpdateMovingJob(UpdateMovingJobRequest request, ServerCallContext context)
+    {
+        var (there, job) = await JobAsync(request.Job?.Id ?? "", context);
+        return new() { Job = await jobs.SaveAsync(there, job, request.Job!, await MeAsync(context), context.CancellationToken) };
+    }
+
+    public override async Task<FinishMovingJobResponse> FinishMovingJob(FinishMovingJobRequest request, ServerCallContext context)
+    {
+        var (_, job) = await JobAsync(request.Id, context);
+        await jobs.FinishAsync(job, request.Done, await MeAsync(context), context.CancellationToken);
+        return new();
+    }
+
+    public override async Task<DeleteMovingJobResponse> DeleteMovingJob(DeleteMovingJobRequest request, ServerCallContext context)
+    {
+        var (_, job) = await JobAsync(request.Id, context);
+        await jobs.DeleteAsync(job, context.CancellationToken);
+        return new();
+    }
+
+    private async Task<MoveThere> ThereAsync(CancellationToken ct) => await mover.CurrentAsync(ct) ?? throw RpcErrors.FailedPrecondition("Say where you’re moving to first.");
+
+    /// <summary>One of this move's that they may see. Any other isn't there, and nothing is said of why.</summary>
+    private async Task<(MoveThere There, MovingJobEntity Job)> JobAsync(string said, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        return Guid.TryParse(said, out var id) && await mover.CurrentAsync(ct) is { } there && (await jobs.SeenAsync(there, context.GetHttpContext().User, ct)).FirstOrDefault(j => j.Id == id) is { } job ? (there, job) : throw RpcErrors.NotFound("Moving job");
     }
 
     private async Task<MoveThere> ComingAsync(CancellationToken ct) => await mover.CurrentAsync(ct) is { Move.SwitchedAt: null } there ? there : throw RpcErrors.FailedPrecondition("There’s no move coming.");

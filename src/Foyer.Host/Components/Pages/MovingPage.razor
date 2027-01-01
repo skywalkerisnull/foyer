@@ -110,6 +110,10 @@
             }
         </div>
         <div class="col">
+            @if (move is not null)
+            {
+                <section><a class="li" href="/moving/jobs"><Icon Name="check" /><span class="grow"><strong>Moving jobs</strong><small>@(jobs!.Jobs.Count == 0 ? "What to do and who to tell" : $"{jobs.Jobs.Count(j => j.Done)} of {jobs.Jobs.Count} done")</small></span><Icon Name="right" /></a></section>
+            }
             <section>
                 <h2>What you never lose</h2>
                 <p>Nothing is deleted. Everything you’ve written down stays, and who may see what doesn’t change.</p>
@@ -158,6 +162,7 @@
     private GetMovingResponse? moving;
     private Move? move;
     private WeatherPlace? place;
+    private ListMovingJobsResponse? jobs;
     private DateTimeOffset switched;
     private IReadOnlyList<Town> towns = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
@@ -202,6 +207,7 @@
             }
         }
 
+        if (move is not null) jobs = await Api.MovingJobsAsync(ct);
         moving = now;
     }
 

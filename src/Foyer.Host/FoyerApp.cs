@@ -101,6 +101,7 @@ public static class FoyerApp
         services.AddScoped<WeatherStore>();
         services.AddScoped<Moving.HomeMover>();
         services.AddScoped<Moving.MovedParts>();
+        services.AddScoped<Moving.MovingJobs>();
         services.AddHostedService<Moving.MovedPartsWatch>();
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());

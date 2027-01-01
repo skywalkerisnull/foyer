@@ -45,6 +45,10 @@ public sealed record MovingLook(IReadOnlyList<MovingChange> Changes, IReadOnlyLi
 /// <param name="Done">It's there now, as far as the part can see.</param>
 public sealed record MovingNeed(string Title, string Detail, string Path, bool Done = false);
 
+/// <summary>Someone who may have to be told the new address: whoever sends a bill. Only a name. Whoever may open the part is shown it, and nobody is written to.</summary>
+/// <param name="Id">The part's own, up to 60 characters, and the same each time.</param>
+public sealed record WhoToTell(string Id, string Name);
+
 /// <summary>One thing that was left with an old home. <paramref name="Path"/>, if there is one, is the part's own.</summary>
 public sealed record LeftThing(string Name, string About, string? Path = null);
 
@@ -71,6 +75,7 @@ public interface IMovesHome
     /// <summary>Whether it has changed over for this move.</summary>
     Task<bool> HasMovedAsync(HomeMove move, CancellationToken ct);
     Task<IReadOnlyList<MovingNeed>> NeedsAsync(HomeMove move, CancellationToken ct) => Task.FromResult<IReadOnlyList<MovingNeed>>([]);
+    Task<IReadOnlyList<WhoToTell>> TellAsync(HomeMove move, ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<WhoToTell>>([]);
     /// <summary>What was left with the old home, as much of it as they may see.</summary>
     Task<IReadOnlyList<LeftBehind>> LeftAsync(HomeMove move, ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<LeftBehind>>([]);
 }

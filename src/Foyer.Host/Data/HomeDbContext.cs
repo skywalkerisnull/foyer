@@ -50,6 +50,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HomeEntity> Homes => Set<HomeEntity>();
     public DbSet<HomeMonthEntity> HomeMonths => Set<HomeMonthEntity>();
     public DbSet<MoveEntity> Moves => Set<MoveEntity>();
+    public DbSet<MovingJobEntity> MovingJobs => Set<MovingJobEntity>();
 
     /// <summary>PostgreSQL's own, for a query: what's long is compared without being sent.</summary>
     public static string Md5(string said) => throw new NotSupportedException("Only in a query.");
@@ -353,6 +354,28 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasOne<HomeEntity>().WithMany().HasForeignKey(m => m.FromHome).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<HomeEntity>().WithMany().HasForeignKey(m => m.ToHome).OnDelete(DeleteBehavior.Restrict);
             foreach (var who in (string[])[nameof(MoveEntity.PlannedBy), nameof(MoveEntity.SwitchedBy), nameof(MoveEntity.TakenBackBy)]) e.HasOne<PersonEntity>().WithMany().HasForeignKey(who).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<MovingJobEntity>(e =>
+        {
+            e.ToTable("moving_jobs", t => t.HasCheckConstraint("ck_moving_jobs_kind", "kind BETWEEN 1 AND 2"));
+            e.HasKey(j => j.Id);
+            e.Property(j => j.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(j => j.MoveId).HasColumnName("move_id");
+            e.Property(j => j.Kind).HasColumnName("kind");
+            e.Property(j => j.Name).HasColumnName("name").HasMaxLength(120);
+            e.Property(j => j.Note).HasColumnName("note").HasMaxLength(300);
+            e.Property(j => j.Key).HasColumnName("key").HasMaxLength(100);
+            e.Property(j => j.DaysFrom).HasColumnName("days_from");
+            e.Property(j => j.Day).HasColumnName("day");
+            e.Property(j => j.PersonId).HasColumnName("person_id");
+            e.Property(j => j.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(j => j.AddedBy).HasColumnName("added_by");
+            e.Property(j => j.AddedAt).HasColumnName("added_at");
+            e.Property(j => j.DoneAt).HasColumnName("done_at");
+            e.Property(j => j.DoneBy).HasColumnName("done_by");
+            e.HasIndex(j => new { j.MoveId, j.Key }).IsUnique();
+            e.HasOne<MoveEntity>().WithMany().HasForeignKey(j => j.MoveId).OnDelete(DeleteBehavior.Cascade);
+            foreach (var who in (string[])[nameof(MovingJobEntity.PersonId), nameof(MovingJobEntity.AddedBy), nameof(MovingJobEntity.DoneBy)]) e.HasOne<PersonEntity>().WithMany().HasForeignKey(who).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SettingEntity>(e =>
         {

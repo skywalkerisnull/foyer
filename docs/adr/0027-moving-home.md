@@ -43,6 +43,14 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 
 **What was added since is the new home's.** Only what was there at the moment of the move is left with the old one, and taking back touches nothing else: a bed placed again, a job changed by hand or months typed since stay as they are.
 
+## What there is to do
+
+`home.moving_jobs` has the jobs of a move and who to tell, on `/moving/jobs`. Foyer writes to nobody: it keeps the list. Some to start with are offered as boxes to tick and added by their key, once each. One of those follows the day of the move until somebody gives it its own. They stay through changing over and taking it back, and go when the move is called off.
+
+Jobs with a day, and the day itself, are on the calendar for adults. An assistant isn't told, as with the rest of moving.
+
+**Who sends the bills** is offered from Prospera (`IMovesHome.TellAsync`): a name, never an amount. It's only offered to someone who may open Prospera, and a job that came from there keeps saying so, so that it's hidden from everyone else in the list and on the calendar, even when it was added by someone who could. What somebody types themselves is for every adult.
+
 ## One time zone for now
 
 A place whose clock isn't the same as here on any day of the coming year is refused, in words, and a move never changes `home.time_zone`. Names don't matter: Melbourne and Sydney are one clock. It's looked at again on the day.

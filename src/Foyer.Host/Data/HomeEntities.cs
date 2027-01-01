@@ -42,3 +42,26 @@ public sealed class MoveEntity
     public DateTimeOffset? TakenBackAt { get; set; }
     public Guid? TakenBackBy { get; set; }
 }
+
+/// <summary>Something to do for a move, or someone to tell of it (ADR-0027). It goes with its move when that's called off.</summary>
+public sealed class MovingJobEntity
+{
+    public Guid Id { get; set; }
+    public Guid MoveId { get; set; }
+    /// <summary>1 to do, 2 to tell.</summary>
+    public short Kind { get; set; }
+    public string Name { get; set; } = "";
+    public string Note { get; set; } = "";
+    /// <summary>Which of those to start with it was, so it's offered once. Null for one of their own.</summary>
+    public string? Key { get; set; }
+    /// <summary>Days after the one they're moving, or before. It follows that day until somebody gives this one its own.</summary>
+    public short? DaysFrom { get; set; }
+    public DateOnly? Day { get; set; }
+    public Guid? PersonId { get; set; }
+    /// <summary>The part whose records its name came from. Only those who may open that see it. Empty for most.</summary>
+    public string Part { get; set; } = "";
+    public Guid? AddedBy { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
+    public DateTimeOffset? DoneAt { get; set; }
+    public Guid? DoneBy { get; set; }
+}

@@ -107,6 +107,8 @@ internal static class MovedPartsRoutes
             if (moved.Of(id) is { } part) await moved.SettleAsync(part, ct);
             return await AfterAsync(id, moved, ct);
         });
+        moving.MapGet("/tell", async (HttpContext http, MovedParts moved, CancellationToken ct) =>
+            moved.Of(id) is { } part && await moved.CurrentAsync(ct) is { } move ? await part.TellAsync(move, http.User, ct) : []);
         moving.MapGet("/left", async (Guid home, HttpContext http, MovedParts moved, CancellationToken ct) =>
         {
             var left = moved.Of(id) is { } part && await moved.OfHomeAsync(home, ct) is { } move ? await part.LeftAsync(move, http.User, ct) : [];
