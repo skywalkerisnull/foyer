@@ -160,6 +160,8 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
 
     private static async Task<IPAddress[]> LookUpAsync(string host, CancellationToken ct)
     {
+        // A number needs no looking up, and asking about 0.0.0.0 fails.
+        if (IPAddress.TryParse(host, out var said)) return [said];
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
         wait.CancelAfter(TimeSpan.FromSeconds(3));
         try

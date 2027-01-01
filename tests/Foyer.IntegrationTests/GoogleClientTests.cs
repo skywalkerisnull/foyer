@@ -207,7 +207,7 @@ public sealed class GoogleClientTests(Services services)
         Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.connections"));
     }
 
-    private sealed class Listener : ILoggerProvider, ILogger
+    internal sealed class Listener : ILoggerProvider, ILogger
     {
         public ConcurrentBag<string> Said { get; } = [];
         public ILogger CreateLogger(string categoryName) => this;
