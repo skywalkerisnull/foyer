@@ -97,6 +97,8 @@ nav.tabs{grid-area:1/1/2/2;align-self:center;margin-left:var(--after-switcher,23
 .tab.plus{gap:6px;background:var(--k);color:var(--on-tile);font-weight:680}.tab.plus>span{display:grid;width:auto;height:auto;margin:0;box-shadow:none;background:none}
  main{padding:12px 24px 48px}.two{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.two>.col{display:grid;gap:16px}section{padding:24px}.head{padding:20px 6px 6px}h1{font-size:34px}
 }
+/* Five tabs with a count on one, and four tools, only just fit beside the switcher. The longest part's name ends at 206px. */
+@container app (min-width:800px) and (max-width:959px){nav.tabs{--after-switcher:212px;gap:2px}.tab{padding:0 8px}.tools{gap:8px;padding-right:16px}}
 @container app (max-width:799px){.col{display:grid;gap:16px}
 nav.tabs:has(>:nth-child(6)) .gives-way{display:none}}
 @container app (min-width:800px){.stands-in{display:none}.above{padding-inline:24px}}
