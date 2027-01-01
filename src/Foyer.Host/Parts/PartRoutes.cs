@@ -35,6 +35,9 @@ internal static class PartRoutes
                 LetRead(http, id, dates, nameof(IDates.GetAsync));
                 return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => (d.Feature is null || features.On(d.Feature)) && d.Kinds?.Any(k => without?.Contains(k) == true) != true).ToList());
             });
+            // Beside the switches on "What shows on your calendar", which is a person's own page.
+            routes.MapGet("/_parts/dates/chosen", async (HttpContext http, IEnumerable<IDates> all, CancellationToken ct) =>
+                http.User.IsAssistant() || all.FirstOrDefault(d => d.Module == id) is not { } dates ? new Dictionary<string, string>() : await dates.ChosenAsync(http.User, ct));
             // The settings page's alone, so an adult's. The names go no further than that.
             routes.MapGet("/_parts/feature-subjects", async (HttpContext http, IEnumerable<IFeatureSubjects> all, CancellationToken ct) =>
             {

@@ -90,7 +90,7 @@ public sealed class CalendarTests(Services services)
         Assert.Contains("href=\"/calendar/shows\"", await robin.GetStringAsync("/calendar", Ct));
         var page = await robin.GetStringAsync("/calendar/shows", Ct);
         foreach (var id in (string[])["alpha.on_calendar", "alpha.calendar_leftovers"]) Assert.Matches($"name=\"on\" value=\"{id}\" checked", page);
-        Assert.Contains("Choose which leftovers", page);
+        Assert.Contains("Choose which leftovers</a><small>1 leftover hidden</small>", page);
         // Beta puts nothing on it.
         Assert.DoesNotContain("beta.", page);
 

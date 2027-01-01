@@ -213,6 +213,9 @@ public interface IDates
 
     /// <summary>What's on from the first day to the last, both included: <see cref="MostDays"/> at most.</summary>
     Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct);
+
+    /// <summary>What someone has chosen on the pages of its kinds (<see cref="DateKind.Choose"/>), in a few words by the kind's setting: "2 categories hidden". Only what there is to say.</summary>
+    Task<IReadOnlyDictionary<string, string>> ChosenAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>());
 }
 
 /// <summary>A setting a part keeps itself, since changing it changes what's recorded (<see cref="Takes.Converts"/>).</summary>

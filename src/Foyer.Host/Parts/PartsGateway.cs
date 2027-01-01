@@ -41,6 +41,11 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         AskAsync(user, DatesOf(first, last), (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct, only: p => CalendarShown.Shows(p, settings, user),
             more: p => string.Concat(CalendarShown.Without(p, settings, user).Select(id => "&without=" + Uri.EscapeDataString(id))));
 
+    /// <summary>What they've chosen on the parts' own pages of it, in words by the kind's setting. A part that doesn't answer has nothing to say.</summary>
+    internal async Task<IReadOnlyDictionary<string, string>> ChosenOnCalendarAsync(ClaimsPrincipal user, CancellationToken ct) =>
+        (await AskAsync(user, "_parts/dates/chosen", (r, c) => r.Content.ReadFromJsonAsync<Dictionary<string, string>>(c), ct, only: p => p.Calendar?.Kinds?.Any(k => k.Choose is not null) == true))
+            .SelectMany(p => (p.Answer ?? []).Where(a => p.Part.Calendar!.Kinds!.Any(k => k.Shown.Id == a.Key))).ToDictionary(StringComparer.Ordinal);
+
     private static string DatesOf(DateOnly first, DateOnly last) => $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}";
 
     /// <summary>What each part looks after, of those with a setting that can be chosen for one; or of one part.</summary>

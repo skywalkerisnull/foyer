@@ -188,6 +188,8 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await Expect(cal).ToContainTextAsync("Money in");
         await Expect(cal).Not.ToContainTextAsync("Zoo pass");
         await Expect(cal).Not.ToContainTextAsync("$");
+        await page.GotoAsync(scene.Host.BaseUrl + "/calendar/shows");
+        await Expect(page.Locator("#calendar-shows")).ToContainTextAsync("1 category hidden");
         // Prospera's own list still has it.
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/recurring");
         await Expect(page.Locator("#main")).ToContainTextAsync("Zoo pass");

@@ -1,6 +1,7 @@
 @page "/calendar/shows"
 @inject HomeClient Api
 @inject ShellData Shell
+@inject PartsGateway Gateway
 @* Every part with dates that's open to them, with a switch for all of it and one for each kind it names. Foyer knows none of them by name. *@
 <PageTitle>What shows on your calendar</PageTitle>
 @if (parts is not null)
@@ -29,8 +30,7 @@
                                 <div class="may">
                                     @foreach (var kind in kinds.Where(k => on.ContainsKey(k.Shown.Id)))
                                     {
-                                        @Switch(kind.Shown.Id, kind.Name, kind.Shown.Description)
-                                        @if (kind.Choose is { } itsPage) { <p class="li choose"><a href="@itsPage">@kind.ChooseTitle</a></p> }
+                                        @Switch(kind.Shown.Id, kind.Name, kind.Shown.Description, kind)
                                     }
                                 </div>
                             }
@@ -50,14 +50,18 @@
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<ModuleInfo>? parts;
     private Dictionary<string, bool> on = [];
+    private IReadOnlyDictionary<string, string> chosen = new Dictionary<string, string>();
 
     protected override async Task OnInitializedAsync()
     {
         // What's closed to them, or off, has no setting of theirs, so it's nowhere here.
         on = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings.ToDictionary(s => s.Id, s => s.Value == "true", StringComparer.Ordinal);
         parts = [.. (await Shell.AreasAsync()).Select(a => a.Info).Where(p => p.Calendar is not null && on.ContainsKey(p.Id + CalendarShown.Ends))];
+        chosen = await Gateway.ChosenOnCalendarAsync(Context.User, Context.RequestAborted);
     }
 
-    private RenderFragment Switch(string id, string name, string says) =>
-        @<label class="li"><input type="hidden" name="listed" value="@id" /><span class="grow"><strong>@name</strong><small>@says</small></span><input class="sw2" type="checkbox" role="switch" name="on" value="@id" checked="@on[id]" /></label>;
+    // What leads to more of a kind is under its words and outside the label, so pressing it turns nothing off.
+    private RenderFragment Switch(string id, string name, string says, DateKind? kind = null) => kind?.Choose is not { } more
+        ? @<label class="li"><input type="hidden" name="listed" value="@id" /><span class="grow"><strong>@name</strong><small>@says</small></span><input class="sw2" type="checkbox" role="switch" name="on" value="@id" checked="@on[id]" /></label>
+        : @<div class="li"><input type="hidden" name="listed" value="@id" /><span class="grow"><label for="@id"><strong>@name</strong><small>@says</small></label><a class="more" href="@more">@kind.ChooseTitle</a>@if (chosen.TryGetValue(id, out var of)) { <small>@of</small> }</span><input class="sw2" type="checkbox" role="switch" id="@id" name="on" value="@id" checked="@on[id]" /></div>;
 }

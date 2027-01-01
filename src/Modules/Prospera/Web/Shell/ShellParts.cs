@@ -56,6 +56,14 @@ internal sealed class ShellDates(ProsperaApiClient api, HouseholdClock home, Per
             .Select(o => new DatedItem(o.Due.ToDay(), null, o.Name, Detail(o), RecurringForms.OccurrencePage(o.ItemId, o.Due.ToDay()), Kinds: Kinds(o)))];
     }
 
+    public async Task<IReadOnlyDictionary<string, string>> ChosenAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var words = new Dictionary<string, string>();
+        if (!ShellAsker.MayBeTold(user) || (await api.GetMeAsync(ct)).Person is null) return words;
+        if ((await api.ListCalendarCategoriesAsync(ct)).Count(c => c.Hidden) is > 0 and var hidden) words[ProsperaSettings.CalendarBills.Id] = hidden == 1 ? "1 category hidden" : $"{hidden} categories hidden";
+        return words;
+    }
+
     /// <summary>What someone may have turned off of their calendar. A late one is still to be paid, so it's a bill like any other.</summary>
     internal static IReadOnlyList<string> Kinds(Occurrence due) => due.Kind switch
     {

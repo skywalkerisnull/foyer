@@ -122,6 +122,9 @@ public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
                 DayOfWeek.Monday => [new DatedItem(d, null, "Leftovers", "Dinner", "/alpha/plan", Kinds: [Leftovers.Id])],
                 _ => Array.Empty<DatedItem>(),
             })]);
+
+        public Task<IReadOnlyDictionary<string, string>> ChosenAsync(ClaimsPrincipal user, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { [Leftovers.Id] = "1 leftover hidden" });
     }
 
     private sealed class Finds(AlphaClient api) : ISearch
