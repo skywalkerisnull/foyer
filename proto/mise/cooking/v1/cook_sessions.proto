@@ -269,6 +269,8 @@ message CookSession {
   // While it's being cooked: what to freeze as it's plated up, by title then date. Its extra, the meals later than the fridge keeps
   // leftovers, and the same for the dishes cooked with it. Output only.
   repeated FreezeNow freeze_now = 24;
+  // What its recipe is mainly made in or with, to show it by; the pizza oven for a pizza night. Output only.
+  mise.recipes.v1.Equipment shown_equipment = 25;
 }
 
 // Portions to put in the freezer the moment a meal is plated up.

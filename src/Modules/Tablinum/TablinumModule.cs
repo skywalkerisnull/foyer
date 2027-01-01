@@ -23,7 +23,8 @@ public sealed class TablinumModule : IModule, IHasCard
             new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades", "/tablinum/low", "/tablinum/bins"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)]);
+        ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)],
+        Calendar: new("Jobs, booked visits and warranties that end", [new(BinSettings.OnCalendar, "Bins")]));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);

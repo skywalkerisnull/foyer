@@ -550,6 +550,8 @@ message RecipeMatch {
   repeated string missing = 4;
   // How many ingredient lines the recipe has.
   int32 ingredient_count = 5;
+  // What it's mainly made in or with, as Recipe.shown_equipment.
+  Equipment shown_equipment = 6;
 }
 
 // A recipe that comes with Mise.
