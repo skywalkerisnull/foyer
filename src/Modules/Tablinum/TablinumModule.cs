@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.FileProviders;
+using Tablinum.Bins;
 using Tablinum.Contracts.Upkeep.V1;
 using Tablinum.Data;
 using Tablinum.Infrastructure;
@@ -19,17 +20,21 @@ public sealed class TablinumModule : IModule, IHasCard
         [
             new("/tablinum/things", "Things", "box"),
             new("/tablinum/papers", "Papers", "book"),
-            new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades"]),
+            new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades", "/tablinum/bins"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        [], Stylesheets: ["/tablinum/_assets/css/tablinum.css"], Scripts: ["/tablinum/_assets/js/tablinum.js"], Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All);
+        ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);
     public IReadOnlyList<Type> Tools => HouseGuide.Tools;
     public string ToolsGuide => HouseGuide.Text;
 
-    public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<TablinumClient>(configuration);
+    public void AddClient(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddFoyerApiClient<TablinumClient>(configuration);
+        services.AddFoyerApiClient<BinClient>(configuration);
+    }
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
@@ -41,6 +46,9 @@ public sealed class TablinumModule : IModule, IHasCard
         services.AddScoped<IDates, HouseDates>();
         services.AddScoped<ISearch, HouseSearch>();
         services.AddScoped<ReminderRound>();
+        services.AddScoped<BinReader>();
+        services.AddScoped<BinRound>();
+        services.AddScoped<BinParts>();
         services.AddHostedService<ReminderWorker>();
         AddClient(services, configuration);
     }
@@ -52,7 +60,9 @@ public sealed class TablinumModule : IModule, IHasCard
         routes.MapGrpcService<UpkeepGrpcService>();
         routes.MapGrpcService<ConsumableGrpcService>();
         routes.MapGrpcService<TradeGrpcService>();
+        routes.MapGrpcService<BinGrpcService>();
         routes.MapPageEndpoints();
+        routes.MapBinEndpoints();
     }
 
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateAsync<TablinumDbContext>(services, ct);

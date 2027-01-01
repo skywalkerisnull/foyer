@@ -17,7 +17,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227135834_DueBy";
+    public override string LastMigrationId => "20270101034612_Bins";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,186 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Tablinum.Data.BinChangeEntity", b =>
+            {
+                b.Property<Guid>("BinId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bin_id");
+
+                b.Property<DateOnly>("Planned")
+                    .HasColumnType("date")
+                    .HasColumnName("planned");
+
+                b.Property<DateOnly?>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.HasKey("BinId", "Planned");
+
+                b.ToTable("bin_changes", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.BinEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(7)
+                    .HasColumnType("character varying(7)")
+                    .HasColumnName("body");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.PrimitiveCollection<List<DateOnly>>("Dates")
+                    .IsRequired()
+                    .HasColumnType("date[]")
+                    .HasColumnName("dates");
+
+                b.Property<int?>("EveryWeeks")
+                    .HasColumnType("integer")
+                    .HasColumnName("every_weeks");
+
+                b.Property<bool>("GardenWaste")
+                    .HasColumnType("boolean")
+                    .HasColumnName("garden_waste");
+
+                b.Property<string>("Holds")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("holds");
+
+                b.Property<DateOnly?>("Known")
+                    .HasColumnType("date")
+                    .HasColumnName("known");
+
+                b.Property<string>("Lid")
+                    .IsRequired()
+                    .HasMaxLength(7)
+                    .HasColumnType("character varying(7)")
+                    .HasColumnName("lid");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("name");
+
+                b.PrimitiveCollection<List<string>>("No")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("no");
+
+                b.Property<short?>("OnDay")
+                    .HasColumnType("smallint")
+                    .HasColumnName("on_day");
+
+                b.Property<bool>("OnlyIfFull")
+                    .HasColumnType("boolean")
+                    .HasColumnName("only_if_full");
+
+                b.Property<DateOnly?>("PausedFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("paused_from");
+
+                b.Property<DateOnly?>("PausedUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("paused_until");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.PrimitiveCollection<List<short>>("Weekdays")
+                    .IsRequired()
+                    .HasColumnType("smallint[]")
+                    .HasColumnName("weekdays");
+
+                b.PrimitiveCollection<List<string>>("Yes")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("yes");
+
+                b.HasKey("Id");
+
+                b.ToTable("bins", "tablinum", t =>
+                    {
+                        t.HasCheckConstraint("ck_bins_count", "count BETWEEN 1 AND 9");
+
+                        t.HasCheckConstraint("ck_bins_weeks", "every_weeks BETWEEN 1 AND 12 AND (every_weeks = 1 OR known IS NOT NULL)");
+                    });
+            });
+
+        modelBuilder.Entity("Tablinum.Data.BinHolidayEntity", b =>
+            {
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.HasKey("Day");
+
+                b.ToTable("bin_holidays", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.BinTurnEntity", b =>
+            {
+                b.Property<int>("Place")
+                    .HasColumnType("integer")
+                    .HasColumnName("place");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateOnly>("Since")
+                    .HasColumnType("date")
+                    .HasColumnName("since");
+
+                b.HasKey("Place");
+
+                b.HasIndex("PersonId")
+                    .IsUnique();
+
+                b.ToTable("bin_turns", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.BinsOutEntity", b =>
+            {
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<DateTimeOffset?>("InAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("in_at");
+
+                b.Property<Guid?>("InBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("in_by");
+
+                b.Property<Guid?>("OutBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("out_by");
+
+                b.HasKey("Day");
+
+                b.HasIndex("InBy");
+
+                b.HasIndex("OutBy");
+
+                b.ToTable("bins_out", "tablinum");
+            });
 
         modelBuilder.Entity("Tablinum.Data.ConsumableEntity", b =>
             {
@@ -525,6 +705,15 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ConsumableId");
 
                 b.ToTable("work_uses", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.BinChangeEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.BinEntity", null)
+                    .WithMany()
+                    .HasForeignKey("BinId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Tablinum.Data.JobEntity", b =>

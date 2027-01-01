@@ -1,3 +1,4 @@
+using Tablinum.Bins;
 using Tablinum.Infrastructure;
 
 namespace Tablinum;
@@ -50,6 +51,7 @@ public static class TablinumSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
+        BinSettings.Day, BinSettings.Holidays, BinSettings.Never, BinSettings.Remind, BinSettings.RemindAt, BinSettings.BringIn, BinSettings.BringInAt, BinSettings.Calendar,
         WarrantyNotice, BuyNotice, EarlyCounts, NewJobEvery, LateFrom, LateUntil, SearchShows, CardShows, PaperSize, PapersEach, UploadsAtOnce, WorkPage, StillWorth, RemindersLook,
     ];
 
@@ -57,7 +59,7 @@ public static class TablinumSettings
     public static T Usually<T>(this Setting<T> setting) => setting.Of(setting.Usual);
 
     // The home's, by whoever sets up the upkeep.
-    private static Setting<T> Homes<T>(Setting<T> setting) => setting with { Needs = TablinumPermissions.Upkeep };
+    internal static Setting<T> Homes<T>(Setting<T> setting) => setting with { Needs = TablinumPermissions.Upkeep };
     // And an adult's own.
     private static Setting<T> Own<T>(Setting<T> setting) => setting with { Needs = TablinumPermissions.Upkeep, Lowest = SettingLevel.Person };
     private static Setting<T> Runs<T>(Setting<T> setting) => setting with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Group = Running };

@@ -12,6 +12,7 @@
         <div class="head"><h1>@today</h1></div>
         <div class="col">
             <AssistantsWaiting Asks="asks" />
+            <AroundLine Of="around" />
             @Cards(true)
             @* What's left out may be all there was, so the kept page doesn't say that nothing needs a look. *@
             @if (!kept || attention.Items.Count > 0)
@@ -32,6 +33,7 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<FromPart<string>>? cards;
+    private ListAroundHouseResponse around = new();
     private ListAttentionResponse attention = new();
     private IReadOnlyList<AssistantAsk> asks = [];
     private string today = "";
@@ -47,12 +49,15 @@
         today = TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), zone).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         var asked = Gateway.CardsAsync(Context.User, Context.RequestAborted);
         kept = Context.Request.Headers.ContainsKey(Kept);
+        var work = Api.AroundAsync(Context.RequestAborted);
         attention = await Api.AttentionAsync(Context.RequestAborted);
         if (kept)
         {
             var left = attention.Items.Where(i => Modules.Known.FirstOrDefault(p => p.Id == i.Part) is { KeepsNothing: false }).ToList();
             attention = new() { Items = { left } };
         }
+
+        around = await work;
 
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         cards = [.. Modules.InOrder(await asked, c => c.Part.Id, Settings, Whom.Person(Context.User))];

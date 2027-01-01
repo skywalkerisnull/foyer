@@ -21,7 +21,7 @@ public static class Reminders
     /// <summary>What a job is, to Foyer: in "Needs a look" and in what people are told of it.</summary>
     public static string About(string job) => $"job:{job}";
 
-    public static IReadOnlyList<NotificationKind> All { get; } = [JobDue, BuyFirst];
+    public static IReadOnlyList<NotificationKind> All { get; } = [JobDue, BuyFirst, Bins.BinReminders.Out, Bins.BinReminders.In];
 
     public static bool IsTime(DateOnly due, NotificationLead lead, TimeZoneInfo zone, DateTimeOffset now, TimeSpan worth) => At(due, lead, zone) is var at && at <= now && now < at + worth;
 
@@ -111,6 +111,7 @@ internal sealed class ReminderWorker(IServiceScopeFactory scopes, TimeProvider c
                     {
                         await using var scope = scopes.CreateAsyncScope();
                         await scope.ServiceProvider.GetRequiredService<ReminderRound>().RunAsync(stoppingToken);
+                        await scope.ServiceProvider.GetRequiredService<Bins.BinRound>().RunAsync(stoppingToken);
                     });
                 }
                 catch (Exception e) when (!stoppingToken.IsCancellationRequested)

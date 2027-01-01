@@ -17,12 +17,22 @@ public sealed class CalendarPageTests
     private static readonly DateTimeOffset At = new(2026, 12, 23, 1, 10, 0, TimeSpan.Zero);
     private static readonly ModuleInfo Mise = new("mise", "Mise", "", "mise", "var(--t-mise)", [], []), Potager = new("potager", "Potager", "", "potager", "#b9d977", [], []);
 
-    private static CalendarLook Look(CalendarViews view, DateOnly first, DateOnly day, bool whole = false, DayOfWeek starts = DayOfWeek.Monday)
+    private static CalendarLook Look(CalendarViews view, DateOnly first, DateOnly day, bool whole = false, DayOfWeek starts = DayOfWeek.Monday, bool bins = false)
     {
         var (from, to) = CalendarLook.DaysOf(view, first, starts);
         var on = Family.Entries(December, Busiest, Brisbane).Select(e => CalendarLook.Place(e, 0, Brisbane, e.Part switch { "mise" => Mise, "potager" => Potager, _ => null }, e.PersonId.Length > 0 ? int.Parse(e.PersonId) + 1 : 1))
             .Where(s => s.At.First <= to && s.At.Last >= from).Select((s, i) => s with { At = s.At with { Id = i } }).ToList();
-        return new(view, first, day, TimeZoneInfo.ConvertTime(At, Brisbane).DateTime, starts, whole, Brisbane, on);
+        return new(view, first, day, TimeZoneInfo.ConvertTime(At, Brisbane).DateTime, starts, whole, Brisbane, on) { Bins = bins ? [.. Enumerable.Range(0, 6).Select(n => Bins(new DateOnly(2026, 11, 30).AddDays(n * 7), n % 2 == 0)).Where(s => s.At.First >= from && s.At.First <= to)] : [] };
+    }
+
+    private static Shown Bins(DateOnly day, bool green)
+    {
+        var key = CalendarLook.Key(day);
+        var other = green ? new Foyer.Contracts.Home.V1.CalendarBin { Name = "Green", Lid = "#27b981" } : new() { Name = "Yellow", Lid = "#f2be22", Body = "#2b2e30" };
+        var entry = new Foyer.Contracts.Home.V1.CalendarEntry { FirstDay = key, LastDay = key, Title = "Bins collected", Detail = $"Red and {other.Name.ToLowerInvariant()}. Out Sunday night", Part = "mise", Path = "/mise/bins" };
+        entry.Bins.Add(new Foyer.Contracts.Home.V1.CalendarBin { Name = "Red", Lid = "#d5224f" });
+        entry.Bins.Add(other);
+        return CalendarLook.Place(entry, 0, Brisbane, Mise, 1);
     }
 
     private static async Task<string> DrawAsync(CalendarLook look, string? name = null)
@@ -67,6 +77,37 @@ public sealed class CalendarPageTests
         Assert.Contains("Camping by the lake, still on", Plain(Cell(page, "2026-12-05")));
         Assert.Contains("Thursday 3 December to Sunday 6 December", Plain(Cell(page, "2026-12-03")));
         Assert.Contains("on all before", Cell(page, "2026-12-14"));
+    }
+
+    [Fact]
+    public async Task Bins_are_beside_the_date_and_take_no_line()
+    {
+        var page = await DrawAsync(Look(CalendarViews.Month, December, new(2026, 12, 21), bins: true), "month-bins");
+        var without = await DrawAsync(Look(CalendarViews.Month, December, new(2026, 12, 21)));
+        // The same lines with them as without.
+        Assert.Equal(Regex.Count(without, "class=\"ln\""), Regex.Count(page, "class=\"ln\""));
+        Assert.Equal(Regex.Count(without, "<i style"), Regex.Count(page, "<i style"));
+        var cell = Cell(page, "2026-12-21");
+        Assert.Contains("bins", cell.ToLowerInvariant());
+        Assert.Contains("Bins collected: Red and yellow. Out Sunday night", Plain(cell));
+        // A name for each, for eyes and for a screen reader; and the lid's colour, with a body of its own or the usual.
+        Assert.Contains("<title>Red bin</title>", cell);
+        var wide = cell[cell.IndexOf("class=\"lines\"", StringComparison.Ordinal)..];
+        Assert.Contains("class=\"edge usual\"", wide);
+        Assert.Contains("fill=\"#2b2e30\"", wide);
+        // On a phone each is all in its lid's colour.
+        var phone = cell[..cell.IndexOf("class=\"lines\"", StringComparison.Ordinal)];
+        Assert.DoesNotContain("usual", phone);
+        Assert.Equal(2, Regex.Count(phone, "fill=\"#f2be22\""));
+        // The day opened has them whole, with words.
+        var day = page[page.IndexOf("<section id=\"day\"", StringComparison.Ordinal)..];
+        Assert.Contains("Bins collected Red and yellow. Out Sunday night", Plain(day));
+        Assert.DoesNotContain("Nothing on", Plain(day));
+        Assert.DoesNotContain("class=\"bins\"", Cell(page, "2026-12-23").Replace("<span class=\"bins\" aria-hidden=\"true\"></span>", ""));
+
+        var week = await DrawAsync(Look(CalendarViews.Week, new(2026, 12, 21), new(2026, 12, 21), bins: true), "week-bins");
+        Assert.Contains("class=\"bins\" href=\"/mise/bins\"", week);
+        Assert.Contains("class=\"bins-line\" href=\"/mise/bins\"", week);
     }
 
     [Theory]

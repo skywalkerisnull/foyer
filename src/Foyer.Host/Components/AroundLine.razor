@@ -1,0 +1,19 @@
+@* On Home: that there's work about the home, and the way to all of it. Each part's own card has its own. *@
+@if (Of.Entries.Count > 0)
+{
+    <a class="link" href="/around"><Icon Name="home" /><span class="grow"><strong>Around the house</strong><small>@Words</small></span><Icon Name="right" /></a>
+}
+
+@code {
+    [Parameter, EditorRequired] public ListAroundHouseResponse Of { get; set; } = null!;
+
+    internal string Words
+    {
+        get
+        {
+            var (today, late) = (Of.Entries.Where(e => e.Day == Of.Today).Select(e => e.Title).Distinct().ToList(), Of.Entries.Count(e => e.Late));
+            var now = today.Count switch { 0 => "Nothing today", <= 3 => "Today: " + string.Join(", ", today), _ => $"Today: {string.Join(", ", today.Take(2))} and {today.Count - 2} more" };
+            return late > 0 ? $"{now}. {late} late" : now;
+        }
+    }
+}

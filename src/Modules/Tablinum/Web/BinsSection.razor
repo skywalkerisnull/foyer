@@ -1,0 +1,14 @@
+@inject BinClient Api
+@* The way to the bins, beside the upkeep. *@
+<section>
+    <div class="sh"><h2>Bins</h2><a href="/tablinum/bins">See all</a></div>
+    @if (any) { <BinsNext /> }
+    else { <p class="n">Say which are collected when, and Foyer says which to put out.</p> }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private bool any;
+
+    protected override async Task OnInitializedAsync() => any = (await Api.DaysAsync(Context.RequestAborted)).Days.Any(d => !d.In);
+}

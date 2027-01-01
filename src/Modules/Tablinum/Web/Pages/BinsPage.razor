@@ -1,0 +1,167 @@
+@page "/tablinum/bins"
+@inject BinClient Api
+@inject TablinumClient House
+@inject ISettings Settings
+<PageTitle>Bins</PageTitle>
+@if (bins is not null)
+{
+    <div class="wrap two tablinum">
+        <div class="head act"><h1>Bins</h1>@if (May && bins.Count > 0) { <a class="btn" href="/tablinum/bins/new"><Icon Name="plus" />Add</a> }</div>
+        <div class="col">
+            @if (bins.Count == 0)
+            {
+                <section class="empty"><span class="tile" style="--k:var(--t-tablinum)"><Icon Name="tool" /></span><h2>No bins yet</h2><p>Say which went out last, and Foyer says which to put out next.</p>
+                    @if (May) { <div class="btns"><a class="btn p" href="/tablinum/bins/setup"><Icon Name="plus" />Set up the bins</a></div> }</section>
+            }
+            else if (next is null)
+            {
+                <section><h2>Nothing in the next three weeks</h2></section>
+            }
+            else
+            {
+                <section id="now">
+                    @if (Wrong("day") is { } wrong) { <p class="wrong" role="alert">@wrong</p> }
+                    <p class="n">@BinParts.When(next, today)@(next.Day == today.Iso() || next.OutOn == today.Iso() ? $", for {BinParts.Long(next.Day)}" : "")</p>
+                    <h2 class="big">@(next.Names.Length > 0 ? next.Names : next.IfFull)</h2>
+                    <ul class="bins-now">@foreach (var b in next.Bins) { <li><BinPicture Of="BinParts.Drawn(b)" Silent="true" /><span>@b.Name@(b.Count > 1 ? $" × {b.Count}" : "")<small>@b.Holds</small>@if (b.OnlyIfFull) { <small>Only if full</small> }</span></li> }</ul>
+                    @if (next.PersonName.Length > 0) { <p>@(next.IsMine ? "It's your turn." : $"It's {next.PersonName}'s turn.")</p> }
+                    @if (next.Out)
+                    {
+                        <p role="status"><strong>@(next.OutBy.Length > 0 ? $"They're out, thanks to {next.OutBy}." : "They're out.")</strong></p>
+                        @if (MayDone)
+                        {
+                            <div class="btns">
+                                @if (Text.Date(next.Day) <= today) { <form method="post" action="/tablinum/bins/in"><AntiforgeryToken /><input type="hidden" name="day" value="@next.Day" /><button class="btn p">Bins are back in</button></form> }
+                                <form method="post" action="/tablinum/bins/out"><AntiforgeryToken /><input type="hidden" name="day" value="@next.Day" /><input type="hidden" name="undo" value="true" /><button class="btn">They aren't out</button></form>
+                            </div>
+                        }
+                    }
+                    else if (MayDone && Text.Date(next.Day) <= today.AddDays(7))
+                    {
+                        <form method="post" action="/tablinum/bins/out"><AntiforgeryToken /><input type="hidden" name="day" value="@next.Day" /><div class="btns"><button class="btn p">Bins are out</button></div></form>
+                    }
+                </section>
+                <section>
+                    <div class="sh"><h2>Next three weeks</h2></div>
+                    @foreach (var (day, its, off) in days)
+                    {
+                        if (its is not null)
+                        {
+                            <div class="li wraps"><span class="bins">@foreach (var b in its.Bins) { <BinPicture Of="BinParts.Drawn(b)" Silent="true" /> }</span>
+                                <span class="grow"><strong>@BinParts.Long(day)</strong><small>@BinWords.Which(its.Names, its.IfFull)@(its.PersonName.Length > 0 ? $". {(its.IsMine ? "Your turn" : $"{its.PersonName}'s turn")}" : "")@(Moved(its))</small></span>
+                                @if (May) { <a href="/tablinum/bins/days/@day" aria-label="Change @BinParts.Long(day)">Change</a> }</div>
+                        }
+                        else if (off is not null)
+                        {
+                            <div class="li wraps"><span class="grow"><strong>@BinParts.Long(day)</strong><small>@off.Names: not collected@(off.Asks ? ". Which day instead?" : "")</small></span>
+                                @if (May) { <a href="/tablinum/bins/days/@day" aria-label="Change @BinParts.Long(day)">@(off.Asks ? "Say" : "Change")</a> }</div>
+                        }
+                    }
+                </section>
+            }
+        </div>
+        @if (bins.Count > 0)
+        {
+            <div class="col">
+                <section>
+                    <div class="sh"><h2>What goes in them</h2></div>
+                    @foreach (var b in bins)
+                    {
+                        <div class="its-bin" id="b-@b.Id">
+                            <div class="li"><span class="bins"><BinPicture Of="BinParts.Drawn(b)" Silent="true" /></span>
+                                <span class="grow"><strong>@b.Name@(b.Count > 1 ? $" × {b.Count}" : "")</strong><small>@string.Join(". ", new[] { b.Holds, Often(b) }.Where(s => s.Length > 0))</small></span>
+                                @if (May) { <a href="/tablinum/bins/@b.Id" aria-label="Edit @b.Name">Edit</a> }</div>
+                            @if (b.Yes.Count + b.No.Count > 0)
+                            {
+                                <div class="goes">
+                                    @if (b.Yes.Count > 0) { <div><h4>Yes</h4><ul>@foreach (var y in b.Yes) { <li>@y</li> }</ul></div> }
+                                    @if (b.No.Count > 0) { <div><h4>No</h4><ul>@foreach (var n in b.No) { <li>@n</li> }</ul></div> }
+                                </div>
+                            }
+                        </div>
+                    }
+                </section>
+                <section id="turns">
+                    <h2>Who puts them out</h2>
+                    <p class="n">@(turns!.Names.Count switch { 0 => "Anyone. Everyone is told.", 1 => $"{turns.Names[0]}, each time.", _ => $"A week each: {BinWords.List(turns.Names)}. This week is {turns.Names[0]}'s." })</p>
+                    @if (May)
+                    {
+                        <details class="more" open="@(Of == "turns")"><summary><Icon Name="down" />Change whose turn it is</summary>
+                            <form method="post" action="/tablinum/bins/turns"><AntiforgeryToken />
+                                <p class="n">Choose one person for every time, or more to take a week each.</p>
+                                @foreach (var p in people) { <label class="pick"><input type="checkbox" name="who" value="@p.Id" checked="@turns.PersonIds.Contains(p.Id)" />@p.Name</label> }
+                                <ChoiceField Label="This week's is" Name="now" Value="@(turns.PersonIds.FirstOrDefault() ?? "")" Options="@([("", "The first ticked"), .. people.Select(p => (p.Id, p.Name))])" Error="@Wrong("turns")" />
+                                <div class="btns"><button class="btn">Save</button></div>
+                            </form></details>
+                    }
+                </section>
+                @if (May)
+                {
+                    <section id="away">
+                        <h2>Going away</h2>
+                        @foreach (var b in bins.Where(b => b.PausedFrom.Length > 0))
+                        {
+                            <div class="li wraps"><span class="grow"><strong>@BinWords.Bin(b.Name)</strong><small>No collections from @Text.Day(b.PausedFrom, today)@(b.PausedUntil.Length > 0 ? $" to {Text.Day(b.PausedUntil, today)}" : " until you say")</small></span>
+                                <form method="post" action="/tablinum/bins/resume"><AntiforgeryToken /><input type="hidden" name="bin" value="@b.Id" /><button class="words" aria-label="Start @BinWords.Bin(b.Name) again">Start again</button></form></div>
+                        }
+                        <details class="more" open="@(Of == "pause")"><summary><Icon Name="down" />Stop for a while</summary>
+                            <form method="post" action="/tablinum/bins/pause"><AntiforgeryToken />
+                                <p class="n">Nothing is shown or said of them on these days.</p>
+                                <ChoiceField Label="Which" Name="bin" Options="@([("", "All the bins"), .. bins.Select(b => (b.Id, b.Name))])" />
+                                <div class="pair"><TextField Label="First day" Name="from" Type="date" Value="@today.Iso()" /><TextField Label="Last day" Name="until" Type="date" Hint="Empty is until you say." Error="@Wrong("pause")" /></div>
+                                <div class="btns"><button class="btn">Stop them</button></div>
+                            </form></details>
+                    </section>
+                    <section>
+                        <h2>Days and reminders</h2>
+                        <p class="n">Usually collected on @(Settings.Get(BinSettings.Day))s. @Holidays</p>
+                        @if (notDays.Count > 0) { <p class="wrong">Foyer can't tell which day this is: @string.Join(", ", notDays). Write it as 25 December.</p> }
+                        <p><a href="/settings/apps/tablinum">Change these in Settings</a></p>
+                    </section>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "of")] private string? Of { get; set; }
+    private IReadOnlyList<Bin>? bins;
+    private BinDay? next;
+    private List<(string Day, BinDay? On, BinDayOff? Off)> days = [];
+    private BinTurns? turns;
+    private IReadOnlyList<Person> people = [];
+    private IReadOnlyList<string> notDays = [];
+    private DateOnly today;
+    private bool May => Context.User.May(TablinumPermissions.Upkeep);
+    private bool MayDone => Context.User.May(TablinumPermissions.Done);
+    private string? Wrong(string of) => Error is { Length: > 0 } && (Of ?? "day") == of ? Error.Length > 300 ? Error[..300] : Error : null;
+    private string Holidays => BinSettings.RuleOf(Settings.Get(BinSettings.Holidays)) switch
+    {
+        HolidayRule.Later => "On a public holiday, a day later.", HolidayRule.Week => "On a public holiday, a day later, with the rest of that week.", HolidayRule.Ask => "On a public holiday, you say when.", _ => "As usual on public holidays.",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        var found = await Api.DaysAsync(ct);
+        today = Text.Date(found.Today)!.Value;
+        next = found.Days.FirstOrDefault(d => !d.In);
+        days = [.. found.Days.Select(d => (d.Day, (BinDay?)d, (BinDayOff?)null)).Concat(found.Off.Select(o => (o.Day, (BinDay?)null, (BinDayOff?)o))).OrderBy(d => d.Item1, StringComparer.Ordinal)];
+        notDays = found.NotDays;
+        turns = await Api.TurnsAsync(ct);
+        if (May) people = await House.PeopleAsync(ct);
+        bins = await Api.BinsAsync(ct);
+    }
+
+    private static string Moved(BinDay day) => day.Bins.Where(b => b.MovedFrom.Length > 0).Select(b => b.MovedFrom).Distinct().ToList() is { Count: > 0 } from ? $". Moved from {BinWords.List([.. from.Select(BinParts.Long)])}" : "";
+
+    private string Often(Bin b) => b.Schedule.WhenCase switch
+    {
+        BinSchedule.WhenOneofCase.Every => b.Schedule.Every.Weeks == 1 ? "Every week" : $"Every {b.Schedule.Every.Weeks} weeks",
+        BinSchedule.WhenOneofCase.Weekdays => $"Every {BinWords.List([.. b.Schedule.Weekdays.Days.Select(d => d.ToString())])}",
+        _ => "On days you gave",
+    } + (b.NextOn.Length > 0 ? $", next on {BinParts.Long(b.NextOn)}" : ", none coming up");
+}

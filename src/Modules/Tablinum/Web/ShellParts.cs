@@ -6,13 +6,16 @@ using Tablinum.Upkeep;
 namespace Tablinum.Web;
 
 /// <summary>What Tablinum adds to "Needs a look": jobs due, warranties about to end, and what to buy, for those who'd do something about it.</summary>
-internal sealed class HouseAttention(TablinumClient api) : IAttention
+internal sealed class HouseAttention(TablinumClient api, BinParts bins) : IAttention
 {
     public string Module => TablinumModule.Id;
 
-    [Rpc("GetOverview")]
-    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-        For(await api.OverviewAsync(ct), user.May(TablinumPermissions.Things), user.May(TablinumPermissions.Upkeep));
+    [Rpc("GetOverview", "ListBinDays")]
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var (now, binsOut) = (api.OverviewAsync(ct), bins.AttentionAsync(user, ct));
+        return [.. await binsOut, .. For(await now, user.May(TablinumPermissions.Things), user.May(TablinumPermissions.Upkeep))];
+    }
 
     internal static IReadOnlyList<AttentionItem> For(GetOverviewResponse now, bool keepsThings, bool setsUpkeep)
     {
@@ -35,18 +38,20 @@ internal sealed class HouseAttention(TablinumClient api) : IAttention
 }
 
 /// <summary>Jobs on the day they're next due, and the last day of a warranty for those who keep the things. A job's later turns aren't there: when they fall depends on when it's done.</summary>
-internal sealed class HouseDates(TablinumClient api) : IDates
+internal sealed class HouseDates(TablinumClient api, BinParts bins) : IDates
 {
     public string Module => TablinumModule.Id;
 
-    [Rpc("ListJobs", "ListThings")]
+    [Rpc("ListJobs", "ListThings", "ListBinDays")]
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
     {
         var jobs = api.JobsAsync(ct, from: first.Iso(), to: last.Iso());
         var things = user.May(TablinumPermissions.Things) ? api.ThingsAsync(ct) : Task.FromResult<IReadOnlyList<Contracts.Things.V1.Thing>>([]);
-        await Task.WhenAll(jobs, things);
+        var binDays = bins.DatesAsync(first, last, ct);
+        await Task.WhenAll(jobs, things, binDays);
         return
         [
+            .. await binDays,
             .. (await jobs).Select(j => new DatedItem(Text.Date(j.NextDue)!.Value, null, j.Name, j.PersonName.Length > 0 ? $"{j.ThingName}, {j.PersonName}" : j.ThingName, $"/tablinum/upkeep/{j.Id}")),
             .. from t in await things
                where Text.Date(t.WarrantyUntil) is { } until && until >= first && until <= last
@@ -59,21 +64,23 @@ internal sealed class HouseDates(TablinumClient api) : IDates
 /// Things, papers, jobs and trades, from Foyer's search. There are at most a few hundred, so it looks through what the API lists: what
 /// someone searches for is then never in an address.
 /// </summary>
-internal sealed class HouseSearch(TablinumClient api, Infrastructure.HomeClock clock, ISettings settings) : ISearch
+internal sealed class HouseSearch(TablinumClient api, BinParts bins, Infrastructure.HomeClock clock, ISettings settings) : ISearch
 {
     public string Module => TablinumModule.Id;
 
-    [Rpc("ListThings", "ListPapers", "ListJobs", "ListTrades")]
+    [Rpc("ListThings", "ListPapers", "ListJobs", "ListTrades", "ListBins")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
         var asked = words.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         bool Has(params string[] texts) => asked.All(w => texts.Any(t => t.Contains(w, StringComparison.OrdinalIgnoreCase)));
         var (things, papers, jobs, trades) = (api.ThingsAsync(ct), api.PapersAsync(ct), api.JobsAsync(ct), api.TradesAsync(ct));
-        await Task.WhenAll(things, papers, jobs, trades);
+        var inBins = bins.FindAsync(Has, ct);
+        await Task.WhenAll(things, papers, jobs, trades, inBins);
         var today = clock.Today;
         return
         [
             .. (await things).Where(t => Has(t.Name, t.Place, t.Make, t.Model, t.Serial, t.Notes)).Select(t => new SearchHit(t.Name, t.Place.Length > 0 ? t.Place : "Thing", $"/tablinum/things/{t.Id}"))
+                .Concat(await inBins)
                 .Concat((await jobs).Where(j => Has(j.Name, j.ThingName)).Select(j => new SearchHit(j.Name, $"{j.ThingName}. {Text.Due(j.NextDue, today)}", $"/tablinum/upkeep/{j.Id}")))
                 .Concat((await papers).Where(p => Has(p.Name, p.ThingName, Text.Of(p.Kind))).Select(p => new SearchHit(p.Name, $"{Text.Of(p.Kind)}, {p.ThingName}", $"/tablinum/things/{p.ThingId}")))
                 .Concat((await trades).Where(t => Has(t.Name, t.Does)).Select(t => new SearchHit(t.Name, t.Does.Length > 0 ? t.Does : "Trade", "/tablinum/trades")))

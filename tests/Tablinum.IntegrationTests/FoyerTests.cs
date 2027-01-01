@@ -166,14 +166,14 @@ public class FoyerTests(Services services)
 
     private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
 
-    private static async Task<string> SignUpAsync(HttpClient who)
+    internal static async Task<string> SignUpAsync(HttpClient who)
     {
         var endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N");
         (await who.PostAsJsonAsync("/v1/push-devices", new { endpoint, p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
         return endpoint;
     }
 
-    private sealed class At(DateTimeOffset now) : TimeProvider
+    internal sealed class At(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;
     }

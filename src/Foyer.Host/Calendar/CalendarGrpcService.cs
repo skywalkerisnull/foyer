@@ -73,6 +73,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
                 {
                     FirstDay = Say(day), LastDay = Say(day), Title = item.Title, Detail = item.Detail, Part = part.Part.Id, Path = item.Path,
                     StartTime = at?.ToTimestamp(),
+                    Bins = { AroundGrpcService.Bins(item) },
                 }));
             }
         }

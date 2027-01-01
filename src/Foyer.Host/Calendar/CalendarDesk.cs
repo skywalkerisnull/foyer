@@ -25,9 +25,11 @@ internal sealed class CalendarDesk(HomeClient api, ShellData shell, IZones zones
         var found = await api.CalendarEntriesAsync(CalendarLook.Key(first), CalendarLook.Key(last), ct);
         var colours = (await people).ToDictionary(p => p.Id, p => p.Colour);
         ModuleInfo? Part(string id) => areas.FirstOrDefault(a => a.Info.Id == id)?.Info;
+        var bins = found.Entries.ToLookup(e => e.Bins.Count > 0);
         return (look with
         {
-            On = [.. found.Entries.Select((e, i) => CalendarLook.Place(e, i, look.Zone, Part(e.Part), colours.GetValueOrDefault(e.PersonId, 1)))],
+            Bins = [.. bins[true].Select(e => CalendarLook.Place(e, 0, look.Zone, Part(e.Part), 1))],
+            On = [.. bins[false].Select((e, i) => CalendarLook.Place(e, i, look.Zone, Part(e.Part), colours.GetValueOrDefault(e.PersonId, 1)))],
             Unsure = found.UnreadDays.Select(d => CalendarLook.Read(d, look.Today)).OfType<DateOnly>().ToHashSet(),
         }, [.. found.UnavailableParts.Select(Part).OfType<ModuleInfo>()], found.Behind);
     }
