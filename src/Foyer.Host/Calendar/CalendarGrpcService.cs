@@ -114,7 +114,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
     public override async Task<ListCalendarsResponse> ListCalendars(ListCalendarsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        if (await MeAsync(context) is not { } me) return new() { Offered = { links.Where(l => l.IsOffered).Select(l => l.Name) } };
+        if (await MeAsync(context) is not { } me) return new() { Offered = { (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Name) } };
         var connected = new List<CalendarLink>();
         foreach (var link in links)
         {
@@ -132,7 +132,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         return new()
         {
             Connected = connected.Count > 0, Calendars = { mine.Select(ToContract) },
-            Services = { connected.Select(l => l.Name) }, Offered = { links.Where(l => l.IsOffered).Select(l => l.Name) },
+            Services = { connected.Select(l => l.Name) }, Offered = { (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Name) },
         };
     }
 

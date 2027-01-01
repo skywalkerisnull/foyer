@@ -148,6 +148,8 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 .steps{margin:8px 0 14px;padding-left:20px;list-style:disc}.limits{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}.limits legend{margin-bottom:6px}.limits .box{width:110px;margin-left:6px}.files-wrong code{overflow-wrap:anywhere}.files{margin:0}.files dt{font-weight:640;margin-top:12px}.files dt code{font-weight:400;overflow-wrap:anywhere}.files dd{margin:2px 0 0;overflow-wrap:anywhere}
 .stopped .btn{margin-top:12px}.running>form+.n,.running>.steps+.n{margin-bottom:14px}.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
 .changes{list-style:none;margin:0;padding:0}
+/* Steps to follow at another service, with what's to be copied there. A tap selects the whole of it where it can't be copied for them. */
+.how{margin:0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px;overflow-wrap:anywhere}.copyable{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.copyable code{flex:1 1 220px;min-width:0;user-select:all;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.copyable .btn{display:none}.js .copyable .btn{display:inline-flex}
 /* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
 .part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
 }

@@ -68,6 +68,10 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         SendAsync<RunningSetting>(HttpMethod.Put, "v1/running/settings/" + Uri.EscapeDataString(id), new UpdateRunningSettingRequest { Says = says, Seen = seen }, ct);
     public Task KeepRunningAsync(string id, string trial, CancellationToken ct = default) =>
         SendAsync<RunningSetting>(HttpMethod.Post, $"v1/running/settings/{Uri.EscapeDataString(id)}:keep", new KeepRunningSettingRequest { Trial = trial }, ct);
+    public Task<GoogleClient> GoogleClientAsync(CancellationToken ct = default) => SendAsync<GoogleClient>(HttpMethod.Get, "v1/running/google-client", null, ct);
+    public Task SaveGoogleClientAsync(string id, string secret, CancellationToken ct = default) =>
+        SendAsync<GoogleClient>(HttpMethod.Put, "v1/running/google-client", new UpdateGoogleClientRequest { ClientId = id, ClientSecret = secret }, ct);
+    public Task RemoveGoogleClientAsync(CancellationToken ct = default) => SendAsync<DeleteGoogleClientResponse>(HttpMethod.Delete, "v1/running/google-client", null, ct);
     public async Task<IReadOnlyList<Contracts.Home.V1.PastChange>> RunningChangesAsync(string id, CancellationToken ct = default) =>
         (await SendAsync<ListRunningChangesResponse>(HttpMethod.Get, "v1/running/changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;
 

@@ -174,6 +174,8 @@ A setting named in the server's `Foyer:Fixed` can't be changed from any page.
 - **`Foyer:Settings:Ignore=true`** in the files starts Foyer on what's built in and the files alone. Nothing is deleted. A banner says so. Each container needs it.
 - **Never reachable from the web:** secrets, the database's address, the certificate, keys, sign-in, trusted proxies, `Foyer:RunBy`. Foyer needs them to start and to know who is asking.
   `ModuleSet` allows only what's declared. That replaces today's list of refused keys, which would let through `Home:FirstIn`, the weather's address and the camera's password.
+  One exception (1 January 2027): the client ID and secret Foyer has at Google are given on Running Foyer, because nothing needs them to start and asking a home to edit files
+  for them was too much. The secret goes in and never comes out, as a Home Assistant token does. It isn't a setting: no value, history or assistant tool has it.
 
 ## Tests that hold for every setting at once
 

@@ -35,7 +35,11 @@
                         <div class="btns"><button class="btn p" aria-label="Connect Home Assistant">Connect</button></div>
                     </form>
                 }
-                @if (!c.Shared && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
+                @if (c.NotOffered)
+                {
+                    <p class="n">@c.Name isn't set up at the moment, so it can't be connected again yet.</p>
+                }
+                @if (!c.Shared && !c.NotOffered && c.State is ConnectionState.NotConnected or ConnectionState.NeedsAgain)
                 {
                     <form method="post" action="/connections/@c.Id" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p" aria-label="@(connected ? $"Connect {c.Name} again" : $"Connect {c.Name}")">@(connected ? "Connect again" : "Connect")</button></div></form>
                 }
@@ -53,7 +57,8 @@
         {
             <section aria-labelledby="google-setup">
                 <h2 id="google-setup">Google Calendar</h2>
-                <p class="n">Not set up, so nobody can connect it. Make a client ID and secret at Google, as the getting started guide says, and give them to Foyer as <code>FOYER_GOOGLE_CLIENT_ID</code> and <code>FOYER_GOOGLE_CLIENT_SECRET</code>. Only whoever runs Foyer sees this.</p>
+                <p class="n">Not set up, so nobody can connect it yet. Only whoever runs Foyer sees this.</p>
+                <div class="btns"><a class="btn" href="/running/google">Set up Google Calendar</a></div>
             </section>
         }
         @if (feeds)

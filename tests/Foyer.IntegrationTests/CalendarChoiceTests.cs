@@ -22,8 +22,8 @@ public sealed class CalendarChoiceTests(Services services)
     private static async Task<string> ConnectAsync(HttpClient browser, string service)
     {
         if (service == "microsoft-365") return (await browser.GetAsync(await ConnectionTests.AgreeAsync(browser), Ct)).Headers.Location!.OriginalString;
-        var sent = await ConnectionTests.PostAsync(browser, "/connections/google");
-        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(sent.Headers.Location!.Query)["state"].ToString();
+        var there = await ConnectionTests.OnwardAsync(browser, "/connections/google");
+        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(there.Query)["state"].ToString();
         return (await browser.GetAsync($"/connections/google/callback?code=made-up&state={Uri.EscapeDataString(state)}", Ct)).Headers.Location!.OriginalString;
     }
 

@@ -35,8 +35,8 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
     public abstract string Name { get; }
     /// <summary>Who's asked: "Microsoft", "Google".</summary>
     protected abstract string Company { get; }
-    /// <summary>Whether whoever runs Foyer has set it up.</summary>
-    public abstract bool IsOffered { get; }
+    /// <summary>Whether whoever runs Foyer has set it up, as it is now.</summary>
+    public abstract Task<bool> IsOfferedAsync(CancellationToken ct);
     /// <summary>Before the ids of this service's calendars, so two services' never meet. Empty for Microsoft, whose were here first.</summary>
     public virtual string Prefix => "";
     /// <summary>The name its client has among <see cref="IHttpClientFactory"/>'s.</summary>
@@ -241,5 +241,20 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
     {
         text = text.Replace("\0", "", StringComparison.Ordinal);
         return text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 1]) ? most - 1 : most)];
+    }
+}
+
+internal static class CalendarLinks
+{
+    /// <summary>Those that can be connected.</summary>
+    public static async Task<List<CalendarLink>> OfferedAsync(this IEnumerable<CalendarLink> links, CancellationToken ct)
+    {
+        var offered = new List<CalendarLink>();
+        foreach (var link in links)
+        {
+            if (await link.IsOfferedAsync(ct)) offered.Add(link);
+        }
+
+        return offered;
     }
 }

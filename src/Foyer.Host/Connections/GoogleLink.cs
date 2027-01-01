@@ -7,10 +7,10 @@ using Microsoft.AspNetCore.DataProtection;
 namespace Foyer.Host.Connections;
 
 /// <summary>
-/// One person's Google Calendar, read as them. Whoever runs Foyer gives it a client ID and secret of their own at Google (docs/getting-started.md). The calendars' ids are their
+/// One person's Google Calendar, read as them. Whoever runs Foyer gives it a client ID and secret of their own at Google (<see cref="GoogleClients"/>). The calendars' ids are their
 /// owners' addresses, so what's asked is never traced.
 /// </summary>
-internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore store, AccessTokens tokens, IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock, ILogger<GoogleLink> log)
+internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore store, AccessTokens tokens, GoogleClients ours, IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock, ILogger<GoogleLink> log)
     : CalendarLink(clients, store, tokens, keys, clock)
 {
     public const string Client = "google-calendar";
@@ -30,30 +30,24 @@ internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore sto
     protected override Uri Api => new("https://www.googleapis.com/calendar/v3/");
     protected override string Try => "users/me/calendarList?maxResults=1&fields=items(id)";
 
-    private string Id => configuration["Google:ClientId"]?.Trim() ?? "";
-    private string Secret => configuration["Google:ClientSecret"]?.Trim() ?? "";
+    public override async Task<bool> IsOfferedAsync(CancellationToken ct) => await ours.CurrentAsync(ct) is not null;
 
-    public override bool IsOffered => IsSetUp(configuration);
-
-    private static bool IsSetUp(IConfiguration configuration) => !string.IsNullOrWhiteSpace(configuration["Google:ClientId"]) && !string.IsNullOrWhiteSpace(configuration["Google:ClientSecret"]);
-
-    /// <summary>The other site the Connect button's post ends up at, for the content policy; none while Google isn't set up.</summary>
-    public static string? AgreesAt(IConfiguration configuration) => IsSetUp(configuration) ? new Uri(Authorize(configuration)).GetLeftPart(UriPartial.Authority) : null;
+    private async Task<GoogleCredentials> ClientAsync(CancellationToken ct) => await ours.CurrentAsync(ct) ?? throw new ConnectionException("Foyer isn't set up for Google at the moment.");
 
     /// <summary>Where they're sent to agree. Given otherwise only by a test, whose browser is to reach a stand-in.</summary>
     private static string Authorize(IConfiguration configuration) => configuration["Google:Authorize"] ?? "https://accounts.google.com/o/oauth2/v2/auth";
 
-    protected override Task<(string Endpoint, Dictionary<string, string?> Asks)> AuthorizationAsync(CancellationToken ct) => Task.FromResult((Authorize(configuration), new Dictionary<string, string?>
+    protected override async Task<(string Endpoint, Dictionary<string, string?> Asks)> AuthorizationAsync(CancellationToken ct) => (Authorize(configuration), new()
     {
         // Offline for a refresh token; asked each time so there's always one, and which account, as a shared tablet may know several.
-        ["client_id"] = Id, ["scope"] = $"{ListScope} {EventsScope}", ["access_type"] = "offline", ["prompt"] = "consent select_account",
-    }));
+        ["client_id"] = (await ClientAsync(ct)).Id, ["scope"] = $"{ListScope} {EventsScope}", ["access_type"] = "offline", ["prompt"] = "consent select_account",
+    });
 
-    protected override Task<string> TokenEndpointAsync(Dictionary<string, string> asks, CancellationToken ct)
+    protected override async Task<string> TokenEndpointAsync(Dictionary<string, string> asks, CancellationToken ct)
     {
-        if (!IsOffered) throw new ConnectionException("Foyer isn't set up for Google at the moment.");
-        (asks["client_id"], asks["client_secret"]) = (Id, Secret);
-        return Task.FromResult("https://oauth2.googleapis.com/token");
+        var client = await ClientAsync(ct);
+        (asks["client_id"], asks["client_secret"]) = (client.Id, client.Secret);
+        return "https://oauth2.googleapis.com/token";
     }
 
     protected override ConnectionException Refused(JsonElement answer, string grant)
@@ -64,7 +58,7 @@ internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore sto
         return why switch
         {
             // Taken back, run out, unused for six months, or given to an app still being tested, more than a week ago.
-            "invalid_grant" => new ConnectionException("Google wants you to agree again.", again: true),
+            "invalid_grant" or "unauthorized_client" => new ConnectionException("Google wants you to agree again.", again: true),
             "invalid_client" => new ConnectionException("Google didn't accept Foyer's client ID and secret."),
             _ => new ConnectionException("Google didn't accept the connection."),
         };

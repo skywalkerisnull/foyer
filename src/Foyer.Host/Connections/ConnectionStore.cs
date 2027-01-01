@@ -41,6 +41,9 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
     public Task<bool> IsAnothersAsync(string service, string account, Guid person, CancellationToken ct) =>
         AskAsync(db => db.Connections.AnyAsync(c => c.Service == service && c.PersonId != person && c.Account == account, ct));
 
+    /// <summary>As a secret is kept.</summary>
+    public string Protect(string secret) => protector.Protect(secret);
+
     public string SecretOf(ConnectionEntity connection)
     {
         try

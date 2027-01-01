@@ -29,6 +29,16 @@ public sealed partial class ConnectionTests(Services services)
         return await browser.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
     }
 
+    /// <summary>Presses a button that leads to another site, and says where: the answer is a page that moves on there, not a redirect.</summary>
+    internal static async Task<Uri> OnwardAsync(HttpClient browser, string to)
+    {
+        var answer = await PostAsync(browser, to);
+        Assert.Equal(System.Net.HttpStatusCode.OK, answer.StatusCode);
+        Assert.Equal("no-store", answer.Headers.CacheControl?.ToString());
+        var page = await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        return new(System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "<meta http-equiv=\"refresh\" content=\"0;url=([^\"]+)\"").Groups[1].Value));
+    }
+
     [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]
     private static partial Regex Field();
 

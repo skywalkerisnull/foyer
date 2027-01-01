@@ -24,7 +24,9 @@ tokens there'd be several places to look when something stops, and several to le
   15 minutes, and only for the account they sign in to Foyer with: on a shared tablet Microsoft offers whoever has signed in there.
 
 - **Google Calendar is the second service with calendars** (1 January 2027), agreed to and kept the same way: a code with PKCE, a refresh token encrypted, two read-only
-  permissions. It has a client of its own at Google, set by whoever runs Foyer, and without one nobody is offered it. Google can't say whether an account is the one
+  permissions. It has a client of its own at Google, set by whoever runs Foyer on
+  Running Foyer or in the server's files (which win), and without one nobody is offered it. Given on the page, the secret is kept as the tokens are, is never shown or noted, and a
+  different client asks everyone to connect again. The post that begins agreeing is answered with a page that moves on, not a redirect, so the content policy needn't name Google. Google can't say whether an account is the one
   someone signs in to Foyer with, so it asks which account each time, and one account is only ever one person's here.
 
 ## Consequences

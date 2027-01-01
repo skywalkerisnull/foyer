@@ -32,7 +32,7 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
     protected override string Try => "me/calendars?$select=id&$top=1";
 
     /// <summary>Only where people sign in with Microsoft: it's the same registration.</summary>
-    public override bool IsOffered => configuration.GetValue<bool?>("Microsoft365:Offered") ?? (Uri.TryCreate(auth.Value.Authority, UriKind.Absolute, out var at) && at.Host == "login.microsoftonline.com");
+    public override Task<bool> IsOfferedAsync(CancellationToken ct) => Task.FromResult(configuration.GetValue<bool?>("Microsoft365:Offered") ?? (Uri.TryCreate(auth.Value.Authority, UriKind.Absolute, out var at) && at.Host == "login.microsoftonline.com"));
 
     protected override Uri Api => new(configuration["Microsoft365:Graph"] ?? "https://graph.microsoft.com/v1.0/");
 

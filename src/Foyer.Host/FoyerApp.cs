@@ -106,6 +106,7 @@ public static class FoyerApp
             .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
         services.AddHostedService<WeatherWorker>();
         services.AddScoped<Microsoft365Link>();
+        services.AddScoped<GoogleClients>();
         services.AddScoped<GoogleLink>();
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<Microsoft365Link>());
         services.AddScoped<CalendarLink>(sp => sp.GetRequiredService<GoogleLink>());
@@ -149,7 +150,7 @@ public static class FoyerApp
 
         var app = builder.Build();
         app.UseForwardedHeaders();
-        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), [GoogleLink.AgreesAt(builder.Configuration)], app.Services.GetRequiredService<BuildId>());
+        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
         app.UseOurCompression();
         app.UseOurErrorPages();
         var assets = app.Services.GetRequiredService<Assets>();
