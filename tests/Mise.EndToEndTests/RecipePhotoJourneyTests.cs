@@ -111,7 +111,7 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
         await LoadedAsync(page.Locator(".cook-board .cook-photos img"));
         foreach (var what in new[] { ".cook-current__text", ".cook-board .cook-photos img", ".cook-upnext", ".cook-rings .ring", "#d-prev", "#d-next" })
         {
-            var box = (await page.Locator(what).BoundingBoxAsync())!;
+            var box = await CookTabletJourneyTests.BoxAsync(page.Locator(what));
             Assert.True(box.Y >= 0 && box.X >= 0 && box.Y + box.Height <= height && box.X + box.Width <= width, $"{what} isn't all in view.");
         }
 

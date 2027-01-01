@@ -48,7 +48,7 @@ public class CookTabletJourneyTests(E2eFixture fixture)
         "() => [document.documentElement, ...document.querySelectorAll('#main, .cook-board, .cook-board__col, .cook-board__ticks')].some(e => e.scrollWidth > e.clientWidth + 1)");
 
     /// <summary>Where it is. Asked again when there's nothing: the board may be swapped in just then.</summary>
-    private static async Task<LocatorBoundingBoxResult> BoxAsync(ILocator at)
+    internal static async Task<LocatorBoundingBoxResult> BoxAsync(ILocator at)
     {
         for (var tries = 0; tries < 20; tries++)
         {
@@ -59,15 +59,21 @@ public class CookTabletJourneyTests(E2eFixture fixture)
         throw new InvalidOperationException($"{at} isn't shown.");
     }
 
-    /// <summary>All of it inside the screen, and what's at its middle is it, not something over it.</summary>
+    /// <summary>All of it inside the screen, and what's at its middle is it, not something over it. One a redraw has just replaced is nowhere: the new one is looked at.</summary>
     private static async Task AssertInViewAsync(ILocator at)
     {
-        var seen = await at.EvaluateAsync<bool>(@"e => {
-            const b = e.getBoundingClientRect(), top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
-            const bottom = document.elementFromPoint(b.x + b.width / 2, b.bottom - 3);
-            return b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && [top, bottom].every(h => h && (e.contains(h) || h.contains(e)));
-        }");
-        Assert.True(seen, $"{at} isn't all in view.");
+        bool? seen = null;
+        for (var tries = 0; seen is null && tries < 20; tries++)
+        {
+            seen = await at.EvaluateAsync<bool?>(@"e => {
+                if (!e.isConnected) return null;
+                const b = e.getBoundingClientRect(), top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+                const bottom = document.elementFromPoint(b.x + b.width / 2, b.bottom - 3);
+                return b.top >= 0 && b.left >= 0 && b.bottom <= innerHeight && b.right <= innerWidth && [top, bottom].every(h => h && (e.contains(h) || h.contains(e)));
+            }");
+        }
+
+        Assert.True(seen == true, $"{at} isn't all in view.");
     }
 
     [Theory]
