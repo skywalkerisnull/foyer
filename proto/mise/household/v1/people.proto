@@ -171,6 +171,9 @@ message Person {
   // Whether, while they have no sign-in, the first sign-in with their first name is linked to them. False once a
   // parent unlinks them or moves their sign-in to someone else. Output only.
   bool claimable_by_name = 13;
+  // Whether somebody has said what they're allergic to, "nothing" included: with no allergies, it tells "none" from
+  // "nobody has asked". Always true with any allergy. Left out on an update, it stays as it was.
+  optional bool allergies_said = 14;
 }
 
 message ListPeopleRequest {}

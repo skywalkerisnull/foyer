@@ -37,6 +37,20 @@ public class ServiceReviewUnitTests
         public IConfigurationProvider Build(IConfigurationBuilder builder) => this;
     }
 
+    /// <summary>The name Coles is asked under is one household's agreement with a partner. A new one starts without, and nothing in the repository gives it another's (ADR-0026).</summary>
+    [Fact]
+    public void A_new_household_is_given_nobodys_name_at_coles()
+    {
+        Assert.False(ServiceKind.Coles.IsSet(ServiceKind.Coles.Read(new ConfigurationBuilder().Build())));
+        Assert.False(new Mise.Server.Coles.ColesOptions { Enabled = true }.CanSearch);
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "Foyer.slnx"))) root = root.Parent!;
+        var given = Directory.EnumerateFiles(Path.Combine(root.FullName, "deploy"), "*", SearchOption.AllDirectories).Where(f => !f.Contains("/bin/", StringComparison.Ordinal) && !f.Contains("/obj/", StringComparison.Ordinal))
+            .Concat(Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "Foyer.Host"), "appsettings*.json"))
+            .SelectMany(File.ReadLines).Where(l => l.Contains("COLES_SEARCH_PARTNER", StringComparison.Ordinal) || l.Contains("SearchPartner", StringComparison.Ordinal)).Select(l => l.Trim()).Distinct();
+        Assert.Equal(["#COLES_SEARCH_PARTNER=", "Coles__SearchPartner: ${COLES_SEARCH_PARTNER:-}"], given.Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void A_key_is_never_read_with_another_gateways_address()
     {

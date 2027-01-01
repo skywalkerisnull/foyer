@@ -27,7 +27,7 @@ service WeatherService {
     option (google.api.http) = {get: "/v1/weather/place"};
   }
 
-  // Says where home is, or puts its height or climate right. Somewhere new removes the weather there was. Adults only, and not by an assistant.
+  // Says where home is, or puts its height or climate right. Somewhere new removes the weather there was here, as it puts right a mistake: for a move, see MovingService. Adults only, and not by an assistant.
   rpc SetWeatherPlace(SetWeatherPlaceRequest) returns (SetWeatherPlaceResponse) {
     option (google.api.http) = {
       put: "/v1/weather/place"
@@ -48,7 +48,7 @@ service WeatherService {
     };
   }
 
-  // Stops the weather, and removes it and the place. Adults only, and not by an assistant.
+  // Stops the weather, and removes it and the place. What was written down at homes before this one stays with them. Adults only, and not by an assistant.
   rpc ClearWeatherPlace(ClearWeatherPlaceRequest) returns (ClearWeatherPlaceResponse) {
     option (google.api.http) = {delete: "/v1/weather/place"};
   }
@@ -189,11 +189,15 @@ message Town {
   double longitude = 5;
   // To the nearest 50.
   int32 elevation_m = 6;
+  // IANA: the clock people there go by.
+  string time_zone = 7;
 }
 
 message FindTownsRequest {
   // How its name starts: two letters or more.
   string starts = 1;
+  // Those that go by the home's own clock first, before the ten are taken: the only ones a home can be moved to for now.
+  bool home_clock_first = 2;
 }
 
 message FindTownsResponse {

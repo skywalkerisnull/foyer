@@ -50,6 +50,36 @@ public class ServicesOnPagesTests(Containers containers)
         Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Ct));
     }
 
+    /// <summary>The services are of the Foyer that's running, so moving home changes none (ADR-0027). Only whoever runs it is told to look at what stands in the house.</summary>
+    [Fact]
+    public async Task A_move_leaves_the_services_and_says_which_stand_in_the_house()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, false, RunBy);
+        using var api = await app.ApiAsync();
+        await SaveAsync(api, "station", new { address = "http://192.168.7.9", channel = "1" });
+        async Task<JsonElement> AskAsync(HttpMethod method, string path, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
+            using var answer = await api.SendAsync(request, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, said);
+            return JsonDocument.Parse(said).RootElement.Clone();
+        }
+
+        const string Station = "/v1/running/services/station";
+        var day = DateTime.UtcNow.AddDays(9).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var move = (await AskAsync(HttpMethod.Put, "/v1/moving/plan", new { town = "Fernmere, Queensland", latitude = -27.04, longitude = 152.96, timeZone = "Australia/Brisbane", day })).GetProperty("move");
+        var before = (await AskAsync(HttpMethod.Get, Station)).GetRawText();
+        await AskAsync(HttpMethod.Post, "/v1/moving:switch", new { id = move.GetProperty("id").GetString(), to = move.GetProperty("to").GetProperty("id").GetString() });
+        Assert.Equal(before, (await AskAsync(HttpMethod.Get, Station)).GetRawText());
+        async Task<string[]> NeedsAsync() => [.. (await AskAsync(HttpMethod.Get, "/v1/moving")).GetProperty("needs").EnumerateArray().Select(n => $"{n.GetProperty("title")} {n.GetProperty("path")} {n.GetProperty("done")}")];
+        Assert.Equal(["The weather station /running/services/station False"], await NeedsAsync());
+        // Another adult can't open that page, so isn't sent there.
+        Assert.DoesNotContain("The weather station", await (await app.SignInAsync("sam")).GetStringAsync("/moving", Ct));
+        await SaveAsync(api, "station", new { address = "http://192.168.8.9", channel = "1" });
+        Assert.Equal(["The weather station /running/services/station True"], await NeedsAsync());
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

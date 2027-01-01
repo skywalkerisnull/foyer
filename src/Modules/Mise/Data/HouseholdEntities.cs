@@ -11,6 +11,8 @@ public sealed class PersonEntity
     public short Role { get; set; }
     public decimal Portion { get; set; }
     public string[] Allergies { get; set; } = [];
+    /// <summary>Somebody has said, "none" included. With no allergies, false is that nobody has asked yet.</summary>
+    public bool AllergiesSaid { get; set; }
     public string[] Dislikes { get; set; } = [];
     public short AvatarColour { get; set; }
     /// <summary>The year they were born, worked out from the age typed, so the age keeps up by itself. An estimate: no birthday is kept.</summary>

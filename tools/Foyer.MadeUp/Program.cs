@@ -61,6 +61,9 @@ internal static class People
         foreach (var name in (string[])["Alex", "Sam", "Ella", "Robin"]) await home.SignInAsync(name);
         await home.PostAsync("Alex", "v1/people", new { name = "Pip", role = "HOUSEHOLD_ROLE_CHILD", birthYear = year, neverSignsIn = true });
 
+        // A home that's been going a while has answered these.
+        foreach (var step in new[] { "home.apps", "home.people", "home.place" }) await home.PutAsync("Alex", "v1/setup/steps/" + step, new { state = "SETUP_STATE_DONE" });
+        await home.PutAsync("Alex", "v1/setup/steps/home.phone", new { state = "SETUP_STATE_NOT_FOR_US" });
         // The kitchen has people of its own, with what each eats.
         foreach (var (name, portion, age, allergies, dislikes) in new (string, double, int, string[], string[])[]
         {
@@ -69,7 +72,7 @@ internal static class People
         {
             var me = (await home.PostAsync(name, "mise/v1/people:claim"));
             var id = me["id"]!.GetValue<string>();
-            await home.PutAsync("Alex", $"mise/v1/people/{id}", new { id, name, role = age > 17 ? "HOUSEHOLD_ROLE_PARENT" : "HOUSEHOLD_ROLE_CHILD", portion, age, allergies, dislikes });
+            await home.PutAsync("Alex", $"mise/v1/people/{id}", new { id, name, role = age > 17 ? "HOUSEHOLD_ROLE_PARENT" : "HOUSEHOLD_ROLE_CHILD", portion, age, allergies, allergiesSaid = true, dislikes });
         }
     }
 }

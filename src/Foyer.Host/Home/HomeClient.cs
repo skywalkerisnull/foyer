@@ -14,11 +14,31 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<PersonAccess> AccessAsync(string id, CancellationToken ct = default) => SendAsync<PersonAccess>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(id)}/access", null, ct);
     public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
+    public Task<GetSetupResponse> SetupAsync(CancellationToken ct = default) => SendAsync<GetSetupResponse>(HttpMethod.Get, "v1/setup", null, ct);
+    public Task SaySetupStepAsync(string id, SetupState state, CancellationToken ct = default) =>
+        SendAsync<Contracts.Home.V1.SetupStep>(HttpMethod.Put, "v1/setup/steps/" + Uri.EscapeDataString(id), new UpdateSetupStepRequest { State = state }, ct);
+    public Task<GetMovingResponse> MovingAsync(CancellationToken ct = default) => SendAsync<GetMovingResponse>(HttpMethod.Get, "v1/moving", null, ct);
+    public Task PlanMoveAsync(PlanMoveRequest plan, CancellationToken ct = default) => SendAsync<PlanMoveResponse>(HttpMethod.Put, "v1/moving/plan", plan, ct);
+    public Task CancelMoveAsync(CancellationToken ct = default) => SendAsync<CancelMoveResponse>(HttpMethod.Delete, "v1/moving/plan", null, ct);
+    public Task<PreviewMoveResponse> PreviewMoveAsync(CancellationToken ct = default) => SendAsync<PreviewMoveResponse>(HttpMethod.Get, "v1/moving/preview", null, ct);
+    /// <param name="to">The home they were shown.</param>
+    public Task SwitchMoveAsync(string id, string to, CancellationToken ct = default) => SendAsync<SwitchMoveResponse>(HttpMethod.Post, "v1/moving:switch", new SwitchMoveRequest { Id = id, To = to }, ct);
+    public Task TakeBackMoveAsync(string id, CancellationToken ct = default) => SendAsync<TakeBackMoveResponse>(HttpMethod.Post, "v1/moving:takeBack", new TakeBackMoveRequest { Id = id }, ct);
+    public Task<GetHomeLivedInResponse> HomeLivedInAsync(string id, CancellationToken ct = default) => SendAsync<GetHomeLivedInResponse>(HttpMethod.Get, $"v1/moving/homes/{Uri.EscapeDataString(id)}", null, ct);
+    public Task<ListMovingThingsResponse> MovingThingsAsync(CancellationToken ct = default) => SendAsync<ListMovingThingsResponse>(HttpMethod.Get, "v1/moving/things", null, ct);
+    public Task SayMovingThingsAsync(SayMovingThingsRequest said, CancellationToken ct = default) => SendAsync<SayMovingThingsResponse>(HttpMethod.Post, "v1/moving/things", said, ct);
+    public Task<ListMovingJobsResponse> MovingJobsAsync(CancellationToken ct = default) => SendAsync<ListMovingJobsResponse>(HttpMethod.Get, "v1/moving/jobs", null, ct);
+    public Task AddMovingStartersAsync(IEnumerable<string> keys, CancellationToken ct = default) => SendAsync<AddMovingStartersResponse>(HttpMethod.Post, "v1/moving/jobs:start", new AddMovingStartersRequest { Keys = { keys } }, ct);
+    public Task SaveMovingJobAsync(MovingJob job, CancellationToken ct = default) => job.Id.Length == 0
+        ? SendAsync<MovingJob>(HttpMethod.Post, "v1/moving/jobs", job, ct)
+        : SendAsync<MovingJob>(HttpMethod.Put, "v1/moving/jobs/" + Uri.EscapeDataString(job.Id), job, ct);
+    public Task FinishMovingJobAsync(string id, bool done, CancellationToken ct = default) => SendAsync<FinishMovingJobResponse>(HttpMethod.Post, $"v1/moving/jobs/{Uri.EscapeDataString(id)}:finish", new FinishMovingJobRequest { Id = id, Done = done }, ct);
+    public Task DeleteMovingJobAsync(string id, CancellationToken ct = default) => SendAsync<DeleteMovingJobResponse>(HttpMethod.Delete, "v1/moving/jobs/" + Uri.EscapeDataString(id), null, ct);
     public Task<GetTimeZoneResponse> TimeZoneAsync(CancellationToken ct = default) => SendAsync<GetTimeZoneResponse>(HttpMethod.Get, "v1/time-zone", null, ct);
     public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
     public Task<GetWeatherResponse> WeatherAsync(string from = "", string to = "", CancellationToken ct = default) =>
         SendAsync<GetWeatherResponse>(HttpMethod.Get, $"v1/weather?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
-    public async Task<IReadOnlyList<Town>> TownsAsync(string starts, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts }, ct)).Towns;
+    public async Task<IReadOnlyList<Town>> TownsAsync(string starts, bool homeClockFirst = false, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts, HomeClockFirst = homeClockFirst }, ct)).Towns;
     public async Task<WeatherPlace?> WeatherPlaceAsync(CancellationToken ct = default) => (await SendAsync<GetWeatherPlaceResponse>(HttpMethod.Get, "v1/weather/place", null, ct)).Place;
     public Task SetWeatherPlaceAsync(SetWeatherPlaceRequest place, CancellationToken ct = default) => SendAsync<SetWeatherPlaceResponse>(HttpMethod.Put, "v1/weather/place", place, ct);
     public Task<GetHouseWeatherResponse> HouseWeatherAsync(CancellationToken ct = default) => SendAsync<GetHouseWeatherResponse>(HttpMethod.Get, "v1/weather/house", null, ct);

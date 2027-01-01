@@ -50,13 +50,23 @@
     form.submit();
   }
 
+  // Blocked, the phone won't ask, so what to do about it is all that's said, and the button is for after.
+  function blocked(root, button, again) {
+    root.querySelector('[data-push-denied]').hidden = false;
+    say(root, again ? 'Nothing will come to this phone until they’re allowed.' : '');
+    button.textContent = 'I’ve allowed them, try again';
+    button.hidden = false;
+  }
+
   function subscribe(root, button) {
+    // Still blocked: a browser doesn't ask again, and one may never answer.
+    if (Notification.permission === 'denied') return blocked(root, button, true);
     button.disabled = true;
     say(root, 'Asking this phone…');
     Notification.requestPermission().then(function (permission) {
       if (permission !== 'granted') {
         button.disabled = false;
-        if (permission === 'denied') root.querySelector('[data-push-denied]').hidden = false;
+        if (permission === 'denied') return blocked(root, button, true), null;
         say(root, 'Notifications weren’t allowed, so nothing will come to this phone.');
         return null;
       }
@@ -86,16 +96,16 @@
       say(root, 'This browser can’t get notifications from Foyer.');
       return;
     }
-    if (Notification.permission === 'denied') root.querySelector('[data-push-denied]').hidden = false;
-
     button.addEventListener('click', function () { subscribe(root, button); });
     navigator.serviceWorker.ready.then(function (registration) { return registration.pushManager.getSubscription(); }).then(function (subscription) {
       mark(subscription);
+      if (Notification.permission === 'denied') return;
       var on = subscription && listed(subscription) && Notification.permission === 'granted';
       say(root, on ? 'Notifications are on for this phone.' : 'Notifications are off for this phone.');
       button.textContent = on ? 'Sign this phone up again' : 'Turn on notifications on this phone';
       button.hidden = false;
     }, function () { button.hidden = false; });
+    if (Notification.permission === 'denied') blocked(root, button, false);
     // Until the service worker answers, the button still works (subscribing waits for it).
     setTimeout(function () { button.hidden = false; }, 3000);
   }

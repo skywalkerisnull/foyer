@@ -41,6 +41,24 @@ public class PeopleApiTests(MiseFixture fixture)
         await ReadAsync(await client.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct));
 
     [Fact]
+    public async Task No_allergies_isnt_the_same_as_nobody_has_said()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var name = "Juno" + Tag();
+        var person = await CreateAsync(parent, new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5 });
+        Assert.False(Flag(person, "allergiesSaid"));
+        async Task<JsonNode> ChangeAsync(object to) => await ReadAsync(await parent.PutAsJsonAsync("/mise/v1/people/" + Text(person, "id"), to, Ct));
+
+        // None.
+        Assert.True(Flag(await ChangeAsync(new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergiesSaid = true }), "allergiesSaid"));
+        // From an app that doesn't know of it: as it was.
+        Assert.True(Flag(await ChangeAsync(new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75 }), "allergiesSaid"));
+        Assert.False(Flag(await ChangeAsync(new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75, allergiesSaid = false }), "allergiesSaid"));
+        // One given is said, whatever else is.
+        Assert.True(Flag(await ChangeAsync(new { name, role = "HOUSEHOLD_ROLE_CHILD", portion = 0.75, allergies = new[] { "sesame" }, allergiesSaid = false }), "allergiesSaid"));
+    }
+
+    [Fact]
     public async Task Asking_who_eats_makes_a_first_sign_in_one_of_them()
     {
         var name = "New" + Guid.NewGuid().ToString("N")[..8];

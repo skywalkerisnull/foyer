@@ -9,6 +9,8 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
 {
     private static readonly TimeSpan[] AfterFailing = [TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromHours(1)];
     private const int YearsPast = 10;
+    /// <summary>Taken by whoever changes where home is.</summary>
+    public const string Turn = "home.weather-place";
 
     public DateOnly Today => WeatherRules.DayOf(clock.GetUtcNow(), zones.Home);
 
@@ -22,7 +24,10 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
         var (from, to) = (WeatherRules.Begins(first, zone), WeatherRules.Begins(last.AddDays(1), zone));
         var hours = await db.WeatherHours.AsNoTracking().Where(h => h.At >= from && h.At < to).OrderBy(h => h.At).ToListAsync(ct);
         var days = await db.WeatherDays.AsNoTracking().Where(d => d.Day >= first && d.Day <= last && d.Hours >= WeatherRules.WholeDay).OrderBy(d => d.Day).ToListAsync(ct);
-        var sun = Enumerable.Range(0, Math.Max(0, last.DayNumber - first.DayNumber + 1)).Select(first.AddDays).ToDictionary(d => d, d => Sun.On(d, latitude, longitude));
+        // The sun of a day they lived somewhere else is that home's.
+        var before = await db.Homes.AsNoTracking().Where(h => h.UntilAt > from && h.Town != "").OrderBy(h => h.UntilAt).Select(h => new { h.UntilAt, h.LatitudeTenths, h.LongitudeTenths }).ToListAsync(ct);
+        var sun = Enumerable.Range(0, Math.Max(0, last.DayNumber - first.DayNumber + 1)).Select(first.AddDays).ToDictionary(d => d, d =>
+            before.Find(h => WeatherRules.DayOf(h.UntilAt!.Value, zone) > d) is { } then ? Sun.On(d, then.LatitudeTenths / 10.0, then.LongitudeTenths / 10.0) : Sun.On(d, latitude, longitude));
         return new(place.Town, (Climate)(place.Climate != 0 ? place.Climate : place.SuggestedClimate), latitude, longitude, place.LastOkAt,
             [.. hours.Select(h => new WeatherHour(h.At, (double?)h.TemperatureC, h.HumidityPct, (double?)h.DewPointC, (double?)h.RainMm, h.RainChancePct, (double?)h.WindKmh, (double?)h.GustKmh, h.WindFromDeg, h.CloudPct, (double?)h.Et0Mm, (double?)h.SoilC, h.Forecast,
                 sun[WeatherRules.DayOf(h.At, zone)] is { } s && h.At >= s.Rises && h.At < s.Sets) { ForecastWindKmh = (double?)h.ForecastWindKmh })],
@@ -43,12 +48,12 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
         return [.. new[] { (has.Rain, "rain"), (has.Chance, "the chance of rain"), (has.Wind, "wind"), (has.Gust, "gusts"), (has.Humidity, "humidity") }.Where(f => !f.Item1).Select(f => f.Item2)];
     }
 
-    /// <summary>Somewhere new takes the old place's weather with it; the same place with another name or climate keeps it. Where the weather comes from stays as it was; <paramref name="source"/> is for the first place.</summary>
+    /// <summary>Somewhere new takes the old place's weather with it, as that was a mistake: what was written down at a home before this one stays (ADR-0027). The same place with another name or climate keeps it. Where the weather comes from stays as it was; <paramref name="source"/> is for the first place.</summary>
     public async Task SetAsync(WeatherPlaceEntity said, short source, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Two adults at once: one, then the other.
-        await db.TakeTurnAsync("home.weather-place", ct);
+        await db.TakeTurnAsync(Turn, ct);
         var now = clock.GetUtcNow();
         said.UpdatedAt = now;
         var had = await db.WeatherPlace.FirstOrDefaultAsync(ct);
@@ -73,13 +78,12 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     public async Task<bool> SetSourceAsync(WeatherPlaceEntity from, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.TakeTurnAsync("home.weather-place", ct);
+        await db.TakeTurnAsync(Turn, ct);
         if ((await db.WeatherPlace.ForUpdate().ToListAsync(ct)).SingleOrDefault() is not { } place) return false;
         var now = clock.GetUtcNow();
         if ((place.Source, place.HouseWeather, place.FillIn) != (from.Source, from.HouseWeather, from.FillIn))
         {
-            await db.WeatherHours.ExecuteDeleteAsync(ct);
-            await db.WeatherDays.ExecuteDeleteAsync(ct);
+            await RemoveWeatherAsync(ct);
             (place.LastOkAt, place.HoursAt, place.HouseCredit) = (null, null, null);
         }
 
@@ -99,6 +103,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     public async Task ClearAsync(CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.TakeTurnAsync(Turn, ct);
         await RemoveAsync(ct);
         await transaction.CommitAsync(ct);
     }
@@ -107,10 +112,21 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     private async Task RemoveAsync(CancellationToken ct)
     {
         await db.WeatherPlace.ExecuteDeleteAsync(ct);
-        await db.WeatherHours.ExecuteDeleteAsync(ct);
-        await db.WeatherDays.ExecuteDeleteAsync(ct);
+        await RemoveWeatherAsync(ct);
         await db.ClimateMonths.ExecuteDeleteAsync(ct);
     }
+
+    /// <summary>This home's. The day they moved in was the other home's too, and stays as it was.</summary>
+    private async Task RemoveWeatherAsync(CancellationToken ct)
+    {
+        var since = await MovedInAsync(ct);
+        var day = since is { } at ? WeatherRules.DayOf(at, zones.Home) : DateOnly.MinValue;
+        await db.WeatherHours.Where(h => since == null || h.At > since).ExecuteDeleteAsync(ct);
+        await db.WeatherDays.Where(d => since == null || d.Day > day).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>When they left the home before this one. Null when there was none: everything there is, is this one's.</summary>
+    private Task<DateTimeOffset?> MovedInAsync(CancellationToken ct) => db.Homes.MaxAsync(h => h.UntilAt, ct);
 
     /// <summary>The place, for whichever container asks first once it's due; null for the others, and when there's nothing to do. One that stops half way is made up for at the next ordinary time.</summary>
     public async Task<WeatherPlaceEntity?> ClaimAsync(CancellationToken ct)
@@ -144,9 +160,13 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await StillAsync(place, ct)) return false;
-        var (now, zone, hours) = (clock.GetUtcNow(), zones.Home, fetched.Hours);
+        // An answer goes back a week. What's before they moved here was written down where they lived then.
+        var since = await MovedInAsync(ct) ?? DateTimeOffset.MinValue;
+        var (now, zone) = (clock.GetUtcNow(), zones.Home);
+        IReadOnlyList<WeatherHourEntity> hours = since == DateTimeOffset.MinValue ? fetched.Hours : [.. fetched.Hours.Where(h => h.At > since)];
         // With days alone, nothing before today's midnight is touched.
         var begins = hours.Count > 0 ? hours[0].At : WeatherRules.Begins(Today, zone);
+        if (begins <= since) begins = since.AddTicks(1);
         // What was last expected of an hour that's gone stands in for what nobody measured, and of those ahead when they couldn't be had this time.
         List<WeatherHourEntity> last = place.Source == WeatherPlaceEntity.HomeAssistant ? await db.WeatherHours.AsNoTracking().Where(h => h.At >= begins && (fetched.HoursFailed || h.At <= now)).ToListAsync(ct) : [];
         hours = HouseRules.Merge(hours, last);
@@ -173,7 +193,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     }
 
     /// <summary>The ten whole years to work out the usual weather from; null when it's been done. A year is added in July, when there's no doubt it's all there.</summary>
-    public (DateOnly From, DateOnly To)? YearsWanted(WeatherPlaceEntity place)
+    public (DateOnly From, DateOnly To)? YearsWanted(PlaceFacts place)
     {
         var last = new DateOnly(Today.Year - 1, 12, 31);
         return place.ClimateTo is { } had && (had >= last || Today.Month < 7) ? null : (new(last.Year - YearsPast + 1, 1, 1), last);

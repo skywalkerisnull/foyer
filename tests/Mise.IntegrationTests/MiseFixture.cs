@@ -129,9 +129,9 @@ public sealed class MiseFixture : IAsyncLifetime
     public Task<string> TokenForAsync(string role) => TokenAsync(role);
 
     /// <summary>An API client against a host with the Coles integration switched on (the "Coles" feature flag).</summary>
-    public async Task<HttpClient> ColesEnabledApiClientAsync(string role)
+    public async Task<HttpClient> ColesEnabledApiClientAsync(string role, string store = "7")
     {
-        var client = Factory.WithWebHostBuilder(b => b.UseSetting("Coles:Enabled", "true").UseSetting("Coles:PartnerHost", "partner").UseSetting("Coles:SearchPartner", "partner")
+        var client = Factory.WithWebHostBuilder(b => b.UseSetting("Coles:Enabled", "true").UseSetting("Coles:PartnerHost", "partner").UseSetting("Coles:SearchPartner", "partner").UseSetting("Mise:ColesStore", store)
             // Never the real search from a test.
             .ConfigureTestServices(s => s.AddSingleton<Mise.Server.Coles.IProductSearch, CannedProductSearch>()))
             .CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });

@@ -1,0 +1,62 @@
+@page "/setup/phone"
+@attribute [Authorize(Policy = Policies.Member)]
+@using Foyer.Host.Notifications
+@inject HomeClient Api
+<PageTitle>This phone</PageTitle>
+@if (ready)
+{
+    <div class="wrap narrow setup">
+        <div class="head">@if (Context.User.IsAdult()) { <a class="backto" href="/setup">All of setup</a> }<h1>This phone</h1><p class="lead">About a minute, on the phone itself.</p></div>
+        @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+        else if (NotificationText.Done(Done, Sent, Failed) is { } done) { <p class="note" role="status">@done</p> }
+        <section>
+            <h2>Put Foyer on your Home Screen</h2>
+            @* js/offline.js shows the one that's true of this phone. *@
+            <p data-app="in" hidden>Done. You’re using it from there now.</p>
+            <p>It opens like any other app, and keeps what you’ve seen for when there’s no connection.</p>
+            <div data-app="iphone"><p><strong>iPhone or iPad:</strong></p><ol class="how"><li>In Safari, tap Share.</li><li>Tap Add to Home Screen, then Add.</li><li>Open Foyer from its new icon, and come back here.</li></ol></div>
+            <div data-app="other"><p><strong>Android:</strong></p><ol class="how"><li>Open your browser’s menu.</li><li>Tap Install app, or Add to Home screen.</li></ol></div>
+            <div data-app="offered" hidden><div class="btns"><button type="button" class="btn">Install Foyer</button></div></div>
+        </section>
+        <PushHere Key="@key" Title="Let Foyer notify you" CanTest="on" FromSetup="true" />
+        <section>
+            <h2>What should it tell you?</h2>
+            <p>Each kind can be turned on or off, and there can be quiet hours.</p>
+            <div class="btns"><a class="btn" href="/notifications#notification-choices">Choose</a></div>
+        </section>
+        <section class="elsewhere">
+            <h2>On a computer just now?</h2>
+            <p>On your phone, open <strong class="address">@Address</strong> and sign in. Then tap your initial, and “@(Context.User.IsAdult() ? "Set up Foyer" : "Set up this phone")”. Notifications can come to this computer too.</p>
+        </section>
+        <div class="btns end">
+            @if (Context.User.IsAdult())
+            {
+                <a class="btn p" href="/setup">Done</a>
+                @if (!on)
+                {
+                    <form method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@SetupRules.Phone" /><input type="hidden" name="state" value="@SetupState.NotForUs" /><button class="btn">I don’t want any</button></form>
+                }
+            }
+            else { <a class="btn p" href="/">Done</a> }
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public int? Sent { get; set; }
+    [SupplyParameterFromQuery] public int? Failed { get; set; }
+    [SupplyParameterFromQuery] public string? Problem { get; set; }
+    private string key = "";
+    private bool on, ready;
+
+    private string Address => $"{Context.Request.Scheme}://{Context.Request.Host}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        key = await Api.PushKeyAsync(Context.RequestAborted);
+        on = (await Api.DevicesAsync(Context.RequestAborted)).Any(d => d.Enabled);
+        ready = true;
+    }
+}

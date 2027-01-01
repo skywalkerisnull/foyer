@@ -3,7 +3,7 @@
 @inject MiseApiClient Api
 
 <PageTitle>Meals to start with · Mise</PageTitle>
-<PageHeader Title="Meals to start with" BackHref="/mise/meals" BackLabel="Back to meals" />
+<PageHeader Title="Meals to start with" BackHref="@Leave" BackLabel="@(Setup ? "Back to setup" : "Back to meals")" />
 
 @if (starters is null)
 {
@@ -13,7 +13,7 @@ else
 {
     <p class="muted">A meal is made of parts, each with things to choose from. Tick the ones you have at home: they become your own, to change however you like.</p>
     <form method="post" action="/mise/meals/starters" class="form-stack starters">
-        <AntiforgeryToken />
+        <AntiforgeryToken /><input type="hidden" name="setup" value="@(Setup ? "true" : "false")" />
         <ul class="list list--divided">
             @foreach (var s in starters)
             {
@@ -33,13 +33,16 @@ else
         </ul>
         @if (starters.Any(s => !s.Added))
         {
-            <div class="form-actions"><Button>Add to our meals</Button><Button Href="/mise/meals" Variant="ButtonVariant.Secondary">Cancel</Button></div>
+            <div class="form-actions"><Button>Add to our meals</Button><Button Href="@Leave" Variant="ButtonVariant.Secondary">Cancel</Button></div>
         }
     </form>
 }
 
 @code {
     [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    /// <summary>Opened while Mise is being set up, which it then goes back to.</summary>
+    [SupplyParameterFromQuery] public bool Setup { get; set; }
+    private string Leave => Setup ? KitchenSetup.Page : "/mise/meals";
     private IReadOnlyList<StarterSavedMeal>? starters;
     private bool canAdd;
 

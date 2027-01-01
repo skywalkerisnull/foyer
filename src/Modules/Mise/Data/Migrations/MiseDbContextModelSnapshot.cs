@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101103957_CookAhead";
+    public override string LastMigrationId => "20270101115338_AllergiesAndMoving";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -43,6 +43,43 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Since");
 
                 b.ToTable("files_to_remove");
+            });
+
+        modelBuilder.Entity("Foyer.MovedEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("MoveId");
+
+                b.ToTable("moved");
+            });
+
+        modelBuilder.Entity("Foyer.MovingAnswerEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.Property<short>("Way")
+                    .HasColumnType("smallint")
+                    .HasColumnName("way");
+
+                b.HasKey("MoveId", "ThingId");
+
+                b.ToTable("moving_answers", t =>
+                    {
+                        t.HasCheckConstraint("ck_moving_answers_way", "way BETWEEN 1 AND 3");
+                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
@@ -1321,6 +1358,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text[]")
                     .HasColumnName("allergies");
+
+                b.Property<bool>("AllergiesSaid")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("allergies_said");
 
                 b.Property<short>("AvatarColour")
                     .HasColumnType("smallint")
@@ -2866,6 +2909,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<string>("MenuUrl")
                     .IsRequired()
                     .HasMaxLength(500)
@@ -2897,7 +2944,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("NameKey")
-                    .IsUnique();
+                    .IsUnique()
+                    .HasFilter("left_with IS NULL");
 
                 b.ToTable("takeaway_places");
             });

@@ -74,7 +74,8 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
 
     public override async Task<Google.Api.HttpBody> GetPaperFile(GetPaperFileRequest request, ServerCallContext context)
     {
-        var paper = await FindAsync(request.Id, context);
+        // One left with an old home is still there to read.
+        var paper = await FindAsync(request.Id, context, leftToo: true);
         var file = await db.PaperFiles.AsNoTracking().FirstAsync(f => f.PaperId == paper.Id, context.CancellationToken);
         var headers = context.GetHttpContext().Response.Headers;
         // Photos show in the browser. Anything else is a download, opened by whatever the phone opens it with, never as part of Foyer.
@@ -95,10 +96,11 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
 
     private static bool SeesReceipts(ServerCallContext context) => context.GetHttpContext().User.May(TablinumPermissions.Costs);
 
-    private async Task<PaperEntity> FindAsync(string said, ServerCallContext context)
+    private async Task<PaperEntity> FindAsync(string said, ServerCallContext context, bool leftToo = false)
     {
         var id = Checks.Known(said, "Paper");
-        return await db.Papers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) is { } paper && (paper.Kind != Receipt || SeesReceipts(context)) ? paper : throw Checks.NotFound("Paper");
+        var papers = leftToo ? db.Papers.IgnoreQueryFilters([TablinumDbContext.Here]) : db.Papers;
+        return await papers.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) is { } paper && (paper.Kind != Receipt || SeesReceipts(context)) ? paper : throw Checks.NotFound("Paper");
     }
 
     internal static Paper ToContract(PaperEntity p, HomeClock clock, string? thing = null, WorkEntity? work = null) => new()

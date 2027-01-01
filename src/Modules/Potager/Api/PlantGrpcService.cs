@@ -108,8 +108,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         foreach (var plant in plants)
         {
             if (Changes(plant, months)?.Months is not { } to) continue;
-            (plant.SowFrom, plant.SowTo, plant.MonthsFor) = ((short)to.Window.From, (short)to.Window.To, (short)to.Climate);
-            (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), MapPlaces.After(plant.UpdatedAt, clock.Now));
+            Use(plant, to, months, clock.Now);
         }
 
         var changed = plants.Where(p => db.Entry(p).State == EntityState.Modified).ToList();
@@ -175,10 +174,10 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     private static (Span? Days, Span? Apart)? Instead(PlantEntity p, Dictionary<string, FiguresOf> known) =>
         p.Key is null ? null : PlantFigures.Instead(new(p.DaysFrom, p.DaysTo), p.OldDays, new(p.SpacingFromCm, p.SpacingToCm), p.OldSpacing, known.GetValueOrDefault(p.Key));
 
-    private sealed record Change(MonthsFor Months, bool Own);
+    internal sealed record Change(MonthsFor Months, bool Own);
 
     /// <summary>What the home's climate would make of its months; null when they're right, or nobody has read any for there.</summary>
-    private static Change? Changes(PlantEntity p, Known months)
+    internal static Change? Changes(PlantEntity p, Known months)
     {
         // Nobody has read any for there.
         if (p.Key is null || months.North) return null;
@@ -186,8 +185,14 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         return PlantMonths.Instead(window, months.Of[p.Key], months.Home) is { } to ? new(to, p.MonthsFor is null) : null;
     }
 
+    internal static void Use(PlantEntity plant, MonthsFor to, Known months, DateTimeOffset now)
+    {
+        (plant.SowFrom, plant.SowTo, plant.MonthsFor) = ((short)to.Window.From, (short)to.Window.To, (short)to.Climate);
+        (plant.Source, plant.Note, plant.UpdatedAt) = (PlantMonths.Source(plant.Source, to, LongestSource), PlantMonths.Note(plant.Note, months.Of[plant.Key!], to, LongestNote), MapPlaces.After(plant.UpdatedAt, now));
+    }
+
     /// <param name="North">Of the equator: every month here is the other half of the year there.</param>
-    private sealed record Known(ILookup<string, MonthsFor> Of, Climate Home, bool North);
+    internal sealed record Known(ILookup<string, MonthsFor> Of, Climate Home, bool North);
 
     /// <summary>Whose the months are, when they aren't for where home is and there are none to change them to.</summary>
     private static string Whose(IEnumerable<PlantEntity> plants, Known months)
@@ -196,8 +201,10 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         return months.North && theirs.Length > 0 ? "The months our plants came with are for south of the equator: put in your own." : PlantMonths.NoneYet(months.Home, months.Of.SelectMany(m => m), theirs);
     }
 
-    private async Task<Known> MonthsAsync(Conditions now, CancellationToken ct) =>
-        new((await db.PlantMonths.AsNoTracking().ToListAsync(ct)).ToLookup(m => m.PlantKey, m => new MonthsFor((Climate)m.Climate, new(m.SowFrom, m.SowTo), m.Source, m.Note)), now.Climate, now.Home is { Latitude: > 0 });
+    private Task<Known> MonthsAsync(Conditions now, CancellationToken ct) => MonthsAsync(db, now.Climate, now.Home is { Latitude: > 0 }, ct);
+
+    internal static async Task<Known> MonthsAsync(PotagerDbContext db, Climate home, bool north, CancellationToken ct) =>
+        new((await db.PlantMonths.AsNoTracking().ToListAsync(ct)).ToLookup(m => m.PlantKey, m => new MonthsFor((Climate)m.Climate, new(m.SowFrom, m.SowTo), m.Source, m.Note)), home, north);
 
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreatePlantResponse> CreatePlant(CreatePlantRequest request, ServerCallContext context)

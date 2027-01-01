@@ -127,7 +127,7 @@
         <div class="col" id="live-foods" data-fresh>
             @if (shown.Count == 0)
             {
-                <section><p class="n">@(items.Count == 0 ? "There are none yet." : "Nothing fits that.")</p></section>
+                <section><p class="n">@(items.Count == 0 ? "There are none yet." : "Nothing fits that.") @if (items.Count == 0 && Rights.Food) { <a href="@Api.To("/feeding/foods/first")">Choose some first foods</a> }</p></section>
             }
             else if (at.View == "cards")
             {

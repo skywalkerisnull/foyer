@@ -1,0 +1,26 @@
+@* js/notifications.js asks the phone, signs it up through the service worker and posts it in the form below. *@
+<section id="push-here" data-key="@Key">
+    <h2>@Title</h2>
+    <p data-push-status aria-live="polite">Foyer can tell this phone when something needs you, even when it's locked.</p>
+    <noscript><p class="n">Turning notifications on needs JavaScript. Your choices below still work without it.</p></noscript>
+    <p data-push-unsupported hidden><strong>iPhone or iPad:</strong> notifications need Foyer on your Home Screen first (iOS 16.4 or later). In Safari tap Share, then Add to Home Screen, open Foyer from there and come back here.</p>
+    <p data-push-denied hidden>Notifications are blocked for Foyer on this phone. Allow them in the phone’s settings for this app or site, then come back here.</p>
+    <form method="post" action="/notifications/devices" data-push-form hx-boost="false">
+        <AntiforgeryToken />
+        <input type="hidden" name="endpoint" /><input type="hidden" name="p256dh" /><input type="hidden" name="auth" /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" />
+        <div class="btns"><button type="button" class="btn p" data-push-subscribe hidden>Turn on notifications on this phone</button></div>
+    </form>
+    @if (CanTest)
+    {
+        <form method="post" action="/notifications/test"><AntiforgeryToken /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" /><div class="btns"><button class="btn">Send a test</button></div></form>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string Key { get; set; } = "";
+    /// <summary>Something of theirs is on, so there's somewhere to send one.</summary>
+    [Parameter] public bool CanTest { get; set; }
+    [Parameter] public string Title { get; set; } = "This phone";
+    /// <summary>On setup's page, and back to it.</summary>
+    [Parameter] public bool FromSetup { get; set; }
+}

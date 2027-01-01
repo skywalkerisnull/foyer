@@ -1,0 +1,40 @@
+@page "/setup/look"
+@attribute [Authorize(Policy = Policies.Member)]
+@inject HomeClient Api
+<PageTitle>How it looks</PageTitle>
+@if (clock is not null)
+{
+    <div class="wrap narrow setup">
+        <div class="head">@if (Context.User.IsAdult()) { <a class="backto" href="/setup">All of setup</a> }<h1>How it looks</h1><p class="lead">For you, on everything you use. Nobody else’s changes.</p></div>
+        @if (Saved is not null) { <p class="note" role="status">Saved.</p> }
+        @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+        <form class="ask" method="post" action="/setup/look">
+            <AntiforgeryToken />
+            <section>@Pick(clock, "clock", "Which clock?")</section>
+            <section>@Pick(theme!, "theme", "Light or dark?")</section>
+            <div class="btns end"><button class="btn p">Save</button></div>
+        </form>
+        <p class="n"><a class="backto" href="/time-zone">Your time zone</a></p>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    private YourSetting? clock, theme;
+
+    private static RenderFragment Pick(YourSetting of, string name, string asks) =>
+        @<fieldset disabled="@of.Locked">
+            <legend><h2>@asks</h2></legend>
+            @foreach (var c in of.Choices) { <label class="pick"><input type="radio" name="@name" value="@c.Value" checked="@(c.Value == of.Value)" />@c.Name</label> }
+            @if (of.Locked) { <p class="n">Set by whoever runs Foyer.</p> }
+        </fieldset>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var mine = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings;
+        theme = mine.First(s => s.Id == HouseSettings.Theme.Id);
+        clock = mine.First(s => s.Id == HouseSettings.Clock.Id);
+    }
+}

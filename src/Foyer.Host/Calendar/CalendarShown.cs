@@ -12,6 +12,10 @@ internal static class CalendarShown
 {
     public const string Page = "/calendar/shows", Ends = ".on_calendar";
 
+    /// <summary>A move is Foyer's own and no part's, so it says so itself. An adult's alone, as the move is (ADR-0027).</summary>
+    public static readonly ModuleInfo Moving = ShellData.HomeArea with { Name = "Moving home", Calendar = new("The day you move, and the jobs for it", [new(HomeSettings.MovingJobsOnCalendar, "Jobs for the move")]) };
+    public static readonly Setting<bool> MovingSetting = SettingOf(Moving) with { Children = false, Guests = false };
+
     /// <summary>The whole part's, and nobody's but each person's own.</summary>
     public static Setting<bool> SettingOf(ModuleInfo part) => Setting.Flag(part.Id + Ends, null, $"{part.Name} on your calendar", part.Calendar!.Says + ".", on: true)
         with { Highest = SettingLevel.Person, Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Calendar" };
@@ -34,7 +38,7 @@ internal static class CalendarShown
             try
             {
                 var now = (await api.YourSettingsAsync(ct)).Settings.ToDictionary(s => s.Id, s => s.Value == "true", StringComparer.Ordinal);
-                foreach (var id in All(modules.Known).Where(id => listed.Contains(id) && now.TryGetValue(id, out var was) && was != on.Contains(id))) await api.ChooseYourSettingAsync(id, on.Contains(id) ? "true" : "false", ct);
+                foreach (var id in All(modules.Known.Append(Moving)).Where(id => listed.Contains(id) && now.TryGetValue(id, out var was) && was != on.Contains(id))) await api.ChooseYourSettingAsync(id, on.Contains(id) ? "true" : "false", ct);
             }
             catch (ApiValidationException ex)
             {

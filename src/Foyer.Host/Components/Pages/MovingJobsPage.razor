@@ -1,0 +1,122 @@
+@page "/moving/jobs"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using System.Globalization
+@using Foyer.Host.Moving
+@inject HomeClient Api
+@inject ModuleSet Modules
+@inject NavigationManager Nav
+<PageTitle>Moving jobs</PageTitle>
+@if (move is not null && all is not null)
+{
+    var todo = all.Jobs.Where(j => j.Kind != MovingJobKind.Tell).ToList();
+    var tell = all.Jobs.Where(j => j.Kind == MovingJobKind.Tell).ToList();
+    <div class="wrap two setup moving">
+        <div class="head">
+            <a class="backto" href="/moving">Moving home</a><h1>Moving jobs</h1><p class="lead">@move.From.Name to @move.To.Name, @Long(move.Day).</p>
+            @if (all.Jobs.Count > 0) { <div class="far"><div class="bar" aria-hidden="true"><i style="width:@(100 * all.Jobs.Count(j => j.Done) / all.Jobs.Count)%"></i></div><span>@all.Jobs.Count(j => j.Done) of @all.Jobs.Count done</span></div> }
+        </div>
+        <div class="col">
+            @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            @if (todo.Count > 0)
+            {
+                <section>
+                    <h2>To do</h2>
+                    @foreach (var (when, of) in new[] { ("Before you go", todo.Where(j => When(j) < 0)), ("On the day", todo.Where(j => When(j) == 0)), ("Once you’re in", todo.Where(j => When(j) > 0)), ("Any time", todo.Where(j => When(j) is null)) })
+                    {
+                        if (!of.Any()) { continue; }
+                        <h3>@when</h3>
+                        @foreach (var job in of) { @Row(job) }
+                    }
+                </section>
+            }
+            @Offer(MovingJobKind.Do, "Some to start with", "Each has a day that moves with yours until you change it.")
+            <section>
+                <h2>Add a job</h2>
+                <form method="post" action="/moving/jobs/save">
+                    <AntiforgeryToken />
+                    @Fields(new MovingJob(), "new")
+                    <label class="pick"><input type="checkbox" name="tell" value="true" /><span>It’s someone to tell you’ve moved</span></label>
+                    <div class="btns"><button class="btn @(all.Jobs.Count > 0 ? "p" : null)">Add</button></div>
+                </form>
+            </section>
+        </div>
+        <div class="col">
+            @if (tell.Count > 0) { <section><h2>Tell them you’ve moved</h2>@foreach (var job in tell) { @Row(job) }</section> }
+            @Offer(MovingJobKind.Tell, tell.Count > 0 ? "Others to tell" : "Tell them you’ve moved", "")
+            <p class="n end">Foyer never writes to any of them. It keeps the list, and you do the telling. Jobs with a day are in the calendar too, for the grown-ups.</p>
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    private Move? move;
+    private ListMovingJobsResponse? all;
+    private IReadOnlyList<Person> people = [];
+
+    private static DateOnly Day(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    private static string Long(string day) => Day(day).ToString("dddd d MMMM", CultureInfo.InvariantCulture);
+    private int? When(MovingJob job) => job.Day.Length == 0 ? null : Day(job.Day).CompareTo(Day(move!.Day));
+    private string From(string part) => part.Length == 0 ? "" : $"From {Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? "an app"}";
+    private string About(MovingJob job) => string.Join(" · ", new[]
+    {
+        job.Done ? job.DoneBy.Length > 0 ? $"Done by {job.DoneBy}" : "Done" : job.Day.Length > 0 && job.Day != move!.Day ? Day(job.Day).ToString("ddd d MMM", CultureInfo.InvariantCulture) : "", job.Done ? "" : job.PersonName, job.Note, From(job.Part),
+    }.Where(s => s.Length > 0));
+
+    private RenderFragment Row(MovingJob job) => @<div class="job @(job.Done ? "done" : null)">
+        <form method="post" action="/moving/jobs/finish"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="done" value="@(job.Done ? "false" : "true")" /><button class="tick" aria-pressed="@(job.Done ? "true" : "false")" aria-label="Done: @job.Name"><Icon Name="check" /></button></form>
+        <details>
+            <summary><span class="grow"><strong>@job.Name</strong>@if (About(job) is { Length: > 0 } about) { <small>@about</small> }</span></summary>
+            <form method="post" action="/moving/jobs/save">
+                <AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" />
+                @Fields(job, job.Id)
+                <div class="btns"><button class="btn p">Save</button><button class="btn" formaction="/moving/jobs/remove" formnovalidate>Remove</button></div>
+            </form>
+        </details>
+    </div>;
+
+    private RenderFragment Fields(MovingJob job, string id) => @<text>
+        <div class="field"><label for="name-@id">What</label><input class="box" id="name-@id" name="name" value="@job.Name" maxlength="120" required autocomplete="off" /></div>
+        <div class="field"><label for="note-@id">Note</label><input class="box" id="note-@id" name="note" value="@job.Note" maxlength="300" autocomplete="off" /></div>
+        <div class="field"><label for="day-@id">Day</label><input class="box" id="day-@id" type="date" name="day" value="@job.Day" /></div>
+        <div class="field"><label for="person-@id">Who</label><select class="box" id="person-@id" name="person"><option value="">Anyone</option>@foreach (var p in people) { <option value="@p.Id" selected="@(p.Id == job.PersonId)">@p.Name</option> }</select></div>
+    </text>;
+
+    private RenderFragment Offer(MovingJobKind kind, string title, string note) => @<text>
+        @if (all!.Starters.Where(s => s.Kind == kind).ToList() is { Count: > 0 } offered)
+        {
+            <section>
+                <h2>@title</h2>
+                @if (note.Length > 0) { <p class="n">@note</p> }
+                <form method="post" action="/moving/jobs/start">
+                    <AntiforgeryToken />
+                    @foreach (var s in offered.Where(s => s.Part.Length == 0)) { <label class="pick"><input type="checkbox" name="key" value="@s.Key" checked="@(s.Usual && !all.Jobs.Any(j => j.Kind == kind))" /><span>@s.Name@if (s.Note.Length > 0) { <small>@s.Note</small> }</span></label> }
+                    @foreach (var of in offered.Where(s => s.Part.Length > 0).GroupBy(s => s.Part))
+                    {
+                        <fieldset>
+                            <legend><h3>@(of.Key == "prospera" ? "From your bills" : From(of.Key))</h3></legend>
+                            <p class="n">Only those who can open @(Modules.Known.FirstOrDefault(m => m.Id == of.Key)?.Name) see these, here and once they’re added.</p>
+                            @foreach (var s in of) { <label class="pick"><input type="checkbox" name="key" value="@s.Key" /><span>@s.Name</span></label> }
+                        </fieldset>
+                    }
+                    <div class="btns"><button class="btn @(all.Jobs.Any(j => j.Kind == kind) ? null : "p")">Add the ticked ones</button></div>
+                </form>
+            </section>
+        }
+    </text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        move = (await Api.MovingAsync(ct)).Move;
+        if (move is null)
+        {
+            Nav.NavigateTo("/moving");
+            return;
+        }
+
+        people = [.. (await Api.PeopleAsync(ct)).Where(p => p.Role == HouseholdRole.Adult)];
+        all = await Api.MovingJobsAsync(ct);
+    }
+}
