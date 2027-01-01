@@ -453,11 +453,12 @@ public class CookCalculatorTests(E2eFixture fixture)
             Assert.Equal(mine.Ingredients.Select((_, n) => CookText.ScaleOf(mine, n).ToString("R", System.Globalization.CultureInfo.InvariantCulture)), Texts(answered[i], "scales"));
         }
 
-        // A dough by itself: its own size, and as many bases as the servings come to.
+        // A dough by itself: its own size, and as many bases as the servings come to. Its ways are said again: the page reads the home's as it
+        // opens (offline-cook.js), and on a busy machine they arrive between the two.
         var alone = (from dough in doughs from servings in new[] { 0, 1, 3, 4, 7, 10 }
             select new CookPlanInput(dough, null, servings, 0, Doneness.Unspecified, Now.AddMinutes(5 * day), null, Now) { Inches = inches, Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }).ToList();
-        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("asked => JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text)))",
-            new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString())).RootElement;
+        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("([asked, ways]) => { window.miseCalc.use(JSON.parse(ways)); return JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text))); }",
+            new object[] { new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString(), ways.ToJsonString() })).RootElement;
         for (var i = 0; i < alone.Count; i++)
             Assert.Equal(CookPlanner.Plan(alone[i]).Steps.Select(s => s.Text), said[i].EnumerateArray().Select(t => t.GetString()));
 
