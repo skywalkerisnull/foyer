@@ -2,7 +2,7 @@
   <PropertyGroup>
     <UserSecretsId>foyer-host</UserSecretsId>
     <!-- A release says its own (Dockerfile, .github/workflows/release.yml). -->
-    <InformationalVersion Condition="'$(InformationalVersion)' == ''">0.0.0-local</InformationalVersion>
+    <InformationalVersion Condition="'$(InformationalVersion)' == ''">local</InformationalVersion>
     <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
   </PropertyGroup>
   <ItemGroup>

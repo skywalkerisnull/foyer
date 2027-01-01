@@ -2,14 +2,16 @@
 @attribute [Authorize(Policy = Policies.Member)]
 @using Foyer.Host.About
 @inject Assets Files
+@inject IZones Zones
 <PageTitle>About Foyer</PageTitle>
 <div class="wrap narrow about">
     <div class="head"><h1>About Foyer</h1></div>
     <section>
         <h2>What's running</h2>
         <dl class="files">
-            <dt>Version</dt><dd>@(running.Release.Length > 0 ? running.Release : "Not a release")</dd>
+            <dt>Version</dt><dd>@(running.Number.Length > 0 ? running.Number : "None: built by hand")</dd>
             @if (running.From.Length > 0) { <dt>Built from</dt><dd><a href="@($"{Source}/commit/{running.From}")" rel="noopener noreferrer" target="_blank">@running.From</a></dd> }
+            @if (built.Length > 0) { <dt>Built on</dt><dd>@built</dd> }
         </dl>
         <p>Foyer is one place for a home: meals, money, the baby, the garden and the things in the house.</p>
         <p>Anyone may run it at home, read it and change it, for free. Nobody may make money from it without asking. <a href="@Source/blob/main/LICENSE" rel="noopener noreferrer" target="_blank">The licence</a></p>
@@ -47,5 +49,13 @@
 
 @code {
     private const string Source = "https://github.com/skywalkerisnull/foyer";
-    private static readonly (string Release, string From) running = Libraries.Running();
+    private static readonly Build running = Libraries.Running();
+    private string built = "";
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (running.At is { } at) built = TimeZoneInfo.ConvertTime(at, await Zones.OfAsync(Context.User, Context.RequestAborted)).ToString("d MMMM yyyy, " + Wording.Time, System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+    }
 }
