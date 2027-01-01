@@ -78,8 +78,8 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 {
                     if (!NotificationRules.IsStartByDue(due, headsUp, first.Start, now, grace)) continue;
                     var payload = headsUp
-                        ? new Notice($"Start {meal.Title} in {NotificationRules.MinutesTo(first.Start, now)}", $"Start by {NotificationRules.Clock(first.Start, zone)}{(what.Length > 0 ? $": {what}" : "")}. {eat}", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
-                        : new Notice($"Time to start {meal.Title}", $"{(what.Length > 0 ? what + ". " : "")}{eat}", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}");
+                        ? new Notice($"Start {meal.Title} in {NotificationRules.MinutesTo(first.Start, now)}", $"Start by {NotificationRules.Clock(first.Start, zone)}{(what.Length > 0 ? $": {NotificationRules.Sentence(what)}" : ".")} {eat}", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
+                        : new Notice($"Time to start {meal.Title}", $"{(what.Length > 0 ? NotificationRules.Sentence(what) + " " : "")}{eat}", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}");
                     // It stays listed until it's time.
                     var said = headsUp ? kind with { ListedFor = first.Start - now } : kind;
                     if (await listeners.SendOnceAsync(listening[person], said, meal.Id.ToString(), NotificationRules.ByTheClock(headsUp ? NotificationRules.NearlyKnownBy(first.Start) : due, zone), payload, ct)) sent++;
