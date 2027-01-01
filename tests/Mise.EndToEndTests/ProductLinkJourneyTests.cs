@@ -297,6 +297,7 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
 
         await using (var context = await page.Context.Browser!.NewContextAsync(new() { StorageState = await page.Context.StorageStateAsync(), JavaScriptEnabled = false }))
         {
+            await E2eFixture.NoPhotosAsync(context);
             var search = await context.NewPageAsync();
             await search.GotoAsync(fixture.BaseUrl + only + "&q=cocoa");
             await Expect(search.GetByLabel($"Only in Cake {tag}")).ToBeCheckedAsync();
