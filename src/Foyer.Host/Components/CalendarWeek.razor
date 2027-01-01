@@ -28,7 +28,7 @@
         @for (var c = 0; c < 7; c++)
         {
             var day = Of.First.AddDays(c);
-            <h2 id="w-@c" class="@(day == Of.Today ? "today" : null)"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words) <span class="day">@day.Day</span></span><span class="unseen">@Of.Sums(day, row.Counts[c])</span><CalendarBins Of="Of" Day="day" /></h2>
+            <h2 id="w-@c" class="@(day == Of.Today ? "today" : day < Of.Today ? "past" : null)"><span aria-hidden="true">@day.ToString("ddd", CalendarLook.Words) <span class="day">@day.Day</span></span><span class="unseen">@Of.Sums(day, row.Counts[c])</span><CalendarBins Of="Of" Day="day" /></h2>
         }
     </div>
     @if (row.Bars.Count > 0)
@@ -91,6 +91,6 @@
 
     private bool binned => Enumerable.Range(0, 7).Any(c => Of.BinsOn(Of.First.AddDays(c)).Count > 0);
     private bool Far(DateOnly day) => !Host.Calendar.CalendarReader.Covers(day, Of.Today);
-    private string Class(string of, DateOnly day) => of + (day == Of.Day ? " chosen" : "") + (day == Of.Today ? " today" : "") + (Far(day) ? " far" : "");
+    private string Class(string of, DateOnly day) => of + (day == Of.Day ? " chosen" : "") + (day == Of.Today ? " today" : day < Of.Today ? " past" : "") + (Far(day) ? " far" : "");
     private string Place(Block b) => FormattableString.Invariant($";top:{b.From - from * 60}px;height:{b.To - b.From}px;left:{100.0 * b.Lane / b.Lanes:0.###}%;width:{100.0 / b.Lanes:0.###}%");
 }

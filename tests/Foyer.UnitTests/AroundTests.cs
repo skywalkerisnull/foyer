@@ -81,8 +81,9 @@ public sealed class AroundTests
         public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties) => throw new NotSupportedException();
     }
 
+    /// <summary>None here is about being late, and on a busy machine one of thousands can take the usual second. So they're waited for longer, and one that's missing has failed.</summary>
     private static ServiceProvider Services() => new ServiceCollection().AddLogging().AddHttpContextAccessor().AddSingleton<Seen>().AddSingleton<IAuthenticationService, Session>()
-        .AddSingleton(new ModuleSet([new Rounded()], new ConfigurationBuilder().Build())).AddSingleton<ISettings>(new Chosen()).AddSingleton<Around>()
+        .AddSingleton(new ModuleSet([new Rounded()], new ConfigurationBuilder().Build())).AddSingleton<ISettings>(new Chosen().With(PartSettings.AnswerWait, "5000")).AddSingleton<Around>()
         .AddScoped(s => new HttpClient(new AccessTokenHandler(s.GetRequiredService<IHttpContextAccessor>()) { InnerHandler = new Echo() }) { BaseAddress = new("http://front") })
         .BuildServiceProvider();
 
