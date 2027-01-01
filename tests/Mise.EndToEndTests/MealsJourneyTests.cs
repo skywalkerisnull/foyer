@@ -156,7 +156,7 @@ public sealed class MealsJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
         // The dough is on Wednesday's plan, and the shopping has one line for the mozzarella of all six.
         await page.GotoAsync(Url($"/plan/{PlanUi.WeekOf(D(Saturday.AddDays(-3)))}/day/{D(Saturday.AddDays(-3))}"));
-        await Expect(page.Locator("main")).ToContainTextAsync("Make the dough for Saturday's pizza");
+        await Expect(page.Locator("main")).ToContainTextAsync("Make the dough for the pizza on Sat");
         await page.GotoAsync(Url($"/shopping/{PlanUi.WeekOf(D(Saturday))}"));
         await Expect(page.Locator("#shopping-items .shopping-item", new() { HasText = "mozzarella" })).ToHaveCountAsync(1);
         await Expect(page.Locator("#shopping-items .shopping-item", new() { HasText = "capers" })).ToHaveCountAsync(1);

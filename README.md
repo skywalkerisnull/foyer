@@ -38,7 +38,7 @@ Recipes, the week's meals, the shopping list, and cooking.
 
 **Pizza night, start to finish.** Search for "pizza" and the meal comes before its dough. Say what goes on each of the six, and it tells you when to start a three-day dough and reminds you. What you need is on the shopping list, once. On the night, one step says what goes on each before the oven, and another what goes on after. The spares are leftovers for the week.
 
-| ![Searching for pizza: the meal first, then the recipes that are only part of it](docs/screenshots/mise-pizza-search-phone.webp) | ![Six small pizzas, each with its own sauce and toppings, and the day to start the dough](docs/screenshots/mise-pizza-choose-phone.webp) | ![Topping them: what goes on each pizza before the oven](docs/screenshots/mise-pizza-top-phone.webp) | ![Out of the oven: the basil and pesto that go on last](docs/screenshots/mise-pizza-garnish-phone.webp) |
+| ![Searching for pizza: the meal first, then the recipes that are only part of it](docs/screenshots/mise-pizza-search-phone.webp) | ![Planning pizza: how many of each kind, and what's on them](docs/screenshots/mise-pizza-choose-phone.webp) | ![Topping them: what goes on each pizza before the oven](docs/screenshots/mise-pizza-top-phone.webp) | ![Out of the oven: the basil and parmesan that go on last](docs/screenshots/mise-pizza-garnish-phone.webp) |
 |---|---|---|---|
 
 ### Prospera: money
