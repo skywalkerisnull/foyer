@@ -1,6 +1,6 @@
-using Foyer.Host.Calendar;
 using Microsoft.AspNetCore.Authorization;
 using Foyer.Host.Auth;
+using Foyer.Host.Calendar;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
