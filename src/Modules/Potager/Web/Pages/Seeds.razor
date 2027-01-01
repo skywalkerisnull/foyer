@@ -28,7 +28,7 @@
         }
         @if (used.Length > 0)
         {
-            <section><details><summary class="opens">Used up (@used.Length)</summary>@foreach (var p in used) { @Row(p) }</details></section>
+            <section><details><summary class="opens"><Icon Name="down" />Used up (@used.Length)</summary>@foreach (var p in used) { @Row(p) }</details></section>
         }
     </div>
 }

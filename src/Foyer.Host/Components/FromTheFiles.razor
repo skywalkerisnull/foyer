@@ -1,0 +1,17 @@
+@* A service the server's files give: what's there, and the way across to keeping it here. *@
+<section aria-labelledby="in-files">
+    <h2 id="in-files">From the server's files</h2>
+    <p>The server's files give it, so it can't be changed here. The lines are:</p>
+    <ul>@foreach (var line in Service.FileLines) { <li><code>@line</code></li> }</ul>
+    @if (Service.Kept)
+    {
+        <p class="note">Foyer has its own copy. Take those lines out of the server's files and start it again: until then the files win.</p>
+    }
+    <p class="n">@(Service.Kept ? "Copy again if the files have changed since." : "Foyer can copy what they say into its own keeping, secrets included, without showing any of it. Then the lines can be taken out, and it's changed here from then on.")</p>
+    <form method="post" action="@Action" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn">@(Service.Kept ? "Copy them again" : "Keep these here instead")</button></div></form>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Contracts.Home.V1.OutsideService Service { get; set; } = null!;
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+}

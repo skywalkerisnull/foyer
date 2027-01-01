@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231225215_RecipePhotos";
+    public override string LastMigrationId => "20270101085658_ShopToday";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -436,6 +436,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("doneness");
 
+                b.Property<string>("Each")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasDefaultValue("")
+                    .HasColumnName("each");
+
                 b.Property<int>("ExtraToFreeze")
                     .HasColumnType("integer")
                     .HasColumnName("extra_to_freeze");
@@ -454,6 +462,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue(0)
                     .HasColumnName("later_servings");
 
+                b.Property<short>("LinesFor")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("lines_for");
+
                 b.Property<bool>("MarkedCooked")
                     .HasColumnType("boolean")
                     .HasColumnName("marked_cooked");
@@ -461,6 +475,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("MealEntryId")
                     .HasColumnType("uuid")
                     .HasColumnName("meal_entry_id");
+
+                b.Property<string>("MealName")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasDefaultValue("")
+                    .HasColumnName("meal_name");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -489,6 +511,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("RecipeId")
                     .HasColumnType("uuid")
                     .HasColumnName("recipe_id");
+
+                b.Property<int?>("RecipeServings")
+                    .HasColumnType("integer")
+                    .HasColumnName("recipe_servings");
 
                 b.Property<DateTimeOffset?>("ServeTime")
                     .HasColumnType("timestamp with time zone")
@@ -867,11 +893,25 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("doneness");
 
+                b.Property<string>("Each")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasDefaultValue("")
+                    .HasColumnName("each");
+
                 b.Property<int>("ExtraToFreeze")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
                     .HasDefaultValue(0)
                     .HasColumnName("extra_to_freeze");
+
+                b.Property<bool>("ForChoice")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("for_choice");
 
                 b.Property<Guid?>("FreezerBatchId")
                     .HasColumnType("uuid")
@@ -890,6 +930,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("LeftoversOfEntryId")
                     .HasColumnType("uuid")
                     .HasColumnName("leftovers_of_entry_id");
+
+                b.Property<string>("MealName")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasDefaultValue("")
+                    .HasColumnName("meal_name");
 
                 b.Property<DateOnly?>("MovedFrom")
                     .HasColumnType("date")
@@ -936,6 +984,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("RecipeId")
                     .HasColumnType("uuid")
                     .HasColumnName("recipe_id");
+
+                b.Property<Guid?>("SavedMealId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("saved_meal_id");
 
                 b.Property<TimeOnly?>("ServeTime")
                     .HasColumnType("time")
@@ -985,6 +1037,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("RecipeId");
 
+                b.HasIndex("SavedMealId");
+
                 b.HasIndex("ShoppingWeek");
 
                 b.HasIndex("TakeawayPlaceId");
@@ -1005,7 +1059,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_meal_entries_kind_link", "(kind = 1 AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 2 AND recipe_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 3 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND takeaway_place_id IS NULL) OR (kind = 4 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL) OR (kind = 5 AND recipe_id IS NULL AND freezer_batch_id IS NULL AND leftovers_of_entry_id IS NULL AND takeaway_place_id IS NULL)");
 
-                        t.HasCheckConstraint("ck_meal_entries_pizza", "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind = 1 AND with_entry_id IS NULL AND NOT freezer_cook AND pizza_mm BETWEEN 100 AND 600 AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))");
+                        t.HasCheckConstraint("ck_meal_entries_pizza", "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind IN (1, 5) AND with_entry_id IS NULL AND NOT freezer_cook AND (pizza_mm BETWEEN 100 AND 600 OR pizza_mm = 0) AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))");
 
                         t.HasCheckConstraint("ck_meal_entries_portions_taken", "portions_taken BETWEEN 0 AND 100");
 
@@ -1050,6 +1104,116 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("meal_entry_parts", t =>
                     {
                         t.HasCheckConstraint("ck_meal_entry_parts_number", "number >= 1");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.MealLineEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("AtTable")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("at_table");
+
+                b.Property<Guid?>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<Guid?>("FreezerBatchId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("freezer_batch_id");
+
+                b.Property<bool>("Make")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("make");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<string>("OriginalText")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("original_text");
+
+                b.Property<short>("Part")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("part");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<decimal?>("Quantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("quantity");
+
+                b.Property<Guid?>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<decimal?>("SecondQuantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("second_quantity");
+
+                b.Property<string>("SecondUnit")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("")
+                    .HasColumnName("second_unit");
+
+                b.Property<Guid?>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("unit");
+
+                b.Property<string>("Word")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasDefaultValue("")
+                    .HasColumnName("word");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.HasIndex("FreezerBatchId");
+
+                b.HasIndex("RecipeId");
+
+                b.HasIndex("SessionId");
+
+                b.ToTable("meal_lines", t =>
+                    {
+                        t.HasCheckConstraint("ck_meal_lines", "(entry_id IS NULL) <> (session_id IS NULL)");
                     });
             });
 
@@ -1257,6 +1421,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("position");
 
+                b.Property<Guid?>("SavedMealId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("saved_meal_id");
+
                 b.Property<Guid?>("SessionId")
                     .HasColumnType("uuid")
                     .HasColumnName("session_id");
@@ -1272,9 +1440,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("NameKey")
                     .IsUnique()
                     .HasDatabaseName("ux_pizzas_kept_name")
-                    .HasFilter("entry_id IS NULL AND session_id IS NULL");
+                    .HasFilter("entry_id IS NULL AND session_id IS NULL AND saved_meal_id IS NULL");
 
                 b.HasIndex("SessionId");
+
+                b.HasIndex("SavedMealId", "NameKey")
+                    .IsUnique()
+                    .HasDatabaseName("ux_pizzas_kind_name")
+                    .HasFilter("saved_meal_id IS NOT NULL");
 
                 b.ToTable("pizzas", t =>
                     {
@@ -1291,6 +1464,18 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Position")
                     .HasColumnType("integer")
                     .HasColumnName("position");
+
+                b.Property<bool>("AtTable")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("at_table");
+
+                b.Property<bool>("Make")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("make");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -1310,10 +1495,20 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("original_text");
 
+                b.Property<short>("Part")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("part");
+
                 b.Property<decimal?>("Quantity")
                     .HasPrecision(12, 4)
                     .HasColumnType("numeric(12,4)")
                     .HasColumnName("quantity");
+
+                b.Property<Guid?>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
 
                 b.Property<decimal?>("SecondQuantity")
                     .HasPrecision(12, 4)
@@ -1334,7 +1529,17 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(32)")
                     .HasColumnName("unit");
 
+                b.Property<string>("Word")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasDefaultValue("")
+                    .HasColumnName("word");
+
                 b.HasKey("PizzaId", "Position");
+
+                b.HasIndex("RecipeId");
 
                 b.ToTable("pizza_toppings", t =>
                     {
@@ -1938,6 +2143,103 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.SavedMealChoiceEntity", b =>
+            {
+                b.Property<Guid>("PartId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("part_id");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<bool>("AtTable")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("at_table");
+
+                b.Property<bool>("CanBuy")
+                    .HasColumnType("boolean")
+                    .HasColumnName("can_buy");
+
+                b.Property<bool>("Make")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("make");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<string>("OriginalText")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("original_text");
+
+                b.Property<short>("Part")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("part");
+
+                b.Property<decimal?>("Quantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("quantity");
+
+                b.Property<Guid?>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<decimal?>("SecondQuantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("second_quantity");
+
+                b.Property<string>("SecondUnit")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("")
+                    .HasColumnName("second_unit");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasColumnName("unit");
+
+                b.Property<bool>("Usual")
+                    .HasColumnType("boolean")
+                    .HasColumnName("usual");
+
+                b.Property<string>("Word")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasDefaultValue("")
+                    .HasColumnName("word");
+
+                b.HasKey("PartId", "Position");
+
+                b.HasIndex("RecipeId");
+
+                b.ToTable("saved_meal_choices");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.SavedMealDishEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1988,6 +2290,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<string>("Each")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasDefaultValue("")
+                    .HasColumnName("each");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -2000,9 +2310,46 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(80)")
                     .HasColumnName("name_key");
 
+                b.PrimitiveCollection<string[]>("OtherNames")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text[]")
+                    .HasColumnName("other_names")
+                    .HasDefaultValueSql("'{}'");
+
+                b.Property<bool>("Several")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("several");
+
+                b.Property<int>("SeveralCount")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("several_count");
+
+                b.Property<int>("SizeMm")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("size_mm");
+
+                b.Property<bool>("Sized")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("sized");
+
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
+
+                b.Property<int>("WrittenMm")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("written_mm");
 
                 b.HasKey("Id");
 
@@ -2010,6 +2357,64 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("saved_meals");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.SavedMealPartEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("AtLeast")
+                    .HasColumnType("integer")
+                    .HasColumnName("at_least");
+
+                b.Property<int>("AtMost")
+                    .HasColumnType("integer")
+                    .HasColumnName("at_most");
+
+                b.Property<bool>("AtTable")
+                    .HasColumnType("boolean")
+                    .HasColumnName("at_table");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<bool>("PickMany")
+                    .HasColumnType("boolean")
+                    .HasColumnName("pick_many");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<bool>("Required")
+                    .HasColumnType("boolean")
+                    .HasColumnName("required");
+
+                b.Property<Guid>("SavedMealId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("saved_meal_id");
+
+                b.Property<bool>("Shared")
+                    .HasColumnType("boolean")
+                    .HasColumnName("shared");
+
+                b.Property<string>("Word")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("word");
+
+                b.HasKey("Id");
+
+                b.HasIndex("SavedMealId");
+
+                b.ToTable("saved_meal_parts", t =>
+                    {
+                        t.HasCheckConstraint("ck_saved_meal_parts", "kind BETWEEN 1 AND 12 AND at_least BETWEEN 0 AND 30 AND at_most BETWEEN 0 AND 30");
+                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.SentChangeEntity", b =>
@@ -2123,6 +2528,23 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.ShoppingBeganEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at")
+                    .HasDefaultValueSql("now()");
+
+                b.HasKey("Id");
+
+                b.ToTable("shopping_began");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.ShoppingCheckEntity", b =>
             {
                 b.Property<DateOnly>("WeekStart")
@@ -2147,6 +2569,277 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("WeekStart", "ItemKey");
 
                 b.ToTable("shopping_checks");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingGotEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int?>("ClearedBy")
+                    .HasColumnType("integer")
+                    .HasColumnName("cleared_by");
+
+                b.Property<bool>("Early")
+                    .HasColumnType("boolean")
+                    .HasColumnName("early");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<int?>("FromStart")
+                    .HasColumnType("integer")
+                    .HasColumnName("from_start");
+
+                b.Property<string>("Ingredient")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<bool>("Needed")
+                    .HasColumnType("boolean")
+                    .HasColumnName("needed");
+
+                b.Property<Guid>("Press")
+                    .HasColumnType("uuid")
+                    .HasColumnName("press");
+
+                b.Property<decimal>("Quantity")
+                    .HasColumnType("numeric")
+                    .HasColumnName("quantity");
+
+                b.Property<string>("Unit")
+                    .IsRequired()
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("unit");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Press");
+
+                b.HasIndex("EntryId", "Ingredient");
+
+                b.ToTable("shopping_got", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_got_quantity", "quantity >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingHomeEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<short>("Answer")
+                    .HasColumnType("smallint")
+                    .HasColumnName("answer");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int?>("ClearedBy")
+                    .HasColumnType("integer")
+                    .HasColumnName("cleared_by");
+
+                b.Property<DateOnly>("FromDate")
+                    .HasColumnType("date")
+                    .HasColumnName("from_date");
+
+                b.Property<int?>("FromStart")
+                    .HasColumnType("integer")
+                    .HasColumnName("from_start");
+
+                b.Property<string>("Ingredient")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<DateOnly>("UntilDate")
+                    .HasColumnType("date")
+                    .HasColumnName("until_date");
+
+                b.HasKey("Id");
+
+                b.HasIndex("UntilDate");
+
+                b.ToTable("shopping_home", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_home_answer", "answer BETWEEN 0 AND 2 AND from_date <= until_date");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<bool>("Again")
+                    .HasColumnType("boolean")
+                    .HasColumnName("again");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<Guid>("Press")
+                    .HasColumnType("uuid")
+                    .HasColumnName("press");
+
+                b.Property<int>("Quantity")
+                    .HasColumnType("integer")
+                    .HasColumnName("quantity");
+
+                b.Property<short>("SentTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sent_to");
+
+                b.Property<string>("Stockcode")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("stockcode");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Press");
+
+                b.ToTable("shopping_sends", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_sends_quantity", "quantity > 0");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendShareEntity", b =>
+            {
+                b.Property<long>("SendId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("send_id");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<string>("Ingredient")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ingredient");
+
+                b.Property<bool>("Early")
+                    .HasColumnType("boolean")
+                    .HasColumnName("early");
+
+                b.Property<string>("Unit")
+                    .HasMaxLength(50)
+                    .HasColumnType("character varying(50)")
+                    .HasColumnName("unit");
+
+                b.Property<decimal>("Quantity")
+                    .HasColumnType("numeric")
+                    .HasColumnName("quantity");
+
+                b.HasKey("SendId", "EntryId", "Ingredient", "Early", "Unit");
+
+                b.HasIndex("EntryId");
+
+                b.ToTable("shopping_send_shares");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingStartEntity", b =>
+            {
+                var number = b.Property<int>("Number")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasColumnName("number");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(number);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("By")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("by");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<DateTimeOffset?>("UndoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("undone_at");
+
+                b.Property<string>("UndoneBy")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("undone_by");
+
+                b.Property<short?>("Via")
+                    .HasColumnType("smallint")
+                    .HasColumnName("via");
+
+                b.Property<DateOnly?>("WeekStart")
+                    .HasColumnType("date")
+                    .HasColumnName("week_start");
+
+                b.HasKey("Number");
+
+                b.ToTable("shopping_starts", t =>
+                    {
+                        t.HasCheckConstraint("ck_shopping_starts_kind", "kind BETWEEN 1 AND 4 AND (via IS NULL OR via BETWEEN 1 AND 2)");
+                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.TakeawayPlaceEntity", b =>
@@ -2510,6 +3203,11 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("RecipeId")
                     .OnDelete(DeleteBehavior.Cascade);
 
+                b.HasOne("Mise.Server.Data.SavedMealEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SavedMealId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Mise.Server.Data.TakeawayPlaceEntity", "TakeawayPlace")
                     .WithMany()
                     .HasForeignKey("TakeawayPlaceId")
@@ -2545,6 +3243,31 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Mise.Server.Data.MealLineEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany("Lines")
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Mise.Server.Data.FreezerBatchEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FreezerBatchId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", "Recipe")
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Mise.Server.Data.CookSessionEntity", null)
+                    .WithMany("Lines")
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Recipe");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.MealVoteEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.MealEntryEntity", null)
@@ -2568,6 +3291,11 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("EntryId")
                     .OnDelete(DeleteBehavior.Cascade);
 
+                b.HasOne("Mise.Server.Data.SavedMealEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SavedMealId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Mise.Server.Data.CookSessionEntity", null)
                     .WithMany("Pizzas")
                     .HasForeignKey("SessionId")
@@ -2581,6 +3309,13 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PizzaId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", "Recipe")
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Recipe");
             });
 
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>
@@ -2654,6 +3389,22 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Mise.Server.Data.SavedMealChoiceEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.SavedMealPartEntity", null)
+                    .WithMany("Choices")
+                    .HasForeignKey("PartId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", "Recipe")
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Recipe");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.SavedMealDishEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.RecipeEntity", "Recipe")
@@ -2668,6 +3419,35 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
 
                 b.Navigation("Recipe");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.SavedMealPartEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.SavedMealEntity", null)
+                    .WithMany("Parts")
+                    .HasForeignKey("SavedMealId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingGotEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", "Entry")
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Entry");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendShareEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.ShoppingSendEntity", null)
+                    .WithMany("Shares")
+                    .HasForeignKey("SendId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.WeekChangeMealEntity", b =>
@@ -2690,6 +3470,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("Dishes");
 
+                b.Navigation("Lines");
+
                 b.Navigation("Pizzas");
 
                 b.Navigation("Steps");
@@ -2704,6 +3486,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Cooks");
 
                 b.Navigation("Eaters");
+
+                b.Navigation("Lines");
 
                 b.Navigation("Parts");
 
@@ -2739,6 +3523,18 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Mise.Server.Data.SavedMealEntity", b =>
             {
                 b.Navigation("Dishes");
+
+                b.Navigation("Parts");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.SavedMealPartEntity", b =>
+            {
+                b.Navigation("Choices");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingSendEntity", b =>
+            {
+                b.Navigation("Shares");
             });
 #pragma warning restore 612, 618
     }

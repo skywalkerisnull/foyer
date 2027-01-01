@@ -1,36 +1,55 @@
 @page "/mise/meals"
 @inject MiseApiClient Api
+@inject ISettings Settings
 
-<PageTitle>Saved meals · Mise</PageTitle>
+<PageTitle>Meals · Mise</PageTitle>
 
-<PageHeader Title="Saved meals" BackHref="/mise/recipes" BackLabel="Back to recipes">
+<PageHeader Title="Meals" BackHref="/mise/recipes" BackLabel="Back to recipes">
     <Actions>
         <AuthorizeView Policy="@MisePolicies.Plan">
             <Button Href="/mise/meals/new" Icon="IconName.Plus">Add a meal</Button>
         </AuthorizeView>
     </Actions>
 </PageHeader>
-<p class="muted">Recipes that go together, planned in one go. They're at the top of the list when you add a meal to the plan.</p>
+<p class="muted">What you have together, planned in one go: always the same, or with parts to choose from, like a pizza's toppings. They come first when you add a meal to the plan.</p>
 
 @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
-@if (meals is { Count: 0 })
+@if (meals is not null)
 {
-    <EmptyState Title="No saved meals yet" Icon="IconName.Recipe">Plan a meal with a few dishes and choose "Save this meal", or put one together here.</EmptyState>
-}
-else if (meals is not null)
-{
-    <ul class="list" aria-label="Saved meals">
-        @foreach (var m in meals)
+    if (canPlan)
+    {
+        foreach (var group in alike)
         {
-            <li class="row">
-                <Magnet Kind="KindTone.Recipe" Icon="IconName.Recipe" />
-                <div class="row__body">
-                    <span class="row__title">@if (canPlan) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
-                    <span class="row__sub">@SavedMealForm.Line(m)</span>
-                </div>
-            </li>
+            <Alert Tone="AlertTone.Info">
+                @MealChoiceText.Words([.. group.Select(m => m.Name)]) are nearly the same@(Plans.JoinMeals.Difference(group, words) is { } by ? $": only the {by} is different" : "").
+                <a class="product-link" href="@($"/mise/meals/join?{string.Join('&', group.Select(m => "id=" + Uri.EscapeDataString(m.Id)))}")">See them as one meal</a>
+            </Alert>
         }
-    </ul>
+    }
+    if (meals.Count == 0)
+    {
+        <EmptyState Title="No meals yet" Icon="IconName.Recipe">
+            <ChildContent>Start with some of ours, put one together here, or plan a meal with a few dishes and choose "Save this meal".</ChildContent>
+            <Actions>@if (canPlan) { <Button Href="/mise/meals/starters">Meals to start with</Button> }</Actions>
+        </EmptyState>
+    }
+    else
+    {
+        <ul class="list" aria-label="Meals">
+            @foreach (var m in meals)
+            {
+                <li class="row" id="meal-@m.Id">
+                    <Magnet Kind="KindTone.Recipe" Icon="EquipmentText.RecipeIcon(m.ShownEquipment)" />
+                    <div class="row__body">
+                        <span class="row__title">@if (canPlan) { <a href="/mise/meals/@m.Id/edit">@m.Name</a> } else { @m.Name }</span>
+                        <span class="row__sub">@MealChoiceText.Line(m)</span>
+                    </div>
+                    @if (canPlan && m.HasChoices) { <Button Href="@($"/mise/plan/meal/{m.Id}")" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Plan {m.Name}")">Plan it</Button> }
+                </li>
+            }
+        </ul>
+        if (canPlan) { <p><a class="product-link" href="/mise/meals/starters">Meals to start with</a></p> }
+    }
 }
 
 @code {
@@ -38,11 +57,15 @@ else if (meals is not null)
     [SupplyParameterFromQuery] public string? Error { get; set; }
 
     private IReadOnlyList<SavedMeal>? meals;
+    private IReadOnlyList<IReadOnlyList<SavedMeal>> alike = [];
+    private IReadOnlyDictionary<MealPartKind, string> words = new Dictionary<MealPartKind, string>();
     private bool canPlan;
 
     protected override async Task OnInitializedAsync()
     {
         canPlan = HttpContext.User.May(MisePolicies.Plan);
+        words = Plans.PartKinds.Words(Settings.Get(MiseSettings.PartWords));
         meals = await Api.ListSavedMealsAsync();
+        alike = canPlan ? Plans.JoinMeals.Alike(meals) : [];
     }
 }

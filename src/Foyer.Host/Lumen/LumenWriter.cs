@@ -58,11 +58,13 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             live.Begin();
             Ending? end = null;
             var last = round == rounds;
+            // Read before the yes is looked at, and sent there (Gateway.Now).
+            var way = gateway.Now();
             // What was read of a part goes again each time, so not once it has been turned off or closed to them.
             var still = await parts.ForAsync(user, to.SentTo, ct);
             if (choices.ForTalk(talk.Part).Model != to) throw new NoAnswerException("Another model has been chosen since that was asked. Ask again.", NoAnswer.NoModel);
             if (!parts.On || !open.All(p => still.Any(t => t.Id == p.Id))) throw new NoAnswerException("A part Lumen was looking in has been turned off or closed. Ask again.");
-            await foreach (var piece in gateway.AskAsync(going, Offer(atHand.Values), !last, longest, null, ct))
+            await foreach (var piece in gateway.AskAsync(way, going, Offer(atHand.Values), !last, longest, null, ct))
             {
                 live.Add(piece.Text, going.Back);
                 end = piece.End ?? end;

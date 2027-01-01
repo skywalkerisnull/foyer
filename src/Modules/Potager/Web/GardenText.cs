@@ -41,6 +41,30 @@ internal static class GardenText
     public static (SupportKind Value, string Name)[] Supports { get; } = [(SupportKind.Trellis, "Trellis"), (SupportKind.Fence, "Fence"), (SupportKind.Arch, "Arch"), (SupportKind.Stakes, "Stakes or a teepee"), (SupportKind.Wall, "Wall")];
     public static (Edge Value, string Name)[] Edges { get; } = [(Edge.North, "The north edge"), (Edge.East, "The east edge"), (Edge.South, "The south edge"), (Edge.West, "The west edge"), (Edge.Middle, "The middle")];
 
+    public static (ChoreKind Value, string Name)[] ChoreKinds { get; } = [.. Enum.GetValues<ChoreKind>().Where(k => k is not (ChoreKind.Unspecified or ChoreKind.Own)).Select(k => (k, ChoreRules.Verb(k))), (ChoreKind.Own, "Something else")];
+    public static (DayWanted Value, string Name)[] DaysWanted { get; } = [(DayWanted.Dry, "A dry day"), (DayWanted.NotWindy, "Not a windy day"), (DayWanted.BeforeRain, "The day before rain"), (DayWanted.AfterRain, "The day after rain")];
+    public static (EveryUnit Value, string Name)[] Everys { get; } = [(EveryUnit.Days, "days"), (EveryUnit.Weeks, "weeks"), (EveryUnit.Months, "months")];
+
+    /// <summary>"Lawn · About 40 m² · Front garden".</summary>
+    public static string Ground(Ground g) => string.Join(" · ", new[] { g.Kind == GroundKind.Lawn ? "Lawn" : "Hedge", g.Size, g.AreaName }.Where(t => t.Length > 0));
+
+    /// <summary>"9 am to 11 am", or "from 9 am". Empty without a time.</summary>
+    public static string Hours(ChoreBooking b)
+    {
+        static string Clock(string at) => SprayRules.Clock(new(DateOnly.MinValue.AddDays(1).ToDateTime(TimeOnly.ParseExact(at, "HH:mm", CultureInfo.InvariantCulture)), TimeSpan.Zero));
+        return b.From.Length == 0 ? "" : b.To.Length == 0 ? "from " + Clock(b.From) : $"{Clock(b.From)} to {Clock(b.To)}";
+    }
+
+    /// <summary>"Booked for tomorrow, 9 am to 11 am, with Green Edges", "Due Tuesday 5 January", "Was due yesterday". For one that isn't due, what sort it is.</summary>
+    public static string When(Chore c, DateOnly today)
+    {
+        if (c.Over) return "Done with";
+        if (c.Booking is { } b && Day(b.On) is { } on) return $"{(on < today ? "Was booked for" : "Booked for")} {string.Join(", ", new[] { JobRules.Day(on, today), Hours(b), b.Who.Length > 0 ? "with " + b.Who : "" }.Where(t => t.Length > 0))}";
+        if (Day(c.NextDue) is not { } due) return "When it's needed";
+        // It says itself when it was due, and why it's another day.
+        return Day(c.OfferedOn) is { } offered && offered != due ? $"For {JobRules.Day(offered, today)}" : $"{(due < today ? "Was due" : "Due")} {JobRules.Day(due, today)}";
+    }
+
     public static (MayClimb Value, string Name)[] Climbs { get; } = [(MayClimb.NotSaid, "Not sure"), (MayClimb.Yes, "Yes"), (MayClimb.No, "No")];
 
     /// <summary>What goes when a bed does, besides itself: what's on it to climb, and what in other beds climbs that. Empty when there's nothing.</summary>

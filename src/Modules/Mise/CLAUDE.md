@@ -29,7 +29,12 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/week` changes the day (`WeekChange`, pure; `WeekStartGrpcService`): begun lists keep their meals and are renamed, the rest go by date. The shopping list's forms name the week's middle day. Any
   date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per
   person per day+slot, re-voting withdraws), `:choose` (`mise.plan`) plans one and drops the rest. The shopping list is
-  built on read by the pure `ShoppingListBuilder` from PLANNED entries only; only pantry ticks are stored.
+  built on read by the pure `ShoppingListBuilder` from PLANNED entries only.
+  What's got is kept **for each meal and ingredient** (`shopping_got`; `ShoppingCover`, pure; ADR-0018), so a list for any days knows what's still to buy. "Shop today"
+  (`/mise/shopping/today`, `{from}_{until}`; `ShoppingService`) buys for the uncooked meals from today, as far as `mise.shop_ahead` says; `ShopList` reads any list's address. What's off it
+  because it's been got is said. A tick sends what its row showed (`seen`), so a late one is for no more than that. "Start again" (`shopping_starts`) unticks or begins a fresh shop, which still counts
+  what was bought; neither changes the plan or what was sent, and each can be undone for a day. `shopping_checks`, `shopped_weeks` and `coles_sends` are old records: read, never written.
+  A line whose product is Coles' shows its photo (`image_url`, only with Coles on), under the tick at a set size, lazy and not kept for offline.
   The shopping page shows each dish once (`Web/ShoppingDish`: day badges, total serves, leftovers folded in), with each day's eaters and serves and
   one freezer extra for the dish (`FreezeTarget` picks the meal a step is stored on) in its expander; the API still lists every meal.
   `:planAcross` (`PlanMealAcrossDays`) plans one recipe or freezer batch on several days in one transaction: cooked once
@@ -50,9 +55,17 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   (`?earlier=1` shows the rest of this week). A rolling range crosses weeks, so a day's links carry its own week (`PlanModel.WeekOf`) and htmx answers go through `PlanBehindAsync`.
   A meal's `serve_time` (HH:mm, `:serveTime`, anyone may set it; a dish reports and sets its meal's) is what the start sheet eats at by default and what the Cook tab works back from ("Start by 2:01 pm · Out of the fridge").
   **Pizza nights** (ADR-0016): a dough is a recipe with `bases` and `base_mm`, and a pizza meal is its RECIPE entry with `MealEntry.pizza`. Dough and toppings go by area for the number made (`PizzaAmounts`, mirrored in
-  `cook-calc.js`), never by who's eating; how many are that night and what's left over is `PizzaRules`. The page is `/mise/plan/{week}/pizza` (`PizzaForm`), saved pizzas `/mise/pizzas`. A step's `{size}` and `{count}` read as the night's (a dough by itself: its bases at the servings shown, `PizzaAmounts.Bases`). It's never a dish, a cook-once offer or a saved meal.
-  **Saved meals** (`SavedMealService`, `/mise/v1/saved-meals`, page `/mise/meals`) keep such a combination by name; `:planSaved` plans it whole, and it's the
-  `s:` pick in the add sheet.
+  `cook-calc.js`), never by who's eating; how many are that night and what's left over is `PizzaRules`. The page is `/mise/plan/{week}/pizza` (`PizzaForm`), saved pizzas `/mise/pizzas`. A step's `{size}` and `{count}` read as the night's (a dough by itself: its bases at the servings shown, `PizzaAmounts.Bases`). It's never a dish or a cook-once offer.
+  **Meals made of parts** (ADR-0017, `SavedMealService`, `/mise/v1/saved-meals`, page `/mise/meals`): a saved meal is parts, each with choices; one where every part has one fixed thing is the old saved meal and is planned
+  with a press (`:planSaved`, the `s:` pick). Anything else has `has_choices` and opens `/mise/plan/{week}/meal/{id}` (`PlanMeal`, `MealForm`: ticked lines travel packed in the form, `MealPick`); `/mise/plan/{date}/chosen/{entry}` changes what was chosen (`:chosen`).
+  A choice is an `Ingredient` whose `meal` (`MealLine`) says its part, its recipe, and whether it's made or bought. `ChosenMeals` (pure) turns what's chosen into entries: what's made is the meal's own recipe or a dish (`for_choice`), the rest are `MealEntry.lines`, bought for
+  one × who's eating and the leftovers (`MealServings.LinesFor`, `CookedFor.Lines`: never the extra to freeze or a batch's rest) or the number made. What several are made on never comes from the freezer. With nothing of its own to cook it's a NOTE with the meal's name, cooked from its `cook_recipe_id` if a dish is made. `PartKinds` is the one table of how each kind of part goes. What's planned keeps its own copy: never read the saved meal for it.
+  `several` makes several, each its own: `sized` is pizza (a base by area), otherwise burgers. `PizzaCook` puts in the steps (toppings ready, garnish after the last bake, set out), mirrored in `cook-calc.js`. The page is made in `/mise/meals/{id}/parts` (`MealPartsForm`).
+  The old pizza page is only for a home with a dough and no Pizza meal, and for pizzas planned before. Searches put meals first (`MealSearch`, `mise.meals_first`): the add sheet, Recipes, Foyer's search and what-can-we-make (`MealMatches`). `PartOfMeals` says what a recipe is part of and offers what it might be.
+  `SetMealEntryPizza` goes through `ChangeChosenAsync` too. `:planSaved` takes the page's `entry_id` (pressed twice, planned once); `SavedMeal.revision` stops one change undoing another.
+  Fifteen come with Mise (`Recipes/starter-meals.json`, `StarterMeals`, `/mise/meals/starters`); `JoinMeals` offers to make alike ones into one, previewed. Never add, join or change one by itself.
+- **Icons** — a recipe or saved meal in a list shows what it's made with: `EquipmentText.RecipeIcon(shown_equipment)`, the plain recipe icon when that isn't known (the flame is only for Start cooking). A planned
+  meal's is `MealText.Icon`, where freezer, leftovers, takeaway, quick and pizza keep their own. A saved meal's `shown_equipment` is worked out once, by `SavedMealRules.ShownEquipment`. Offline gets the names and shapes in `/offline/data`.
 - **Freezer** — `FreezerGrpcService` (`freezer.proto`): batches of pre-made meals, optionally linked to a recipe.
   An entry is a recipe *or* a freezer batch. Planning a freezer meal **deducts** portions at once (a candidate only
   when chosen) and removing it puts them back; a freezer meal reaches the shopping list only through its batch's
@@ -67,7 +80,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **Pantry** — `PantryGrpcService` (`mise.pantry.v1`): a have-it list (pantry/fridge/freezer/garden, no counts); garden
   items count only while `in_season`. The freezer location is single frozen ingredients (peas, puff pastry), not Freezer batches; sections show pantry, fridge, freezer, garden. Any member may edit it. `IngredientMatch` (whole words, plurals folded) drives
   `RecipeService.MatchRecipes` ("what can we make") and pre-ticks the shopping list; a stored tick or untick for
-  the week overrides it (`shopping_checks.checked`).
+  those days overrides it (`shopping_home`).
 - **Product links** — `ProductLinkService` (`mise.products.v1`, `/mise/v1/product-links`): the shop product an ingredient is bought
   as, the household's default or one recipe's own, one per store with one marked usual. The first linked is everyone's; a recipe's
   own is ticked by default only when there's already one. `IngredientNames` (amounts, preparation and spellings dropped) lets butter's link do for "melted butter"; brown, unsalted or dried stay different.
@@ -77,7 +90,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/recipes/{id}/products`.
 - **Coles flag** — `Coles:Enabled` (`ColesOptions`, read with `IOptionsSnapshot`; the household's to change, `mise.coles` in Settings; off by default, ADR-0001 D6) gates the Coles integration:
   `SHOPPED_VIA_COLES` and the shopping list's `coles_trolley` (`mise.shopping` only): `ColesTrolleyLink` (pure) writes the `coles.com.au/ext-cart` address that fills the
-  trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers packs sent per week (`coles_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
+  trolley in the family's own browser ("Send to Coles", `SendToColes.razor`), one line per product still to buy, never an unanswered "Check you have these" item. Coles **adds** to the trolley, so `:sendToColes` remembers the packs sent and the meals they were for (`shopping_sends`) and gives only the difference; never show the address without recording it. Plain product links to Coles are not behind it. New Coles code must check it.
   "Find on Coles" (`/mise/products/search`, D9): `SearchProducts` asks the partner search named by `Coles:SearchPartner` (empty = none; `Coles/ProductSearch`, token in memory only) and
   `ProductRanking` orders it; one tap links one. Everything found is kept and the same words answered from it for 30 days (`ProductCache`; `shop_products` by store and stockcode). Photos load in the browser from `productimages.coles.com.au` (tests route it). The page searches by htmx on load, never when only fetched ahead. Tests swap `IProductSearch`: never call the real one. For the rest (D8), `/mise/products/find`
   remembers the ingredient in an hour's cookie (`FindingProduct`) and opens Coles' own search (Mise never asks Coles itself); `/mise/products/shared` (the manifest's `share_target`, and the "Save to Mise"
@@ -110,7 +123,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   never a state change and never a circuit. Cook mode (`/mise/cook/sessions/{id}`, `/steps`, `/ingredients`, `/finish`,
   `/timeline`; `CookLayout`) is one `#cook-live` region; every action is a form post (`Web/CookEndpoints.cs`) that htmx
   swaps in, and `assets/js/cook-live.js` re-fetches it when a newer version arrives and counts timers down from
-  server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`); with extra to
+  server end times. The last step's "Finish" ends an ordinary cook in one press (`CookSessionModel.ReadyToFinish`, mirrored in `offline-cook.js`'s `canFinish`), or, `mise.finish_asks` minutes or more before the plan's time to eat, asks "Finish now?" on `/finish`; with extra to
   freeze, or a step or timer still going, it opens `/finish`. Either way the finisher lands on `/mise/cook?finished=`. Finish goes through `Plans/MealCooking`, the same code as `:cook`: marking cooked and freezing the
   extra need `mise.freezer`. The Cook tab is `/mise/cook` (tonight, cooking now, join); "What can we make?" is
   `/mise/what-can-we-make`.

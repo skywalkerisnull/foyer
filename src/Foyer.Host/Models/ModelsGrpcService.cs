@@ -13,7 +13,7 @@ namespace Foyer.Host.Models;
 /// <summary>Choosing models, and agreeing to who each part may send things to. No tool names these methods, so no assistant can call them.
 /// A part that opens only to those let in is chosen and agreed for by adults who are; to any other it isn't mentioned.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules, Gateway gateway, HouseholdSettings settings, LettingIn letting, HomeDbContext db, IConfiguration configuration, ISettings reader) : ModelsService.ModelsServiceBase
+internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules, Gateway gateway, HouseholdSettings settings, LettingIn letting, HomeDbContext db, IConfiguration configuration, ISettings reader, Services.ServiceStore services) : ModelsService.ModelsServiceBase
 {
     private async Task<IReadOnlyList<ModuleInfo>> TheirsAsync(ServerCallContext context)
     {
@@ -59,7 +59,13 @@ internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules,
         }
 
         // Stopping something is any adult's, told that it's there or not. So the answer is the same when it isn't: to say so would tell them what is.
-        await settings.KeepAsync(uses.Count == 0 ? [] : [(ModelChoices.RowOf(request.Part, request.SentTo), request.Agreed ? ModelChoices.Yes(request.SentTo, uses.Where(u => request.Uses.Contains(u.Id))) : null)], await ByAsync(context), context.CancellationToken);
+        await settings.KeepAsync(uses.Count == 0 ? [] : [(ModelChoices.RowOf(request.Part, request.SentTo), request.Agreed ? ModelChoices.Yes(request.SentTo, uses.Where(u => request.Uses.Contains(u.Id))) : null)], await ByAsync(context), context.CancellationToken,
+            request.Agreed && uses.Count > 0 ? async (db, ct) =>
+            {
+                // Who receives it was looked at by what this container has, which may be a moment old.
+                if (!await services.StillGatewayAsync(db, LumenOptions.Of(configuration).BaseUrl.Trim(), request.SentTo, ct)) throw RpcErrors.FailedPrecondition("Who receives that has changed since. Look at who it is now, and agree again.");
+            }
+            : null);
         return new();
     }
 

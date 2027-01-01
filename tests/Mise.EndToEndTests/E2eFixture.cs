@@ -156,7 +156,7 @@ public class E2eFixture : IAsyncLifetime
         return page;
     }
 
-    /// <summary>Never Coles' own picture server; a test that's about the photos answers for it.</summary>
+    /// <summary>Never Coles' own picture server; a test that's about the photos answers for it. Every context a test makes itself needs this too.</summary>
     public static Task NoPhotosAsync(IBrowserContext context) =>
         context.RouteAsync("https://productimages.coles.com.au/**", route => route.FulfillAsync(new() { Status = 404 }));
 

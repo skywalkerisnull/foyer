@@ -20,7 +20,7 @@
         </div>
         @if (area is not null)
         {
-            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" Supports="now.Supports" Shadows="now.Shadows" MayPlant="@(may && then is null)" />
+            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" Supports="now.Supports" Grounds="grounds" Shadows="now.Shadows" MayPlant="@(may && then is null)" />
             @if (climbing.Count > 0 && now.Shade != ShadeDay.Unspecified)
             {
                 <div class="shades">
@@ -94,6 +94,14 @@
                 @foreach (var s in climbing) { <SupportRow Its="s" Shade="@Shaded(s)" /> }
             </section>
         }
+        @if (grounds.Count > 0)
+        {
+            <section>
+                <h2>Lawns and hedges</h2>
+                @foreach (var g in grounds.Where(g => area is null || g.Place is null || g.Place.AreaId == area.Id)) { <a class="li" href="/potager/grounds/@g.Id"><span class="grow"><strong>@g.Name</strong><small>@GardenText.Ground(g)</small>@if (g.KeepOff.Length > 0) { <small class="marked">@g.KeepOff</small> }</span><Icon Name="right" /></a> }
+            </section>
+        }
+        @if (may && then is null) { <div class="btns"><a class="btn" href="/potager/grounds/new">Add a lawn or hedge</a><a class="btn" href="/potager/chores">Your own chores</a></div> }
         @if (past.Count > 0)
         {
             <section>
@@ -127,6 +135,7 @@
     [Parameter] public Guid? AreaId { get; set; }
     private static readonly (ShadeDay, string)[] Shades = [(ShadeDay.Today, "Today"), (ShadeDay.Midwinter, "Midwinter"), (ShadeDay.Off, "Off")];
     private IReadOnlyList<Support> climbing = [];
+    private IReadOnlyList<Ground> grounds = [];
     private string Shaded(Support s) => now!.Shadows.FirstOrDefault(x => x.SupportId == s.Id) is { } shadow ? $"Shades {GardenText.Length(shadow.LengthCm)} at midday{(now.Shade == ShadeDay.Midwinter ? " at midwinter" : "")}" : "";
     private DateOnly? then;
     private (string Name, string On)[] seasons = [];
@@ -159,6 +168,7 @@
         if (AreaId is not null && map) AreaPages.Remember(Context, its, Clock.Now);
         here = [.. found.Beds.Where(b => area is null || b.Placement is null || b.Placement.AreaId == area.Id)];
         climbing = [.. found.Supports.Where(s => s.AreaId.Length == 0 || area is null || s.AreaId == area.Id)];
+        grounds = await Api.GroundsAsync(Context.RequestAborted);
         now = found;
     }
 }

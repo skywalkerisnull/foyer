@@ -1,16 +1,27 @@
-@* What the week's list would put in the Coles trolley. The button opens coles.com.au in a tab of its own (a plain form post
+@inject IZones Zones
+@* What the list would put in the Coles trolley. The button opens coles.com.au in a tab of its own (a plain form post
    that redirects there), which fills the trolley of whoever is signed in to it: Mise sends nothing itself, but remembers what went,
    because Coles adds to what's there. This page then catches up, a moment after the form is posted. *@
 <section class="form-stack send-to-coles" aria-labelledby="send-to-coles-title"
-         hx-get="/mise/shopping/@WeekStart" hx-trigger="submit delay:1500ms" hx-select="#shopping-list" hx-target="#shopping-list" hx-swap="outerHTML">
+         hx-get="@List.Url" hx-trigger="submit delay:1500ms" hx-select="#shopping-list" hx-target="#shopping-list" hx-swap="outerHTML">
     <h2 class="section-title" id="send-to-coles-title">Coles trolley</h2>
     @if (Trolley.Sent.Count > 0)
     {
         <Alert Tone="AlertTone.Success">Sent @Count(Trolley.Sent.Count, "product") to Coles.</Alert>
+        <details class="send-to-coles__before">
+            <summary>Sent before</summary>
+            <p class="t-small muted">For these meals, and for any they were sent with. They aren't sent again unless you ask.</p>
+            <ul class="list list--divided">
+                @foreach (var line in Trolley.Sent)
+                {
+                    <li class="row"><span class="row__body"><span class="row__title">@line.Name</span>@if (line.SentTime is not null) {<span class="row__sub">@ProductText.Sentence(ShopText.Day(line.SentTime, Today, Zones))</span>}</span><span class="t-num">× @line.Quantity</span></li>
+                }
+            </ul>
+        </details>
     }
     @if (Trolley.Lines.Count > 0)
     {
-        <form method="post" action="/mise/shopping/@FormWeek/coles" target="_blank" rel="noopener">
+        <form method="post" action="/mise/shopping/@List.ForForms.Text/coles" target="_blank" rel="noopener">
             <AntiforgeryToken />
             <Button Block="true" Icon="IconName.Cart">Send @Count(Trolley.Lines.Count, Trolley.Sent.Count > 0 ? "more product" : "product") to Coles</Button>
         </form>
@@ -28,7 +39,7 @@
     {
         <details class="send-to-coles__again">
             <summary>Didn't arrive?</summary>
-            <form method="post" action="/mise/shopping/@FormWeek/coles" target="_blank" rel="noopener" class="form-stack">
+            <form method="post" action="/mise/shopping/@List.ForForms.Text/coles" target="_blank" rel="noopener" class="form-stack">
                 <AntiforgeryToken />
                 <input type="hidden" name="again" value="true" />
                 <p class="t-small muted">Coles adds to what's in the trolley, so anything that did arrive will be doubled.</p>
@@ -50,10 +61,8 @@
     private const int MostNames = 6;
 
     [Parameter, EditorRequired] public ColesTrolley Trolley { get; set; } = null!;
-    [Parameter, EditorRequired] public string WeekStart { get; set; } = "";
-
-    /// <summary>Its forms go by the middle day (<see cref="Weeks.Middle"/>).</summary>
-    private string FormWeek => Weeks.TryParse(WeekStart, out var start) ? Weeks.ToText(Weeks.Middle(start)) : WeekStart;
+    [Parameter, EditorRequired] public ShopList List { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
     private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 

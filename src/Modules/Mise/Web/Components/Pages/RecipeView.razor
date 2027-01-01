@@ -57,6 +57,8 @@ else
             @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><PhotoAdd RecipeId="@recipe.Id" Id="add-photo" /></AuthorizeView> }
         </div>
 
+        <RecipeMeals Recipe="recipe" Of="partOf" Likely="likely" Error="@Error" Today="today" />
+
         <FoodAlerts Warnings="eatersWarnings" />
 
         @if (people.Count > 0 && !Batches.Only(recipe))
@@ -142,6 +144,9 @@ else
     [SupplyParameterFromQuery(Name = "eaters")] public string? Eaters { get; set; }
     /// <summary>How many photos of steps the last save left without theirs.</summary>
     [SupplyParameterFromQuery(Name = "loose")] public int? Loose { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    private IReadOnlyList<SavedMeal> partOf = [];
+    private IReadOnlyList<PartOfMeals.Offer> likely = [];
     private Recipe? recipe;
     private DateOnly today;
     private RoastProfile? roast;
@@ -165,6 +170,8 @@ else
         if (loaded is { RoastProfileId.Length: > 0 }) roast = await Api.GetRoastProfileAsync(loaded.RoastProfileId);
         if (loaded is not null)
         {
+            var meals = await Api.ListSavedMealsAsync();
+            (partOf, likely) = (PartOfMeals.Of(meals, loaded.Id), PartOfMeals.Likely(meals, loaded));
             people = await Api.ListPeopleAsync();
             eating = RecipeEatersQuery.Parse(Eaters, people);
             if (people.Count > 0) warnings = await Api.ListFoodWarningsAsync([loaded.Id], null);

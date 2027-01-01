@@ -106,7 +106,9 @@ public class RoomReadingsTests(Containers containers)
     public async Task With_no_address_for_the_sensors_none_are_read_and_everything_else_works()
     {
         await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1");
-        Assert.True(app.Services.GetRequiredService<RoomReadings>().ExecuteTask!.IsCompletedSuccessfully);
+        // It goes on looking, as an address may be given on a page at any time.
+        Assert.False(app.Services.GetRequiredService<RoomReadings>().ExecuteTask!.IsCompleted);
+        await app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct);
         using var api = await app.ApiAsync();
         Assert.Equal(RoomState.NoReading, (await api.GetAsync<GetRoomResponse>("room")).State);
         await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });

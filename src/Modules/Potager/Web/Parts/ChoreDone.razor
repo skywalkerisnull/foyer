@@ -1,0 +1,13 @@
+@inject GardenClock Clock
+@* One time it was done, or left out. *@
+<div class="li part">
+    <span class="grow"><strong>@GardenText.Day(Its.DoneOn, Clock.Today)@(Its.Skipped ? ": skipped" : "")</strong><small>@string.Join(" · ", new[] { Untitled ? "" : Its.Title, Its.Who, Its.Product, Its.Amount, Its.WateredOn.Length > 0 ? "watered in" : Its.WaterIn ? "not watered in yet" : "", Its.Note }.Where(t => t.Length > 0))</small></span>
+    @if (Its.MayUndo && Its.ChoreId.Length > 0) { <form method="post" action="/potager/chores/@Its.ChoreId/undo"><AntiforgeryToken /><input type="hidden" name="record" value="@Its.Id" /><button class="btn" aria-label="Undo: @Its.Title, @GardenText.Day(Its.DoneOn, Clock.Today)">Undo</button></form> }
+    else if (Its.SprayId.Length > 0) { <a class="btn" href="/potager/spray#diary">See the spray</a> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ChoreRecord Its { get; set; } = new();
+    /// <summary>On the chore's own page, which says what it is.</summary>
+    [Parameter] public bool Untitled { get; set; }
+}

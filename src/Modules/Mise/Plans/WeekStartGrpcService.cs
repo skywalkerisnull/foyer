@@ -36,7 +36,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
 
         var ticks = await db.ShoppingChecks.GroupBy(c => c.WeekStart).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         var sent = await db.ColesSends.GroupBy(s => s.WeekStart).Select(g => new { g.Key, Count = g.Sum(s => s.Quantity) }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
-        var shopped = await db.ShoppedWeeks.Select(w => w.WeekStart).ToListAsync(ct);
+        var shopped = (await ShoppedMarks.ReadAsync(db, null, ct)).Keys;
         response.Begun.AddRange(Showing(work, shift).Select(w => new BegunList
         {
             WeekStart = Weeks.ToText(w), Becomes = Weeks.ToText(w.AddDays(shift)), Ticks = ticks.GetValueOrDefault(w), PacksSent = sent.GetValueOrDefault(w), Shopped = shopped.Contains(w),
@@ -74,6 +74,9 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
                 await db.ColesSends.ExecuteUpdateAsync(u => u.SetProperty(s => s.WeekStart, s => s.WeekStart.AddDays(days)), ct);
             }
 
+            // What's ticked and sent now goes with its meals (ADR-0018); only a mark is a week's.
+            await db.ShoppingStarts.Where(s => s.WeekStart != null).ExecuteUpdateAsync(u => u.SetProperty(s => s.WeekStart, s => s.WeekStart!.Value.AddDays(shift)), ct);
+
             // One removed since it was read is gone; the others are held, so they stay until they've moved.
             Guid[] ids = [.. work.Moved.Select(m => m.Id)];
             var there = (await db.MealEntries.Where(m => ids.Contains(m.Id)).OrderBy(m => m.Id).ForNoKeyUpdate().Select(m => m.Id).ToListAsync(ct)).ToHashSet();
@@ -106,6 +109,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         var planned = (short)MealEntryStatus.Planned;
         var meals = await db.MealEntries.Select(m => new WeekChange.Meal(m.Id, m.Date, m.ShoppingWeek, m.Status == planned && m.WithEntryId == null)).ToListAsync(ct);
         var used = await db.ShoppingChecks.Select(c => new { c.WeekStart, At = c.CheckedAt }).Concat(db.ShoppedWeeks.Select(w => new { w.WeekStart, At = w.ShoppedAt })).Concat(db.ColesSends.Select(s => new { s.WeekStart, At = s.SentAt }))
+            .Concat(db.ShoppingStarts.Where(s => s.WeekStart != null && s.Kind == ShoppingStartEntity.Done && s.UndoneAt == null).Select(s => new { WeekStart = s.WeekStart!.Value, s.At }))
             .GroupBy(u => u.WeekStart).Select(g => new { g.Key, First = g.Min(u => u.At), Last = g.Max(u => u.At) }).ToListAsync(ct);
         var begun = used.ToDictionary(u => u.Key, u => new WeekChange.Used(u.First, u.Last));
 

@@ -275,8 +275,27 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
-    public async Task<IReadOnlyList<SavedMeal>> ListSavedMealsAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListSavedMealsResponse>(HttpMethod.Get, "mise/v1/saved-meals", null, ct)).SavedMeals;
+    /// <param name="query">Words to find; then the best comes first.</param>
+    /// <param name="recipeId">Only the meals it's a part of.</param>
+    public async Task<IReadOnlyList<SavedMeal>> ListSavedMealsAsync(CancellationToken ct = default, string? query = null, string? recipeId = null) =>
+        (await SendAsync<ListSavedMealsResponse>(HttpMethod.Get, $"mise/v1/saved-meals?query={Uri.EscapeDataString(query ?? "")}&recipeId={Uri.EscapeDataString(recipeId ?? "")}", null, ct)).SavedMeals;
+
+    public Task<SavedMeal> AddSavedMealChoiceAsync(AddSavedMealChoiceRequest request, CancellationToken ct = default) =>
+        SendAsync<SavedMeal>(HttpMethod.Post, $"mise/v1/saved-meals/{Uri.EscapeDataString(request.Id)}:addChoice", request, ct);
+
+    /// <param name="preview">Only what it would be.</param>
+    public Task<SavedMeal> JoinSavedMealsAsync(IEnumerable<string> ids, string name, bool preview, CancellationToken ct = default) =>
+        SendAsync<SavedMeal>(HttpMethod.Post, "mise/v1/saved-meals:join", new JoinSavedMealsRequest { Ids = { ids }, Name = name, Preview = preview }, ct);
+
+    public async Task<IReadOnlyList<StarterSavedMeal>> ListStarterMealsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStarterMealsResponse>(HttpMethod.Get, "mise/v1/starter-meals", null, ct)).Starters;
+
+    public Task<AddStarterMealsResponse> AddStarterMealsAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
+        SendAsync<AddStarterMealsResponse>(HttpMethod.Post, "mise/v1/starter-meals:add", new AddStarterMealsRequest { StarterIds = { ids } }, ct);
+
+    /// <summary>Changes what was chosen for a planned meal with parts.</summary>
+    public Task<SetMealEntryChosenResponse> SetMealEntryChosenAsync(string id, MealChosen chosen, CancellationToken ct = default) =>
+        SendAsync<SetMealEntryChosenResponse>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:chosen", new SetMealEntryChosenRequest { Id = id, Chosen = chosen }, ct);
 
     public Task<SavedMeal> CreateSavedMealAsync(SavedMeal meal, CancellationToken ct = default) =>
         SendAsync<SavedMeal>(HttpMethod.Post, "mise/v1/saved-meals", meal, ct);
@@ -409,10 +428,10 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
-    public async Task<IReadOnlyList<RecipeMatch>> MatchRecipesAsync(IEnumerable<string> ingredients, CancellationToken ct = default)
+    public async Task<MatchRecipesResponse> MatchRecipesAsync(IEnumerable<string> ingredients, CancellationToken ct = default)
     {
         var query = string.Join('&', ingredients.Select(i => "ingredients=" + Uri.EscapeDataString(i)));
-        return (await SendAsync<MatchRecipesResponse>(HttpMethod.Get, "mise/v1/recipes:match?" + query, null, ct)).Matches;
+        return await SendAsync<MatchRecipesResponse>(HttpMethod.Get, "mise/v1/recipes:match?" + query, null, ct);
     }
 
     public async Task<IReadOnlyList<RoastProfile>> ListRoastProfilesAsync(CancellationToken ct = default) =>
@@ -576,6 +595,43 @@ public sealed class MiseApiClient(HttpClient http)
     public Task SetShoppingItemsCheckedAsync(string weekStart, IEnumerable<string> keys, bool isChecked, CancellationToken ct = default) =>
         SendAsync<SetShoppingItemCheckedResponse>(HttpMethod.Post, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}/shopping-list:check",
             new SetShoppingItemCheckedRequest { WeekStart = weekStart, Keys = { keys }, Checked = isChecked }, ct);
+
+    /// <summary>A week's list, or some days'.</summary>
+    public Task<ShoppingList> GetShoppingListAsync(ShopList list, CancellationToken ct = default) =>
+        list.IsWeek ? GetShoppingListAsync(list.Text, ct) : GetShoppingDaysAsync(list.Days, ct);
+
+    /// <summary>The list for some days; from today, and as far as the home looks, when they're left out.</summary>
+    public Task<ShoppingList> GetShoppingDaysAsync(ShoppingDays? days = null, CancellationToken ct = default) =>
+        SendAsync<ShoppingList>(HttpMethod.Get, $"mise/v1/shopping-days?days.fromDate={Uri.EscapeDataString(days?.FromDate ?? "")}&days.untilDate={Uri.EscapeDataString(days?.UntilDate ?? "")}", null, ct);
+
+    /// <summary>Ticks items off a list, or unticks them. <paramref name="seen"/> is what they showed; <paramref name="made"/> when it was done, if that was before now.</summary>
+    public Task CheckShoppingAsync(ShopList list, IEnumerable<string> keys, bool isChecked, IEnumerable<string>? seen = null, DateTimeOffset? made = null, CancellationToken ct = default) => list.IsWeek
+        ? SendAsync<SetShoppingItemCheckedResponse>(HttpMethod.Post, $"mise/v1/weeks/{list.Text}/shopping-list:check",
+            new SetShoppingItemCheckedRequest { WeekStart = list.Text, Keys = { keys }, Checked = isChecked, Seen = { seen ?? [] }, MadeTime = Stamp(made) }, ct)
+        : SendAsync<CheckShoppingDaysResponse>(HttpMethod.Post, "mise/v1/shopping-days:check",
+            new CheckShoppingDaysRequest { Days = list.Days, Keys = { keys }, Checked = isChecked, Seen = { seen ?? [] }, MadeTime = Stamp(made) }, ct);
+
+    private static Google.Protobuf.WellKnownTypes.Timestamp? Stamp(DateTimeOffset? at) => at is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null;
+
+    /// <summary>Done shopping: everything left is got, or only what's ticked.</summary>
+    public Task FinishShoppingAsync(ShopList list, bool onlyTicked, CancellationToken ct = default) => list.IsWeek
+        ? SendAsync<SetShoppingListShoppedResponse>(HttpMethod.Post, $"mise/v1/weeks/{list.Text}/shopping-list:shopped", new SetShoppingListShoppedRequest { WeekStart = list.Text, Shopped = true, OnlyTicked = onlyTicked }, ct)
+        : SendAsync<FinishShoppingDaysResponse>(HttpMethod.Post, "mise/v1/shopping-days:finish", new FinishShoppingDaysRequest { Days = list.Days, OnlyTicked = onlyTicked }, ct);
+
+    /// <summary>The address that adds what's still to send to the Coles trolley, remembered as sent.</summary>
+    public async Task<string> SendToColesAsync(ShopList list, bool again, CancellationToken ct = default) => list.IsWeek
+        ? (await SendToColesAsync(list.Text, again, ct)).Url
+        : (await SendAsync<SendShoppingDaysToColesResponse>(HttpMethod.Post, "mise/v1/shopping-days:sendToColes", new SendShoppingDaysToColesRequest { Days = list.Days, Again = again }, ct)).Url;
+
+    public async Task<ShoppingStart> StartShoppingAgainAsync(ShopList list, ShoppingStartKind kind, CancellationToken ct = default)
+    {
+        var request = new StartShoppingAgainRequest { Kind = kind };
+        if (list.IsWeek) request.WeekStart = list.Text; else request.Days = list.Days;
+        return (await SendAsync<StartShoppingAgainResponse>(HttpMethod.Post, "mise/v1/shopping-starts", request, ct)).Start;
+    }
+
+    public Task UndoStartShoppingAgainAsync(int number, CancellationToken ct = default) =>
+        SendAsync<UndoStartShoppingAgainResponse>(HttpMethod.Post, $"mise/v1/shopping-starts/{number}:undo", new UndoStartShoppingAgainRequest { Number = number }, ct);
 
     public Task SetShoppingListShoppedAsync(string weekStart, bool shopped, CancellationToken ct = default) =>
         SendAsync<SetShoppingListShoppedResponse>(HttpMethod.Post, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}/shopping-list:shopped",

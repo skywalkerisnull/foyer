@@ -54,14 +54,19 @@ internal sealed class MealDates(MiseApiClient api, WeekRule rule, IZones zones) 
     };
 }
 
-/// <summary>Recipes, from Foyer's search.</summary>
-internal sealed class RecipeSearch(MiseApiClient api) : ISearch
+/// <summary>Meals and recipes, from Foyer's search: meals first, or whichever matches best, as the home likes.</summary>
+internal sealed class RecipeSearch(MiseApiClient api, ISettings settings) : ISearch
 {
     public string Module => MiseModule.Id;
 
-    [Rpc("ListRecipes")]
-    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) =>
-        [.. (await api.ListRecipesAsync(words, ct)).Recipes.Take(8).Select(r => new SearchHit(r.Title, "Recipe", $"/mise/recipes/{Uri.EscapeDataString(r.Id)}"))];
+    [Rpc("ListRecipes", "ListSavedMeals")]
+    public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct) 
+    {
+        var meals = MealSearch.Find(await api.ListSavedMealsAsync(ct), words).Take(4).Select(m => (Rank: MealSearch.Rank(m, words) ?? 9, Hit: new SearchHit(m.Name, "Meal", MealChoiceText.OpenUrl(m))));
+        var recipes = (await api.ListRecipesAsync(words, ct)).Recipes.Take(8).Select(r => (Rank: MealSearch.Rank(r.Title, words) ?? 9, Hit: new SearchHit(r.Title, "Recipe", $"/mise/recipes/{Uri.EscapeDataString(r.Id)}")));
+        var all = meals.Concat(recipes);
+        return [.. (settings.Get(MiseSettings.MealsFirst) == "first" ? all : all.OrderBy(x => x.Rank)).Take(8).Select(x => x.Hit)];
+    }
 }
 
 /// <summary>Which day weeks start on, for Foyer's settings page.</summary>

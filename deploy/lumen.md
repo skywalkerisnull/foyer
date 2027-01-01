@@ -2,6 +2,14 @@
 
 Lumen (`docs/adr/0011`) and anything else in Foyer that uses a language model (`docs/adr/0013`) ask it through a LiteLLM gateway. It can be one that's already on the home network, or the `feeding-lumen` service in `docker-compose.yml`, for a home without one. Without the lines below there's none of it and nothing in Foyer mentions it. Values are typed on the server, beside `docker-compose.yml`, and never go in the repository.
 
+## On a page
+
+Whoever runs Foyer can give all of this under **Running Foyer**, **AI gateway**: the address (`http://feeding-lumen:4000` for the bundled one), a key, and each model's name at the gateway and who receives what's sent to it. It's in use at once. **Try it** asks the gateway for its list of models and sends nothing else.
+
+Giving it sends nothing: a model has to be chosen in Settings and each app agreed to. Changing the address asks for every app to be agreed to again; changing who a model sends to means choosing it and agreeing again.
+
+The lines below still work instead, and win. **Keep these here instead** copies them across.
+
 ## With the gateway on the home network
 
 Only `lumen.env` is needed, below, with these two lines its own. Leave `lumen` out of `COMPOSE_PROFILES`, so the bundled one doesn't run, and give the provider's key to the gateway and not to Foyer.

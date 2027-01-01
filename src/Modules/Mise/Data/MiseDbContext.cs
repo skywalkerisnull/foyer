@@ -14,6 +14,12 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<ShopProductEntity> ShopProducts => Set<ShopProductEntity>();
     public DbSet<ProductSearchEntity> ProductSearches => Set<ProductSearchEntity>();
     public DbSet<ColesSendEntity> ColesSends => Set<ColesSendEntity>();
+    public DbSet<ShoppingGotEntity> ShoppingGot => Set<ShoppingGotEntity>();
+    public DbSet<ShoppingHomeEntity> ShoppingHome => Set<ShoppingHomeEntity>();
+    public DbSet<ShoppingBeganEntity> ShoppingBegan => Set<ShoppingBeganEntity>();
+    public DbSet<ShoppingStartEntity> ShoppingStarts => Set<ShoppingStartEntity>();
+    public DbSet<ShoppingSendEntity> ShoppingSends => Set<ShoppingSendEntity>();
+    public DbSet<ShoppingSendShareEntity> ShoppingSendShares => Set<ShoppingSendShareEntity>();
     public DbSet<FreezerBatchEntity> FreezerBatches => Set<FreezerBatchEntity>();
     public DbSet<TakeawayPlaceEntity> TakeawayPlaces => Set<TakeawayPlaceEntity>();
     public DbSet<SavedMealEntity> SavedMeals => Set<SavedMealEntity>();
@@ -40,6 +46,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<MealEntryPartEntity> MealEntryParts => Set<MealEntryPartEntity>();
     public DbSet<PizzaEntity> Pizzas => Set<PizzaEntity>();
     public DbSet<PizzaToppingEntity> PizzaToppings => Set<PizzaToppingEntity>();
+    public DbSet<MealLineEntity> MealLines => Set<MealLineEntity>();
+    public DbSet<SavedMealPartEntity> SavedMealParts => Set<SavedMealPartEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
     public DbSet<WeekChangeMealEntity> WeekChangeMeals => Set<WeekChangeMealEntity>();
 
@@ -178,7 +186,13 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.PizzaMm).HasColumnName("pizza_mm");
             e.Property(m => m.PizzasTonight).HasColumnName("pizzas_tonight");
             e.ToTable(t => t.HasCheckConstraint("ck_meal_entries_pizza",
-                "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind = 1 AND with_entry_id IS NULL AND NOT freezer_cook AND pizza_mm BETWEEN 100 AND 600 AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))"));
+                "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind IN (1, 5) AND with_entry_id IS NULL AND NOT freezer_cook AND (pizza_mm BETWEEN 100 AND 600 OR pizza_mm = 0) AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))"));
+            e.Property(m => m.SavedMealId).HasColumnName("saved_meal_id");
+            e.Property(m => m.MealName).HasColumnName("meal_name").HasMaxLength(80).IsRequired().HasDefaultValue("");
+            e.Property(m => m.Each).HasColumnName("each").HasMaxLength(30).IsRequired().HasDefaultValue("");
+            e.Property(m => m.ForChoice).HasColumnName("for_choice").HasDefaultValue(false);
+            e.HasOne<SavedMealEntity>().WithMany().HasForeignKey(m => m.SavedMealId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(m => m.Lines).WithOne().HasForeignKey(l => l.EntryId).OnDelete(DeleteBehavior.Cascade);
             e.HasMany(m => m.Pizzas).WithOne().HasForeignKey(p => p.EntryId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("ck_meal_entries_roast",
                 "(weight_grams IS NULL OR weight_grams BETWEEN 100 AND 15000) AND (doneness IS NULL OR doneness BETWEEN 0 AND 5)"));
@@ -262,6 +276,56 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(m => m.NameKey).IsUnique();
             e.HasMany(m => m.Dishes).WithOne().HasForeignKey(d => d.SavedMealId).OnDelete(DeleteBehavior.Cascade);
+            e.PrimitiveCollection(m => m.OtherNames).HasColumnName("other_names").HasColumnType("text[]").HasDefaultValueSql("'{}'");
+            e.Property(m => m.Several).HasColumnName("several").HasDefaultValue(false);
+            e.Property(m => m.SeveralCount).HasColumnName("several_count").HasDefaultValue(0);
+            e.Property(m => m.Sized).HasColumnName("sized").HasDefaultValue(false);
+            e.Property(m => m.SizeMm).HasColumnName("size_mm").HasDefaultValue(0);
+            e.Property(m => m.WrittenMm).HasColumnName("written_mm").HasDefaultValue(0);
+            e.Property(m => m.Each).HasColumnName("each").HasMaxLength(30).IsRequired().HasDefaultValue("");
+            e.HasMany(m => m.Parts).WithOne().HasForeignKey(p => p.SavedMealId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<SavedMealPartEntity>(e =>
+        {
+            e.ToTable("saved_meal_parts", t => t.HasCheckConstraint("ck_saved_meal_parts", "kind BETWEEN 1 AND 12 AND at_least BETWEEN 0 AND 30 AND at_most BETWEEN 0 AND 30"));
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.SavedMealId).HasColumnName("saved_meal_id");
+            e.Property(p => p.Position).HasColumnName("position");
+            e.Property(p => p.Kind).HasColumnName("kind");
+            e.Property(p => p.Word).HasColumnName("word").HasMaxLength(40).IsRequired();
+            e.Property(p => p.PickMany).HasColumnName("pick_many");
+            e.Property(p => p.AtLeast).HasColumnName("at_least");
+            e.Property(p => p.AtMost).HasColumnName("at_most");
+            e.Property(p => p.Required).HasColumnName("required");
+            e.Property(p => p.AtTable).HasColumnName("at_table");
+            e.Property(p => p.Shared).HasColumnName("shared");
+            e.HasMany(p => p.Choices).WithOne().HasForeignKey(c => c.PartId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<SavedMealChoiceEntity>(e =>
+        {
+            e.ToTable("saved_meal_choices");
+            e.HasKey(c => new { c.PartId, c.Position });
+            e.Property(c => c.PartId).HasColumnName("part_id");
+            e.Property(c => c.Usual).HasColumnName("usual");
+            e.Property(c => c.CanBuy).HasColumnName("can_buy");
+            LineColumns(e);
+        });
+
+        model.Entity<MealLineEntity>(e =>
+        {
+            e.ToTable("meal_lines", t => t.HasCheckConstraint("ck_meal_lines", "(entry_id IS NULL) <> (session_id IS NULL)"));
+            e.HasKey(l => l.Id);
+            e.Property(l => l.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(l => l.EntryId).HasColumnName("entry_id");
+            e.Property(l => l.SessionId).HasColumnName("session_id");
+            e.HasIndex(l => l.EntryId);
+            e.HasIndex(l => l.SessionId);
+            e.Property(l => l.FreezerBatchId).HasColumnName("freezer_batch_id");
+            e.HasOne<FreezerBatchEntity>().WithMany().HasForeignKey(l => l.FreezerBatchId).OnDelete(DeleteBehavior.Cascade);
+            LineColumns(e);
         });
 
         model.Entity<PizzaEntity>(e =>
@@ -281,7 +345,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasIndex(p => p.EntryId);
             e.HasIndex(p => p.SessionId);
             // Those kept to use again belong to nothing, and each has a name of its own.
-            e.HasIndex(p => p.NameKey).IsUnique().HasFilter("entry_id IS NULL AND session_id IS NULL").HasDatabaseName("ux_pizzas_kept_name");
+            e.Property(p => p.SavedMealId).HasColumnName("saved_meal_id");
+            e.HasOne<SavedMealEntity>().WithMany().HasForeignKey(p => p.SavedMealId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(p => p.NameKey).IsUnique().HasFilter("entry_id IS NULL AND session_id IS NULL AND saved_meal_id IS NULL").HasDatabaseName("ux_pizzas_kept_name");
+            e.HasIndex(p => new { p.SavedMealId, p.NameKey }).IsUnique().HasFilter("saved_meal_id IS NOT NULL").HasDatabaseName("ux_pizzas_kind_name");
             e.HasMany(p => p.Toppings).WithOne().HasForeignKey(t => t.PizzaId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -291,14 +358,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)"));
             e.HasKey(t => new { t.PizzaId, t.Position });
             e.Property(t => t.PizzaId).HasColumnName("pizza_id");
-            e.Property(t => t.Position).HasColumnName("position");
-            e.Property(t => t.Quantity).HasColumnName("quantity").HasPrecision(12, 4);
-            e.Property(t => t.Unit).HasColumnName("unit").HasMaxLength(32).IsRequired();
-            e.Property(t => t.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
-            e.Property(t => t.Note).HasColumnName("note").HasMaxLength(500).IsRequired();
-            e.Property(t => t.OriginalText).HasColumnName("original_text").HasMaxLength(500).IsRequired();
-            e.Property(t => t.SecondQuantity).HasColumnName("second_quantity").HasPrecision(12, 4);
-            e.Property(t => t.SecondUnit).HasColumnName("second_unit").HasMaxLength(32).IsRequired().HasDefaultValue("");
+            LineColumns(e);
         });
 
         model.Entity<SavedMealDishEntity>(e =>
@@ -541,6 +601,97 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasOne(r => r.Product).WithMany().HasForeignKey(r => new { r.Store, r.Stockcode }).OnDelete(DeleteBehavior.Cascade);
         });
 
+        model.Entity<ShoppingBeganEntity>(e =>
+        {
+            e.ToTable("shopping_began");
+            e.HasKey(b => b.Id);
+            e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(b => b.At).HasColumnName("at").HasDefaultValueSql("now()");
+        });
+
+        model.Entity<ShoppingStartEntity>(e =>
+        {
+            e.ToTable("shopping_starts", t => t.HasCheckConstraint("ck_shopping_starts_kind", "kind BETWEEN 1 AND 4 AND (via IS NULL OR via BETWEEN 1 AND 2)"));
+            e.HasKey(s => s.Number);
+            e.Property(s => s.Number).HasColumnName("number").UseIdentityByDefaultColumn();
+            e.Property(s => s.Kind).HasColumnName("kind");
+            e.Property(s => s.WeekStart).HasColumnName("week_start");
+            e.Property(s => s.Via).HasColumnName("via");
+            e.Property(s => s.Count).HasColumnName("count");
+            e.Property(s => s.At).HasColumnName("at");
+            e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.UndoneAt).HasColumnName("undone_at");
+            e.Property(s => s.UndoneBy).HasColumnName("undone_by").HasMaxLength(200).IsRequired();
+        });
+
+        model.Entity<ShoppingGotEntity>(e =>
+        {
+            e.ToTable("shopping_got", t => t.HasCheckConstraint("ck_shopping_got_quantity", "quantity >= 0"));
+            e.HasKey(g => g.Id);
+            e.Property(g => g.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(g => g.Press).HasColumnName("press");
+            e.Property(g => g.EntryId).HasColumnName("entry_id");
+            e.Property(g => g.Ingredient).HasColumnName("ingredient").HasMaxLength(200).IsRequired();
+            e.Property(g => g.Early).HasColumnName("early");
+            e.Property(g => g.Unit).HasColumnName("unit").HasMaxLength(50).IsRequired();
+            e.Property(g => g.Quantity).HasColumnName("quantity");
+            e.Property(g => g.Needed).HasColumnName("needed");
+            e.Property(g => g.At).HasColumnName("at");
+            e.Property(g => g.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(g => g.FromStart).HasColumnName("from_start");
+            e.Property(g => g.ClearedBy).HasColumnName("cleared_by");
+            e.HasOne(g => g.Entry).WithMany().HasForeignKey(g => g.EntryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(g => new { g.EntryId, g.Ingredient });
+            e.HasIndex(g => g.Press);
+        });
+
+        model.Entity<ShoppingHomeEntity>(e =>
+        {
+            e.ToTable("shopping_home", t => t.HasCheckConstraint("ck_shopping_home_answer", "answer BETWEEN 0 AND 2 AND from_date <= until_date"));
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(h => h.Ingredient).HasColumnName("ingredient").HasMaxLength(200).IsRequired();
+            e.Property(h => h.FromDate).HasColumnName("from_date");
+            e.Property(h => h.UntilDate).HasColumnName("until_date");
+            e.Property(h => h.Answer).HasColumnName("answer");
+            e.Property(h => h.At).HasColumnName("at");
+            e.Property(h => h.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(h => h.FromStart).HasColumnName("from_start");
+            e.Property(h => h.ClearedBy).HasColumnName("cleared_by");
+            e.HasIndex(h => h.UntilDate);
+        });
+
+        model.Entity<ShoppingSendEntity>(e =>
+        {
+            e.ToTable("shopping_sends", t => t.HasCheckConstraint("ck_shopping_sends_quantity", "quantity > 0"));
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").UseIdentityByDefaultColumn();
+            e.Property(s => s.Press).HasColumnName("press");
+            e.Property(s => s.SentTo).HasColumnName("sent_to");
+            e.Property(s => s.Again).HasColumnName("again");
+            e.Property(s => s.Stockcode).HasColumnName("stockcode").HasMaxLength(20).IsRequired();
+            e.Property(s => s.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            e.Property(s => s.Quantity).HasColumnName("quantity");
+            e.Property(s => s.At).HasColumnName("at");
+            e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.HasMany(s => s.Shares).WithOne().HasForeignKey(s => s.SendId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => s.Press);
+        });
+
+        // No key to the meal: one sent for and then taken off the plan was still sent for.
+        model.Entity<ShoppingSendShareEntity>(e =>
+        {
+            e.ToTable("shopping_send_shares");
+            e.HasKey(s => new { s.SendId, s.EntryId, s.Ingredient, s.Early, s.Unit });
+            e.Property(s => s.SendId).HasColumnName("send_id");
+            e.Property(s => s.EntryId).HasColumnName("entry_id");
+            e.Property(s => s.Ingredient).HasColumnName("ingredient").HasMaxLength(200);
+            e.Property(s => s.Early).HasColumnName("early");
+            e.Property(s => s.Unit).HasColumnName("unit").HasMaxLength(50);
+            e.Property(s => s.Quantity).HasColumnName("quantity");
+            e.HasIndex(s => s.EntryId);
+        });
+
         model.Entity<ColesSendEntity>(e =>
         {
             e.ToTable("coles_sends", t => t.HasCheckConstraint("ck_coles_sends_quantity", "quantity > 0"));
@@ -574,6 +725,11 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.AirFryerHeats).HasColumnName("air_fryer_heats");
             e.Property(s => s.PizzaMm).HasColumnName("pizza_mm");
             e.HasMany(s => s.Pizzas).WithOne().HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(s => s.MealName).HasColumnName("meal_name").HasMaxLength(80).IsRequired().HasDefaultValue("");
+            e.Property(s => s.Each).HasColumnName("each").HasMaxLength(30).IsRequired().HasDefaultValue("");
+            e.Property(s => s.RecipeServings).HasColumnName("recipe_servings");
+            e.Property(s => s.LinesFor).HasColumnName("lines_for").HasDefaultValue((short)0);
+            e.HasMany(s => s.Lines).WithOne().HasForeignKey(l => l.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.StartPart).HasColumnName("start_part").HasDefaultValue((short)1);
             e.Property(s => s.PartStartedAt).HasColumnName("part_started_at");
             e.Property(s => s.State).HasColumnName("state");
@@ -829,5 +985,24 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasOne<CookSessionEntity>().WithMany().HasForeignKey(t => t.CookSessionId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(t => t.CreatedBy).OnDelete(DeleteBehavior.SetNull);
         });
+    }
+
+    /// <summary>A line of a meal: what it is, how much, and which part it's for. The newer columns say nothing until they're used, so an older Mise can write a line too.</summary>
+    private static void LineColumns<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e) where T : LineOfMeal
+    {
+        e.Property(t => t.Position).HasColumnName("position");
+        e.Property(t => t.Quantity).HasColumnName("quantity").HasPrecision(12, 4);
+        e.Property(t => t.Unit).HasColumnName("unit").HasMaxLength(32).IsRequired();
+        e.Property(t => t.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+        e.Property(t => t.Note).HasColumnName("note").HasMaxLength(500).IsRequired();
+        e.Property(t => t.OriginalText).HasColumnName("original_text").HasMaxLength(500).IsRequired();
+        e.Property(t => t.SecondQuantity).HasColumnName("second_quantity").HasPrecision(12, 4);
+        e.Property(t => t.SecondUnit).HasColumnName("second_unit").HasMaxLength(32).IsRequired().HasDefaultValue("");
+        e.Property(t => t.Part).HasColumnName("part").HasDefaultValue((short)0);
+        e.Property(t => t.Word).HasColumnName("word").HasMaxLength(40).IsRequired().HasDefaultValue("");
+        e.Property(t => t.AtTable).HasColumnName("at_table").HasDefaultValue(false);
+        e.Property(t => t.RecipeId).HasColumnName("recipe_id");
+        e.Property(t => t.Make).HasColumnName("make").HasDefaultValue(false);
+        e.HasOne(t => t.Recipe).WithMany().HasForeignKey(t => t.RecipeId).OnDelete(DeleteBehavior.SetNull);
     }
 }

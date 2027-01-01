@@ -42,14 +42,16 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         Guid? recipeId = request.RecipeId.Length == 0 ? null
             : Guid.TryParse(request.RecipeId, out var r) ? r : throw RpcErrors.NotFound("Recipe");
 
-        MealEntryEntity? entry = null;
+        MealEntryEntity? entry = null, dish = null;
         if (request.MealEntryId.Length > 0)
         {
             var entryId = Guid.TryParse(request.MealEntryId, out var e) ? e : throw RpcErrors.NotFound("Meal");
-            entry = await db.MealEntries.AsNoTracking().Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Eaters).Include(m => m.FreezerBatch).Include(m => m.With).FirstOrDefaultAsync(m => m.Id == entryId, ct)
+            entry = await db.MealEntries.AsNoTracking().Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines).Include(m => m.Eaters).Include(m => m.FreezerBatch).Include(m => m.With).FirstOrDefaultAsync(m => m.Id == entryId, ct)
                 ?? throw RpcErrors.NotFound("Meal");
             // A freezer meal is cooked by the recipe that finishes it.
-            var toCook = MealCooking.RecipeToCook(entry);
+            // One that's only a name, by the first of its dishes.
+            dish = entry.Kind == (short)MealKind.Note ? await CookPlanSource.OwnAsync(db, cooking, entry, ct) : null;
+            var toCook = dish?.RecipeId ?? MealCooking.RecipeToCook(entry);
             if (recipeId is { } given && toCook is not null && toCook != given) throw RpcErrors.Invalid("meal_entry_id", "That meal isn't this recipe.");
             if (entry is not { Status: (short)MealEntryStatus.Planned, Cooked: false } || toCook is null)
                 throw RpcErrors.FailedPrecondition("Only a planned recipe meal that isn't cooked yet can be cooked.");
@@ -69,18 +71,23 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (eating <= 0 && request.Servings == 0) eating = recipe.Servings;
         // A pizza meal is cooked for the pizzas made, whoever eats them and whenever.
         var pizza = entry?.PizzaMm is not null;
-        var extra = pizza ? 0 : request.HasExtraToFreeze ? request.ExtraToFreeze : entry?.ExtraToFreeze ?? 0;
+        var extra = pizza || dish is not null ? 0 : request.HasExtraToFreeze ? request.ExtraToFreeze : entry?.ExtraToFreeze ?? 0;
         // And enough for its leftovers on later days, as it's bought for.
-        var later = entry is null || pizza ? 0 : Math.Clamp(100 - eating - extra, 0, (await servings.LaterAsync([entry.Id], ct))[entry.Id].Sum(m => m.Servings));
+        var later = entry is null || pizza || dish is not null ? 0 : Math.Clamp(100 - eating - extra, 0, (await servings.LaterAsync([entry.Id], ct))[entry.Id].Sum(m => m.Servings));
 
         var now = clock.GetUtcNow();
         DateTimeOffset? serve = request.ServeTime?.ToDateTimeOffset();
         DateTimeOffset? start = request.StartTime?.ToDateTimeOffset();
-        var picks = request.Picks ?? IngredientPicking.Load(entry?.Picks);
+        var own = dish ?? entry;
+        int? recipeServings = dish is null ? null : await CookPlanSource.DishServingsAsync(servings, dish, eating, ct);
+        var picks = request.Picks ?? IngredientPicking.Load(own?.Picks);
         var liked = await RoastsLiked.ForAsync(db, settings, entry?.Id, context.GetHttpContext(), ct);
-        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
-        var input = new CookPlanInput(recipe, profile, eating + extra + later, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings), Inches = settings.Inches() };
-        input = PizzaCook.Of(input, entry?.PizzaMm, entry?.Pizzas ?? []);
+        var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, own, recipe, profile, liked);
+        var input = new CookPlanInput(recipe, profile, recipeServings ?? eating + extra + later, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings), Inches = settings.Inches() };
+        // Cooked alone it's only the recipe; a pizza meal's is still its pizzas.
+        var whole = entry is not null && (pizza || !request.OnlyThisRecipe);
+        var linesFor = whole && entry!.Lines.Count > 0 ? await CookPlanSource.LinesForAsync(servings, entry, recipe, request.Servings, ct) : 0;
+        if (whole) input = PizzaCook.Of(input, MealToCook.Of(entry!, linesFor));
         var errors = CookPlanner.Validate(input);
         if (eating is < 1 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (extra is < 0 or > 100) errors["extra_to_freeze"] = "Freeze between 0 and 100 extra portions.";
@@ -90,7 +97,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         var cooks = await CooksAsync(request.CookPersonIds, me.Id, ct);
         if (cooks is null) errors["cook_person_ids"] = "Choose cooks from the household.";
         // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
-        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, servings, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
+        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, servings, entry.Id, liked, ct, request.DishPicks, dish?.Id)).Dishes : [];
         List<PlanDish> dishes = [.. mealDishes, .. extraDishes];
 
         // Over days: which part it starts at, and what's over by then.
@@ -99,11 +106,11 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         var known = Enumerable.Empty<PartKnown>().ToLookup(_ => Guid.Empty);
         if (errors.Count == 0 && dishes.Select(d => d.Recipe).Prepend(recipe).Any(LongWait.Splits))
         {
-            known = await CookOverDays.KnownAsync(db, [entry?.Id ?? Guid.Empty, .. mealDishes.Select(d => d.EntryId)], ct);
+            known = await CookOverDays.KnownAsync(db, [own?.Id ?? Guid.Empty, .. mealDishes.Select(d => d.EntryId)], ct);
             var days = MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, entry?.Id, me.Subject, ct));
             input = input with
             {
-                Days = days with { Known = [.. known[entry?.Id ?? Guid.Empty]] },
+                Days = days with { Known = [.. known[own?.Id ?? Guid.Empty]] },
                 // An early part of a planned meal is for when that's eaten, whether or not they said.
                 ServeTime = serve ?? (entry is null ? null : ServeTimes.At(entry.Date, MealParts.ServedAt(entry, settings), zones.Home).ToUniversalTime()),
             };
@@ -131,6 +138,10 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             ExtraToFreeze = extra,
             LaterServings = later,
             PizzaMm = entry?.PizzaMm,
+            MealName = whole ? entry!.MealName : "",
+            LinesFor = (short)linesFor,
+            Each = entry?.Each ?? "",
+            RecipeServings = recipeServings,
             WeightGrams = CookPlanner.NeedsWeight(recipe) ? grams : 0,
             Doneness = (short)doneness,
             ServeTime = serve,
@@ -145,7 +156,12 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             // Fixed at the start, as the dishes are: changing the meal's picks later doesn't change a cook under way.
             Picks = IngredientPicking.Store(IngredientPicking.Resolve(recipe.Ingredients, picks)),
         };
-        if (pizza) session.Pizzas.AddRange(store.Copies(entry!, session.Id));
+        if (entry is not null)
+        {
+            session.Pizzas.AddRange(store.Copies(entry, session.Id));
+            if (whole) session.Lines.AddRange(CookSessionStore.LinesOf(entry, session.Id));
+        }
+
         // Joined in the order given, the starter first; a microsecond apart so the order survives the round trip.
         session.Cooks.AddRange(cooks!.Select((person, i) => new CookSessionCookEntity
         {
@@ -427,7 +443,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
                 if (request.FreezePortions > 0 && (!marking || finishingFreezer))
                 {
-                    var title = session.PizzaMm is not null ? PizzaRules.Title : await db.Recipes.Where(r => r.Id == session.RecipeId).Select(r => r.Title).FirstAsync(ct);
+                    var title = session.FrozenAs(await db.Recipes.Where(r => r.Id == session.RecipeId).Select(r => r.Title).FirstAsync(ct));
                     batch = await cooking.FreezeAsync(title, session.RecipeId, request.FreezePortions, today, ct);
                 }
 

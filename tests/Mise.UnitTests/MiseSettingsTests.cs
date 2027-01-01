@@ -56,6 +56,9 @@ public class MiseSettingsTests
     [InlineData("mise.free_night_reach", "14")]
     [InlineData("mise.shelf_results", "12")]
     [InlineData("mise.shelf_garden", "4")]
+    [InlineData("mise.meal_ticks", "usual")]
+    [InlineData("mise.meals_first", "first")]
+    [InlineData("mise.part_words", "")]
     [InlineData("mise.leftovers_latest", "6")]
     [InlineData("mise.fridge_days", "3")]
     [InlineData("mise.offer_cook_once", "true")]
@@ -68,6 +71,8 @@ public class MiseSettingsTests
     [InlineData("mise.measures", "20")]
     [InlineData("mise.shopping_view", "all")]
     [InlineData("mise.products_first", "25")]
+    [InlineData("mise.shop_ahead", "7")]
+    [InlineData("mise.fresh_shop_keeps_home", "true")]
     [InlineData("mise.coles_store", "584")]
     [InlineData("mise.eat_at", "18:30")]
     [InlineData("mise.oven_heats", "20")]
@@ -83,6 +88,7 @@ public class MiseSettingsTests
     [InlineData("mise.screen_on", "true")]
     [InlineData("mise.cook_tab_turns", "15")]
     [InlineData("mise.alarm_for", "120")]
+    [InlineData("mise.finish_asks", "30")]
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
     [InlineData("mise.thaw_worth", "43200")]
@@ -376,7 +382,9 @@ public class MiseSettingsTests
     public void No_line_sent_to_Coles_has_more_than_the_most()
     {
         var rice = new ShoppingItem { Name = "rice", Product = new ShoppingProduct { Store = Store.Coles, Stockcode = "1", Name = "Rice", Packs = 40 } };
-        Assert.Equal(25, ColesTrolleyLink.Build([rice], [], 25).Lines.Single().Quantity);
+        var need = new Mise.Server.Plans.ShoppingNeed(Guid.NewGuid().ToString(), "rice", false, "", 1, default);
+        var left = new Mise.Server.Plans.CoveredItem(new(rice, [need], _ => 40), [new(need, false, 0, null, Mise.Server.Plans.HomeAnswer.Ask)]);
+        Assert.Equal(25, ColesTrolleyLink.Build([left], [], 25).Lines.Single().Quantity);
     }
 
     [Fact]
@@ -416,7 +424,7 @@ public class MiseSettingsTests
     public async Task A_product_search_is_waited_for_as_long_as_was_chosen()
     {
         using var client = new HttpClient(new Silent()) { Timeout = Timeout.InfiniteTimeSpan };
-        var search = new ProductSearch(client, new SearchToken(), Options.Create(new ColesOptions { SearchPartner = "someone" }), new Chosen().With(MiseSettings.SearchWait, TimeSpan.FromMilliseconds(50)));
+        var search = new ProductSearch(client, new SearchToken(), new Said<ColesOptions>(new ColesOptions { SearchPartner = "someone" }), new Chosen().With(MiseSettings.SearchWait, TimeSpan.FromMilliseconds(50)));
         await Assert.ThrowsAnyAsync<TaskCanceledException>(() => search.SearchAsync("salt", Ct));
     }
 
@@ -610,8 +618,8 @@ public class MiseSettingsTests
     [Fact]
     public void What_the_scripts_are_told_is_what_was_chosen()
     {
-        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
-        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"inches":false,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true}""", ways.ToJson().ToJsonString());
+        var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well").With(MiseSettings.FinishAsks, 45), null);
+        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"inches":false,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true,"finishAsks":45}""", ways.ToJson().ToJsonString());
     }
 
     [Fact]
@@ -643,7 +651,7 @@ public class MiseSettingsTests
     }
 
     private static ProductSearch Search(HttpMessageHandler shop, Chosen settings) =>
-        new(new HttpClient(shop), new SearchToken(), Options.Create(new ColesOptions { Enabled = true, SearchPartner = "someone" }), settings);
+        new(new HttpClient(shop), new SearchToken(), new Said<ColesOptions>(new ColesOptions { Enabled = true, SearchPartner = "someone" }), settings);
 
     /// <summary>Says what it's told to; nothing is its own error.</summary>
     private sealed class Answers(Func<HttpRequestMessage, string?> says) : HttpMessageHandler

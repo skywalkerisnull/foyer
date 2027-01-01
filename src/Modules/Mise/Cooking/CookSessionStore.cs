@@ -53,7 +53,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     public async Task<CookSession> ContractAsync(Guid id, CancellationToken ct)
     {
         var session = await db.CookSessions.AsNoTracking()
-            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
             .AsSplitQuery()
             .FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
         return (await ContractsAsync([session], ct))[0];
@@ -65,7 +65,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     /// </summary>
     public async Task<CookPlan> PlanAsync(Guid id, CancellationToken ct)
     {
-        var session = await db.CookSessions.AsNoTracking().Include(s => s.Dishes).Include(s => s.Pizzas).ThenInclude(p => p.Toppings).Include(s => s.Steps).AsSplitQuery().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
+        var session = await db.CookSessions.AsNoTracking().Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings).Include(s => s.Steps).AsSplitQuery().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
         var sources = await SourcesAsync([session], ct);
         return Plan(session, sources, (await DaysAsync([session], sources, ct)).GetValueOrDefault(session.Id), clock.GetUtcNow());
     }
@@ -81,7 +81,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var sessions = await db.CookSessions.AsNoTracking()
             .Where(s => s.State == CookSessionEntity.Active && (s.CreatedAt >= since || s.ServeTime >= since || begun.Contains(s.Id)))
             .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
-            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
             .AsSplitQuery()
             .ToListAsync(ct);
         return [.. sessions.Zip(await ContractsAsync(sessions, ct)).Where(s => s.First.CreatedAt >= since || s.First.ServeTime >= since || CookOverDays.GoingSince(s.Second.Plan, since)).Select(s => s.Second)];
@@ -93,7 +93,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var begun = AfterAWait();
         var sessions = await db.CookSessions.AsNoTracking()
             .Where(s => s.State == CookSessionEntity.Active && s.MealEntryId == null && (only == null || s.Id == only) && begun.Contains(s.Id))
-            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings)
             .AsSplitQuery()
             .ToListAsync(ct);
         return [.. (await ContractsAsync(sessions, ct, now)).Where(s => s.Resting)];
@@ -116,7 +116,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         {
             var contract = ToContract(s, sources, days.GetValueOrDefault(s.Id), now);
             if (s.MealEntryId is { } entryId && frozen.TryGetValue(entryId, out var with) && with.FinishRecipeId == s.RecipeId) contract.WithFreezer = with.Text;
-            contract.FreezeNow.AddRange(freeze(s, contract.Title));
+            contract.FreezeNow.AddRange(freeze(s, s.FrozenAs(sources[s.RecipeId].Recipe.Title)));
             return contract;
         }).ToList();
     }
@@ -127,9 +127,9 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         List<Guid> meals = [.. sessions.Where(s => s.State == CookSessionEntity.Active && s.MealEntryId is not null).Select(s => s.MealEntryId!.Value)];
         // Its dishes are had with it, whether or not they were cooked in this cook.
         var made = meals.Count == 0 ? [] : await db.MealEntries.AsNoTracking()
-            .Where(m => (meals.Contains(m.Id) || (m.WithEntryId != null && meals.Contains(m.WithEntryId.Value))) && m.Status == (short)MealEntryStatus.Planned && !m.Cooked && m.Kind == (short)MealKind.Recipe)
+            .Where(m => (meals.Contains(m.Id) || (m.WithEntryId != null && meals.Contains(m.WithEntryId.Value))) && m.Status == (short)MealEntryStatus.Planned && !m.Cooked && (m.Kind == (short)MealKind.Recipe || m.PizzaMm != null))
             .OrderBy(m => m.Course).ThenBy(m => m.PlacedAt).ThenBy(m => m.Id)
-            .Select(m => new { m.Id, m.WithEntryId, m.ExtraToFreeze, Title = m.PizzaMm != null ? PizzaRules.Title : m.Recipe != null ? m.Recipe.Title : m.Title }).ToListAsync(ct);
+            .Select(m => new { m.Id, m.WithEntryId, m.ExtraToFreeze, Title = m.PizzaMm != null ? m.MealName != "" ? m.MealName : PizzaRules.Title : m.Recipe != null ? m.Recipe.Title : m.Title }).ToListAsync(ct);
         var later = await servings.LaterAsync([.. made.Select(m => m.Id)], ct);
         return (session, title) =>
         {
@@ -199,9 +199,11 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     private async Task<Dictionary<Guid, Guid>> PartEntriesAsync(CookSessionEntity s, CancellationToken ct)
     {
         if (s.MealEntryId is not { } meal) return [];
-        var entries = new Dictionary<Guid, Guid> { [s.RecipeId] = meal };
+        // A meal that's only a name cooks one of its dishes as its main.
+        var entries = new Dictionary<Guid, Guid>();
+        if (s.RecipeServings is null) entries[s.RecipeId] = meal;
         foreach (var dish in await db.MealEntries.AsNoTracking().Where(m => m.WithEntryId == meal && m.RecipeId != null).OrderBy(m => m.PlacedAt).Select(m => new { m.Id, m.RecipeId }).ToListAsync(ct))
-            if (s.Dishes.Any(d => d.RecipeId == dish.RecipeId)) entries.TryAdd(dish.RecipeId!.Value, dish.Id);
+            if (dish.RecipeId == s.RecipeId || s.Dishes.Any(d => d.RecipeId == dish.RecipeId)) entries.TryAdd(dish.RecipeId!.Value, dish.Id);
         return entries;
     }
 
@@ -215,7 +217,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var entries = await PartEntriesAsync(session, ct);
         foreach (var (recipe, entry) in entries)
         {
-            if (dish.Length > 0 ? !(session.PizzaMm is not null && recipe == session.RecipeId ? dish == PizzaRules.Title : await db.Recipes.AnyAsync(r => r.Id == recipe && r.Title == dish, ct)) : recipe != session.RecipeId) continue;
+            if (dish.Length > 0 ? !(session is { PizzaMm: not null, RecipeServings: null } && recipe == session.RecipeId ? dish == session.TitleOr("") : await db.Recipes.AnyAsync(r => r.Id == recipe && r.Title == dish, ct)) : recipe != session.RecipeId) continue;
             var row = await db.MealEntryParts.FindAsync([entry, (short)number], ct);
             if (row is null && at is null) return entry;
             row ??= db.MealEntryParts.Add(new MealEntryPartEntity { EntryId = entry, Number = (short)number }).Entity;
@@ -233,7 +235,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     private async Task<IReadOnlyList<(CookSessionEntity Entity, CookSession Session)>> ActiveOfMealsAsync(IReadOnlyCollection<Guid>? meals, CancellationToken ct)
     {
         var active = await db.CookSessions.AsNoTracking().Where(s => s.State == CookSessionEntity.Active && s.MealEntryId != null && (meals == null || meals.Contains(s.MealEntryId.Value)))
-            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Pizzas).ThenInclude(p => p.Toppings).AsSplitQuery().ToListAsync(ct);
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).Include(s => s.Lines).Include(s => s.Pizzas).ThenInclude(p => p.Toppings).AsSplitQuery().ToListAsync(ct);
         return [.. active.Zip(await ContractsAsync(active, ct))];
     }
 
@@ -256,29 +258,49 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     }
 
     /// <summary>
-    /// A pizza meal being cooked is cooked as it now is: its size and pizzas, as <paramref name="entry"/> has them. Ticks on its toppings are taken off when they aren't the same ones. Call as <see cref="FollowAsync"/>.
+    /// A meal being cooked is cooked as it now is: its size, its several and what's for everyone, as <paramref name="entry"/> has them. What's done stays done of the same
+    /// steps, and a tick stays while everything before it is the same. Its dishes were fixed when it began. Call as <see cref="FollowAsync"/>.
     /// </summary>
     public async Task<IReadOnlyList<(Guid Id, long Version)>> PizzasChangedAsync(MealEntryEntity entry, CancellationToken ct)
     {
-        var id = await db.CookSessions.Where(s => s.State == CookSessionEntity.Active && s.MealEntryId == entry.Id && s.PizzaMm != null).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+        var id = await db.CookSessions.Where(s => s.State == CookSessionEntity.Active && s.MealEntryId == entry.Id && (s.PizzaMm != null || s.MealName != "")).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
         if (id is not { } session) return [];
         var version = await BumpAsync(session, ct);
         var before = await PlanAsync(session, ct);
         await db.Pizzas.Where(p => p.SessionId == session).ExecuteDeleteAsync(ct);
+        await db.MealLines.Where(l => l.SessionId == session).ExecuteDeleteAsync(ct);
         db.Pizzas.AddRange(Copies(entry, session));
+        db.MealLines.AddRange(LinesOf(entry, session));
         await db.SaveChangesAsync(ct);
         await db.CookSessions.Where(s => s.Id == session).ExecuteUpdateAsync(u => u.SetProperty(s => s.PizzaMm, entry.PizzaMm), ct);
         var after = await PlanAsync(session, ct);
+
         // Told apart by what they are, not by how much of them.
-        static IEnumerable<string> Lines(CookPlan plan) => plan.Pizzas.SelectMany(p => plan.Ingredients.Skip(p.FirstIngredient).Take(p.IngredientCount).Select(t => $"{p.Name}/{t.Name}"));
-        if (before.Pizzas.Count > 0 && !Lines(before).SequenceEqual(Lines(after)))
+        static List<string> Lines(CookPlan plan) => [.. plan.Ingredients.Select((t, i) => $"{plan.Pizzas.FirstOrDefault(p => i >= p.FirstIngredient && i < p.FirstIngredient + p.IngredientCount)?.Name}/{t.Name}")];
+        List<string> was = Lines(before), now = Lines(after);
+        var same = was.Zip(now).TakeWhile(l => l.First == l.Second).Count();
+        if (same < was.Count) await db.CookSessionTicks.Where(t => t.SessionId == session && t.IngredientIndex >= same).ExecuteDeleteAsync(ct);
+
+        // A garnish put on or taken off is a step more or less, so those after it have other numbers.
+        static List<string> Steps(CookPlan plan) => [.. plan.Steps.Select(s => $"{s.Dish}/{s.RecipeId}/{s.RecipeStepNumber}/{(s.RecipeStepNumber > 0 ? 0 : (int)s.PizzaStep)}")];
+        List<string> wasSteps = Steps(before), nowSteps = Steps(after);
+        if (!wasSteps.SequenceEqual(nowSteps))
         {
-            var first = (short)before.Pizzas[0].FirstIngredient;
-            await db.CookSessionTicks.Where(t => t.SessionId == session && t.IngredientIndex >= first).ExecuteDeleteAsync(ct);
+            short? Now(int number) => number >= 1 && number <= wasSteps.Count && nowSteps.IndexOf(wasSteps[number - 1]) is >= 0 and var at ? (short)(at + 1) : null;
+            var steps = await db.CookSessionSteps.AsNoTracking().Where(s => s.SessionId == session).ToListAsync(ct);
+            await db.CookSessionSteps.Where(s => s.SessionId == session).ExecuteDeleteAsync(ct);
+            foreach (var step in steps.Where(s => Now(s.Number) is not null))
+                db.CookSessionSteps.Add(new CookSessionStepEntity { SessionId = session, Number = Now(step.Number)!.Value, ClaimedBy = step.ClaimedBy, DoneBy = step.DoneBy, DoneAt = step.DoneAt });
+            foreach (var timer in await db.CookSessionTimers.Where(t => t.SessionId == session && t.StepNumber != null).ToListAsync(ct)) timer.StepNumber = Now(timer.StepNumber!.Value);
+            await db.SaveChangesAsync(ct);
         }
 
         return [(session, version)];
     }
+
+    /// <summary>What's for everyone at the meal, as a cook keeps it.</summary>
+    public static IEnumerable<MealLineEntity> LinesOf(MealEntryEntity entry, Guid session) => entry.Lines.OrderBy(l => l.Position).Select(l =>
+        MealLines.Fill(new MealLineEntity { Id = Guid.CreateVersion7(), SessionId = session, FreezerBatchId = l.FreezerBatchId, Name = l.Name }, MealLines.ToLine(l), l.Position));
 
     /// <summary>The meal's pizzas as a cook keeps them.</summary>
     public IEnumerable<PizzaEntity> Copies(MealEntryEntity entry, Guid session) => entry.Pizzas.OrderBy(p => p.Position).Select(p =>
@@ -308,10 +330,10 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     private CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, SessionDays? days, DateTimeOffset now)
     {
         var (recipe, profile) = sources[s.RecipeId];
-        var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze + s.LaterServings, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
+        var main = new CookPlanInput(recipe, profile, s.RecipeServings ?? s.Servings + s.ExtraToFreeze + s.LaterServings, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
             IngredientPicking.Load(s.Picks)) { Heats = new(s.OvenHeats ?? HeatingUp.Usual.Oven, s.AirFryerHeats ?? HeatingUp.Usual.AirFryer), Inches = settings.Inches() };
         if (days is not null) main = main with { Days = days.For(s.RecipeId) };
-        main = PizzaCook.Of(main, s.PizzaMm, s.Pizzas);
+        main = PizzaCook.Of(main, MealToCook.Of(s));
         IReadOnlyList<CookPlanInput> dishes = [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
         {
             Days = days?.For(d.RecipeId) ?? main.Days,
@@ -349,7 +371,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             RecipeId = s.RecipeId.ToString(),
             MealEntryId = s.MealEntryId?.ToString() ?? "",
             Picks = IngredientPicking.Load(s.Picks),
-            Title = s.PizzaMm is null ? recipe.Title : PizzaRules.Title,
+            Title = s.TitleOr(recipe.Title),
             State = (CookSessionState)s.State,
             Plan = plan,
             Version = s.Version,
@@ -363,6 +385,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             FrozenBatchId = s.FrozenBatchId?.ToString() ?? "",
             Note = s.Note,
             Resting = s.State == CookSessionEntity.Active && CookOverDays.Resting(plan),
+            ShownEquipment = s.Pizzas.Count > 0 && s.Each.Length == 0 ? Contracts.Recipes.V1.Equipment.PizzaOven : recipe.ShownEquipment,
         };
         contract.Cooks.AddRange(s.Cooks.OrderBy(c => c.JoinedAt).ThenBy(c => c.PersonId)
             .Select(c => new SessionCook { PersonId = c.PersonId.ToString(), JoinTime = Timestamp.FromDateTimeOffset(c.JoinedAt) }));

@@ -55,6 +55,18 @@ public sealed class FeedingColourTests
         }
     }
 
+    /// <summary>The late time is amber or red on Foyer's own surfaces too, where no child's tint is: the Home card.</summary>
+    [Theory, InlineData(Light), InlineData(Dark)]
+    public void The_time_since_a_feed_is_readable_late_and_the_band_rules_colour_it(int mode)
+    {
+        foreach (var band in (string[])["amber", "red"])
+        {
+            Assert.Matches($@"\.long\[data-band={band}\][^{{}}]*\{{color:var\(--{band}\)", Css);
+            var colour = Regex.Match(Css, $@"--{band}:light-dark\((#\w{{6}}),(#\w{{6}})\)").Groups[mode + 1].Value;
+            foreach (var on in (string[])[Surface[mode], Ground[mode]]) Assert.True(Contrast(Rgb(colour), Rgb(on)) >= 4.5, $"{band} on {on}");
+        }
+    }
+
     [Fact]
     public void Each_child_is_given_the_first_nobody_else_has_and_keeps_what_was_chosen()
     {

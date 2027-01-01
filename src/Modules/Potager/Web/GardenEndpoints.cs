@@ -48,6 +48,16 @@ internal static class GardenEndpoints
             RemoveAsync(() => api.RemoveAreaAsync(id, ct), "/potager/garden/edit", $"/potager/garden/setup?area={WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan).WithMetadata(new NeedsFeatureAttribute(Switches.Map));
         routes.MapPost("/supports/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemoveSupportAsync(id, ct), "/potager/garden", $"/potager/supports/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/grounds/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveGroundAsync(id, ct), "/potager/garden", $"/potager/grounds/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/chores/{id:guid}/skip", (Guid id, [FromForm] string? due, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.SkipChoreAsync(id.ToString(), due ?? "", ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/chores/{id:guid}/cancel", (Guid id, [FromForm] IFormCollection _, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.CancelChoreBookingAsync(id.ToString(), ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/chores/{id:guid}/delete", (Guid id, [FromForm] IFormCollection _, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveChoreAsync(id.ToString(), ct), "/potager/chores", "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/chores/{id:guid}/undo", (Guid id, [FromForm] string record, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveChoreRecordAsync(record, ct), "/potager/chores/" + id, "/potager/chores/" + id)).RequireAuthorization(PotagerPolicies.Jobs);
         routes.MapPost("/spray/products/delete", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
         {
             await api.RemoveSprayProductAsync(id, ct);

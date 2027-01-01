@@ -35,6 +35,15 @@ public static class FeedingSettings
     public static readonly Setting<IReadOnlyList<string>> QuickTiles = Own(Setting.Order("feeding.quick_tiles", "Feeding:QuickTiles", "Order of the baby's log buttons", "On Today, behind the plus, and the first six over each page.",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
+    public static readonly Setting<int> SinceFeedAmber = EachChilds(Setting.Number("feeding.since_feed_amber", "Feeding:SinceFeedAmber", "Hours until a feed is due",
+        "The time since the last one turns amber, in words too. It isn't advice on how often to feed.", 3, 1, 12)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds };
+
+    public static readonly Setting<int> SinceFeedRed = EachChilds(Setting.Number("feeding.since_feed_red", "Feeding:SinceFeedRed", "Hours until a feed is overdue",
+        "It turns red. More than the hours until it's due. It isn't advice on how often to feed.", 4, 2, 24)) with { Measure = "hours", Group = Today, Feature = Module.Switches.Feeds, MoreThan = "feeding.since_feed_amber" };
+
+    public static readonly Setting<bool> SinceFeedColour = Own(Setting.Flag("feeding.since_feed_colour", "Feeding:SinceFeedColour", "Colour a long time since the baby's last feed",
+        "Amber after {feeding.since_feed_amber} and red after {feeding.since_feed_red}, or a child's own hours. It's said in words whether or not it's coloured.", on: true)) with { Group = Today, Everyday = true, Feature = Module.Switches.Feeds };
+
     public static readonly Setting<string> CardButton = Own(Setting.Choice("feeding.card_button", "Feeding:CardButton", "Baby's button on Home", "What the button on Feeding's card logs.", "feed",
         [.. Web.Marks.ToLog.Select(k => (k.Kind, k.Name))])) with { Group = Today, Everyday = true };
 
@@ -171,7 +180,7 @@ public static class FeedingSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        FeedsLogged, NappyLogging, ChildColour, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
+        FeedsLogged, NappyLogging, ChildColour, QuickTiles, CardButton, SinceFeedAmber, SinceFeedRed, SinceFeedColour, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
@@ -193,6 +202,8 @@ public static class FeedingSettings
     private static Setting<T> Camera<T>(Setting<T> setting) => Runs(setting) with { Feature = Module.Switches.Camera };
 }
 
+public readonly record struct FeedHours(int Amber, int Red);
+
 /// <summary>What's in force of <see cref="FeedingSettings"/>, for the home, for whoever is asking, or for one child.</summary>
 public sealed class Ways(ISettings settings, IHttpContextAccessor http)
 {
@@ -205,7 +216,7 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
     /// <summary>Whether this child has a value of their own for anything.</summary>
     public bool Differ(int baby)
     {
-        return Has(FeedingSettings.FeedsLogged) || Has(FeedingSettings.NappyLogging) || Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
+        return Has(FeedingSettings.FeedsLogged) || Has(FeedingSettings.SinceFeedAmber) || Has(FeedingSettings.SinceFeedRed) || Has(FeedingSettings.NappyLogging) || Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
         bool Has<T>(Setting<T> setting) where T : notnull => !Of(setting, baby).Equals(Get(setting));
     }
 
@@ -220,6 +231,9 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
     public bool ShowsColour(int children) => Get(FeedingSettings.ChildColour) is var chosen && chosen != ColourNever && (chosen != ColourSeveral || children > 1);
 
     public string Nappies(int? baby) => Of(FeedingSettings.NappyLogging, baby);
+
+    /// <summary>The hours after which a child's feed is due and then overdue. Red is later whatever the server's files or limits make of them.</summary>
+    public FeedHours Hours(int? baby) => Of(FeedingSettings.SinceFeedAmber, baby) is var amber ? new(amber, Math.Max(Of(FeedingSettings.SinceFeedRed, baby), amber + 1)) : default;
 
     /// <summary>With food needs Solids: without, it's as Basic.</summary>
     public string Feeds(int? baby, bool solids) => Of(FeedingSettings.FeedsLogged, baby) is var chosen && chosen == WithFood && !solids ? Basic : chosen;

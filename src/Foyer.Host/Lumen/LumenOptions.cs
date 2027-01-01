@@ -18,7 +18,21 @@ internal sealed class LumenOptions
     public string BaseUrl { get; set; } = "";
     public string ApiKey { get; set; } = "";
     public string DefaultModel { get; set; } = "";
-    public static LumenOptions Of(IConfiguration configuration) => configuration.GetSection(Section).Get<LumenOptions>() ?? new();
+    /// <remarks>The address and the key go together, and what's laid over the configuration can change between the reading of one and the other, so it's read until it says the same twice.</remarks>
+    public static LumenOptions Of(IConfiguration configuration)
+    {
+        var one = Read(configuration);
+        for (var tries = 0; tries < 5; tries++)
+        {
+            var two = Read(configuration);
+            if ((one.BaseUrl, one.ApiKey) == (two.BaseUrl, two.ApiKey)) return two;
+            one = two;
+        }
+
+        return one;
+    }
+
+    private static LumenOptions Read(IConfiguration configuration) => configuration.GetSection(Section).Get<LumenOptions>() ?? new();
 
     /// <summary>There's a gateway, and at least one model that says who receives what it's sent.</summary>
     public static bool IsSet(IConfiguration configuration) => Uri.TryCreate(Of(configuration).BaseUrl, UriKind.Absolute, out var at) && at.Scheme is "http" or "https" && ModelList.Offered(configuration).Count > 0;

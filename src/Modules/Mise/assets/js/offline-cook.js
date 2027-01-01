@@ -52,7 +52,7 @@
 
   function esc(text) { return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function icon(name, size) {
-    return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICONS[name] + '</svg>';
+    return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || ICONS.Recipe) + '</svg>';
   }
   function act(name, value, label, css, icons) {
     icons = icons || {};
@@ -88,7 +88,7 @@
   // As StartCookingModel.CookRecipeId: a recipe meal's own recipe, a freezer meal's finishing recipe, else none.
   function cookRecipeId(entry) {
     if (entry.kind === 'MEAL_KIND_RECIPE' || entry.kind === 'MEAL_KIND_UNSPECIFIED' || !entry.kind) return entry.recipeId || '';
-    return entry.kind === 'MEAL_KIND_FREEZER' ? entry.finishRecipeId || '' : '';
+    return entry.kind === 'MEAL_KIND_FREEZER' ? entry.finishRecipeId || '' : entry.kind === 'MEAL_KIND_NOTE' ? entry.cookRecipeId || '' : '';
   }
   function toCook(entry) { return entry.status === 'MEAL_ENTRY_STATUS_PLANNED' && !entry.cooked && !!cookRecipeId(entry); }
   function prepUrl(entry) { return '/mise/recipes/' + cookRecipeId(entry) + '/prep?entry=' + entry.id; }
@@ -134,11 +134,11 @@
     html += '</section>';
     if (later.length > 0) {
       html += '<section class="cook-view__section"><h2 class="section-title">Coming up</h2><div class="list">'
-        + later.map(function (e) { return row(prepUrl(e), e.recipeTitle, calc.dayName(e.date), 'Recipe'); }).join('') + '</div></section>';
+        + later.map(function (e) { return row(prepUrl(e), e.recipeTitle, calc.dayName(e.date), (data.cookIcons || {})[e.id]); }).join('') + '</div></section>';
     }
     html += '<section class="cook-view__section"><h2 class="section-title">Cook something else</h2><label class="sr-only" for="oc-find">Search recipes</label>'
       + '<input class="input" id="oc-find" type="search" placeholder="Search recipes" autocomplete="off" /><div class="list" id="oc-found">'
-      + data.recipes.slice().sort(byTitle).map(function (r) { return row('/mise/recipes/' + r.id + '/prep', r.title, 'Serves ' + r.servings, 'Recipe'); }).join('') + '</div></section>';
+      + data.recipes.slice().sort(byTitle).map(function (r) { return row('/mise/recipes/' + r.id + '/prep', r.title, 'Serves ' + r.servings, r.icon); }).join('') + '</div></section>';
     draw(html);
   }
   function partsOn(date) {
@@ -178,6 +178,12 @@
     return Promise.all([json('/mise/offline/recipes/' + id), dishesOf(query('entry'))]).then(function (saved) {
       var recipe = saved[0], dishes = saved[1];
       var entry = data.entries.find(function (e) { return e.id === query('entry') && toCook(e) && cookRecipeId(e) === id; }) || null;
+      // As StartCookingModel: a meal that's only a name is cooked from one of its dishes.
+      var from = entry && entry.kind === 'MEAL_KIND_NOTE' ? dishes.findIndex(function (d) { return d.recipe.id === recipe.id; }) : -1, own = null;
+      if (from >= 0) {
+        own = dishes.splice(from, 1)[0].entry;
+        entry = Object.assign({}, entry, { picks: own.picks, weightGrams: own.weightGrams, doneness: own.doneness });
+      }
       var profile = profileOf(recipe), local = calc.local(Date.now());
       // As StartCookingModel.Resolve: a meal with a serve time, on a day not yet gone, is served then, and "Eat at a set
       // time" is the default until it's past, even after the evening's cut-off. The address still wins.
@@ -189,7 +195,7 @@
       var keptGrams = entry && calc.needsWeight(recipe) && entry.weightGrams > 0 ? entry.weightGrams : 0;
       if (!(profile && profile.timings.some(function (t) { return t.doneness === wanted; })) && entry && entry.weightGrams > 0) wanted = entry.doneness;
       sheet = {
-        recipe: recipe, profile: profile, entry: entry, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && entry.pizza ? entry.recipeTitle : recipe.title,
+        recipe: recipe, profile: profile, entry: entry, own: own, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
         dishes: entry ? dishes.filter(function (d) { return !calc.needsWeight(d.recipe) || kept(d.entry); }) : [], leftOut: entry ? dishes.filter(function (d) { return calc.needsWeight(d.recipe) && !kept(d.entry); }) : [],
         whole: !query('dishes_posted') || query('dishes') === '1',
         part: Number(query('part')) || 0, early: Number(query('early')) || 0, on: query('on') || (entry && entry.date >= local.date ? entry.date : local.date), long: calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }),
@@ -264,10 +270,24 @@
     }).join('') + '</ul></div></div>';
   }
 
+  // What the main recipe is cooked for, and what's for everyone, as CookingGrpcService.GetCookPlan. A dish it's cooked from keeps its own servings, extra and leftovers.
+  function cookedFor() {
+    var s = sheet, asked = s.servings || ownServings(), e = s.entry;
+    return calc.cookedFor({
+      asked: asked, extra: s.extra, later: laterOf(e, asked + s.extra), byBatch: calc.byBatch(s.recipe),
+      eaters: !e ? asked : e.kind === 'MEAL_KIND_FREEZER' ? e.servingsNeeded : e.servingsFixed ? e.servings : e.servingsNeeded || e.servings,
+      own: s.own && { servings: typedFor(s.own, e), extra: s.own.extraToFreeze || 0, later: laterOf(s.own, 0) },
+    });
+  }
+  // A dish's own servings; null when it's for whoever the meal is.
+  function typedFor(dish, meal) { return dish.servingsFixed && dish.servings !== meal.servings ? dish.servings : null; }
+  // Cooked alone, a meal that's only a name is called by its recipe.
+  function cookTitle() { return sheet.entry && !sheet.pizza && !sheet.whole ? sheet.recipe.title : sheet.title; }
+
   // What the sheet comes to: { plan } or { error } or neither yet (a weight to type).
   function work(now) {
-    var s = sheet, own = (s.servings || ownServings()) + s.extra, input = { recipe: s.recipe, profile: s.profile, servings: own + laterOf(s.entry, own), doneness: s.doneness, picks: s.picks };
-    if (s.pizza) input = calc.pizza(input, s.pizza);
+    var s = sheet, many = cookedFor(), input = { recipe: s.recipe, profile: s.profile, servings: many.servings, doneness: s.doneness, picks: s.picks };
+    if (s.entry && (s.pizza || (s.whole && (s.entry.lines || []).length))) input = calc.pizza(input, calc.mealOf(s.entry, many.lines));
     if (calc.needsWeight(s.recipe)) {
       if (!s.kg.trim()) return {};
       input.grams = calc.grams(s.kg);
@@ -289,7 +309,7 @@
     input.known = known(meal);
     var others = s.whole ? s.dishes.map(function (d) {
         // A dish with servings of its own keeps them; the rest feed whoever the meal does.
-        var roast = dishRoast(d), eats = d.entry.servingsFixed && d.entry.servings !== meal.servings ? d.entry.servings : calc.wholeBatches(d.recipe, each), extra = d.entry.extraToFreeze || 0;
+        var roast = dishRoast(d), eats = typedFor(d.entry, meal) || calc.wholeBatches(d.recipe, each), extra = d.entry.extraToFreeze || 0;
         return { recipe: d.recipe, profile: roast.profile, grams: roast.grams, doneness: roast.doneness, servings: Math.min(100, eats + extra + laterOf(d.entry, eats + extra)), serve: input.serve, start: input.start, now: now, known: known(d.entry), picks: d.picks || null };
       }) : [];
     if (!overDays()) return { plan: calc.together(input, others) };
@@ -336,8 +356,8 @@
     groups.forEach(function (g, gi) { html += pickFieldset('oc-pick-' + gi, g.name, g.lines, 'pick', '', s.picks); });
     s.hasPicks = groups.length > 0;
     if (s.pizza) {
-      html += '<div class="field pizza-made"><span class="field__label">' + esc((s.pizza.made === 1 ? '1 pizza' : s.pizza.made + ' pizzas') + ', ' + calc.sizeBoth(s.pizza.sizeMm, calc.ways.inches)) + '</span><ul class="pizza-list">'
-        + s.pizza.pizzas.map(function (p) { return '<li><b>' + esc(p.name + (p.count > 1 ? ' × ' + p.count : '')) + '</b>' + (p.toppings.length ? '<span class="muted">' + esc(p.toppings.map(function (t) { return t.name; }).join(', ')) + '</span>' : '') + '</li>'; }).join('') + '</ul></div>';
+      html += '<div class="field pizza-made"><span class="field__label">' + esc(s.pizza.made + ' ' + (s.pizza.made === 1 ? s.pizza.each || 'pizza' : calc.many(s.pizza.each || 'pizza')) + (s.pizza.sizeMm > 0 ? ', ' + calc.sizeBoth(s.pizza.sizeMm, calc.ways.inches) : '')) + '</span><ul class="pizza-list">'
+        + s.pizza.pizzas.map(function (p) { return '<li><b>' + esc(p.name + (p.count > 1 ? ' × ' + p.count : '')) + '</b>' + (p.toppings.length ? '<span class="muted">' + esc(calc.onText(p.toppings)) + '</span>' : '') + '</li>'; }).join('') + '</ul></div>';
     } else if (s.batches) {
       html += '<div class="field"><div class="batches"><span class="field__label" id="oc-makes">How many batches</span><div class="segmented segmented--radios" role="radiogroup" aria-labelledby="oc-makes">'
         + batchChoices().map(function (n) { return radio('makes', n, n, s.batchesText === null && n === s.batches); }).join('') + radio('makes', 'other', 'Other', s.batchesText !== null) + '</div>'
@@ -453,9 +473,9 @@
   function groupsOf(plan, indexes) {
     var pizzas = plan.pizzas || [], dishes = plan.dishes || [], groups = [];
     indexes.forEach(function (i) {
-      var pizza = pizzas.find(function (p) { return i >= p.firstIngredient && i < p.firstIngredient + p.ingredientCount; }), left = i;
+      var pizza = pizzas.find(function (p) { return i >= p.firstIngredient && i < p.firstIngredient + p.ingredientCount; }), left = i, all = calc.isMealLine(plan, i);
       var dish = dishes.findIndex(function (d) { left -= d.ingredientCount; return left < 0; });
-      var title = pizza ? pizzaTitle(pizza) : dish >= 0 && !(pizzas.length && dish === 0) ? dishes[dish].title : pizzas.length ? 'The dough' : '';
+      var title = pizza ? pizzaTitle(pizza) : all ? 'For everyone' : dish >= 0 && !(pizzas.length && dish === 0) ? dishes[dish].title : pizzas.length ? 'The dough' : '';
       var group = groups.find(function (g) { return g.title === title; });
       if (!group) groups.push(group = { title: title, lines: [] });
       group.lines.push(i);
@@ -550,9 +570,9 @@
       }
     }
     cook = {
-      id: 'phone-' + Date.now().toString(36), sessionId: null, title: s.title, recipeId: s.recipe.id, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
-      slot: s.entry ? s.entry.slot : null, profile: s.profile, plan: plan, servings: s.pizza ? s.pizza.eatenTonight : s.servings || ownServings(), extra: s.extra, later: s.pizza ? s.pizza.plannedLater : laterOf(s.entry, (s.servings || ownServings()) + s.extra), done: {}, taken: {}, ticks: {}, timers: [],
-      freeze: s.dishes.reduce(function (all, d) { return s.entry ? all.concat(freezeOf(d.recipe.title, d.entry, d.entry.extraToFreeze || 0)) : all; }, freezeOf(s.title, s.entry, s.extra)),
+      id: 'phone-' + Date.now().toString(36), sessionId: null, title: cookTitle(), recipeId: s.recipe.id, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
+      slot: s.entry ? s.entry.slot : null, profile: s.profile, plan: plan, servings: s.pizza ? s.pizza.eatenTonight : s.servings || ownServings(), extra: s.extra, later: s.pizza ? s.pizza.plannedLater : s.own ? 0 : laterOf(s.entry, (s.servings || ownServings()) + s.extra), done: {}, taken: {}, ticks: {}, timers: [],
+      freeze: s.dishes.reduce(function (all, d) { return s.entry ? all.concat(freezeOf(d.recipe.title, d.entry, d.entry.extraToFreeze || 0)) : all; }, freezeOf(cookTitle(), s.entry, s.extra).concat(s.own ? freezeOf(s.recipe.title, s.own, s.own.extraToFreeze || 0) : [])),
     };
     if (plan.parts && plan.parts.length > 1) {
       // What came before the part it starts at is done, and Mise is told so when it's back. The recipes are kept to work the next part out from when this one is really done.
@@ -700,11 +720,13 @@
       + (cook.done[s.number] ? '<p class="t-small muted">Done. ' + act('undo', s.number, 'Not done yet', 'btn--ghost btn--sm') + '</p>' : cook.taken[s.number] ? '<p class="t-small muted">' + esc(cook.taken[s.number]) + ' is on this</p>' : '') + '</section>';
     if (step === total && !isWait(s)) html += freezeNow();
     if (s.ingredientIndexes.length > 0) html += '<section class="cook-step-ings" aria-labelledby="ings-h"><h2 class="section-title" id="ings-h">For this step</h2>' + groupsOf(cook.plan, s.ingredientIndexes).map(function (g) {
-      return (s.pizzaStep === 'PIZZA_STEP_GET_READY' && g.title ? '<h3 class="cook-pizza__title">' + esc(g.title) + '</h3>' : '') + g.lines.map(tick).join('');
+      return (/_(GET_READY|GARNISH|SET_OUT)$/.test(s.pizzaStep || '') && g.title ? '<h3 class="cook-pizza__title">' + esc(g.title) + '</h3>' : '') + g.lines.map(tick).join('');
     }).join('') + '</section>';
-    if (s.pizzaStep === 'PIZZA_STEP_TOP' && (cook.plan.pizzas || []).length) {
-      html += '<section class="cook-pizzas" aria-labelledby="pizzas-h"><h2 class="section-title" id="pizzas-h">On each pizza</h2><ul class="cook-pizzas__list">' + cook.plan.pizzas.map(function (p) {
-        return '<li class="cook-pizza"><b class="cook-pizza__title">' + esc(pizzaTitle(p)) + '</b>' + (p.each.length ? needsList(p.each) : '<span class="muted">Nothing on it</span>') + '</li>';
+    if (/_(TOP|GARNISH)$/.test(s.pizzaStep || '') && (cook.plan.pizzas || []).length) {
+      var after = s.pizzaStep === 'PIZZA_STEP_GARNISH', word = cook.plan.pizzaWord ? 'one' : 'pizza';
+      html += '<section class="cook-pizzas" aria-labelledby="pizzas-h"><h2 class="section-title" id="pizzas-h">' + (after ? 'To finish each ' : 'On each ') + word + '</h2><ul class="cook-pizzas__list">' + cook.plan.pizzas.filter(function (p) { return !after || (p.garnish || []).length; }).map(function (p) {
+        var on = after ? p.garnish : p.each;
+        return '<li class="cook-pizza"><b class="cook-pizza__title">' + esc(pizzaTitle(p)) + '</b>' + (on.length ? needsList(on) : '<span class="muted">Nothing on it</span>') + '</li>';
       }).join('') + '</ul></section>';
     }
     if (s.minutes > 0) { var t = timerFor(s.number); html += timerCard(t, t ? cook.timers.indexOf(t) : 'new', s.minutes * 60); }
@@ -732,7 +754,7 @@
     }).join('') + '</ol></div>' + single();
   }
   function ingredientsView() { return '<div class="cook-body cook-ingredients"><p class="muted">' + esc(calc.scaleText(cook.plan)) + '</p>' + groupsOf(cook.plan, cook.plan.ingredients.map(function (_, i) { return i; })).map(function (g) {
-      return ((cook.plan.pizzas || []).length ? '<h2 class="cook-pizza__title">' + esc(g.title) + '</h2>' : '') + g.lines.map(tick).join('');
+      return (g.title && ((cook.plan.pizzas || []).length || cook.plan.mealLinesCount) ? '<h2 class="cook-pizza__title">' + esc(g.title) + '</h2>' : '') + g.lines.map(tick).join('');
     }).join('') + '</div>' + single(); }
   function timelineView() {
     return '<div class="cook-body"><p class="muted">Serve ' + esc((cook.plan.parts && cook.plan.parts.length ? calc.dated(Date.parse(cook.plan.serveTime)) + ', ' : '') + calc.clock(Date.parse(cook.plan.serveTime))) + (cook.plan.roast ? ' · probe ' + cook.plan.roast.targetCoreC + ' °C' : '') + '</p>'
@@ -746,8 +768,12 @@
       && !cook.timers.some(function (t) { return ['running', 'paused'].indexOf(state(t, Date.now())) >= 0; });
   }
 
+  // Well before the time to eat, Finish asks first, on the finish screen (CookSessionModel.AsksFirst).
+  function early() { return calc.early(cook.plan, Date.now()); }
+  function eatingAt() { var at = Date.parse(cook.plan.serveTime); return "It's for " + (cook.plan.parts && cook.plan.parts.length ? calc.dated(at) + ', ' : '') + calc.clock(at) + '.'; }
+
   function finishView() {
-    var html = '<div class="cook-body cook-finish-body">' + progress() + '<section class="cook-finish__head"><h2 class="t-display">Ready to eat</h2><p class="muted">' + esc(doneCount(cook)) + '. ' + cook.servings + ' to eat' + (cook.extra > 0 ? ', ' + cook.extra + ' to freeze' : '') + (cook.later > 0 ? ', ' + cook.later + ' for later' : '') + '.</p></section>' + freezeNow() + '<form id="oc-finish" class="cook-finish form-stack">';
+    var html = '<div class="cook-body cook-finish-body">' + progress() + '<section class="cook-finish__head"><h2 class="t-display">' + (early() ? 'Finish now?</h2><p>' + esc(eatingAt()) + '</p>' : 'Ready to eat</h2>') + '<p class="muted">' + esc(doneCount(cook)) + '. ' + cook.servings + ' to eat' + (cook.extra > 0 ? ', ' + cook.extra + ' to freeze' : '') + (cook.later > 0 ? ', ' + cook.later + ' for later' : '') + '.</p></section>' + freezeNow() + '<form id="oc-finish" class="cook-finish form-stack">';
     if (data.canMarkCooked) {
       if (cook.entryId) html += checkbox('cooked', 'Mark as cooked');
       if (cook.extra > 0) html += checkbox('freeze', 'Freeze ' + (cook.extra === 1 ? '1 portion' : cook.extra + ' portions'));
@@ -847,8 +873,8 @@
     view: function (v) { show(v, step); },
     step: function (v) { show('step', Number(v)); },
     next: function () {
-      var last = canFinish();
-      if (last && Date.now() - shownAt < 700) return; // the second tap of a double tap on "Next"
+      var ready = canFinish(), last = ready && !early();
+      if (ready && Date.now() - shownAt < 700) return; // the second tap of a double tap on "Next"
       if (cook.plan.steps.length > 0 && !cook.taken[step]) complete(step, true);
       keep();
       if (last) { finish(!!(data.canMarkCooked && cook.entryId), 0, ''); return; }
@@ -907,11 +933,12 @@
     }
     draw(heading('Add ' + SLOTS[slot].toLowerCase(), calc.dayName(date), '/mise/plan/' + week + '/day/' + date, 'Back to the day') + '<p class="muted">It goes on the plan when you\'re back online.</p>'
       + '<label class="sr-only" for="oc-find">Search</label><input class="input" id="oc-find" type="search" placeholder="Search" autocomplete="off" /><div class="list" id="oc-found">'
+      + (query('with') ? [] : data.meals || []).map(function (m) { return option('s:' + m.id, m.name, m.what, m.icon); }).join('')
       + data.freezer.map(function (b) { return option('f:' + b.id, b.name, 'Freezer · ' + (b.portions === 1 ? '1 portion' : b.portions + ' portions'), 'Freezer'); }).join('')
-      + data.recipes.slice().sort(byTitle).map(function (r) { return option('r:' + r.id, r.title, 'Serves ' + r.servings, 'Recipe'); }).join('') + '</div>');
+      + data.recipes.slice().sort(byTitle).map(function (r) { return option('r:' + r.id, r.title, 'Serves ' + r.servings, r.icon); }).join('') + '</div>');
     plan = function (value) {
-      var found = value[0] === 'f' ? data.freezer.find(function (b) { return 'f:' + b.id === value; }).name : data.recipes.find(function (r) { return 'r:' + r.id === value; }).title;
-      pwa.queue('/mise/plan/' + week + '/entries', [['date', date], ['slot', slot], ['meal', value], ['with', query('with') || ''], ['mode', 'plan']], found, { user: data.user });
+      var found = value[0] === 's' ? data.meals.find(function (m) { return 's:' + m.id === value; }).name : value[0] === 'f' ? data.freezer.find(function (b) { return 'f:' + b.id === value; }).name : data.recipes.find(function (r) { return 'r:' + r.id === value; }).title;
+      pwa.queue('/mise/plan/' + week + '/entries', [['date', date], ['slot', slot], [value[0] === 's' ? 'pick' : 'meal', value], ['with', query('with') || ''], ['mode', 'plan']], found, { user: data.user });
       location.href = '/mise/plan/' + week + '/day/' + date;
     };
   }
@@ -937,6 +964,7 @@
 
   json('/mise/offline/data').then(function (got) {
     data = got;
+    Object.assign(ICONS, data.icons || {});
     calc.setZone(data.zone);
     calc.use(data.ways || {});
     if (window.miseCook) window.miseCook.use(data.ways || {});

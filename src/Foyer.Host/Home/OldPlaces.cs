@@ -43,7 +43,7 @@ internal static class OldPlaces
         }
 
         // Which model answers and who was agreed to aren't settings, and stay where they are.
-        foreach (var s in old.Settings.Where(s => !ModelChoices.IsOne(s.Id))) Compare(s.Id, From.Household, null, "", s.Value, s.By, s.At);
+        foreach (var s in old.Settings.Where(s => !ModelChoices.IsOne(s.Id) && s.Id != Services.ServiceChanges.GatewayFor)) Compare(s.Id, From.Household, null, "", s.Value, s.By, s.At);
         foreach (var f in old.Features) Compare(f.Feature, From.Subject, null, f.Subject, f.On ? "true" : "false", f.By, f.At);
         foreach (var z in old.Zones) Compare(HomeSettings.TimeZone.Id, From.Person, z.Person, "", z.Zone, z.Person, null);
         foreach (var n in old.Notifications)

@@ -1,8 +1,8 @@
-@* A pizza meal's pizzas and what's on them, as written. Mirrored in offline-cook.js. *@
+@* A pizza meal's pizzas, or its burgers, and what's on them, as written; what goes on after the oven last. Mirrored in offline-cook.js. *@
 <ul class="pizza-list">
     @foreach (var pizza in Meal.Pizzas)
     {
-        <li><b>@pizza.Name@(pizza.Count > 1 ? $" × {pizza.Count}" : "")</b>@if (pizza.Toppings.Count > 0){<span class="muted">@string.Join(", ", pizza.Toppings.Select(t => t.Name))</span>}</li>
+        <li><b>@pizza.Name@(pizza.Count > 1 ? $" × {pizza.Count}" : "")</b>@if (pizza.Toppings.Count > 0){<span class="muted">@MealChoiceText.On(pizza.Toppings)</span>}</li>
     }
 </ul>
 

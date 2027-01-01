@@ -30,12 +30,12 @@
 //   page it names (the no-JS form of the panel) still opens.
 (function () {
   'use strict';
-  // "Pick one" groups ([data-pick-one]): ticking one unticks the rest, and one always stays ticked. First, so whatever else
+  // "Pick one" groups ([data-pick-one]): ticking one unticks the rest, and one always stays ticked unless it's "or-none". First, so whatever else
   // hears the change (htmx, the sheet) sends the right ticks. Without JavaScript the server takes the one that isn't the usual.
   document.addEventListener('change', function (e) {
     var group = e.target.type === 'checkbox' && e.target.closest('[data-pick-one]');
     if (!group) return;
-    group.querySelectorAll('input[type=checkbox]').forEach(function (box) { box.checked = box === e.target; });
+    group.querySelectorAll('input[type=checkbox]').forEach(function (box) { box.checked = box === e.target && (e.target.checked || group.dataset.pickOne !== 'or-none'); });
   }, true);
 
   function panelHost() { return document.getElementById('panel-host'); }

@@ -154,6 +154,60 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await Expect(page.Locator(".cook-now", new() { HasTextString = title })).ToHaveCountAsync(0);
     }
 
+    /// <summary>"Finish" two hours before it's to be eaten asks first, and still finishes with one more press.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Finish_well_before_the_time_to_eat_asks_first(bool javaScript)
+    {
+        var (id, title) = await CreateRecipeAsync("Finish early");
+        var serve = TimeOnly.FromDateTime(PlanUi.Now().AddHours(2));
+        var started = await fixture.SignInAsync("aubrey", javaScript: false);
+        await started.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?when=at&serve={serve:HH}%3A{serve:mm}&start=1");
+        await started.Locator(".start-confirm").GetByRole(AriaRole.Button, new() { Name = "Start cooking" }).ClickAsync();
+        await started.WaitForURLAsync(u => new Uri(u).AbsolutePath.StartsWith("/mise/cook/sessions/", StringComparison.Ordinal));
+        var session = new Uri(started.Url).AbsolutePath;
+        await started.Context.CloseAsync();
+
+        var page = await OpenAsync(session, "", javaScript);
+        for (var n = 1; n <= 3; n++)
+        {
+            await Expect(Phone(page).Locator(".step__count")).ToHaveTextAsync($"Step {n} of 3");
+            if (javaScript)
+            {
+                await HtmxIdleAsync(page);
+                await page.WaitForTimeoutAsync(1000); // the second tap of a double tap on Next is ignored
+            }
+
+            await Expect(page.Locator("nav.cook-nav #next")).ToHaveTextAsync(n == 3 ? "Finish" : "Next");
+            await page.Locator("nav.cook-nav #next").ClickAsync();
+        }
+
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == session + "/finish");
+        await Expect(page.Locator("h2.t-display")).ToHaveTextAsync("Finish now?");
+        await Expect(page.Locator(".cook-finish__head")).ToContainTextAsync("It's for ");
+        if (javaScript && Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 })
+        {
+            foreach (var (width, height) in new[] { (820, 1180), (1440, 900), (390, 844) })
+            {
+                await page.SetViewportSizeAsync(width, height);
+                foreach (var scheme in new[] { ColorScheme.Dark, ColorScheme.Light })
+                {
+                    await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+                    await PlanUi.ShotAsync(page, $"finish-now-{width}-{(scheme == ColorScheme.Dark ? "dark" : "light")}");
+                }
+            }
+        }
+
+        // Not yet: the last step again, with the same way on.
+        await page.Locator("#finish-not-yet").ClickAsync();
+        await Expect(Phone(page).Locator(".step__count")).ToHaveTextAsync("Step 3 of 3");
+        await page.Locator("nav.cook-nav #next").ClickAsync();
+        await page.Locator("button#finish").ClickAsync();
+        await page.WaitForURLAsync(u => new Uri(u).AbsolutePath == "/mise/cook");
+        await Expect(page.Locator("#cook-finished")).ToContainTextAsync($"{title} is finished.");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

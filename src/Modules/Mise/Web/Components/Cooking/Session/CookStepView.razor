@@ -75,7 +75,7 @@
                     <h2 class="section-title" id="ings-h">For this step</h2>
                     @foreach (var (title, lines) in CookText.Groups(Model.Plan, indexes))
                     {
-                        @if (step.PizzaStep == PizzaStep.GetReady && title is not null) { <h3 class="cook-pizza__title">@title</h3> }
+                        @if (CookText.ByPizza(step) && title is not null) { <h3 class="cook-pizza__title">@title</h3> }
                         @foreach (var i in lines) { <CookTickForm Model="Model" Index="i" Id="@($"tick-{i}")" Row="true" /> }
                     }
                 </section>

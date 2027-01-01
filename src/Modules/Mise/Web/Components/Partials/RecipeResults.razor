@@ -1,4 +1,6 @@
-@if (Recipes.Count == 0)
+@inject ISettings Settings
+@* What was searched for: the meals made of it, above its recipes or after them as the home likes. With no words it's the recipes alone; meals have a page. *@
+@if (Recipes.Count == 0 && found.Count == 0)
 {
     @if (string.IsNullOrWhiteSpace(Query))
     {
@@ -24,6 +26,11 @@
 }
 else
 {
+    @if (found.Count > 0 && First)
+    {
+        @Meals
+        @if (Recipes.Count > 0) { <h2 class="section-title">Recipes</h2> }
+    }
     <div class="list">
         @foreach (var r in Recipes)
         {
@@ -31,6 +38,7 @@ else
                 <Lead><PhotoThumb Photo="r.Main()" /></Lead>
                 <ChildContent>
                 <span class="row__title">@r.Title</span>
+                @if (partOf.GetValueOrDefault(r.Id) is { } meals) { <span class="row__sub">Part of @meals</span> }
                 <span class="meta">
                     @if (r.PrepMinutes + r.CookMinutes > 0)
                     {
@@ -46,9 +54,36 @@ else
             </ListRow>
         }
     </div>
+    @if (found.Count > 0 && !First) { @Meals }
 }
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<Recipe> Recipes { get; set; } = [];
     [Parameter] public string? Query { get; set; }
+    /// <summary>The home's meals, for those the words find and to say which a recipe is part of.</summary>
+    [Parameter] public IReadOnlyList<SavedMeal> Saved { get; set; } = [];
+
+    private IReadOnlyList<SavedMeal> found = [];
+    private IReadOnlyDictionary<string, string> partOf = new Dictionary<string, string>();
+    /// <summary>Among recipes, a meal goes first only when its name is as good a match.</summary>
+    private bool First => Settings.Get(MiseSettings.MealsFirst) == "first" || MealSearch.Rank(found[0], Query!) <= (Recipes.Count == 0 ? 9 : Recipes.Min(r => MealSearch.Rank(r.Title, Query!) ?? 9));
+
+    protected override void OnParametersSet()
+    {
+        found = string.IsNullOrWhiteSpace(Query) ? [] : MealSearch.Find(Saved, Query);
+        partOf = MealChoiceText.PartOf(Saved);
+    }
+
+    private RenderFragment Meals => @<section aria-labelledby="results-meals">
+        <h2 class="section-title" id="results-meals">Meals</h2>
+        <div class="list">
+            @foreach (var m in found)
+            {
+                <ListRow Href="@MealChoiceText.OpenUrl(m)" Chevron="true" class="recipe-row">
+                    <Lead><Magnet Kind="KindTone.Recipe" Icon="EquipmentText.RecipeIcon(m.ShownEquipment)" /></Lead>
+                    <ChildContent><span class="row__title">@m.Name</span><span class="row__sub">@MealChoiceText.Line(m)</span></ChildContent>
+                </ListRow>
+            }
+        </div>
+    </section>;
 }
