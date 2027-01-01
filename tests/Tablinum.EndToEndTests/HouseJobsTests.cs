@@ -104,6 +104,8 @@ public class HouseJobsTests(Services services, Browser browser)
         await Expect(page.Locator("#rooms")).ToContainTextAsync("1 of 3");
         await Press(main, "Battery changed: Study").ClickAsync();
         await Expect(page.Locator("#rooms")).ToContainTextAsync("2 of 3");
+        // What was said stays in its room's row: ".said" is Foyer's own, over the page.
+        await Expect(page.Locator("[data-room=Study] .told")).ToHaveCSSAsync("position", "static");
         await page.Locator("#rooms summary").ClickAsync();
         await page.GetByLabel("What it needs").FillAsync("New bracket");
         await Press(page.Locator("#rooms"), "Save").ClickAsync();
@@ -137,6 +139,7 @@ public class HouseJobsTests(Services services, Browser browser)
         await Press(page.Locator("#rooms"), "Fine: Hallway").ClickAsync();
         await Press(page.Locator("#rooms"), "Battery changed: Study").ClickAsync();
         await Expect(page.Locator("[data-room=Hallway]")).ToContainTextAsync("Fine, waiting to be sent");
+        await Expect(page.Locator("[data-room=Hallway] .told")).ToHaveCSSAsync("position", "static");
         // Opened again, they're still said.
         await GoAsync(foyer, page, $"tablinum/upkeep/{job}");
         await Expect(page.Locator("[data-room=Study]")).ToContainTextAsync("Battery changed, waiting to be sent");

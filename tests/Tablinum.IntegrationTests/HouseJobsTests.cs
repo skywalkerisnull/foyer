@@ -45,6 +45,7 @@ public class HouseJobsTests(Services services)
         var edited = await adult.PutItAsync($"jobs/{job.Id()}", new { name = "Pest control", schedule = Yearly, place = "Outside", nextDue = House.In(2), revision = moved.Say("revision") });
         Assert.Equal((House.In(12), "Outside"), (edited.GetProperty("booking").Say("on"), edited.Say("place")));
         Assert.Equal([$"{House.In(12)} Pest control, booked|Ant & Co, Outside|"], await CalendarAsync(child));
+        Assert.Contains("Ant &amp; Co, <a", await alex.GetStringAsync($"/tablinum/upkeep/{job.Id()}", Ct));
         // Cancelled, it's due when it was.
         for (var i = 0; i < 2; i++) await adult.PostItAsync($"jobs/{job.Id()}:cancelBooking", new { });
         Assert.Equal([$"{House.In(2)} Pest control|Due, Outside|"], await CalendarAsync(child));

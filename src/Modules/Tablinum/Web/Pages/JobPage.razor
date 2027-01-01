@@ -45,6 +45,7 @@
                     </details>
                 }
             </section>
+            @if (job.Booking is not null && !job.IsOver) { @Booking(job) }
             <section>
                 <div class="sh"><h2>Done</h2></div>
                 @if (work.Count == 0) { <p class="n">Not done yet.</p> }
@@ -61,38 +62,7 @@
                     <dt>Whose job</dt><dd>@(job.PersonId.Length == 0 ? "Anyone's" : job.IsMine ? "Yours" : job.PersonName)</dd>
                 </dl>
             </section>
-            @if (!job.IsOver && (job.Booking is not null || MayUpkeep))
-            {
-                <section id="booking">
-                    <h2>@(job.Booking is null ? "Nobody is booked" : "Booked")</h2>
-                    @if (job.Booking is { } b)
-                    {
-                        <dl class="facts">
-                            <dt>Day</dt><dd>@Text.Capital(Text.Day(b.On, today))@(Text.Times(b) is { Length: > 0 } times ? $", {times}" : "")</dd>
-                            @if (b.TradeName.Length > 0) { <dt>Who</dt><dd>@b.TradeName @if (b.TradePhone.Length > 0) { <a class="ring" href="tel:@UpkeepPage.Ring(b.TradePhone)">@b.TradePhone</a> }</dd> }
-                            @if (b.CostCents > 0) { <dt>Expected</dt><dd>@Text.Money(b.CostCents)</dd> }
-                        </dl>
-                        @if (b.Note.Length > 0) { <p class="with"><strong>First</strong></p><p class="words-of">@b.Note</p> }
-                    }
-                    @if (MayUpkeep)
-                    {
-                        <details class="more" open="@(bookErrors.Count > 0)">
-                            <summary><Icon Name="down" />@(job.Booking is null ? "Somebody is booked to come" : "Move it")</summary>
-                            <form method="post" @onsubmit="BookAsync" @formname="book" novalidate>
-                                <AntiforgeryToken />
-                                <input type="hidden" name="Book.Revision" value="@Book!.Revision" />
-                                <Changed Error="@bookErrors.GetValueOrDefault("revision")" />
-                                <BookingFields Prefix="Book" Said="Book" Errors="bookErrors" Trades="trades" Today="today" Costs="MayCosts" />
-                                <button class="btn p">Save</button>
-                            </form>
-                        </details>
-                        @if (job.Booking is not null)
-                        {
-                            <form method="post" action="/tablinum/upkeep/@job.Id/booking/cancel"><AntiforgeryToken /><input type="hidden" name="revision" value="@job.Revision" /><div class="btns"><button class="btn">Cancel the booking</button></div></form>
-                        }
-                    }
-                </section>
-            }
+            @if (job.Booking is null && !job.IsOver && MayUpkeep) { @Booking(job) }
             @if (papers.Count > 0 || (MayThings && work.Count > 0))
             {
                 <section id="papers">
@@ -159,6 +129,37 @@
 }
 
 @code {
+    /// <summary>Near the top when somebody is coming.</summary>
+    private RenderFragment Booking(Job job) => @<section id="booking">
+            <h2>@(job.Booking is null ? "Nobody is booked" : "Booked")</h2>
+            @if (job.Booking is { } b)
+            {
+                <dl class="facts">
+                    <dt>Day</dt><dd>@Text.Capital(Text.Day(b.On, today))@(Text.Times(b) is { Length: > 0 } times ? $", {times}" : "")</dd>
+                    @if (b.TradeName.Length > 0) { <dt>Who</dt><dd>@b.TradeName@(b.TradePhone.Length > 0 ? ", " : "")@if (b.TradePhone.Length > 0) { <a class="ring" href="tel:@UpkeepPage.Ring(b.TradePhone)">@b.TradePhone</a> }</dd> }
+                    @if (b.CostCents > 0) { <dt>Expected</dt><dd>@Text.Money(b.CostCents)</dd> }
+                </dl>
+                @if (b.Note.Length > 0) { <p class="with"><strong>First</strong></p><p class="words-of">@b.Note</p> }
+            }
+            @if (MayUpkeep)
+            {
+                <details class="more" open="@(bookErrors.Count > 0)">
+                    <summary><Icon Name="down" />@(job.Booking is null ? "Somebody is booked to come" : "Move it")</summary>
+                    <form method="post" @onsubmit="BookAsync" @formname="book" novalidate>
+                        <AntiforgeryToken />
+                        <input type="hidden" name="Book.Revision" value="@Book!.Revision" />
+                        <Changed Error="@bookErrors.GetValueOrDefault("revision")" />
+                        <BookingFields Prefix="Book" Said="Book" Errors="bookErrors" Trades="trades" Today="today" Costs="MayCosts" />
+                        <button class="btn p">Save</button>
+                    </form>
+                </details>
+                @if (job.Booking is not null)
+                {
+                    <form method="post" action="/tablinum/upkeep/@job.Id/booking/cancel"><AntiforgeryToken /><input type="hidden" name="revision" value="@job.Revision" /><div class="btns"><button class="btn">Cancel the booking</button></div></form>
+                }
+            }
+        </section>;
+
     public sealed class UseInput
     {
         public string? Id { get; set; }

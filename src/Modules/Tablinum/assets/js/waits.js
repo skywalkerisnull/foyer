@@ -10,11 +10,11 @@
       same: (form, change) => result(form) === foyer.field(change, 'result'),
       // Whichever was pressed, the room is said.
       show: form => {
-        const says = Object.assign(document.createElement('span'), { className: 'said', textContent: `${SAID[result(form)]}, ${WAITS}` });
+        const says = Object.assign(document.createElement('span'), { className: 'told', textContent: `${SAID[result(form)]}, ${WAITS}` });
         says.setAttribute('role', 'status');
         const all = form.closest('.says');
         if (all) { all.replaceWith(says); return; }
-        form.closest('[data-room]').querySelector('.said')?.remove();
+        form.closest('[data-room]').querySelector('.told')?.remove();
         form.replaceWith(says);
       } },
     { url: /^\/tablinum\/upkeep\/[0-9a-f-]{36}\/done$/,

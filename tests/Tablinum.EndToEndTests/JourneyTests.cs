@@ -238,6 +238,7 @@ public class JourneyTests(Services services, Browser browser)
                     // And with everything on it opened.
                     await page.EvaluateAsync("document.querySelectorAll('#app details').forEach(d => d.open = true)");
                     Assert.True(await WideAsync() <= width, $"{name}, opened, is {await WideAsync()} wide on {size}");
+                    await page.EvaluateAsync("document.querySelectorAll('#app details').forEach(d => d.open = !!d.closest('main'))");
                     if (!string.IsNullOrEmpty(folder) && (name is "pests" or "start" or "round" or "rooms")) await File.WriteAllBytesAsync(Path.Combine(folder!, $"{size}-{theme.ToString().ToLowerInvariant()}-{name}-open.png"), await page.ScreenshotAsync(new() { FullPage = true }), Ct);
                 }
 

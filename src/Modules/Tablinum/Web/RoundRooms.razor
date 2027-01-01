@@ -7,7 +7,7 @@
             <span class="grow"><strong>@r.RoomName</strong><small>@string.Join(". ", new[] { many ? r.ThingName : "", r.About }.Where(s => s.Length > 0))</small></span>
             @if (r.Result != RoomResult.Unspecified)
             {
-                <span class="said @(r.Result == RoomResult.NeedsSomething ? "short" : null)"><Icon Name="@(r.Result == RoomResult.NeedsSomething ? "tool" : "check")" />@Text.Of(r)</span>
+                <span class="told @(r.Result == RoomResult.NeedsSomething ? "short" : null)"><Icon Name="@(r.Result == RoomResult.NeedsSomething ? "tool" : "check")" />@Text.Of(r)</span>
                 @if (May) { @Press(r, "", "Undo", $"Undo: {r.RoomName}") }
             }
             else if (May)

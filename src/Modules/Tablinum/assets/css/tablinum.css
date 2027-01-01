@@ -25,6 +25,8 @@
 @media(max-width:340px){.tab[href^="/tablinum/"]{font-size:13px}}
 .tablinum .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.tablinum .chips .btn[aria-current]{outline:2px solid currentColor;outline-offset:-2px}
 .tablinum h2.small{font-size:16px}
+.tablinum .says details label{display:block;margin-top:10px}.tablinum .btns+.n{margin-top:10px}
+.tablinum form:has(>section){display:grid;gap:16px}.tablinum section>.n+.field{margin-top:14px}
 .tablinum .room{flex-wrap:wrap}.tablinum .room .grow{flex:1 1 140px}
 .tablinum .says{display:flex;flex-wrap:wrap;gap:8px;align-items:start}.tablinum .says details[open]{flex-basis:100%}.tablinum .says summary{list-style:none;display:inline-flex}.tablinum .says summary::-webkit-details-marker{display:none}.tablinum .says details .often{padding:4px 0 8px;flex-wrap:nowrap}.tablinum .says details .often input{width:100%!important;min-width:0}
-.tablinum .said{display:inline-flex;align-items:center;gap:6px;font-weight:640}.tablinum .said svg{width:18px;height:18px}
+.tablinum .told{display:inline-flex;align-items:center;gap:6px;font-weight:640}.tablinum .told svg{width:18px;height:18px}
