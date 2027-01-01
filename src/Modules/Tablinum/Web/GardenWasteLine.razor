@@ -1,0 +1,6 @@
+@* On a garden chore's page, in another part. *@
+<p class="bins-line"><span class="bins">@foreach (var b in Of.Bins.Where(b => b.GardenWaste)) { <BinPicture Of="BinParts.Drawn(b)" Silent="true" /> }</span><span>The @Text.InSentence(BinWords.List([.. Of.Bins.Where(b => b.GardenWaste).Select(b => BinWords.Bin(b.Name))])) next goes on @BinParts.Long(Of.Day).</span></p>
+
+@code {
+    [Parameter, EditorRequired] public BinDay Of { get; set; } = null!;
+}

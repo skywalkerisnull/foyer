@@ -10,7 +10,7 @@ public class StylesheetTests
 {
     // What a part may count on, and the shell round every page.
     private const string Kit = """
-        above app av bar bars beside box btn btns chk clear col dinner dots draft empty field fig goes gone grow head hero htmx-request i ib js lead li link look
+        above app av bar bars beside bin bins bins-line box btn btns chk clear col dinner dots draft empty field fig goes gone grow head hero htmx-request i ib js lead li link look
         menu more n narrow note notice part pick pop quick row said searchbox sh skip sprite stands-in sw sw2 tab tabs themes tile tools two unseen way-back who words wrap wrong
         """;
 
