@@ -100,6 +100,8 @@ public sealed class CalendarPageTests
         var phone = cell[..cell.IndexOf("class=\"lines\"", StringComparison.Ordinal)];
         Assert.DoesNotContain("usual", phone);
         Assert.Equal(1, Regex.Count(phone, "fill=\"#f2be22\""));
+        // Nothing round red, which isn't dark.
+        Assert.DoesNotMatch("class=\"[^\"]*deep\"[^>]*fill=\"#d5224f\"", page);
         // And plain: an outline and a wheel blur what's 13 pixels wide.
         Assert.DoesNotContain("class=\"edge", phone);
         Assert.DoesNotContain("wheel", phone);
