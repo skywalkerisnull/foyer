@@ -1,6 +1,7 @@
 using System.Net;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -91,7 +92,7 @@ public class E2eFixture : IAsyncLifetime
         }
 
         playwright = await Playwright.CreateAsync();
-        Browser = await browserServer.ConnectAsync(playwright);
+        Browser = await browserServer.ConnectAsync(playwright.Chromium);
     }
 
     /// <summary>The mock provider's issuer, for a subclass that needs its own tokens.</summary>
