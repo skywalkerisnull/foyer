@@ -20,7 +20,7 @@ public sealed class ChoresPart : IModule
 
     public ModuleInfo Info { get; init; } = new("chores", "Chores", "Jobs", "list", "#b7e0f5",
         [new("/chores/jobs", "Jobs", "list"), new("/chores/rota", "Rota", "week", Feature: Rota)], [], Notifications: [Turn], Permissions: [new("chores.change", "Change the rota", "Whose turn it is.")],
-        Switches: [new(Rota, "Rota", "Whose turn it is.", ForEach: true), new(Stars, "Stars", "For a job done well.", On: false)]);
+        Switches: [new(Rota, "Rota", "Whose turn it is.", ForEach: true), new(Stars, "Stars", "For a job done well.", On: false)], Calendar: new("Whose turn it is"));
 
     /// <summary>With one that goes with the rota, and is asked about with the stars before either is changed. Only where a test wants it.</summary>
     public static ChoresPart Asking(Func<ChangeAsked, CancellationToken, Task<WhatChanges?>>? says = null)

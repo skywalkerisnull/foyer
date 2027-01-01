@@ -43,6 +43,7 @@ public class TablinumSettingsTests
     [InlineData("tablinum.bins_bring_in", "false")]
     [InlineData("tablinum.bins_bring_in_at", "17:00")]
     [InlineData("tablinum.bins_calendar", "day")]
+    [InlineData("tablinum.calendar_bins", "true")]
     public void Until_its_set_Tablinum_does_as_it_always_has(string id, string usual) =>
         Assert.Equal(usual, TablinumSettings.All.Single(s => s.Id == id).Usual);
 
@@ -53,8 +54,8 @@ public class TablinumSettingsTests
     [Fact]
     public void Only_whoever_sets_up_upkeep_changes_the_homes()
     {
-        Assert.All(TablinumSettings.All.Where(s => s.Highest != SettingLevel.Platform || s.Lowest != SettingLevel.Platform), s => Assert.Equal(TablinumPermissions.Upkeep, s.Needs));
-        Assert.Equal([TablinumSettings.LateFrom, TablinumSettings.LateUntil], TablinumSettings.All.Where(s => s.Lowest == SettingLevel.Person));
+        Assert.All(TablinumSettings.All.Where(s => s.Highest != SettingLevel.Platform || s.Lowest != SettingLevel.Platform).Where(s => s.Highest != SettingLevel.Person), s => Assert.Equal(TablinumPermissions.Upkeep, s.Needs));
+        Assert.Equal([TablinumSettings.LateFrom, TablinumSettings.LateUntil], TablinumSettings.All.Where(s => s.Lowest == SettingLevel.Person && s.Highest != SettingLevel.Person));
     }
 
     [Theory]

@@ -22,5 +22,9 @@ public static class BinSettings
 
     public static readonly Setting<string> Calendar = TablinumSettings.Homes(Setting.Choice("tablinum.bins_calendar", "Tablinum:BinsCalendar", "Show bins in the calendar on", "As small bins beside the date, here and in the whole home's calendar.", "day", [("day", "The day they're collected"), ("night", "The night they go out")])) with { Group = Bins };
 
+    /// <summary>Each person's own. "Around the house" has the bins either way.</summary>
+    public static readonly Setting<bool> OnCalendar = Setting.Flag("tablinum.calendar_bins", null, "Calendar: bins", "As small bins beside the date, on your calendar.", on: true)
+        with { Highest = SettingLevel.Person, Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Calendar" };
+
     public static HolidayRule RuleOf(string said) => said switch { "later" => HolidayRule.Later, "week" => HolidayRule.Week, "ask" => HolidayRule.Ask, _ => HolidayRule.Usual };
 }

@@ -131,6 +131,18 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
     private async Task ChooseOwnAsync(string setting, string value) =>
         (await home.Client.PutAsJsonAsync("/v1/people/me/settings/prospera." + setting, new { value }, Ct)).EnsureSuccessStatusCode();
 
+    /// <summary>A bill kept off someone's calendar is still a bill of theirs.</summary>
+    [Fact]
+    public async Task What_their_calendar_leaves_out_is_told_all_the_same()
+    {
+        await BillAsync("ZQINSURE", Day(2027, 1, 4), 1240_17);
+        await ChooseOwnAsync("calendar_bills", "false");
+        await ChooseOwnAsync("on_calendar", "false");
+        await home.PutAsync<SetCalendarCategoriesResponse>("/prospera/v1/calendar-categories", new SetCalendarCategoriesRequest { HideCategoryIds = { spending.Id } });
+        Assert.Equal(1, await RoundAsync());
+        Assert.Contains("ZQINSURE", Latest.Title, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task A_first_round_is_one_notice_however_many_bills_there_are_and_the_next_has_nothing_to_say()
     {

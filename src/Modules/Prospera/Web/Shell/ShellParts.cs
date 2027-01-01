@@ -52,9 +52,26 @@ internal sealed class ShellDates(ProsperaApiClient api, HouseholdClock home, Per
         last = Earliest(last, first.AddDays(IDates.MostDays - 1), home.Today().AddYears(Fields.PlanYears));
         if (last < first || (await api.GetMeAsync(ct)).Person is null) return [];
         await theirs.FindAsync(ct);
-        return [.. (await api.ListOccurrencesAsync(new Contracts.V1.ListOccurrencesRequest { From = first.ToProto(), To = last.ToProto() }, ct)).Select(o => o.For(theirs))
-            .Select(o => new DatedItem(o.Due.ToDay(), null, o.Name, Detail(o), RecurringForms.OccurrencePage(o.ItemId, o.Due.ToDay())))];
+        return [.. (await api.ListOccurrencesAsync(new Contracts.V1.ListOccurrencesRequest { From = first.ToProto(), To = last.ToProto(), OnMyCalendar = true }, ct)).Select(o => o.For(theirs))
+            .Select(o => new DatedItem(o.Due.ToDay(), null, o.Name, Detail(o), RecurringForms.OccurrencePage(o.ItemId, o.Due.ToDay()), Kinds: Kinds(o)))];
     }
+
+    public async Task<IReadOnlyDictionary<string, string>> ChosenAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var words = new Dictionary<string, string>();
+        if (!ShellAsker.MayBeTold(user) || (await api.GetMeAsync(ct)).Person is null) return words;
+        if ((await api.ListCalendarCategoriesAsync(ct)).Count(c => c.Hidden) is > 0 and var hidden) words[ProsperaSettings.CalendarBills.Id] = hidden == 1 ? "1 category hidden" : $"{hidden} categories hidden";
+        return words;
+    }
+
+    /// <summary>What someone may have turned off of their calendar. A late one is still to be paid, so it's a bill like any other.</summary>
+    internal static IReadOnlyList<string> Kinds(Occurrence due) => due.Kind switch
+    {
+        RecurringKind.Income => [ProsperaSettings.CalendarIncome.Id],
+        RecurringKind.Transfer => [ProsperaSettings.CalendarTransfers.Id],
+        _ when due.State == OccurrenceState.Paid => [ProsperaSettings.CalendarBills.Id, ProsperaSettings.CalendarPaid.Id],
+        _ => [ProsperaSettings.CalendarBills.Id],
+    };
 
     private static DateOnly Earliest(params DateOnly[] days) => days.Min();
 
