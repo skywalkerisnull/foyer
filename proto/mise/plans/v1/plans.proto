@@ -678,6 +678,8 @@ message ShoppingProduct {
   int32 packs = 6;
   // How many cover only what's still to buy; 0 as for packs, and once the item is checked.
   int32 packs_to_buy = 7;
+  // Its photo, on the shop's own picture server; empty when there's none to show.
+  string image_url = 8;
 }
 
 // One planned meal's share of a shopping item.

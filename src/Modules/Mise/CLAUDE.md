@@ -34,6 +34,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   (`/mise/shopping/today`, `{from}_{until}`; `ShoppingService`) buys for the uncooked meals from today, as far as `mise.shop_ahead` says; `ShopList` reads any list's address. What's off it
   because it's been got is said. A tick sends what its row showed (`seen`), so a late one is for no more than that. "Start again" (`shopping_starts`) unticks or begins a fresh shop, which still counts
   what was bought; neither changes the plan or what was sent, and each can be undone for a day. `shopping_checks`, `shopped_weeks` and `coles_sends` are old records: read, never written.
+  A line whose product is Coles' shows its photo (`image_url`, only with Coles on), under the tick at a set size, lazy and not kept for offline.
   The shopping page shows each dish once (`Web/ShoppingDish`: day badges, total serves, leftovers folded in), with each day's eaters and serves and
   one freezer extra for the dish (`FreezeTarget` picks the meal a step is stored on) in its expander; the API still lists every meal.
   `:planAcross` (`PlanMealAcrossDays`) plans one recipe or freezer batch on several days in one transaction: cooked once

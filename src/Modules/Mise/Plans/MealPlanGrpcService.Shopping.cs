@@ -282,6 +282,8 @@ public sealed partial class MealPlanGrpcService
         // Whoever does the shopping pushes the list to Coles; others only look.
         if (coles.Value.Enabled && context.GetHttpContext().User.May(MisePolicies.Shopping)) list.ColesTrolley = Trolley(read, again: false);
         list.Items.AddRange(read.Items.Select(i => i.Item));
+        if (coles.Value.Enabled)
+            foreach (var product in list.Items.Select(i => i.Product).Where(p => p is { Store: Contracts.Products.V1.Store.Coles })) product.ImageUrl = Coles.FoundProduct.Photo(product.Stockcode);
         return list;
     }
 

@@ -127,6 +127,20 @@ public class ShopTodayComponentTests
     }
 
     [Fact]
+    public async Task A_line_with_a_product_has_its_photo_at_a_set_size_and_one_without_stays_text()
+    {
+        var mince = Item("mince");
+        mince.Product = new ShoppingProduct { Name = "Made up mince", Url = "https://www.coles.com.au/product/7654399", ImageUrl = "https://productimages.coles.com.au/productimages/7/7654399.jpg" };
+        var root = await RenderAsync([mince, Item("leek")]);
+
+        var photo = Assert.Single(root.QuerySelectorAll(".shopping-items img"));
+        Assert.Equal(mince.Product.ImageUrl, photo.GetAttribute("src"));
+        // Its place is kept, it waits its turn, and a screen reader has the name already.
+        Assert.Equal(("32", "32", "lazy", "", "no-referrer"), (photo.GetAttribute("width"), photo.GetAttribute("height"), photo.GetAttribute("loading"), photo.GetAttribute("alt"), photo.GetAttribute("referrerpolicy")));
+        Assert.Contains("Made up mince", photo.Closest("a")!.TextContent);
+    }
+
+    [Fact]
     public async Task By_meal_says_whats_got_for_one_meal_and_still_to_buy_for_another()
     {
         static ShoppingMeal Meal(string id, string date) => new() { Entry = new MealEntry { Id = id, Date = date, Slot = MealSlot.Dinner, RecipeTitle = "Dish " + id, Kind = MealKind.Recipe, RecipeId = id, Status = MealEntryStatus.Planned, Servings = 1, EatingIds = { "mum" } }, ServingsToBuy = 2 };

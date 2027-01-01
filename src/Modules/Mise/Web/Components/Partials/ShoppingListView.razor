@@ -531,7 +531,7 @@
             @if (item.Product is { } product)
             {
                 @* A meal's share is only part of the item, so the packs are for all the meals together. *@
-                <a class="product-link shopping-item__product" href="@product.Url" rel="noopener noreferrer nofollow" target="_blank">@(amount is null ? ProductText.ToBuy(product) : ProductText.Named(product.Store, product.Name))</a>
+                <a class="product-link shopping-item__product @(product.ImageUrl.Length > 0 ? "shopping-item__product--photo" : null)" href="@product.Url" rel="noopener noreferrer nofollow" target="_blank">@if (product.ImageUrl.Length > 0) { <img class="product-row__photo" src="@product.ImageUrl" alt="" width="32" height="32" loading="lazy" decoding="async" fetchpriority="low" referrerpolicy="no-referrer" /> }@(amount is null ? ProductText.ToBuy(product) : ProductText.Named(product.Store, product.Name))</a>
             }
             else if (CanShop && Coles is not null && !item.Checked)
             {

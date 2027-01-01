@@ -186,6 +186,8 @@ public class ShopTodayApiTests(MiseFixture fixture)
         await SqlAsync($"INSERT INTO {schema}.coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ($1, '7654399', 'Made up mince', 2, 'made up', now())", saturday);
 
         var list = await WeekAsync(parent, saturday);
+        Assert.Equal("https://productimages.coles.com.au/productimages/7/7654399.jpg", Text(Item(list, mince)!["product"], "imageUrl"));
+        Assert.Equal("", Text(Item(await WeekAsync(await fixture.ApiClientAsync("parent"), saturday), mince)!["product"], "imageUrl")); // none with Coles off
         Assert.Equal((true, true, false), (Is(Item(list, leek), "checked"), Is(Item(list, salt), "checked"), Is(Item(list, rice), "checked")));
         Assert.Empty(list["colesTrolley"]!["lines"]?.AsArray() ?? []);
         Assert.Equal(2, Assert.Single(list["colesTrolley"]!["sent"]!.AsArray())!["quantity"]!.GetValue<int>());

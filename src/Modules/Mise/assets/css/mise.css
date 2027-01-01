@@ -1360,6 +1360,9 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .shopping-item__product { margin-left: 44px; font-size: .875rem; }
 .product-row__photo { flex: none; width: 72px; height: 72px; border-radius: var(--r-md); --photo: #fff; background: var(--photo); object-fit: contain; } /* white in dark mode too: the photos are */
 .product-row__photo--sm { width: 56px; height: 56px; }
+/* Under the tick, in the space the name is set in by: a line is as high with a photo as without, and before it has come. */
+.shopping-item__product--photo { margin-left: 0; gap: 12px; }
+.shopping-item__product--photo .product-row__photo { width: 32px; height: 32px; padding: 2px; margin: 4px 0; box-sizing: border-box; border-radius: 6px; }
 .product-row__same { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin-top: var(--s2); padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); }
 .product-row__have { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; } .product-row__have .row__sub { display: block; }
 .product-row--asked { flex-direction: column; align-items: stretch; gap: var(--s2); }
@@ -1442,6 +1445,8 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 
 /* A saved page can't switch its view: only the one last shown is kept (js/offline.js). */
 html[data-saved] .mise :is(.shopping-view, .plan-range) { display: none; }
+/* Photos aren't kept for offline: their place is, so nothing moves. */
+html[data-saved] .mise .shopping-item__product--photo .product-row__photo { visibility: hidden; }
 /* The offline cook in cook mode has the whole screen (js/offline-cook.js). */
 .oc-cooking :is(#oc-header, #oc-tabs) { display: none; }
 .oc-cooking main.mise { padding: 0; }
