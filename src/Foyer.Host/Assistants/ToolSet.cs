@@ -44,7 +44,7 @@ internal sealed record ToolFacts(string Name, string Title, string Part, bool Ch
 /// <summary>Every tool of every part, by name.</summary>
 internal sealed class ToolSet
 {
-    private static readonly Type[] Free = [typeof(HomeTools), typeof(AssistantTools)];
+    private static readonly Type[] Free = [typeof(HomeTools), typeof(AssistantTools), typeof(Calendar.AroundTools)];
     public static readonly Type[] Ours = [.. Free, typeof(NotificationTools), typeof(Weather.WeatherTools)];
     private readonly Dictionary<string, ToolFacts> tools = new(StringComparer.Ordinal);
 

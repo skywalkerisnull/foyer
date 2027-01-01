@@ -8,7 +8,7 @@ namespace Tablinum.Mcp;
 /// <summary>Tablinum for assistants, offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
 internal static class HouseGuide
 {
-    public static readonly Type[] Tools = [typeof(ThingTools), typeof(UpkeepTools), typeof(RoomTools), typeof(ConsumableTools)];
+    public static readonly Type[] Tools = [typeof(ThingTools), typeof(UpkeepTools), typeof(RoomTools), typeof(ConsumableTools), typeof(BinTools)];
 
     public const string Text =
         """
@@ -19,6 +19,7 @@ internal static class HouseGuide
         Things in several rooms, such as smoke alarms, have rooms: a job for them is a round, said room by room with check_room. A battery is changed when it's
         said to be low (report_low_battery), never ahead of time, so don't guess when one will be.
         Finishing a job uses up its consumables and sets when it's next due; undo_work takes that back.
+        The bins are here too: list_bin_days says which go out and when, "only if full" ones apart. Always name a bin, never only its colour.
         """;
 
     public static string Json(IMessage message) => JsonFormatter.Default.Format(message);

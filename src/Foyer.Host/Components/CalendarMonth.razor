@@ -10,6 +10,8 @@
         <tbody>
             @foreach (var week in weeks)
             {
+                // Kept clear on the week's other days, so the marks stay in a row.
+                var binned = Enumerable.Range(0, 7).Any(c => Of.BinsOn(week.First.AddDays(c)).Count > 0);
                 <tr>
                     @for (var c = 0; c < 7; c++)
                     {
@@ -19,11 +21,13 @@
                         <td class="@Class(day)" data-day="@key">
                             <a class="pick" id="p-@key" data-day="@key" href="@Of.To(Of.First, day)" hx-get="/calendar/day?day=@key" aria-current="@(day == Of.Day ? "true" : null)">
                                 <span class="day" aria-hidden="true">@day.Day</span>
+                                @if (binned) { <CalendarBins Of="Of" Day="day" Whole="true" Said="true" /> }
                                 <span class="marks" aria-hidden="true">@foreach (var one in Of.OnDay(day).Take(Marks)) { <i style="@one.Colours"></i> }</span>
                                 <span class="unseen">@words</span>
                             </a>
                             <div class="lines" hx-swap="outerHTML show:#day:top">
                                 <a class="num" id="n-@key" data-day="@key" href="@(Of.To(Of.First, day))#day" hx-get="/calendar/day?day=@key" aria-current="@(day == Of.Day ? "true" : null)"><span class="day" aria-hidden="true">@day.Day</span><span class="unseen">@words</span></a>
+                                <CalendarBins Of="Of" Day="day" />
                                 @if (!Host.Calendar.CalendarReader.Covers(day, Of.Today)) { <small class="unread" aria-hidden="true">Not read</small> }
                                 @for (var lane = 0; lane <= bars.Keys.DefaultIfEmpty(-1).Max(); lane++)
                                 {

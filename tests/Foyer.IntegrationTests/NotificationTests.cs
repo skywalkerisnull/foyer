@@ -51,8 +51,8 @@ public class NotificationTests(Services services)
         var (adults, childs) = (await SignUpAsync(adult), await SignUpAsync(child));
 
         // A child isn't told there's a part for adults only, not even by what it would say.
-        Assert.Equal(["alpha.dinner", "beta.bill", "home.assistant_asks"], await KindsAsync(adult));
-        Assert.Equal(["alpha.dinner", "home.assistant_asks"], await KindsAsync(child));
+        Assert.Equal(["alpha.dinner", "beta.bill", "home.page_sent", "home.assistant_asks"], await KindsAsync(adult));
+        Assert.Equal(["alpha.dinner", "home.page_sent", "home.assistant_asks"], await KindsAsync(child));
         Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "beta.bill", enabled = true } } }, Ct)).StatusCode);
 
         var due = new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero);
@@ -74,7 +74,7 @@ public class NotificationTests(Services services)
         (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
-        Assert.Equal(["beta.bill", "home.assistant_asks"], await KindsAsync(adult));
+        Assert.Equal(["beta.bill", "home.page_sent", "home.assistant_asks"], await KindsAsync(adult));
         (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = true }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         // The child's is on their list again, and still not on their phone.

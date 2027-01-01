@@ -1,0 +1,26 @@
+@inject BinClient Api
+@* The next bins, on Foyer's Home. Nothing until the home has some. *@
+@if (next is not null)
+{
+    <a class="li bins-next" href="/tablinum/bins">
+        <span class="bins">@foreach (var b in next.Bins) { <BinPicture Of="BinParts.Drawn(b)" Silent="true" /> }</span>
+        <span class="grow"><strong>@BinParts.When(next, today): @Text.InSentence(next.Names.Length > 0 ? next.Names : next.IfFull)</strong>
+            <small>@string.Join(". ", new[] { next.Names.Length == 0 ? "Only if full" : next.IfFull.Length > 0 ? $"{next.IfFull} only if full" : "", Done }.Where(s => s.Length > 0))</small></span>
+        <Icon Name="right" />
+    </a>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private BinDay? next;
+    private DateOnly today;
+    private string Done => next!.Out ? next.OutBy.Length > 0 ? $"They're out, thanks to {next.OutBy}" : "They're out" : next.IsMine ? "Your turn to put them out" : next.PersonName.Length > 0 ? $"{next.PersonName}'s turn" : "Bins to put out";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = await Api.DaysAsync(Context.RequestAborted);
+        today = Text.Date(found.Today)!.Value;
+        // Today's are done with once they're in.
+        next = found.Days.FirstOrDefault(d => !d.In);
+    }
+}
