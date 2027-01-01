@@ -66,7 +66,7 @@ public sealed class CalendarPageTests
         Assert.Equal(35, Regex.Count(page, "<td"));
         Assert.Contains("Today, Wednesday 23 December, 8 things on", page);
         Assert.Contains("aria-current=\"true\"", Cell(page, "2026-12-23"));
-        Assert.Contains("class=\"dim\"", Cell(page, "2026-11-30"));
+        Assert.Contains("class=\"dim past\"", Cell(page, "2026-11-30"));
         // Three lines, and the rest by a link to that day.
         Assert.Contains("+5 more on Wednesday 23 December", Plain(Cell(page, "2026-12-23")));
         // The day itself has all of them, where they are and whose, but no more of Kim's than that she's busy.
@@ -77,6 +77,19 @@ public sealed class CalendarPageTests
         Assert.Contains("Camping by the lake, still on", Plain(Cell(page, "2026-12-05")));
         Assert.Contains("Thursday 3 December to Sunday 6 December", Plain(Cell(page, "2026-12-03")));
         Assert.Contains("on all before", Cell(page, "2026-12-14"));
+    }
+
+    [Fact]
+    public async Task Days_gone_by_are_grey_and_today_is_not()
+    {
+        var month = await DrawAsync(Look(CalendarViews.Month, December, Busiest));
+        Assert.Equal(23, Regex.Count(month, "<td class=\"[^\"]*past"));
+        Assert.Contains("past", Regex.Match(Cell(month, "2026-12-22"), "<td[^>]*>").Value);
+        Assert.DoesNotContain("past", Regex.Match(Cell(month, "2026-12-23"), "<td[^>]*>").Value);
+        Assert.DoesNotContain("past", Regex.Match(Cell(month, "2027-01-01"), "<td[^>]*>").Value);
+        // Monday and Tuesday of the busiest week, by the hour and on a phone's strip.
+        var week = await DrawAsync(Look(CalendarViews.Week, new(2026, 12, 21), Busiest));
+        foreach (var of in new[] { "pick", "col" }) Assert.Equal(2, Regex.Count(week, $"class=\"{of}[^\"]* past"));
     }
 
     [Fact]
