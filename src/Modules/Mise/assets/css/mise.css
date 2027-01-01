@@ -272,6 +272,29 @@ label.row--disabled { cursor: not-allowed; }
 /* Done shopping */
 .shopped { margin-top: var(--s4); }
 .shopped .form-stack { align-items: stretch; }
+.shopped__ask > summary { list-style: none; cursor: pointer; }
+.shopped__ask > summary::-webkit-details-marker { display: none; }
+.shopped__ask > .form-stack { margin-top: var(--s3); }
+.shopped__ask p { margin: 0; }
+/* Shop today: which days, and starting the list again. */
+.shop-today { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
+.shop-days > summary { display: inline-flex; align-items: center; list-style: none; cursor: pointer; }
+.shop-days > summary::-webkit-details-marker { display: none; }
+.shop-days__choices { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+:scope .shop-days__choices a { text-decoration: none; }
+.shop-days__choices a[aria-current] { outline: 2px solid var(--ink); outline-offset: -2px; }
+.shop-days__pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s3) 0 0; }
+.shop-days__pick label { font-weight: 600; }
+.shop-days__pick .input { width: auto; flex: 0 1 11rem; min-width: 0; }
+.shopping-started { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.shopping-started .alert { flex: 1 1 16rem; }
+.shopping-started form { margin: 0; }
+.shopping-got__one { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; color: var(--muted); overflow-wrap: anywhere; }
+.shopping-got__one form { margin: 0; flex: none; }
+.start-again > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.start-again__choices { display: flex; flex-direction: column; gap: var(--s4); }
+.start-again__one { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); margin: 0; }
+.start-again__choices p { margin: 0; }
 /* The add-meal panel */
 .add-search { display: none; }
 .add-section { display: flex; flex-direction: column; gap: var(--s2); }

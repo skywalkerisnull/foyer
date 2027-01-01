@@ -172,8 +172,8 @@ public class WeekStartApiTests(MiseFixture fixture)
         Assert.Contains("can only go back to Saturday", (string)(await ReadAsync(await parent.GetAsync("/mise/v1/week-start/Wednesday", Ct)))["refused"]!);
 
         // A form left open since before, by its middle day, and a meal added now.
-        (await parent.PostAsJsonAsync($"/mise/v1/weeks/{list.AddDays(3):yyyy-MM-dd}/shopping-list:check", new { key = "left open", @checked = true }, Ct)).EnsureSuccessStatusCode();
-        await using (var command = new NpgsqlCommand("SELECT week_start FROM shopping_checks WHERE item_key = 'left open'", db)) Assert.Equal(list.AddDays(2), (DateOnly)(await command.ExecuteScalarAsync(Ct))!);
+        (await parent.PostAsJsonAsync($"/mise/v1/weeks/{list.AddDays(3):yyyy-MM-dd}/shopping-list:shopped", new { shopped = true }, Ct)).EnsureSuccessStatusCode();
+        await using (var command = new NpgsqlCommand("SELECT week_start FROM shopping_starts ORDER BY number DESC LIMIT 1", db)) Assert.Equal(list.AddDays(2), (DateOnly)(await command.ExecuteScalarAsync(Ct))!);
         var sunday = list.AddDays(8);
         var added = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = $"{sunday:yyyy-MM-dd}", slot = "MEAL_SLOT_LUNCH", kind = "MEAL_KIND_NOTE", note = "Soup" }, Ct));
         Assert.Equal($"{list.AddDays(2):yyyy-MM-dd}", (string)added["shoppingWeek"]!);

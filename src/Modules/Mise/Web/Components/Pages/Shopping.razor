@@ -3,44 +3,91 @@
 @inject MiseApiClient Api
 @inject TimeProvider Clock
 @inject IZones Zones
+@inject WeekRule Rule
 
-<PageTitle>Shopping · Mise</PageTitle>
+<PageTitle>@(days is null ? "Shopping" : "Shop today") · Mise</PageTitle>
 
 @if (list is not null)
 {
-    @* The week is the week nav's trigger (‹ Sat 19 – Fri 25 December ›), as in m-shopping and d-shopping; the tab bar
-       and the sidebar already lead back to the plan. *@
-    <PageHeader Title="Shopping">
-        <Actions>
-            <WeekNav BasePath="/mise/shopping" Start="start" Today="today" />
-        </Actions>
-    </PageHeader>
-    <Alert>Tick what we already have at home.</Alert>
-    <ShoppingListView WeekStart="@list.WeekStart" Items="list.Items" Meals="list.Meals" People="people" Error="@Error" Coles="list.ColesTrolley" CanPlan="HttpContext.User.May(MisePolicies.Plan)" CanShop="HttpContext.User.May(MisePolicies.Shopping)"
-                      ShoppedOn="@(list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), Zones) : null)" View="view" />
+    @if (days is { } shown)
+    {
+        <PageHeader Title="Shop today" Sub="@($"{ShopText.Days(shown.From, shown.Until!.Value)} · {ShopText.Meals(list.Meals)}")" BackHref="/mise/shopping" BackLabel="This week's list">
+            <Actions>
+                <Button Href="/mise/shopping" Variant="ButtonVariant.Ghost" Size="UiSize.Sm" class="only-desktop">This week's list</Button>
+            </Actions>
+        </PageHeader>
+        @* Plain links and a form that asks for a page, so it needs no script. *@
+        <details class="shop-days" id="shop-days">
+            <summary class="chip chip--tap">Change days</summary>
+            <div class="shop-days__choices" role="group" aria-label="Shop for">
+                @foreach (var (text, until) in Choices) { <a class="chip chip--tap" href="@(new ShopList(today, until).Url)" aria-current="@(until == shown.Until ? "true" : null)">@text</a> }
+            </div>
+            <form method="get" action="@ShopList.Today" class="shop-days__pick">
+                <label for="shop-until">Until</label>
+                <input id="shop-until" class="input" type="date" name="until" value="@Weeks.ToText(shown.Until.Value)" min="@Weeks.ToText(today)" max="@Weeks.ToText(today.AddDays(ShoppingScope.MostDays - 1))" required />
+                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Show</Button>
+            </form>
+        </details>
+        <Alert>Tick things off as they go in the trolley.</Alert>
+    }
+    else
+    {
+        @* The week is the week nav's trigger (‹ Sat 19 – Fri 25 December ›), as in m-shopping and d-shopping; the tab bar
+           and the sidebar already lead back to the plan. *@
+        <PageHeader Title="Shopping">
+            <Actions>
+                <WeekNav BasePath="/mise/shopping" Start="start" Today="today" />
+            </Actions>
+        </PageHeader>
+        <p class="shop-today"><Button Href="@ShopList.Today" Variant="ButtonVariant.Secondary" Icon="IconName.Cart">Shop today</Button><span class="t-small muted">Only what's needed from today on.</span></p>
+        <Alert>Tick what we already have at home.</Alert>
+    }
+    <ShoppingListView @attributes="view!" />
     @* "Feeds 4 · Everyone" opens who's eating here as a sheet. *@
     <div id="panel-host"></div>
 }
 
 @code {
+    /// <summary>Any day of a week, "today", or the first and last day of a list for some (<see cref="ShopList"/>).</summary>
     [Parameter] public string? Week { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
+    /// <summary>The last day picked under "Change days".</summary>
+    [SupplyParameterFromQuery] public string? Until { get; set; }
     /// <summary>"all" or "meal" (the view switch without JS): shown, and remembered from here on.</summary>
     [SupplyParameterFromQuery(Name = "view")] public string? ViewQuery { get; set; }
     [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
     private ShoppingList? list;
-    private IReadOnlyList<Person> people = [];
+    private Dictionary<string, object>? view;
+    private ShopList? days;
     private DateOnly start;
     private DateOnly today;
-    private ShoppingView view;
+
+    private IEnumerable<(string Text, DateOnly Until)> Choices =>
+    [
+        ("Until " + MealText.DayName(Weeks.StartOf(today, Rule.Starts).AddDays(6)), Weeks.StartOf(today, Rule.Starts).AddDays(6)),
+        .. new[] { 3, 5, 7, 14 }.Select(n => ($"{n} days", today.AddDays(n - 1))),
+    ];
 
     protected override async Task OnInitializedAsync()
     {
         today = Weeks.Today(Clock, Zones);
-        view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext);
+        var shownAs = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext);
         if (ShoppingByMeal.Parse(ViewQuery) is { } chosen && !HttpContext.Response.HasStarted) WebEndpoints.RememberShoppingView(HttpContext, chosen, Clock);
-        list = await Api.GetShoppingListAsync(Weeks.ToText(Weeks.TryParse(Week, out var w) ? w : today));
-        start = Weeks.TryParse(list.WeekStart, out var first) ? first : today;
-        people = await Api.ListPeopleAsync();
+        var some = ShopList.TryParse(Week, out var asked) && !asked.IsWeek;
+        if (some || Week == "today")
+        {
+            // Always from today: days gone by need nothing. One that's all gone by is today's, as is a day too far off.
+            var until = some ? asked.Until : Weeks.TryParse(Until, out var picked) ? picked : (DateOnly?)null;
+            if (until is { } last && (last < today || last > today.AddDays(ShoppingScope.MostDays - 1))) until = null;
+            list = await Api.GetShoppingDaysAsync(new() { FromDate = Weeks.ToText(today), UntilDate = until is { } day ? Weeks.ToText(day) : "" });
+            days = ShopList.Of(list);
+        }
+        else
+        {
+            list = await Api.GetShoppingListAsync(Weeks.ToText(Weeks.TryParse(Week, out var w) ? w : today));
+            start = Weeks.TryParse(list.WeekStart, out var first) ? first : today;
+        }
+
+        view = ShoppingListView.For(list, await Api.ListPeopleAsync(), HttpContext, shownAs, Error).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value!);
     }
 }

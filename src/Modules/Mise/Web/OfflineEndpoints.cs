@@ -100,7 +100,7 @@ internal static class OfflineEndpoints
                 ["meals"] = new JsonArray([.. meals.Select(m => new JsonObject { ["id"] = m.Id, ["name"] = m.Name, ["what"] = m.HasChoices ? "With its usual things, to change later" : MealChoiceText.Line(m) })]),
                 ["ways"] = ways,
                 // A shopping list changes with every tick, so they're asked for each time and have no stamp.
-                ["always"] = new JsonArray([.. starts.Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Select(u => JsonValue.Create(u))]),
+                ["always"] = new JsonArray([.. starts.Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Prepend(ShopList.Today).Select(u => JsonValue.Create(u))]),
                 ["saves"] = saves,
             };
             http.Response.Headers.CacheControl = "no-store";

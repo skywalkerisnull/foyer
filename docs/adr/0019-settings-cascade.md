@@ -216,6 +216,8 @@ Four tables hold a week (`Data/MiseDbContext.cs`):
 | `shopped_weeks` | `week_start` | `via`, who, when |
 | `coles_sends` | `week_start`, `stockcode` | packs sent so far, who, when |
 
+Since [Mise's ADR-0018](../mise/adr/0018-shop-today.md) ticks and sends are kept for each meal, so those tables hold only what was there before; the only new records by week are `shopping_starts`' marks, which are converted the same way.
+
 **What makes it hard.**
 
 - A tick, a send and a "shopped" mark belong to a whole week. None says which meal or day it was for.

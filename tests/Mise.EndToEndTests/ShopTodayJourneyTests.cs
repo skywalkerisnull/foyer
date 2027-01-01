@@ -1,0 +1,70 @@
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Mise.EndToEndTests;
+
+/// <summary>"Shop today": from the week's list to the next few days', ticking, starting again and undoing, and ticking with no connection.</summary>
+[Collection(E2eCollection.Name)]
+public class ShopTodayJourneyTests(E2eFixture fixture)
+{
+    private async Task<string> PlanTomorrowAsync(IPage page)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await page.FillAsync("#title", $"Noodles {tag}");
+        await page.FillAsync("#servings", "4");
+        await page.FillAsync("#ingredients", $"40 g noodles{tag}");
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await Expect(page.Locator("h1")).ToHaveTextAsync($"Noodles {tag}");
+        var tomorrow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).AddDays(1);
+        await PlanUi.PlanAsync(page, fixture.BaseUrl, tomorrow.ToString("yyyy-MM-dd"), "recipe", $"Noodles {tag}");
+        return $"noodles{tag}";
+    }
+
+    [Fact]
+    public async Task On_a_phone_we_shop_today_start_again_and_undo()
+    {
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        var noodles = await PlanTomorrowAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Shop today" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Shop today");
+
+        // The days are changed without typing anything.
+        await page.Locator("#shop-days > summary").ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "5 days" }).ClickAsync();
+        await Expect(page.Locator("#shop-days a[aria-current]")).ToContainTextAsync("5 days");
+        var row = page.Locator(".shopping-item", new() { HasText = noodles });
+        await row.GetByRole(AriaRole.Button).First.ClickAsync();
+        await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+
+        await page.Locator("#start-again > summary").ClickAsync();
+        Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
+        await PlanUi.ShotAsync(page, "shop-today-start-again");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Start a fresh shop" }).ClickAsync();
+        await Expect(page.Locator(".shopping-got")).ToContainTextAsync("got today");
+        await Expect(row).ToHaveCountAsync(0);
+        await PlanUi.ShotAsync(page, "shop-today-fresh");
+        await page.Locator(".shopping-started").GetByRole(AriaRole.Button).ClickAsync();
+        await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+    }
+
+    [Fact]
+    public async Task A_tick_made_with_no_connection_is_sent_when_its_back()
+    {
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        var noodles = await PlanTomorrowAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/shopping/today");
+        var row = page.Locator(".shopping-item", new() { HasText = noodles });
+        await Expect(row).ToHaveCountAsync(1);
+
+        await page.Context.SetOfflineAsync(true);
+        await row.GetByRole(AriaRole.Button).First.ClickAsync();
+        await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+        var sent = page.WaitForResponseAsync(r => r.Request.Method == "POST" && r.Url.EndsWith("/check", StringComparison.Ordinal));
+        await page.Context.SetOfflineAsync(false);
+        await sent;
+        await page.ReloadAsync();
+        await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));
+    }
+}
