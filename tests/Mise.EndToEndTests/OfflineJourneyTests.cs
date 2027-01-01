@@ -681,6 +681,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
             ingredients = new object[] { new { name = "dry yeast", quantity = 1.5, unit = "g", secondQuantity = 0.5, secondUnit = "tsp" }, new { name = "flour", quantity = 500.0, unit = "g", secondQuantity = 4.0, secondUnit = "cup" } },
             method = new object[] { new { text = "Whisk {yeast} into {flour}." } },
         });
+        await PostAsync($"mise/v1/recipes/{id}/notes", new { text = "Less <yeast>, and a longer rest" });
         var meal = await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = id, servings = 4 });
         try
         {
@@ -692,6 +693,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
             await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?entry={meal}&week={PlanUi.WeekOf(date)}");
             await Expect(page.Locator("#oc-preview .ing", new() { HasText = "dry yeast" }).Locator(".ing__qty")).ToHaveTextAsync("3 g · 1 tsp");
+            // What was noted last time comes along, as the sheet has it at home.
+            await Expect(page.Locator("#latest-note summary")).ToHaveTextAsync("Last time: Less <yeast>, and a longer rest");
+            await page.ClickAsync("#latest-note summary");
+            await Expect(page.Locator("#latest-note p").Last).ToContainTextAsync(", today");
+            await page.ClickAsync("#latest-note summary");
             await Expect(page.Locator("body")).Not.ToContainTextAsync("{");
             await ShotAsync(page, "measures-start");
             await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });

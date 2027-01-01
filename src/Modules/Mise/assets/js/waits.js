@@ -173,7 +173,7 @@
       var b = form.querySelector('button');
       if (b.hasAttribute('aria-checked')) b.setAttribute('aria-checked', String(b.getAttribute('aria-checked') !== 'true'));
     } },
-    { url: /^\/mise\/recipes\/[^/]+\/notes$/, label: function () { return 'A note on ' + (document.querySelector('.recipe-page h1') || { textContent: 'a recipe' }).textContent.trim(); }, show: null, reset: true },
+    { url: /^\/mise\/recipes\/[^/]+\/notes$/, label: function (form) { return 'A note on ' + (document.querySelector('.recipe-page h1') || { textContent: 'a recipe' }).textContent.trim() + ': “' + form.elements.text.value.trim() + '”'; }, show: null, reset: true },
     { url: /^\/mise\/freezer$/, label: function (form) { var r = form.querySelector('[name=recipeId]:checked'); return 'Freeze ' + (form.elements.name.value.trim() || (r && r.closest('label') ? r.closest('label').textContent.trim() : 'a meal')); }, show: null, reset: true },
     { url: /^\/mise\/freezer\/[^/]+\/adjust$/, label: said, same: function (form, change) { return foyer.field(change, 'delta') === String(form.elements.delta.value); }, show: function (form, change) {
       var row = form.closest('.row'), value = row && row.querySelector('.stepper__value'), text = row && row.querySelector('.item-amount');

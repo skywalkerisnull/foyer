@@ -56,6 +56,45 @@ public class NextTimeComponentTests
         Assert.Equal(3, (await Recipe(known)).QuerySelectorAll(".note-line form").Length);
     }
 
+    /// <summary>A note written as the cook was finished, with no room for it on the recipe: said, still there, and what to clear for it beside it.</summary>
+    [Fact]
+    [Setting("mise.recipe_notes_each")]
+    public async Task A_note_there_was_no_room_for_is_still_there_to_keep()
+    {
+        var five = new Chosen().With(MiseSettings.RecipeNotesEach, 5).With(MiseSettings.AskNextTime, false);
+        var cook = new CookSession { Id = "s9", RecipeId = "r1", Title = "Bean stew", Plan = new(), Note = "Less \"lemon\" <next> time", NoteWaitsForRecipeId = "r1" };
+        Task<IElement> Of(int notes, string by = "p2", bool canChange = true) => UiRenderer.RenderAsync<AfterCook>(new Dictionary<string, object?>
+        {
+            ["Session"] = cook, ["Full"] = new ListRecipeNotesResponse { Notes = { Enumerable.Range(0, notes).Select(i => Note($"n{i}", "Older", by)) } }, ["People"] = People, ["MeId"] = "p1", ["CanChange"] = canChange,
+        }, s => s.AddSingleton<ISettings>(five));
+
+        var full = await Of(5);
+        Assert.Equal("This recipe has 5 notes already. Clear one to keep this.", full.QuerySelector("#note-no-room")!.TextContent.Trim());
+        Assert.Equal(cook.Note, full.QuerySelector("#note-waits")!.TextContent);
+        Assert.Equal(5, full.QuerySelectorAll(".note-line form input[name=back][value='/mise/cook?finished=s9']").Length);
+        Assert.Null(full.QuerySelector("#note-after"));
+        // Somebody who can clear none of them is told who can.
+        Assert.Equal("This recipe has 5 notes already. Ask an adult to clear one to keep this.", (await Of(5, canChange: false)).QuerySelector("#note-no-room")!.TextContent.Trim());
+        Assert.Contains("Clear one to keep this", (await Of(5, "p1", false)).TextContent, StringComparison.Ordinal);
+
+        var room = await Of(4);
+        Assert.Null(room.QuerySelector("#note-no-room"));
+        Assert.Equal(cook.Note, room.QuerySelector("details[open] textarea")!.TextContent);
+        Assert.Equal("s9", room.QuerySelector("input[name=session]")!.GetAttribute("value"));
+    }
+
+    [Fact]
+    public async Task With_no_room_nothing_is_typed_to_be_refused()
+    {
+        var five = new Chosen().With(MiseSettings.RecipeNotesEach, 5);
+        var known = new ListRecipeNotesResponse { Notes = { Enumerable.Range(0, 5).Select(i => Note($"n{i}", "Older", "p2")) } };
+        foreach (var root in new[] { await Recipe(known, settings: five), await After(known, settings: five) })
+        {
+            Assert.Null(root.QuerySelector("textarea"));
+            Assert.StartsWith("This recipe has 5 notes already. Clear one to add another.", root.QuerySelector("#note-full")!.TextContent.Trim(), StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task Suggesting_says_who_it_goes_to_in_a_sentence_that_reads_right()
     {

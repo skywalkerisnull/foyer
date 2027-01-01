@@ -488,7 +488,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 session.State = CookSessionEntity.Finished;
                 session.FinishedAt = clock.GetUtcNow();
                 session.Note = note;
-                if (note.Length > 0) await RecipeNoteGrpcService.AddIfRoomAsync(db, settings, about, id, me.Id, note, session.FinishedAt.Value, ct);
+                if (note.Length > 0 && !await RecipeNoteGrpcService.AddIfRoomAsync(db, settings, about, id, me.Id, note, session.FinishedAt.Value, ct)) session.NoteWaitsFor = about;
                 if (settings.Get(MiseSettings.AskNextTime)) await RecipeNoteGrpcService.OfferAsync(db, session, plan, session.FinishedAt.Value, ct);
                 await Help.CookHelpStore.CookIsOverAsync(db, settings, [id], ct);
             }),

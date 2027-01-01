@@ -68,15 +68,33 @@ public sealed class RecipeNoteGrpcService(MiseDbContext db, PersonDirectory peop
         var note = new RecipeNoteEntity { Id = Guid.CreateVersion7(), RecipeId = id, SessionId = session, PersonId = me.Id, Text = text, CreatedAt = clock.GetUtcNow() };
         db.RecipeNotes.Add(note);
         await db.SaveChangesAsync(ct);
+        if (session is not null) await db.CookSessions.Where(c => c.Id == session && c.NoteWaitsFor == id).ExecuteUpdateAsync(c => c.SetProperty(x => x.NoteWaitsFor, (Guid?)null), ct);
         await transaction.CommitAsync(ct);
         return new() { Note = ToContract(note) };
     }
 
-    /// <summary>One written as a cook is finished, which nothing about the recipe may stop: with no room for it there, it's only with the cook.</summary>
-    internal static async Task AddIfRoomAsync(MiseDbContext db, ISettings settings, Guid recipe, Guid session, Guid person, string text, DateTimeOffset now, CancellationToken ct)
+    /// <summary>
+    /// One written as a cook is finished, which nothing about the recipe may stop. False when the recipe has its most already: the cook keeps it, and
+    /// says so until it's kept (AddRecipeNote, with the cook) or the recipe's gone.
+    /// </summary>
+    internal static async Task<bool> AddIfRoomAsync(MiseDbContext db, ISettings settings, Guid recipe, Guid session, Guid person, string text, DateTimeOffset now, CancellationToken ct)
     {
-        if (await db.Recipes.AnyAsync(r => r.Id == recipe, ct) && await db.RecipeNotes.CountAsync(n => n.RecipeId == recipe && n.ChangesId == null, ct) < settings.Get(MiseSettings.RecipeNotesEach))
-            db.RecipeNotes.Add(new() { Id = Guid.CreateVersion7(), RecipeId = recipe, SessionId = session, PersonId = person, Text = text, CreatedAt = now });
+        if (!await db.HoldRecipeAsync(recipe, ct)) return true;
+        if (await db.RecipeNotes.CountAsync(n => n.RecipeId == recipe && n.ChangesId == null, ct) >= settings.Get(MiseSettings.RecipeNotesEach)) return false;
+        db.RecipeNotes.Add(new() { Id = Guid.CreateVersion7(), RecipeId = recipe, SessionId = session, PersonId = person, Text = text, CreatedAt = now });
+        return true;
+    }
+
+    /// <summary>The latest note of each of these, and how many it has.</summary>
+    internal static async Task FillAsync(MiseDbContext db, IReadOnlyCollection<Recipe> recipes, CancellationToken ct)
+    {
+        var ids = recipes.Select(r => Guid.Parse(r.Id)).ToList();
+        var found = await db.RecipeNotes.AsNoTracking().Where(n => ids.Contains(n.RecipeId) && n.ChangesId == null).GroupBy(n => n.RecipeId)
+            .Select(g => new { g.Key, Count = g.Count(), Latest = g.OrderByDescending(n => n.CreatedAt).ThenByDescending(n => n.Id).First() }).ToDictionaryAsync(g => g.Key.ToString(), ct);
+        foreach (var recipe in recipes)
+        {
+            if (found.TryGetValue(recipe.Id, out var notes)) (recipe.LatestNote, recipe.NoteCount) = (ToContract(notes.Latest), notes.Count);
+        }
     }
 
     public override async Task<ClearRecipeNoteResponse> ClearRecipeNote(ClearRecipeNoteRequest request, ServerCallContext context)

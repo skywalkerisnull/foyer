@@ -11,6 +11,12 @@ public static class NextTime
 {
     public const string Ask = "Anything to change next time?";
 
+    public const string NoRoomSentLater = "The recipe has as many notes as it can, so yours isn't kept with it yet.";
+
+    /// <summary>What to do about a recipe with its most notes: <paramref name="may"/> when there's one this person can clear.</summary>
+    public static string NoRoom(int most, string? dish, bool may, string to) =>
+        $"{(dish is null ? "This recipe" : $"“{dish}”")} has {(most == 1 ? "1 note" : $"{most} notes")} already. {(may ? "Clear one" : "Ask an adult to clear one")} to {to}.";
+
     public static string RecipeUrl(string recipeId) => $"/mise/recipes/{Uri.EscapeDataString(recipeId)}";
     public static string ChangesUrl(string id) => $"/mise/recipe-changes/{Uri.EscapeDataString(id)}";
 

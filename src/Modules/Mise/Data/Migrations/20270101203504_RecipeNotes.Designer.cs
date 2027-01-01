@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101195156_RecipeNotes")]
-partial class _20270101195156_RecipeNotes
+[Migration("20270101203504_RecipeNotes")]
+partial class _20270101203504_RecipeNotes
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -489,6 +489,10 @@ partial class _20270101195156_RecipeNotes
                     .HasColumnType("character varying(500)")
                     .HasDefaultValue("")
                     .HasColumnName("note");
+
+                b.Property<Guid?>("NoteWaitsFor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("note_waits_for");
 
                 b.Property<int?>("OvenHeats")
                     .HasColumnType("integer")

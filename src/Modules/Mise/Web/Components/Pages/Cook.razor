@@ -27,7 +27,7 @@
     {
         <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
         @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><p><PhotoAdd RecipeId="@finished.RecipeId" Back="@($"/mise/cook?finished={finished.Id}")" Text="Take a photo of how it turned out" Id="photo-of-it" /></p></AuthorizeView> }
-        <AfterCook Session="finished" Known="known" People="people" Error="@(NoteError is { Length: > 300 } long_ ? long_[..300] : NoteError)" />
+        <AfterCook Session="finished" Known="known" Full="full" People="people" MeId="@(people.FirstOrDefault(p => p.IsMe)?.Id ?? "")" CanChange="@(HttpContext?.User.May(MisePolicies.Recipes) == true)" Error="@(NoteError is { Length: > 300 } long_ ? long_[..300] : NoteError)" />
         @if (askedLumen)
         {
             <p><a class="text-link" id="cook-asked" href="@($"/mise/cook/sessions/{finished.Id}/help")">What you asked Lumen</a></p>
@@ -222,6 +222,7 @@
     private bool loaded;
     private CookSession? finished;
     private List<ListRecipeNotesResponse> known = [];
+    private ListRecipeNotesResponse? full;
     private bool askedLumen;
     private DateOnly today;
     private IReadOnlyList<Person> people = [];
@@ -258,6 +259,12 @@
                     catch (ApiNotFoundException) { known = [.. known]; }
                 }
             }
+            if (done.NoteWaitsForRecipeId.Length > 0)
+            {
+                try { full = await Api.ListRecipeNotesAsync(done.NoteWaitsForRecipeId); }
+                catch (ApiNotFoundException) { full = null; }
+            }
+
             askedLumen = Settings.Get(MiseSettings.CookPhotosKept) != "cook" && HttpContext is { } http && http.User.May(MisePolicies.CookHelp) && await Api.KeptCookHelpAsync(id) is not null;
         }
 

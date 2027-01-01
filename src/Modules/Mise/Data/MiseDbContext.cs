@@ -801,6 +801,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.MarkedCooked).HasColumnName("marked_cooked");
             e.Property(s => s.FrozenBatchId).HasColumnName("frozen_batch_id");
             e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500).IsRequired().HasDefaultValue("");
+            e.Property(s => s.NoteWaitsFor).HasColumnName("note_waits_for");
             // One active session per planned meal; sessions from a recipe alone have no such limit.
             e.HasIndex(s => s.MealEntryId).IsUnique().HasFilter("state = 1 AND meal_entry_id IS NOT NULL")
                 .HasDatabaseName("ux_cook_sessions_active_entry");

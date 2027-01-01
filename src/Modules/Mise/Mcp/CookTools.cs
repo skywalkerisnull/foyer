@@ -112,7 +112,7 @@ internal sealed class CookTools(MiseApiClient api)
         [Description("Portions to put in the freezer.")] int freezePortions = 0,
         [Description("How many portions each container holds; 0 if not known.")] int portionsPerContainer = 0,
         [Description("What was frozen, when it isn't the whole meal.")] string? frozenPart = null,
-        [Description("Anything to change next time. It's kept as a note on the recipe, for everyone at home to read.")] string? note = null,
+        [Description("Anything to change next time. It's kept as a note on the recipe, for everyone at home to read. If the answer has noteWaitsForRecipeId, that recipe has its most notes: say so, and that one must be cleared before add_recipe_note can keep it.")] string? note = null,
         [Description("The portions in freezeNow for a later day weren't frozen, so that meal stays leftovers. Otherwise markHad freezes them too.")] bool laterNotFrozen = false,
         CancellationToken ct = default) =>
         McpJson.Of(await api.FinishCookSessionAsync(cookId, markHad, freezePortions, portionsPerContainer, frozenPart ?? "", note ?? "", ct, laterNotFrozen));

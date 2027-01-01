@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -130,11 +131,71 @@ public sealed class RecipeNotesApiTests(MiseFixture fixture) : IClassFixture<Mis
         await SetAsync("mise.recipe_notes_each", "5");
         for (var i = 0; i < 5; i++) await OkAsync(await AddAsync(parent, recipe, $"Note {i}"));
         Assert.Contains("5 notes already", await RefusedAsync(await AddAsync(parent, recipe, "One more")));
-        // A cook is finished all the same, and its note stays with it.
-        Assert.Equal("And another", S(await PostAsync(await CookAsync(recipe), ":finish", new { note = "And another" }), "note"));
+        // A cook is finished all the same, and says its note is still to be kept.
+        var cook = await CookAsync(recipe);
+        var over = await PostAsync(cook, ":finish", new { note = "And another" });
+        Assert.Equal(("And another", recipe), (S(over, "note"), S(over, "noteWaitsForRecipeId")));
         Assert.Equal(5, Of(await NotesAsync(recipe), "notes").Count);
+        Assert.Contains("5 notes already", await RefusedAsync(await AddAsync(parent, recipe, "And another", cook)));
+        // With one cleared it's kept, and no longer waits.
+        await OkAsync(await parent.DeleteAsync("/mise/v1/recipe-notes/" + S(Of(await NotesAsync(recipe), "notes")[0], "id"), Ct));
+        await OkAsync(await AddAsync(parent, recipe, "And another", cook));
+        var after = await OkAsync(await parent.GetAsync("/mise/v1/cook-sessions/" + cook, Ct));
+        Assert.Equal("", (string?)after["noteWaitsForRecipeId"] ?? "");
+        Assert.Equal("And another", S(Of(await NotesAsync(recipe), "notes")[0], "text"));
+        // Where there's room from the start, nothing waits.
         await ResetAsync("mise.recipe_notes_each");
-        await OkAsync(await AddAsync(parent, recipe, "One more"));
+        Assert.Equal("", (string?)(await PostAsync(await CookAsync(recipe), ":finish", new { note = "One more" }))["noteWaitsForRecipeId"] ?? "");
+        Assert.Equal(6, Of(await NotesAsync(recipe), "notes").Count);
+    }
+
+    /// <summary>Sent later, by a phone that waited for a connection, there's nobody at the page that would say so: the address does, for the bar (js/offline.js).</summary>
+    [Fact]
+    public async Task A_note_sent_later_with_no_room_for_it_is_said_and_not_lost()
+    {
+        var recipe = await RecipeAsync();
+        await SetAsync("mise.recipe_notes_each", "5");
+        for (var i = 0; i < 5; i++) await OkAsync(await AddAsync(parent, recipe, $"Note {i}"));
+        var cook = await CookAsync(recipe);
+        using var phone = await fixture.PageClientAsync("aubrey", host);
+        var token = Regex.Match(await phone.GetStringAsync("/mise/pantry", Ct), "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value;
+        async Task<string> SendAsync(string url, bool later, params (string, string)[] fields)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new FormUrlEncodedContent(fields.Append(("__RequestVerificationToken", token)).Select(f => KeyValuePair.Create(f.Item1, f.Item2))) };
+            if (later) request.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
+            using var answer = await phone.SendAsync(request, Ct);
+            return Uri.UnescapeDataString(answer.Headers.Location!.ToString());
+        }
+
+        var note = await SendAsync($"/mise/recipes/{recipe}/notes", true, ("text", "Sentinel words"));
+        Assert.Contains("error=This recipe has 5 notes already", note);
+        Assert.Contains("keep=1", note);
+        Assert.DoesNotContain("keep=1", await SendAsync($"/mise/recipes/{recipe}/notes", false, ("text", "Sentinel words")));
+        var finished = await SendAsync($"/mise/cook/sessions/{cook}/finish", true, ("note", "Sentinel words"));
+        Assert.Contains("said=" + NextTime.NoRoomSentLater, finished);
+        Assert.Contains($"to=/mise/cook?finished={cook}", finished);
+        Assert.DoesNotContain("Sentinel", note + finished);
+    }
+
+    [Fact]
+    public async Task A_recipe_says_its_latest_note_and_what_a_phone_keeps_is_made_again()
+    {
+        var (recipe, other) = (await RecipeAsync(), await RecipeAsync());
+        using var phone = await fixture.PageClientAsync("aubrey", host);
+        async Task<string> StampAsync(string id) => (string)(await OkAsync(await phone.GetAsync("/mise/offline/data", Ct)))["saves"]!.AsArray().First(s => (string)s!["url"]! == "/mise/offline/recipes/" + id)!["stamp"]!;
+        var (before, others) = (await StampAsync(recipe), await StampAsync(other));
+        Assert.Null((await GetAsync(recipe))["latestNote"]);
+        var older = await OkAsync(await AddAsync(parent, recipe, "Too salty"));
+        await OkAsync(await AddAsync(parent, recipe, "More lemon"));
+        var now = await GetAsync(recipe);
+        Assert.Equal(("More lemon", 2), (S(now["latestNote"]!, "text"), (int)now["noteCount"]!));
+        var noted = await StampAsync(recipe);
+        Assert.NotEqual(before, noted);
+        Assert.Equal(others, await StampAsync(other));
+        Assert.Equal("More lemon", S((await OkAsync(await phone.GetAsync("/mise/offline/recipes/" + recipe, Ct)))["latestNote"]!, "text"));
+        // An older one that's cleared isn't left on a phone's saved page.
+        await OkAsync(await parent.DeleteAsync("/mise/v1/recipe-notes/" + S(older, "id"), Ct));
+        Assert.NotEqual(noted, await StampAsync(recipe));
     }
 
     [Fact]
@@ -255,6 +316,7 @@ public sealed class RecipeNotesApiTests(MiseFixture fixture) : IClassFixture<Mis
     public async Task A_cooks_note_is_about_a_recipe_that_was_cooked()
     {
         var (recipe, other) = (await RecipeAsync(), await RecipeAsync());
+        using var phone = await fixture.PageClientAsync("aubrey", host);
         var cook = await CookAsync(recipe);
         Assert.Contains("note_recipe_id", await RefusedAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{cook}:finish", new { note = "Too salty", noteRecipeId = other }, Ct)));
         await PostAsync(cook, ":finish", new { note = "Too salty", noteRecipeId = recipe });

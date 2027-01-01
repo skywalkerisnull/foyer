@@ -11,7 +11,9 @@ internal static class RecipeNoteEndpoints
         Post(app, "/recipes/{id}/notes", MisePolicies.Member, async (id, form, http, api, ct) =>
         {
             var of = form["recipe"].FirstOrDefault() is { Length: > 0 } chosen ? chosen : id;
-            return Back(http, id, form, await RecipePhotoEndpoints.TryAsync(() => api.AddRecipeNoteAsync(of, form["text"].FirstOrDefault() ?? "", form["session"].FirstOrDefault(), ct)));
+            var error = await RecipePhotoEndpoints.TryAsync(() => api.AddRecipeNoteAsync(of, form["text"].FirstOrDefault() ?? "", form["session"].FirstOrDefault(), ct));
+            // One that waited on a phone stays there, with its words, until there's room for it.
+            return error is not null && CookEndpoints.IsSentLater(http) ? CookEndpoints.SeeOther(http, With(NextTime.RecipeUrl(of), "error", error) + "&keep=1") : Back(http, id, form, error);
         });
         Post(app, "/recipe-notes/{id}/clear", MisePolicies.Member, async (id, form, http, api, ct) => Back(http, Recipe(form), form, await GoneAsync(() => api.ClearRecipeNoteAsync(id, ct))));
         Post(app, "/recipes/{id}/notes/suggest", MisePolicies.Recipes, async (id, form, http, api, ct) =>

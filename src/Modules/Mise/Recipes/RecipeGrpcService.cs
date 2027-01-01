@@ -41,6 +41,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
 
         var response = new ListRecipesResponse();
         response.Recipes.AddRange(page.Take(pageSize).Select(r => r.ToContract(includeDetail: false)));
+        await RecipeNoteGrpcService.FillAsync(db, response.Recipes, context.CancellationToken);
         if (page.Count > pageSize)
         {
             response.NextPageToken = EncodePageToken(offset + pageSize);
@@ -52,7 +53,9 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
     public override async Task<GetRecipeResponse> GetRecipe(GetRecipeRequest request, ServerCallContext context)
     {
         var entity = await LoadAsync(request.Id, tracking: false, context.CancellationToken);
-        return new GetRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
+        var recipe = entity.ToContract(inches: settings.Inches());
+        await RecipeNoteGrpcService.FillAsync(db, [recipe], context.CancellationToken);
+        return new GetRecipeResponse { Recipe = recipe };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]

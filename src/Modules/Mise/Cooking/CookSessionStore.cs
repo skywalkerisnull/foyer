@@ -397,6 +397,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             MarkedCooked = s.MarkedCooked,
             FrozenBatchId = s.FrozenBatchId?.ToString() ?? "",
             Note = s.Note,
+            NoteWaitsForRecipeId = s.NoteWaitsFor?.ToString() ?? "",
             Resting = s.State == CookSessionEntity.Active && CookOverDays.Resting(plan),
             ShownEquipment = s.Pizzas.Count > 0 && s.Each.Length == 0 ? Contracts.Recipes.V1.Equipment.PizzaOven : recipe.ShownEquipment,
         };

@@ -209,7 +209,13 @@ internal static class CookEndpoints
         try
         {
             var session = await call(api, ct);
-            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished) return Go(http, $"/mise/cook?finished={Uri.EscapeDataString(session.Id)}");
+            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished)
+            {
+                var over = $"/mise/cook?finished={Uri.EscapeDataString(session.Id)}";
+                // Sent later, nobody sees that page: the bar says there's a note still to keep, and goes to it.
+                return Go(http, IsSentLater(http) && session.NoteWaitsForRecipeId.Length > 0 ? $"{over}&said={Uri.EscapeDataString(NextTime.NoRoomSentLater)}&to={Uri.EscapeDataString(over)}" : over);
+            }
+
             if (onward is not null) target = onward(session);
         }
         catch (ApiValidationException e)
@@ -259,6 +265,9 @@ internal static class CookEndpoints
         http.Response.Headers.Location = url;
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
+
+    /// <summary>A change that waited on a phone for a connection (js/offline.js).</summary>
+    internal static bool IsSentLater(HttpContext http) => http.Request.Headers.ContainsKey("X-Foyer-Change");
 
     internal static bool IsHtmx(HttpContext http) => http.Request.Headers.ContainsKey("HX-Request");
 }

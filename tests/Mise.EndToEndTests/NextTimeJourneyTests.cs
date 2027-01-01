@@ -271,7 +271,7 @@ public sealed class NextTimeJourneyTests(NextTimeFixture fixture) : IClassFixtur
         await page.FillAsync("#note-add-text", "Too salty");
         await page.ClickAsync("#note-add-keep");
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 change to send");
-        await Expect(page.Locator("#sync-bar li")).ToContainTextAsync("A note on Lemon tray bake");
+        await Expect(page.Locator("#sync-bar li")).ToContainTextAsync(new Regex("^A note on Lemon tray bake \\d+: “Too salty”"));
         await page.Context.SetOfflineAsync(false);
         for (var i = 0; i < 60; i++)
         {
@@ -285,6 +285,42 @@ public sealed class NextTimeJourneyTests(NextTimeFixture fixture) : IClassFixtur
         }
 
         Assert.Fail("The note was never sent.");
+    }
+
+    /// <summary>The cook is finished, and the page after says the recipe has no room, with what was written. One cleared, it's kept.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_note_there_is_no_room_for_is_kept_once_there_is(bool script)
+    {
+        using var api = await fixture.ApiClientAsync("parent");
+        (await api.PutAsJsonAsync("/v1/settings/mise.recipe_notes_each", new { value = "5" }, Ct)).EnsureSuccessStatusCode();
+        try
+        {
+            var recipe = await RecipeAsync(api);
+            for (var i = 1; i <= 5; i++) await NoteAsync(api, recipe, $"Older note {i}");
+            var (cook, _) = await CookAsync(api, recipe);
+            var page = await fixture.SignInAsync("aubrey", script, width: 390, height: 844);
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/cook/sessions/{cook}/finish");
+            await page.FillAsync("#note", "Less lemon next time");
+            await page.ClickAsync("#finish");
+            await Expect(page.Locator("#cook-finished")).ToContainTextAsync("is finished");
+            await Expect(page.Locator("#note-no-room")).ToHaveTextAsync("This recipe has 5 notes already. Clear one to keep this.");
+            await Expect(page.Locator("#note-waits")).ToHaveTextAsync("Less lemon next time");
+            await FitsAsync(page);
+            if (Shots is not null && script) await page.ScreenshotAsync(new() { Path = Path.Combine(Shots, "10-no-room-390.png"), FullPage = true });
+            await page.Locator("#next-time .note-line").Last.GetByRole(AriaRole.Button).ClickAsync();
+            await Expect(page.Locator("#note-after-text")).ToHaveValueAsync("Less lemon next time");
+            if (Shots is not null && script) await page.ScreenshotAsync(new() { Path = Path.Combine(Shots, "11-room-390.png"), FullPage = true });
+            await page.ClickAsync("#note-after-keep");
+            await Expect(page.Locator("#next-time .note-line")).ToHaveCountAsync(1);
+            await Expect(page.Locator("#next-time .note-line")).ToContainTextAsync("Less lemon next time");
+            await Expect(page.Locator("#note-waits, #note-room")).ToHaveCountAsync(0);
+        }
+        finally
+        {
+            (await api.PostAsJsonAsync("/v1/settings/mise.recipe_notes_each:reset", new { }, Ct)).EnsureSuccessStatusCode();
+        }
     }
 
     [Theory]

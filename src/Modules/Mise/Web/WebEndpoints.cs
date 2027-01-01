@@ -49,7 +49,7 @@ internal static class WebEndpoints
             IZones zones, CancellationToken ct) =>
         {
             var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), zones.Home, CookWays.For(http), ct);
-            return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingPanel>(new { Model = await model.WithNoteAsync(api, ct), Open = false });
+            return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingPanel>(new { Model = model, Open = false });
         });
         app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
             IZones zones, CancellationToken ct) =>

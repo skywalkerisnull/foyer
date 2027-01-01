@@ -6,11 +6,17 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Mise.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101195156_RecipeNotes : Migration
+public partial class _20270101203504_RecipeNotes : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<Guid>(
+            name: "note_waits_for",
+            table: "cook_sessions",
+            type: "uuid",
+            nullable: true);
+
         migrationBuilder.AddColumn<int>(
             name: "added_seconds",
             table: "cook_session_timers",
@@ -161,6 +167,10 @@ public partial class _20270101195156_RecipeNotes : Migration
 
         migrationBuilder.DropTable(
             name: "recipe_changes");
+
+        migrationBuilder.DropColumn(
+            name: "note_waits_for",
+            table: "cook_sessions");
 
         migrationBuilder.DropColumn(
             name: "added_seconds",

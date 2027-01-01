@@ -16,7 +16,8 @@ What's learned by cooking something was lost: too salty, ten more minutes. Mise 
 - **D1: notes for next time belong to the recipe**, with who wrote them, when, and the cook they're about. Anyone at home may leave one and clear their own; whoever may change recipes may clear any. Cleared means deleted. They're on the
   recipe, and the latest is one line on the start sheet, where it's needed.
 - **D2: never a step that has to be answered.** "Anything to change next time?" is something to press on the Cook tab after a cook and on the recipe, and the one optional box on the finish form, in place of "How was it?". Finishing takes no more presses. What was
-  written in the old box stays with its cook.
+  written in the old box stays with its cook. A recipe with its most notes doesn't stop a cook being finished: the page after says so, shows what was written and which notes could be cleared, and keeps it once there's room. Sent later by a
+  phone, the bar says it and leads there; a note by itself waits on the phone. A note is never lost without a word.
 - **D3: what a cook says for certain is offered by rule** (`CookOffers`), worked out once, as it finishes, because only then does the plan surely match what was cooked. Three things can be backed:
   a fixed step whose timer was given longer; the same picks, other than the usual, twice running; a roast's weight, for as many as the recipe serves, when it's a tenth or more away.
   Not offered: a timer that only ran on (nobody may have been there to hear it), when steps were ticked (people tick late), how many it was for (the start sheet sees to it), nor anything about a recipe edited while it was cooking. One that's

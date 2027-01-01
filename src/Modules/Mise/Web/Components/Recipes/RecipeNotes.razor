@@ -36,7 +36,14 @@
             <p class="t-small muted">@not.WhyNot</p>
         }
         @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error" id="next-time-error">@Error</Alert> }
-        <NoteForm Id="note-add" Recipes="[(Recipe.Id, Recipe.Title)]" Back="@back" Text="@(Known.Notes.Count > 0 ? "Add a note" : NextTime.Ask)" />
+        @if (Known.Notes.Count >= Settings.Get(MiseSettings.RecipeNotesEach))
+        {
+            <p class="t-small muted" id="note-full">@NextTime.NoRoom(Settings.Get(MiseSettings.RecipeNotesEach), null, CanChange || Known.Notes.Any(n => MeId.Length > 0 && n.PersonId == MeId), "add another")</p>
+        }
+        else
+        {
+            <NoteForm Id="note-add" Recipes="[(Recipe.Id, Recipe.Title)]" Back="@back" Text="@(Known.Notes.Count > 0 ? "Add a note" : NextTime.Ask)" />
+        }
         @foreach (var made in Known.Made)
         {
             <p class="t-small muted">@NextTime.Who(made.MadeByPersonId, People) changed @NextTime.Things(made.Changes.Count(c => c.Made)) @NextTime.When(made.MakeTime, Clock.GetUtcNow(), Zones.Home). <a class="text-link" href="@NextTime.ChangesUrl(made.Id)">See @(made.Changes.Count(c => c.Made) == 1 ? "it, or put it" : "them, or put them") back</a></p>

@@ -744,11 +744,6 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         return dishes;
     }
 
-    /// <summary>The latest note for next time, as the sheet opens (<see cref="WithNoteAsync"/>).</summary>
-    public RecipeNote? LastNote { get; private init; }
-
-    public async Task<StartCookingModel> WithNoteAsync(MiseApiClient api, CancellationToken ct) => this with { LastNote = (await api.ListRecipeNotesAsync(Recipe.Id, ct)).Notes.FirstOrDefault() };
-
     /// <summary>
     /// Loads the recipe, its guide and the household, reads the choices and asks the API for the plan. Null when the
     /// recipe is missing. The API's field errors land on the sheet's fields.

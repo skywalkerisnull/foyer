@@ -286,6 +286,9 @@ message CookSession {
   mise.recipes.v1.Equipment shown_equipment = 25;
   // Its planned meal is cooked ahead of the day it's eaten (mise.plans.v1 MealEntry.cook_ahead): the plan's serve time is when it's ready. Output only.
   bool cooked_ahead = 26;
+  // The recipe the note is still to be kept with: it had its most notes when the cook was finished. Clear one of them, then
+  // AddRecipeNote with this session keeps it. Empty once it's kept, and when there was room.
+  string note_waits_for_recipe_id = 27;
 }
 
 // Portions to put in the freezer the moment a meal is plated up.
@@ -518,7 +521,8 @@ message FinishCookSessionRequest {
   // portions."). More than 0 needs a parent.
   int32 freeze_portions = 3;
   // Anything to change next time, at most 500 characters (note: "Keep the note under 500 characters.").
-  // Trimmed. It's kept with the session, and as a note on the recipe (RecipeNoteService).
+  // Trimmed. It's kept with the session, and as a note on the recipe (RecipeNoteService). A recipe
+  // with its most notes already doesn't stop the finish: the session then says so (note_waits_for_recipe_id).
   string note = 4;
   // Portions in each container of the new batch, 0 to 100; 0 means not recorded. Ignored when
   // nothing is frozen.
