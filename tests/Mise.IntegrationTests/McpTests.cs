@@ -153,7 +153,21 @@ public class McpTests(MiseFixture fixture)
         var changed = await ReadAsync(client, "change_pizza_meal", new { mealId = id, pizzas = new object[] { new { name = "Corn", count = 4 } } });
         Assert.Equal((4, 2, "corn", 4), ((int)changed["pizza"]!["made"]!, (int)changed["pizza"]!["short"]!, (string)changed["pizza"]!["pizzas"]![0]!["toppings"]![0]!["name"]!, (int)changed["pizza"]!["tonight"]!));
         await ReadAsync(client, "update_saved_pizza", new { savedPizzaId = kept, toppings = new[] { "1 onion" } });
-        Assert.False((await CallAsync(client, "remove_saved_pizza", new { savedPizzaId = kept })).Failed);
+        var gone = await CallAsync(client, "remove_saved_pizza", new { savedPizzaId = kept });
+        Assert.False(gone.Failed, gone.ToString());
+        // A kind of another meal is kept, found and taken off with it, and one of the meal's own choices comes with its part.
+        using var parent = await fixture.ApiClientAsync("parent");
+        var saved = await parent.PostAsync("/mise/v1/saved-meals", new StringContent($$$"""
+            {"name":"Burgers {{{Tag()}}}","several":{"count":4},"parts":[{"kind":"MEAL_PART_KIND_FILLING","pickMany":true,"choices":[{"line":{"name":"cheddar","quantity":1,"unit":"slices"},"usual":true},{"line":{"name":"onion"}}]}]}
+            """, Encoding.UTF8, "application/json"), Ct);
+        var text = await saved.Content.ReadAsStringAsync(Ct);
+        Assert.True(saved.IsSuccessStatusCode, text);
+        var burgers = (string)JsonNode.Parse(text)!["id"]!;
+        var cheese = await ReadAsync(client, "save_pizza", new { name = "Cheesy", toppings = new[] { "2 slices cheddar" }, savedMealId = burgers });
+        Assert.Equal("MEAL_PART_KIND_FILLING", (string)cheese["toppings"]![0]!["meal"]!["part"]!);
+        Assert.Single((await ReadAsync(client, "list_saved_pizzas", new { savedMealId = burgers }))["savedPizzas"]!.AsArray());
+        gone = await CallAsync(client, "remove_saved_pizza", new { savedPizzaId = (string)cheese["id"]! });
+        Assert.False(gone.Failed, gone.ToString());
         await ReadAsync(client, "add_starter_pizzas", new { starterIds = new[] { "margherita" } });
         Assert.True((await CallAsync(client, "plan_pizza", new { date = "2061-06-05", meal = "Dinner", doughRecipeId = dough, sizeCm = 300, pizzas = new object[] { new { name = "Corn", count = 1, toppings = new[] { "corn" } } } })).Failed);
     }

@@ -131,7 +131,7 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
         return McpJson.Of(await api.UpdateSavedPizzaAsync(pizza, ct));
     }
 
-    [Rpc("DeleteSavedPizza", "ListSavedMeals")]
+    [Rpc("DeleteSavedPizza")]
     [AsksFirst(Says = nameof(SaysRemove))]
     [McpServerTool(Name = "remove_saved_pizza", Title = "Remove a saved pizza", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Removes a saved pizza. Meals already planned with it don't change.")]
@@ -187,7 +187,7 @@ internal sealed class PizzaTools(MiseApiClient api, ISettings settings, IHttpCon
         pizza.WrittenMm = writtenMm;
     }
 
-    [Rpc("ListSavedPizzas")]
+    [Rpc("ListSavedPizzas", "ListSavedMeals")]
     private async Task<string> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct) =>
         $"Remove the saved pizza {AsksFirstAttribute.Named(McpJson.Held(call, "savedPizzaId", [.. (await api.ListSavedPizzasAsync(ct)).Concat((await api.ListSavedMealsAsync(ct)).SelectMany(m => m.Kinds)).DistinctBy(x => x.Id)], x => x.Id).Name)}.";
 }
