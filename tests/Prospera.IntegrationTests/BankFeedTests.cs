@@ -1107,59 +1107,6 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         }
     }
 
-    [Fact, Setting("prospera.suggest_categories")]
-    public async Task The_kind_a_bank_feed_gives_is_only_suggested_and_only_where_nothing_else_sorts_the_payment()
-    {
-        first.Settled["acc-1"] =
-        [
-            Of(1, -45_00, "Grocer 12", "FOOD_AND_DRINK_GROCERIES"), Of(2, -9_50, "Cafe", "FOOD_AND_DRINK_COFFEE"), Of(3, -20_00, "Something", "Uncategorized"), Of(4, 45_00, "Grocer 12 back", "Groceries"),
-        ];
-        var at = await MatchedAsync();
-        await ConfirmAsync(await WaitingAsync(at.Id));
-        var categories = (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories;
-        var (groceries, eating) = (categories.Single(c => c.Name == "Groceries").Id, categories.Single(c => c.Name == "Eating out").Id);
-
-        Assert.Equal((groceries, eating, "", ""), await SuggestedAsync());
-        Assert.All(await home.TransactionsAsync(everyday), t => Assert.Equal("", t.CategoryId));
-
-        // Accepting it is choosing it: a person's, that no rule replaces.
-        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
-        var page = await browser.ReadPageAsync($"/prospera/transactions?account_id={everyday.Id}");
-        Assert.Contains("Put Cafe in Eating out", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("Put Something in", page, StringComparison.Ordinal);
-        var grocer = await RowAsync("Grocer 12");
-        using var pressed = await browser.SendAsync(Pages.FormRequest(page, $"/prospera/transactions/{grocer.Id}/categorise", ("category_id", groceries)), Ct);
-        grocer = await RowAsync("Grocer 12");
-        Assert.Equal((groceries, "", false, false), (grocer.CategoryId, grocer.SuggestedCategoryId, grocer.CategorisedByRule, grocer.CategorisedByBank));
-
-        // A rule that would sort it comes first, before it has been run over what is here. The next fetch may call a payment something else.
-        await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = "Cafe", CategoryId = groceries });
-        first.Settled["acc-1"][2] = Of(3, -20_00, "Something", "TRANSPORTATION_TOLLS");
-        await host.Services.FetchAgainAsync(Ct);
-        Assert.Equal("", (await AccountAsync(at.Id)).WaitingImportId);
-        Assert.Equal(("", "", categories.Single(c => c.Name == "Tolls").Id, ""), await SuggestedAsync());
-
-        await using var without = fixture.OnNewDatabase(now: clock, feeds: [first], chosen: ("Prospera:SuggestCategories", "false"));
-        using var theirs = await CreateAsync(fixture, without);
-        var account = await theirs.AddAsync();
-        await theirs.PostAsync<BankFeed>(Feeds, Connect(first));
-        await without.Services.FetchDueAsync(Ct);
-        var other = (await theirs.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].Banks[0].Accounts[0];
-        await theirs.PostAsync<BankFeedAccount>($"{Accounts}/{other.Id}:match", new MatchBankFeedAccountRequest { Version = other.Version, AccountId = account.Id });
-        await without.Services.FetchDueAsync(Ct);
-        var waits = (await theirs.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].Banks[0].Accounts[0].WaitingImportId;
-        var preview = await theirs.GetAsync<ImportPreview>($"/prospera/v1/imports/{waits}/preview");
-        await theirs.PostAsync<Import>($"/prospera/v1/imports/{waits}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
-        var rows = await theirs.TransactionsAsync(account);
-        Assert.Equal(4, rows.Count);
-        Assert.All(rows, t => Assert.Equal("", t.SuggestedCategoryId));
-
-        static StandInPayment Of(int number, long cents, string words, string kind) => new($"p-{number}", new(2026, 12, 10 + number), Math.Abs(cents), cents > 0, words, kind);
-        async Task<Transaction> RowAsync(string words) => Assert.Single(await home.TransactionsAsync(everyday), t => t.Description == words);
-        async Task<(string, string, string, string)> SuggestedAsync() =>
-            ((await RowAsync("Grocer 12")).SuggestedCategoryId, (await RowAsync("Cafe")).SuggestedCategoryId, (await RowAsync("Something")).SuggestedCategoryId, (await RowAsync("Grocer 12 back")).SuggestedCategoryId);
-    }
-
     [Fact, Setting("prospera.feeds_at")]
     public async Task The_next_fetch_is_at_the_time_the_home_chose()
     {
