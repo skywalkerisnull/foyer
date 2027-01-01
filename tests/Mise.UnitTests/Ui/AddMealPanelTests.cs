@@ -2,6 +2,7 @@ using Mise.Contracts.Household.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Web;
 using Mise.Server.Web.Components.Plan;
+using Mise.Server.Web.Components.Ui;
 using Mise.UnitTests.Web;
 using static Mise.UnitTests.Ui.UiRenderer;
 
@@ -57,6 +58,21 @@ public class AddMealPanelTests
         var submit = form.QuerySelectorAll(".add-actions button[name=mode]");
         Assert.Equal(("plan", "Plan Rosso's Pizza for Friday"), (submit[0].GetAttribute("value"), submit[0].TextContent.Trim()));
         Assert.Equal(("vote", "Add as an option to vote on"), (submit[1].GetAttribute("value"), submit[1].TextContent.Trim()));
+    }
+
+    [Fact]
+    public async Task A_recipe_and_a_saved_meal_show_what_theyre_made_with()
+    {
+        var pie = new Mise.Contracts.Recipes.V1.Recipe { Id = "pie", Title = "Pie", ShownEquipment = Mise.Contracts.Recipes.V1.Equipment.Oven };
+        var plain = new Mise.Contracts.Recipes.V1.Recipe { Id = "plain", Title = "Surprise" };
+        var curry = new SavedMeal { Id = "curry", Name = "Curry night", ShownEquipment = Mise.Contracts.Recipes.V1.Equipment.SlowCooker, Dishes = { new SavedDish { RecipeId = "c", Title = "Curry" } } };
+        var root = await RenderAsync(Model(MealKind.Recipe, [.. AddMealChoices.Saved([curry], null, []), .. AddMealChoices.Recipes([pie, plain])], Friday));
+        foreach (var (title, icon) in new[] { ("Curry night", IconName.SlowCooker), ("Pie", IconName.Oven), ("Surprise", IconName.Recipe) })
+        {
+            var row = root.QuerySelectorAll("#meal-choices .row").Single(r => r.QuerySelector(".row__title")!.TextContent == title);
+            var wanted = new AngleSharp.Html.Parser.HtmlParser().ParseDocument($"<svg>{Icons.Markup(icon)}</svg>").QuerySelector("svg")!.InnerHtml;
+            Assert.Equal(wanted, row.QuerySelector(".mag.k-recipe svg")!.InnerHtml.Trim());
+        }
     }
 
     [Fact]

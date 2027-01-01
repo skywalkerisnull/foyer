@@ -87,7 +87,7 @@ public static class Shelf
         var inSeason = GardenNames(garden);
         var gardenItems = inSeason.Count == 0
             ? []
-            : matches.Take(ways.ShelfGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, IconName.Recipe, m.Title, Missing(m.Missing.Count))).ToList();
+            : matches.Take(ways.ShelfGarden).Select(m => new ShelfItem("r:" + m.RecipeId, KindTone.Recipe, EquipmentText.RecipeIcon(m.ShownEquipment), m.Title, Missing(m.Missing.Count))).ToList();
 
         return new ShelfModel(null, useSoon, inSeason.Count == 0 ? null : "From the garden: " + string.Join(", ", inSeason), gardenItems,
             orderedPlaces.Select(PlaceItem).ToList(), []);
@@ -108,9 +108,9 @@ public static class Shelf
         _ => $"Missing {n} ingredients",
     };
 
-    private static ShelfItem RecipeItem(Recipe r) => new("r:" + r.Id, KindTone.Recipe, IconName.Recipe, r.Title, $"Serves {r.Servings}");
+    private static ShelfItem RecipeItem(Recipe r) => new("r:" + r.Id, KindTone.Recipe, EquipmentText.RecipeIcon(r.ShownEquipment), r.Title, $"Serves {r.Servings}");
 
-    private static ShelfItem MealItem(SavedMeal m) => new(AddMealChoices.SavedPrefix + m.Id, KindTone.Recipe, m.Several is { Sized: true } ? IconName.PizzaOven : IconName.Recipe, m.Name, MealChoiceText.Line(m)) { Opens = m.HasChoices ? MealChoiceText.OpenUrl(m) : null };
+    private static ShelfItem MealItem(SavedMeal m) => new(AddMealChoices.SavedPrefix + m.Id, KindTone.Recipe, EquipmentText.RecipeIcon(m.ShownEquipment), m.Name, MealChoiceText.Line(m)) { Opens = m.HasChoices ? MealChoiceText.OpenUrl(m) : null };
 
     private static ShelfItem PlaceItem(TakeawayPlace p) =>
         new("t:" + p.Id, KindTone.Takeaway, IconName.Takeaway, p.Name, MealText.Ordered(p.OrderCount), p.Note.Length > 0 ? p.Note : null);
