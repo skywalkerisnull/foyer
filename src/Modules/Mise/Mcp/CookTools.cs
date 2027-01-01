@@ -9,7 +9,7 @@ using ModelContextProtocol.Server;
 namespace Mise.Server.Mcp;
 
 [JsonConverter(typeof(JsonStringEnumConverter<CookTimerChange>))]
-public enum CookTimerChange { Pause, Resume, Reset, Stop }
+public enum CookTimerChange { Pause, Resume, Reset, Stop, MoreTime }
 
 /// <summary>Cooking a recipe together: the shared session people's phones follow. A change shows on them at once.</summary>
 [McpServerToolType]
@@ -90,15 +90,16 @@ internal sealed class CookTools(MiseApiClient api)
     public async Task<string> StartTimer([Description(Cook)] string cookId, int? step = null, string? label = null, int? minutes = null, CancellationToken ct = default) =>
         McpJson.Of(await api.StartCookTimerAsync(cookId, null, step, label, minutes, ct));
 
-    [Rpc("PauseCookTimer", "ResetCookTimer", "StopCookTimer", "StartCookTimer")]
+    [Rpc("PauseCookTimer", "ResetCookTimer", "StopCookTimer", "StartCookTimer", "AddCookTimerTime")]
     [McpServerTool(Name = "change_cook_timer", Title = "Change a cooking timer", Destructive = false, OpenWorld = false)]
-    [Description("Pauses, resumes, resets or stops a cook's timer. Stop silences one that's gone off.")]
-    public async Task<string> ChangeTimer([Description(Cook)] string cookId, [Description("From the cook's timers.")] string timerId, CookTimerChange change, CancellationToken ct) =>
+    [Description("Pauses, resumes, resets or stops a cook's timer, or gives it longer. Stop silences one that's gone off.")]
+    public async Task<string> ChangeTimer([Description(Cook)] string cookId, [Description("From the cook's timers.")] string timerId, CookTimerChange change, [Description("With MoreTime: how many minutes. Leave out for the home's usual.")] int? minutes = null, CancellationToken ct = default) =>
         McpJson.Of(change switch
         {
             CookTimerChange.Pause => await api.PauseCookTimerAsync(cookId, timerId, ct),
             CookTimerChange.Resume => await api.StartCookTimerAsync(cookId, timerId, null, null, null, ct),
             CookTimerChange.Reset => await api.ResetCookTimerAsync(cookId, timerId, ct),
+            CookTimerChange.MoreTime => await api.AddCookTimerTimeAsync(cookId, timerId, (minutes ?? 0) * 60, ct),
             _ => await api.StopCookTimerAsync(cookId, timerId, ct),
         });
 
@@ -111,7 +112,7 @@ internal sealed class CookTools(MiseApiClient api)
         [Description("Portions to put in the freezer.")] int freezePortions = 0,
         [Description("How many portions each container holds; 0 if not known.")] int portionsPerContainer = 0,
         [Description("What was frozen, when it isn't the whole meal.")] string? frozenPart = null,
-        [Description("How it went.")] string? note = null,
+        [Description("Anything to change next time. It's kept as a note on the recipe, for everyone at home to read.")] string? note = null,
         [Description("The portions in freezeNow for a later day weren't frozen, so that meal stays leftovers. Otherwise markHad freezes them too.")] bool laterNotFrozen = false,
         CancellationToken ct = default) =>
         McpJson.Of(await api.FinishCookSessionAsync(cookId, markHad, freezePortions, portionsPerContainer, frozenPart ?? "", note ?? "", ct, laterNotFrozen));

@@ -1,0 +1,35 @@
+@* "Anything to change next time?": something to press, and the box under it. Free words, never needed. *@
+@inject ISettings Settings
+@if (Settings.Get(MiseSettings.AskNextTime))
+{
+    <details class="note-form" id="@Id" open="@(Error is not null)">
+        <summary class="btn btn--secondary"><Icon Name="IconName.Edit" Size="18" />@Text</summary>
+        <form method="post" action="@($"{NextTime.RecipeUrl(Recipes[0].Id)}/notes")" hx-swap="@($"outerHTML show:{Show}:top transition:true")">
+            <AntiforgeryToken />
+            <input type="hidden" name="back" value="@Back" />
+            @if (SessionId is { Length: > 0 }) { <input type="hidden" name="session" value="@SessionId" /> }
+            @if (Recipes.Count > 1)
+            {
+                <SelectField Id="@($"{Id}-of")" Label="About" Name="recipe" Options="[.. Recipes.Select(r => new SelectOption(r.Id, r.Title))]" />
+            }
+            <div class="field">
+                <label class="field__label" for="@($"{Id}-text")">@NextTime.Ask</label>
+                <textarea class="textarea" id="@($"{Id}-text")" name="text" maxlength="500" rows="2" required placeholder="Too salty, and step 3 needed longer"></textarea>
+            </div>
+            @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+            <div class="next-time__foot"><Button id="@($"{Id}-keep")">Keep the note</Button><span class="t-small muted">Everyone at home can read it.</span></div>
+        </form>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    /// <summary>What it can be about; the first unless another is chosen.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<(string Id, string Title)> Recipes { get; set; } = [];
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    /// <summary>Where the page is scrolled to after: a selector.</summary>
+    [Parameter] public string Show { get; set; } = "#next-time";
+    [Parameter] public string? SessionId { get; set; }
+    [Parameter] public string Text { get; set; } = NextTime.Ask;
+    [Parameter] public string? Error { get; set; }
+}

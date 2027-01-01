@@ -461,6 +461,15 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = mince })).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(page.Locator(".timer--running")).ToHaveCountAsync(1);
 
+        // Ten minutes later it rings, and is given five more, twice.
+        await page.EvaluateAsync("() => { const now = Date.now; Date.now = () => now() + 601000; }");
+        await Expect(page.Locator(".timer--done")).ToHaveCountAsync(1);
+        var more = page.GetByRole(AriaRole.Button, new() { Name = "5 more minutes", Exact = true });
+        await more.ClickAsync();
+        await Expect(page.Locator(".timer--running .timer__time")).ToHaveTextAsync(new Regex("^(5:00|4:5\\d)$"));
+        await more.ClickAsync();
+        await Expect(page.Locator(".timer--running .timer__time")).ToHaveTextAsync(new Regex("^(10:00|9:5\\d)$"));
+
         // The screen stays on, unless it's told not to; that's remembered here too.
         await Expect(page.Locator("#screen-on")).ToHaveAttributeAsync("aria-pressed", "true");
         await page.ClickAsync("#screen-on");

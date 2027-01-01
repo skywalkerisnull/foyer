@@ -1,0 +1,26 @@
+@* A recipe's notes: what was written, by whom and when, and "Clear it" for whoever may. *@
+@inject TimeProvider Clock
+@inject IZones Zones
+<ul class="note-lines">
+    @foreach (var note in Notes)
+    {
+        var who = NextTime.Who(note.PersonId, People);
+        <li class="note-line" id="@($"note-{note.Id}")">
+            <Avatar Name="@who" Colour="People.FirstOrDefault(p => p.Id == note.PersonId)?.AvatarColour" />
+            <div><p>@note.Text</p><p class="t-small muted">@who · @NextTime.Sentence(NextTime.When(note.CreateTime, Clock.GetUtcNow(), Zones.Home).Replace("on ", "", StringComparison.Ordinal))</p></div>
+            @if (Back is not null && (CanChange || (MeId.Length > 0 && note.PersonId == MeId)))
+            {
+                <form method="post" action="@($"/mise/recipe-notes/{note.Id}/clear")" class="inline-form" hx-swap="outerHTML show:#next-time:top transition:true"><AntiforgeryToken /><input type="hidden" name="recipe" value="@note.RecipeId" /><input type="hidden" name="back" value="@Back" /><Button Size="UiSize.Sm" Variant="ButtonVariant.Ghost">Clear it<span class="sr-only">@($": {note.Text}")</span></Button></form>
+            }
+        </li>
+    }
+</ul>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<RecipeNote> Notes { get; set; } = [];
+    [Parameter] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public string MeId { get; set; } = "";
+    [Parameter] public bool CanChange { get; set; }
+    /// <summary>Null where they're only read.</summary>
+    [Parameter] public string? Back { get; set; }
+}

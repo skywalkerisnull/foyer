@@ -1,0 +1,32 @@
+@* One change, as it is now and as it would be. With a box to tick while it's only suggested. *@
+@{
+    var (before, after) = NextTime.Show(Change);
+    var timed = Change.BeforeMinutes > 0;
+    var heading = $"change-{Change.Number}";
+}
+@if (Choose && !Change.Left)
+{
+    <label class="change check-label"><input type="checkbox" class="sr-only" name="change" value="@Change.Number" aria-labelledby="@heading" aria-describedby="@($"{heading}-two")" /><span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="16" /></span>@Inside</label>
+}
+else
+{
+    <div class="change change--said">@Inside</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public RecipeChange Change { get; set; } = null!;
+    [Parameter] public bool Choose { get; set; }
+    /// <summary>Why it's left alone, when it is.</summary>
+    [Parameter] public string LeftWords { get; set; } = "That line has been edited since, so it's left alone.";
+    [Parameter] public (string Before, string After) Names { get; set; } = ("Now", "Changed to");
+
+    private RenderFragment Inside => @<text>
+        <span class="change__head"><b id="@($"change-{Change.Number}")">@NextTime.Title(Change)</b>@if (Change.FromNote.Length > 0) { <span class="t-small muted">From “@Change.FromNote”</span> }@if (Change.Left) { <span class="t-small">@LeftWords</span> }</span>
+        <span class="change__two" id="@($"change-{Change.Number}-two")">
+            <span><small>@Names.Before</small>@Side(NextTime.Show(Change).Before, Change.BeforeMinutes, false)</span>
+            <span><small>@Names.After</small>@Side(NextTime.Show(Change).After, Change.AfterMinutes, true)</span>
+        </span>
+    </text>;
+
+    private static RenderFragment Side(NextTime.Part part, int minutes, bool after) => @<text>@if (part.Empty) { <span class="muted">@(after ? "Taken out" : "Not there")</span> } else { @part.Start @if (part.Different.Length > 0) { @(" ")@if (after) { <mark>@part.Different</mark> } else { <del>@part.Different</del> } } @(" ")@part.End }@if (minutes > 0) { @(" ")@if (after) { <mark class="change__time">@minutes min</mark> } else { <del class="change__time">@minutes min</del> } }</text>;
+}

@@ -1,0 +1,28 @@
+@* After a cook, on the Cook tab: what it says for certain, what was noted about it, and "Anything to change next time?". None of it needs an answer, and it's all on the recipe too. *@
+@inject ISettings Settings
+@{
+    var recipes = NextTime.RecipesOf(Session);
+    var back = $"/mise/cook?finished={Session.Id}";
+    var offers = Known.SelectMany(k => k.Waiting).Where(c => c.Source == RecipeChangesSource.Cook).ToList();
+    var noted = Known.SelectMany(k => k.Notes).Where(n => n.CookSessionId == Session.Id).ToList();
+}
+@if (Settings.Get(MiseSettings.AskNextTime) && recipes[0].Id.Length > 0 && Known.Count > 0)
+{
+    <section class="next-time" id="next-time" aria-label="For next time">
+        @foreach (var offer in offers) { <ChangeOffer Changes="offer" Back="@back" Dish="@(recipes.Count > 1 ? offer.RecipeTitle : null)" /> }
+        @if (noted.Count > 0)
+        {
+            <NoteLines Notes="noted" People="People" />
+            <p class="t-small"><a class="text-link" href="@($"{NextTime.RecipeUrl(noted[0].RecipeId)}#next-time")">Kept with the recipe for next time</a></p>
+        }
+        <NoteForm Id="note-after" Recipes="recipes" SessionId="@Session.Id" Back="@back" Text="@(noted.Count > 0 ? "Add another note" : NextTime.Ask)" Error="@Error" />
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookSession Session { get; set; } = null!;
+    /// <summary>What's known of each recipe that was cooked and is still there.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ListRecipeNotesResponse> Known { get; set; } = [];
+    [Parameter] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public string? Error { get; set; }
+}

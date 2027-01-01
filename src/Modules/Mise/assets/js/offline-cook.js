@@ -711,10 +711,12 @@
   function left(t, now) { return t.ends !== null ? Math.max(0, Math.ceil((t.ends - now) / 1000)) : t.left || t.seconds; }
   function timerFor(number) { return cook.timers.find(function (t) { return t.step === number; }); }
 
+  function moreTime() { var n = calc.ways.timerMore || 5; return n + (n === 1 ? ' more minute' : ' more minutes'); }
   function timerCard(t, index, seconds) {
     var s = t ? state(t, Date.now()) : 'none', name = t ? t.label : calc.clause(cook.plan.steps[step - 1].text);
     var buttons = s === 'running' ? act('pause', index, 'Pause', 'btn--secondary', { before: 'Pause' })
       : s === 'done' ? act('stop', index, 'Stop alarm') : act('start', step, s === 'paused' ? 'Resume' : 'Start', 'btn--primary', { before: 'Play' });
+    if (s === 'done' || (s === 'running' && t.added)) buttons += act('more', index, moreTime(), 'btn--secondary');
     if (s === 'running' || s === 'paused') buttons += act('stop', index, 'Reset', 'btn--ghost');
     return '<div class="timer cook-timer' + (s === 'none' || s === 'stopped' ? '' : ' timer--' + s) + '" role="timer" aria-label="' + esc(name) + '" data-timer="' + index + '"><span class="timer__body"><span class="timer__label">' + esc(name)
       + '</span><span class="timer__time">' + calc.countdown(t ? left(t, Date.now()) : seconds) + '</span></span><span class="timer__actions">' + buttons + '</span></div>';
@@ -797,7 +799,7 @@
       if (cook.entryId) html += checkbox('cooked', 'Mark as cooked');
       if (cook.extra > 0) html += checkbox('freeze', 'Freeze ' + (cook.extra === 1 ? '1 portion' : cook.extra + ' portions'));
     } else if (cook.entryId) html += '<p class="muted">Ask an adult to mark it cooked.</p>';
-    if (cook.sessionId) html += '<div class="field"><label class="field__label" for="oc-note">How was it? <span class="muted">Optional</span></label><textarea class="textarea" id="oc-note" name="note" maxlength="500" rows="3"></textarea></div>';
+    if (cook.sessionId && calc.ways.askNextTime !== false) html += '<div class="field"><label class="field__label" for="oc-note">Anything to change next time? <span class="muted">Optional</span></label><textarea class="textarea" id="oc-note" name="note" maxlength="500" rows="3"></textarea></div>';
     return html + '<button type="submit" class="btn btn--primary btn--lg btn--block" id="oc-done">Finish</button></form></div>' + single();
   }
   function checkbox(name, label) {
@@ -829,6 +831,7 @@
   function startTimer(number) {
     var t = timerFor(number), s = cook.plan.steps[number - 1], now = Date.now();
     if (!t) { t = { step: number, label: calc.clause(s.text), seconds: s.minutes * 60, ends: null, left: 0 }; cook.timers.push(t); }
+    if (!t.left) t.added = 0;
     t.ends = now + (t.left || t.seconds) * 1000;
     t.left = null;
     keep();
@@ -910,7 +913,9 @@
     },
     start: function (v) { startTimer(Number(v)); },
     pause: function (v) { var t = cook.timers[v]; t.left = left(t, Date.now()); t.ends = null; keep(); cookDraw(); },
-    stop: function (v) { var t = cook.timers[v]; t.ends = null; t.left = 0; delete rang[v]; keep(); cookDraw(); },
+    // As CookTimers.AddTime: what's left and this, or this from now once it's done. It stays on this phone, as its timers do.
+    more: function (v) { var t = cook.timers[v], add = (calc.ways.timerMore || 5) * 60; t.ends = Math.max(t.ends, Date.now()) + add * 1000; t.added = (t.added || 0) + add; delete rang[v]; keep(); cookDraw(); },
+    stop: function (v) { var t = cook.timers[v]; t.ends = null; t.left = 0; t.added = 0; delete rang[v]; keep(); cookDraw(); },
     rejoin: function () { window.miseCooks.forget(cook.id); location.reload(); },
     plan: function (v) { plan(v); },
   };

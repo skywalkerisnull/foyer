@@ -83,7 +83,7 @@ service CookHelpService {
   }
 
   // Accepts a suggestion, or puts it aside. Accepted, a timer is started in the cook (StartCookTimer) or a note is added
-  // to the recipe (UpdateRecipe), as the caller and with their permissions. Each is done once at most: one already
+  // to the recipe (AddRecipeNote), as the caller and with their permissions. Each is done once at most: one already
   // answered is left as it is.
   rpc AnswerCookDraft(AnswerCookDraftRequest) returns (AnswerCookDraftResponse) {
     option (google.api.http) = {
@@ -124,7 +124,7 @@ enum CookDraftKind {
   COOK_DRAFT_KIND_UNSPECIFIED = 0;
   // Starts a timer in the cook.
   COOK_DRAFT_KIND_TIMER = 1;
-  // Adds a note to the recipe. Accepting it needs the `mise.recipes` permission.
+  // Adds a note for next time to the recipe (RecipeNoteService), which anyone may.
   COOK_DRAFT_KIND_RECIPE_NOTE = 2;
 }
 

@@ -32,5 +32,5 @@
 
 @code {
     [Parameter, EditorRequired] public CookHelpModel Model { get; set; } = null!;
-    private string To => Model.Help.SentTo;
+    private string To => NextTime.To(Model.Help.SentTo);
 }

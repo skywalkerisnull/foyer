@@ -27,6 +27,7 @@
     {
         <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
         @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><p><PhotoAdd RecipeId="@finished.RecipeId" Back="@($"/mise/cook?finished={finished.Id}")" Text="Take a photo of how it turned out" Id="photo-of-it" /></p></AuthorizeView> }
+        <AfterCook Session="finished" Known="known" People="people" Error="@(NoteError is { Length: > 300 } long_ ? long_[..300] : NoteError)" />
         @if (askedLumen)
         {
             <p><a class="text-link" id="cook-asked" href="@($"/mise/cook/sessions/{finished.Id}/help")">What you asked Lumen</a></p>
@@ -216,8 +217,11 @@
     /// <summary>The cook just finished, which cook mode came here from.</summary>
     [SupplyParameterFromQuery(Name = "finished")] public string? FinishedId { get; set; }
 
+    [SupplyParameterFromQuery(Name = "noteError")] public string? NoteError { get; set; }
+
     private bool loaded;
     private CookSession? finished;
+    private List<ListRecipeNotesResponse> known = [];
     private bool askedLumen;
     private DateOnly today;
     private IReadOnlyList<Person> people = [];
@@ -245,6 +249,15 @@
         if (FinishedId is { Length: > 0 } id && Guid.TryParse(id, out _) && await Api.GetCookSessionAsync(id) is { State: CookSessionState.Finished } done)
         {
             finished = done;
+            if (Settings.Get(MiseSettings.AskNextTime))
+            {
+                foreach (var (recipe, _) in NextTime.RecipesOf(done).Where(r => r.Id.Length > 0))
+                {
+                    // One deleted since has nothing to keep a note with.
+                    try { known.Add(await Api.ListRecipeNotesAsync(recipe)); }
+                    catch (ApiNotFoundException) { known = [.. known]; }
+                }
+            }
             askedLumen = Settings.Get(MiseSettings.CookPhotosKept) != "cook" && HttpContext is { } http && http.User.May(MisePolicies.CookHelp) && await Api.KeptCookHelpAsync(id) is not null;
         }
 

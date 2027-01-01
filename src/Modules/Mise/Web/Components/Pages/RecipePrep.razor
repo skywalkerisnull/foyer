@@ -94,6 +94,7 @@
             return;
         }
 
+        if (model is not null) model = await model.WithNoteAsync(Api, CancellationToken.None);
         loaded = true;
     }
 }

@@ -413,6 +413,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
                 StepNumber = t.StepNumber ?? 0,
                 Label = t.Label,
                 DurationSeconds = t.DurationSeconds,
+                AddedSeconds = t.AddedSeconds,
                 // DONE is never stored: it is running past its end, worked out here for every reader alike.
                 State = CookTimers.StateAt(t, now),
                 EndTime = t.EndsAt is { } ends ? Timestamp.FromDateTimeOffset(ends) : null,

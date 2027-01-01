@@ -1431,8 +1431,8 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .oc-row { color: var(--ink); text-decoration: none; }
 .oc-step { text-align: left; text-decoration: none; }
 .oc-back { flex: none; }
-.timer.cook-timer[data-timer] { flex-wrap: wrap; row-gap: var(--s3); }
-.timer.cook-timer[data-timer] .timer__body { flex: 1 0 11rem; }
+.timer.cook-timer:is([data-timer], :has(form[action$="/more"])) { flex-wrap: wrap; row-gap: var(--s3); }
+.timer.cook-timer:is([data-timer], :has(form[action$="/more"])) .timer__body { flex: 1 0 11rem; }
 
 /* "Find on Coles" (ProductSearch.razor): the products found, and "Looking…" while they're asked for. */
 .product-search__box { display: flex; gap: var(--s2); align-items: flex-end; }
@@ -1453,6 +1453,48 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .photo-link { display: block; flex: none; max-width: 100%; border-radius: var(--r-md); }
 .photo-link img { display: block; width: auto; height: 96px; max-width: 100%; object-fit: cover; border-radius: var(--r-md); }
 :is(.photo-link, .recipe-photos__main):focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; }
+/* A recipe's notes for next time and the changes from them (ADR-0020) */
+.next-time { display: flex; flex-direction: column; gap: var(--s3); max-width: 44rem; scroll-margin-top: 90px; }
+.next-time p, .improve p { margin: 0; }
+.next-time__offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); padding: 10px 14px; border-radius: var(--r-md); background: var(--tint); }
+.next-time__offer > p { flex: 1 1 15rem; }
+.next-time__offer > span { display: flex; gap: var(--s2); }
+.next-time__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0; }
+.next-time__foot > .t-small { flex: 1 1 14rem; }
+.note-form > summary { list-style: none; width: fit-content; }
+.note-form > summary::-webkit-details-marker { display: none; }
+.note-form[open] > summary { display: none; }
+.note-form > form { display: flex; flex-direction: column; gap: var(--s3); margin: 0; }
+.note-form .textarea { min-height: 76px; }
+.note-lines { list-style: none; margin: 0; padding: 0; }
+.note-line { display: flex; gap: var(--s3); align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.note-line > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.latest-note { margin-bottom: var(--s4); border-radius: var(--r-md); background: var(--tint); overflow-wrap: anywhere; }
+.latest-note > summary { display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 6px 12px; list-style: none; cursor: pointer; }
+.latest-note > summary::-webkit-details-marker { display: none; }
+.latest-note > summary > svg { flex: none; }
+.latest-note__line { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.latest-note > p { margin: 0; padding: 0 12px 10px; }
+.latest-note[open] > summary > svg:last-child { transform: rotate(180deg); }
+.latest-note[open] .latest-note__line { font-size: 0; }
+.latest-note[open] .latest-note__line b { font-size: 16px; }
+.improve, .improve > form:not(.next-time__foot) { display: flex; flex-direction: column; gap: var(--s4); max-width: 56rem; margin: 0; }
+.improve > form > .btn--ghost { align-self: flex-start; }
+.change { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s2) var(--s3); padding: var(--s4); background: var(--card); border: 1.5px solid var(--border); border-radius: var(--r-lg); cursor: pointer; overflow-wrap: anywhere; }
+.change--said { grid-template-columns: minmax(0, 1fr); cursor: auto; }
+.change:has(:checked) { border-color: var(--outline); }
+.change > .check svg { visibility: hidden; }
+.change > input:checked + .check svg { visibility: visible; }
+.change__head { display: flex; flex-direction: column; gap: 2px; }
+.change__two { grid-column: 1 / -1; display: grid; gap: var(--s2); }
+.change__two > span { display: block; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); }
+.change__two > span + span { background: var(--success-bg); }
+.change__two small { display: block; font-weight: 680; color: var(--muted); }
+.change mark { background: none; color: inherit; font-weight: 760; text-decoration: underline; text-underline-offset: 3px; }
+.change del { color: var(--muted); }
+.change__time { white-space: nowrap; }
+.improve .actionbar { bottom: calc(-1 * var(--s6)); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s6)); }
+@media (min-width: 40rem) { .change__two { grid-template-columns: 1fr 1fr; } .improve .actionbar { margin-inline: 0; padding-inline: 0; } .improve .actionbar > .btn { flex: 0 0 auto; } }
 .photo-add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 .cook-photos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
 .cook-phone .cook-photos .photo-link img { height: 132px; }

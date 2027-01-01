@@ -186,7 +186,9 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         await page.Locator(".cook-help__drafts").ScrollIntoViewIfNeededAsync();
         await ShootAsync(page, $"6-accepted-phone-{shade}");
         Assert.Contains("Mix in the flour", await api.GetStringAsync("/mise/v1/cook-sessions/" + id, Ct));
-        Assert.Contains("needed 1/2 cup more flour", await api.GetStringAsync("/mise/v1/recipes/" + recipe, Ct));
+        // For next time, beside the recipe: the recipe itself is as it was.
+        Assert.Contains("needed 1/2 cup more flour", await api.GetStringAsync($"/mise/v1/recipes/{recipe}/notes", Ct));
+        Assert.DoesNotContain("needed 1/2 cup more flour", await api.GetStringAsync("/mise/v1/recipes/" + recipe, Ct));
         // The cook behind the sheet has heard of its timer, and the sheet's still there.
         await Expect(page.Locator("#cook-live")).ToContainTextAsync("Mix in the flour");
         await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();

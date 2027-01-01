@@ -1,0 +1,15 @@
+@* One thing a cook said for certain about its recipe, and whether to change it. *@
+<div class="next-time__offer" id="@($"offer-{Changes.Id}")">
+    <p>@(Dish is null ? "" : $"{Dish}: ")@Changes.Says</p>
+    <span>
+        <form method="post" action="@($"{NextTime.ChangesUrl(Changes.Id)}/apply")" class="inline-form" hx-swap="outerHTML show:#next-time:top transition:true"><AntiforgeryToken /><input type="hidden" name="recipe" value="@Changes.RecipeId" /><input type="hidden" name="back" value="@Back" /><input type="hidden" name="change" value="1" /><Button Size="UiSize.Sm">@Changes.Yes</Button></form>
+        <form method="post" action="@($"{NextTime.ChangesUrl(Changes.Id)}/drop")" class="inline-form" hx-swap="outerHTML show:#next-time:top transition:true"><AntiforgeryToken /><input type="hidden" name="recipe" value="@Changes.RecipeId" /><input type="hidden" name="back" value="@Back" /><Button Size="UiSize.Sm" Variant="ButtonVariant.Ghost">No<span class="sr-only">, leave it as it is</span></Button></form>
+    </span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RecipeChanges Changes { get; set; } = null!;
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    /// <summary>Which recipe, where there are several.</summary>
+    [Parameter] public string? Dish { get; set; }
+}

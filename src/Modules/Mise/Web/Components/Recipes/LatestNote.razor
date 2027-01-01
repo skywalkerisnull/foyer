@@ -1,0 +1,16 @@
+@* The latest note, above the start sheet's fields: one line, and the whole of it on a press. Outside the form that's drawn again with each choice, so it stays as it was left. *@
+@inject TimeProvider Clock
+@inject IZones Zones
+@if (Note is not null)
+{
+    <details class="latest-note" id="latest-note">
+        <summary><Icon Name="IconName.Info" Size="18" /><span class="latest-note__line"><b>Last time:</b> @Note.Text</span><Icon Name="IconName.ChevronDown" Size="18" /></summary>
+        <p>@Note.Text</p>
+        <p class="t-small muted">@NextTime.Who(Note.PersonId, People), @NextTime.When(Note.CreateTime, Clock.GetUtcNow(), Zones.Home)</p>
+    </details>
+}
+
+@code {
+    [Parameter] public RecipeNote? Note { get; set; }
+    [Parameter] public IReadOnlyList<Person> People { get; set; } = [];
+}

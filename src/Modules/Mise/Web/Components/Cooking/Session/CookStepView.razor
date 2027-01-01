@@ -43,7 +43,10 @@
                 <span class="cook-alarm__title"><h2 class="t-h2 cook-alarm__heading" id="@heading">@CookText.AlarmTitle(alarm, Model.Plan)</h2><span class="timer__label">@CookText.SetBy(alarm, Model.People, Model.MeId)</span></span>
             </div>
             <span class="timer__time" aria-label="@($"{CookText.Spoken(alarm.DurationSeconds)}, finished")">@CookText.Countdown(alarm.DurationSeconds)</span>
-            <CookForm Action="@($"{Model.Base}/timers/{Uri.EscapeDataString(alarm.Id)}/stop")" Back="@Model.BackUrl" Block="true"><Button Size="UiSize.Lg" Block="true" id="@($"alarm-{alarm.Id}")">Stop alarm</Button></CookForm>
+            <div class="kt-alarm__actions">
+                <CookForm Action="@($"{Model.Base}/timers/{Uri.EscapeDataString(alarm.Id)}/stop")" Back="@Model.BackUrl" Block="true"><Button Size="UiSize.Lg" Block="true" id="@($"alarm-{alarm.Id}")">Stop alarm</Button></CookForm>
+                <CookForm Action="@($"{Model.Base}/timers/{Uri.EscapeDataString(alarm.Id)}/more")" Back="@Model.BackUrl" Block="true"><MoreTime Id="@($"alarm-{alarm.Id}-more")" Of="@CookText.TimerName(alarm, Model.Plan)" /></CookForm>
+            </div>
         </section>
     }
     @if (step is null)

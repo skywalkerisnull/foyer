@@ -24,7 +24,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 {
     private const int MaxCooks = 20;
     private const int MaxFreezePortions = 100;
-    private const int MaxNote = 500;
+    private const int MaxNote = RecipeNoteGrpcService.MaxNote;
+    private const int MaxAdd = 3600;
     private const int MaxTimerLabel = 40;
     private const int MaxTimerMinutes = 1440;
     // The planned meals with a part done, or not after all, by this call: what was said of it is over.
@@ -409,6 +410,19 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 CookTimers.Stop(await TimerAsync(id, request.TimerId, ct))),
         };
 
+    public override async Task<AddCookTimerTimeResponse> AddCookTimerTime(AddCookTimerTimeRequest request, ServerCallContext context)
+    {
+        var seconds = request.Seconds == 0 ? settings.Get(MiseSettings.TimerMore) * 60 : request.Seconds;
+        if (seconds is < 1 or > MaxAdd) throw RpcErrors.Invalid("seconds", $"Add between 1 and {MaxAdd} seconds.");
+        return new()
+        {
+            Session = await ChangeAsync(request.SessionId, context, async (id, _, _, ct) =>
+            {
+                if (!CookTimers.AddTime(await TimerAsync(id, request.TimerId, ct), seconds, clock.GetUtcNow())) throw RpcErrors.Invalid("seconds", "A timer can run for at most 24 hours.");
+            }),
+        };
+    }
+
     public override async Task<FinishCookSessionResponse> FinishCookSession(FinishCookSessionRequest request, ServerCallContext context)
     {
         var note = request.Note.Trim();
@@ -425,9 +439,11 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
         return new()
         {
-            Session = await ChangeAsync(request.Id, context, async (id, _, _, ct) =>
+            Session = await ChangeAsync(request.Id, context, async (id, me, plan, ct) =>
             {
-                var session = await db.CookSessions.FirstAsync(s => s.Id == id, ct);
+                var session = await db.CookSessions.Include(s => s.Dishes).FirstAsync(s => s.Id == id, ct);
+                var about = session.RecipeId;
+                if (request.NoteRecipeId.Length > 0 && (!Guid.TryParse(request.NoteRecipeId, out about) || (about != session.RecipeId && !session.Dishes.Exists(d => d.RecipeId == about)))) throw RpcErrors.Invalid("note_recipe_id", "That wasn't cooked.");
                 var entry = session.MealEntryId is { } entryId
                     ? await db.MealEntries.Include(m => m.Recipe).FirstOrDefaultAsync(m => m.Id == entryId, ct)
                     : null;
@@ -472,6 +488,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 session.State = CookSessionEntity.Finished;
                 session.FinishedAt = clock.GetUtcNow();
                 session.Note = note;
+                if (note.Length > 0) await RecipeNoteGrpcService.AddIfRoomAsync(db, settings, about, id, me.Id, note, session.FinishedAt.Value, ct);
+                if (settings.Get(MiseSettings.AskNextTime)) await RecipeNoteGrpcService.OfferAsync(db, session, plan, session.FinishedAt.Value, ct);
                 await Help.CookHelpStore.CookIsOverAsync(db, settings, [id], ct);
             }),
         };

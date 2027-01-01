@@ -1,0 +1,54 @@
+@* A recipe's notes for next time (Mise's ADR-0020), what's been suggested from them or from a cook, and what was changed lately. *@
+@inject TimeProvider Clock
+@inject IZones Zones
+@inject ISettings Settings
+@{
+    var back = NextTime.RecipeUrl(Recipe.Id);
+    var anything = Known.Notes.Count + Known.Waiting.Count + Known.Made.Count > 0;
+}
+@if (anything || Settings.Get(MiseSettings.AskNextTime))
+{
+    <section class="next-time" id="next-time" aria-label="For next time">
+        @if (anything) { <h2 class="t-h2">For next time</h2> }
+        @if (Known.Notes.Count > 0) { <NoteLines Notes="Known.Notes" People="People" MeId="@MeId" CanChange="CanChange" Back="@back" /> }
+        @foreach (var waiting in Known.Waiting)
+        {
+            @if (waiting.Source == RecipeChangesSource.Cook)
+            {
+                <ChangeOffer Changes="waiting" Back="@back" />
+            }
+            else
+            {
+                <p class="next-time__offer"><a class="text-link" id="see-changes" href="@NextTime.ChangesUrl(waiting.Id)">Look at @(waiting.Changes.Count == 1 ? "the change" : $"the {waiting.Changes.Count} changes") Lumen suggests</a></p>
+            }
+        }
+        @if (Known.Suggesting is { Can: true } suggesting)
+        {
+            <form method="post" action="@($"{back}/notes/suggest")" class="next-time__foot next-time__suggest" id="suggest-form" hx-disabled-elt="find button">
+                <AntiforgeryToken />
+                <Button Variant="ButtonVariant.Secondary" Icon="IconName.Lumen" id="suggest">Suggest the changes</Button>
+                <span class="t-small muted">Sends @(Known.Notes.Count == 1 ? "the note" : "these notes") and the recipe to @NextTime.To(suggesting.SentTo), without anyone's name. Nothing changes until you say.</span>
+                <p class="cook-help__busy" role="status">Lumen is reading the notes…</p>
+            </form>
+        }
+        else if (Known.Suggesting is { WhyNot.Length: > 0 } not)
+        {
+            <p class="t-small muted">@not.WhyNot</p>
+        }
+        @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error" id="next-time-error">@Error</Alert> }
+        <NoteForm Id="note-add" Recipes="[(Recipe.Id, Recipe.Title)]" Back="@back" Text="@(Known.Notes.Count > 0 ? "Add a note" : NextTime.Ask)" />
+        @foreach (var made in Known.Made)
+        {
+            <p class="t-small muted">@NextTime.Who(made.MadeByPersonId, People) changed @NextTime.Things(made.Changes.Count(c => c.Made)) @NextTime.When(made.MakeTime, Clock.GetUtcNow(), Zones.Home). <a class="text-link" href="@NextTime.ChangesUrl(made.Id)">See @(made.Changes.Count(c => c.Made) == 1 ? "it, or put it" : "them, or put them") back</a></p>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public ListRecipeNotesResponse Known { get; set; } = null!;
+    [Parameter] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public string MeId { get; set; } = "";
+    [Parameter] public bool CanChange { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

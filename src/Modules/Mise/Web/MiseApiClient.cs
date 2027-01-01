@@ -71,6 +71,35 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
+    // Notes for next time, and the changes that come of them (RecipeNoteService).
+    public Task<ListRecipeNotesResponse> ListRecipeNotesAsync(string recipeId, CancellationToken ct = default) =>
+        SendAsync<ListRecipeNotesResponse>(HttpMethod.Get, NotesPath(recipeId), null, ct);
+
+    public Task<RecipeNote> AddRecipeNoteAsync(string recipeId, string text, string? cookSessionId, CancellationToken ct = default) =>
+        SendAsync<RecipeNote>(HttpMethod.Post, NotesPath(recipeId), new AddRecipeNoteRequest { RecipeId = recipeId, Text = text, CookSessionId = cookSessionId ?? "" }, ct);
+
+    public Task ClearRecipeNoteAsync(string id, CancellationToken ct = default) =>
+        SendAsync<ClearRecipeNoteResponse>(HttpMethod.Delete, $"mise/v1/recipe-notes/{Uri.EscapeDataString(id)}", null, ct);
+
+    public Task<RecipeChanges> SuggestRecipeChangesAsync(string recipeId, CancellationToken ct = default) =>
+        SendAsync<RecipeChanges>(HttpMethod.Post, $"{NotesPath(recipeId)}:suggest", new SuggestRecipeChangesRequest { RecipeId = recipeId }, ct);
+
+    public Task<RecipeChanges> GetRecipeChangesAsync(string id, CancellationToken ct = default) =>
+        SendAsync<RecipeChanges>(HttpMethod.Get, ChangesPath(id), null, ct);
+
+    public Task<RecipeChanges> ApplyRecipeChangesAsync(string id, IEnumerable<int> numbers, CancellationToken ct = default) =>
+        SendAsync<RecipeChanges>(HttpMethod.Post, $"{ChangesPath(id)}:apply", new ApplyRecipeChangesRequest { Id = id, Numbers = { numbers } }, ct);
+
+    public Task DropRecipeChangesAsync(string id, CancellationToken ct = default) =>
+        SendAsync<DropRecipeChangesResponse>(HttpMethod.Delete, ChangesPath(id), null, ct);
+
+    public Task<RecipeChanges> PutBackRecipeChangesAsync(string id, CancellationToken ct = default) =>
+        SendAsync<RecipeChanges>(HttpMethod.Post, $"{ChangesPath(id)}:putBack", new PutBackRecipeChangesRequest { Id = id }, ct);
+
+    private static string NotesPath(string recipeId) => $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/notes";
+
+    private static string ChangesPath(string id) => $"mise/v1/recipe-changes/{Uri.EscapeDataString(id)}";
+
     /// <param name="step">The step it's of, from 1; 0 for the dish.</param>
     /// <param name="id">A UUID of the form's own, so one sent twice is kept once.</param>
     public async Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default)
@@ -561,13 +590,18 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/timers/{Uri.EscapeDataString(timerId)}:reset",
             new ResetCookTimerRequest { SessionId = id, TimerId = timerId }, ct);
 
+    /// <param name="seconds">0 for the home's usual.</param>
+    public Task<CookSession> AddCookTimerTimeAsync(string id, string timerId, int seconds, CancellationToken ct = default) =>
+        SendAsync<CookSession>(HttpMethod.Post, $"mise/v1/cook-sessions/{Uri.EscapeDataString(id)}/timers/{Uri.EscapeDataString(timerId)}:addTime",
+            new AddCookTimerTimeRequest { SessionId = id, TimerId = timerId, Seconds = seconds }, ct);
+
     public Task<CookSession> StopCookTimerAsync(string id, string timerId, CancellationToken ct = default) =>
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/timers/{Uri.EscapeDataString(timerId)}:stop",
             new StopCookTimerRequest { SessionId = id, TimerId = timerId }, ct);
 
-    public Task<CookSession> FinishCookSessionAsync(string id, bool markCooked, int freeze, int perContainer, string part, string note, CancellationToken ct = default, bool laterNotFrozen = false) =>
+    public Task<CookSession> FinishCookSessionAsync(string id, bool markCooked, int freeze, int perContainer, string part, string note, CancellationToken ct = default, bool laterNotFrozen = false, string noteRecipe = "") =>
         SendAsync<CookSession>(HttpMethod.Post, $"mise/v1/cook-sessions/{Uri.EscapeDataString(id)}:finish",
-            new FinishCookSessionRequest { Id = id, MarkCooked = markCooked, FreezePortions = freeze, FreezePortionsPerContainer = perContainer, FreezePart = part, Note = note, LaterNotFrozen = laterNotFrozen }, ct);
+            new FinishCookSessionRequest { Id = id, MarkCooked = markCooked, FreezePortions = freeze, FreezePortionsPerContainer = perContainer, FreezePart = part, Note = note, LaterNotFrozen = laterNotFrozen, NoteRecipeId = noteRecipe }, ct);
 
     private static string Session(string id) => $"mise/v1/cook-sessions/{Uri.EscapeDataString(id)}";
 
