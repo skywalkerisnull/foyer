@@ -15,6 +15,15 @@ public sealed record DayPlan(DateOnly Date, IReadOnlyList<MealEntry> Entries)
     /// <summary>What's done on this day for a meal on a later one (ADR-0011): "Make the dough for Saturday's pizza".</summary>
     public IReadOnlyList<MealPart> Parts { get; init; } = [];
 
+    /// <summary>What's cooked on this day for meals on later ones (ADR-0019).</summary>
+    public IReadOnlyList<MealPrep> Preps { get; init; } = [];
+
+    /// <summary>Where two things cooked at once on this day want the oven at different heats, in words.</summary>
+    public IReadOnlyList<string> Clashes { get; init; } = [];
+
+    /// <summary>Something's done on this day for a later one.</summary>
+    public bool HasAhead => Parts.Count > 0 || Preps.Count > 0;
+
     public string Id => "d-" + DateText;
 
     public string DateText => Weeks.ToText(Date);
@@ -277,13 +286,17 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
         {
             var n = PlanView.Slots.Sum(s => Day.Planned(s.Slot).Count);
             var month = Day.Date.ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"));
-            return n == 0 && Day.Parts.Count > 0 ? month : n == 0 ? $"{month} · nothing planned yet" : $"{month} · {(n == 1 ? "1 meal" : $"{n} meals")} planned";
+            return n == 0 && Day.HasAhead ? month : n == 0 ? $"{month} · nothing planned yet" : $"{month} · {(n == 1 ? "1 meal" : $"{n} meals")} planned";
         }
     }
 
     /// <summary>The cook under way of the meal a part is of (a dish's is its meal's).</summary>
     public CookSession? CookingOf(MealPart part) => Plan.Cooking.GetValueOrDefault(part.EntryId)
         ?? (Plan.Find(part.EntryId) is { WithEntryId.Length: > 0 } dish ? Plan.Cooking.GetValueOrDefault(dish.WithEntryId) : null);
+
+    /// <summary>The days a meal's leftovers are on, and its dishes'.</summary>
+    public IReadOnlyList<DateOnly> LeftoversOf(MealEntry meal) =>
+        [.. Day.Dishes(meal).Prepend(meal).SelectMany(e => e.Leftovers).Select(l => Weeks.TryParse(l.Date, out var day) ? day : default).Where(d => d != default)];
 
     public static DayPanelModel From(PlanModel plan, DateOnly date, IReadOnlyDictionary<string, string> roastGuides) =>
         new(plan.WeekStart, plan.Days.Single(d => d.Date == date), plan.CanPlan, plan.MyName, plan, roastGuides);

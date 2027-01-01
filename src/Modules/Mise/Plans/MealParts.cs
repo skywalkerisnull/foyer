@@ -36,7 +36,7 @@ public sealed record PartsOfMeal(MealEntryEntity Entry, Recipe Recipe, IReadOnly
 /// The parts planned meals have on earlier days (ADR-0011): their recipes' long waits, worked back from when each is served, with what's been moved and
 /// done. Worked out on read, so moving, skipping or removing a meal takes them with it.
 /// </summary>
-public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones, ISettings settings)
+public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones, ISettings settings, MealPreps preps)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short LongWaitKind = (short)StepTimingKind.LongWait;
@@ -56,10 +56,10 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
         _ => eatAt,
     };
 
-    /// <summary>Planned meals dated from <paramref name="from"/> to <paramref name="to"/> with parts on earlier days, dishes too, in date order.</summary>
+    /// <summary>Planned meals cooked from <paramref name="from"/> to <paramref name="to"/> with parts on earlier days, dishes too, in date order.</summary>
     public async Task<IReadOnlyList<PartsOfMeal>> BetweenAsync(DateOnly from, DateOnly to, CancellationToken ct, DateTimeOffset? now = null)
     {
-        var meals = await Splitting(db.MealEntries.AsNoTracking().Where(m => m.Status == Planned && m.Date >= from && m.Date <= to))
+        var meals = await Splitting(db.MealEntries.AsNoTracking().Where(m => m.Status == Planned && (m.CookAheadOn ?? m.Date) >= from && (m.CookAheadOn ?? m.Date) <= to))
             .Include(m => m.FreezerBatch).Include(m => m.Recipe).Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .AsSplitQuery().ToListAsync(ct);
@@ -89,15 +89,20 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
 
         var now = at ?? clock.GetUtcNow();
         var heats = HeatingUp.Of(settings);
+        // One cooked ahead is worked back from the day it's cooked, whole meal together.
+        var ahead = await preps.ReadyAsync([.. planned.Where(e => e.CookAheadOn is not null).Select(e => e.WithEntryId ?? e.Id).Distinct()], ct);
         var result = new Dictionary<Guid, PartsOfMeal>();
         foreach (var entry in planned)
         {
             if (!recipes.TryGetValue(MealCooking.RecipeToCook(entry)!.Value, out var source)) continue;
+            if (entry.CookAheadOn is not null) source.Recipe = CookedAhead.Of(source.Recipe);
+            if (!LongWait.Splits(source.Recipe)) continue;
             var subject = CooksOf(entry) is [var one] ? subjects.GetValueOrDefault(one.PersonId) : null;
             var liked = RoastsLiked.By(settings, subject);
             var (grams, doneness) = CookPlanSource.RoastOr(0, Doneness.Unspecified, entry, source.Recipe, source.Profile, liked);
             if (grams == 0 && CookPlanner.NeedsWeight(source.Recipe)) grams = UnweighedGrams;
-            var serve = ServeTimes.At(entry.Date, ServedAt(entry, settings), zones.Home).ToUniversalTime();
+            var serve = entry.CookAheadOn is null ? ServeTimes.At(entry.Date, ServedAt(entry, settings), zones.Home).ToUniversalTime()
+                : ahead.TryGetValue(entry.WithEntryId ?? entry.Id, out var ready) ? ready : preps.StartOf(entry);
             var days = Days(settings, zones.Home, subject) with { Known = [.. known[entry.Id]] };
             // Once it's had, or its time has gone by, there's nothing to be late for.
             var input = new CookPlanInput(source.Recipe, source.Profile, 0, grams, doneness, serve, null, now) { Heats = heats, Days = days with { AsPlanned = entry.Cooked || serve < now } };
@@ -160,7 +165,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
             if (part >= meal.Early) continue;
             var day = DayOf(meal.Planned.Parts[part].Start);
             if (day < placed) day = placed;
-            if (day < meal.Entry.Date) needed[i] = day;
+            if (day < meal.Entry.CookedOn) needed[i] = day;
         }
 
         return needed;

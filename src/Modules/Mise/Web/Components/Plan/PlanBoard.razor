@@ -17,7 +17,7 @@
     @foreach (var days in weeks)
     {
         var title = weeks.Count == 1 ? Model.WeekTitle : PlanModel.Title(days);
-        <div class="@Css.Join("board", days.Length < 7 ? $"board--{days.Length}" : null, days.Any(d => d.Parts.Count > 0) ? "board--ahead" : null, shown.Any(s => s.Slot == MealSlot.Snacks) ? "board--snacks" : null, shown.Any(s => s.Slot == MealSlot.Supper) ? "board--supper" : null)" role="grid" aria-label="Meals for @title">
+        <div class="@Css.Join("board", days.Length < 7 ? $"board--{days.Length}" : null, days.Any(d => d.HasAhead) ? "board--ahead" : null, shown.Any(s => s.Slot == MealSlot.Snacks) ? "board--snacks" : null, shown.Any(s => s.Slot == MealSlot.Supper) ? "board--supper" : null)" role="grid" aria-label="Meals for @title">
             @* Rows are display: contents, so the cells sit straight in the board's CSS grid. *@
             <div class="board__row" role="row">
                 <span class="board__corner" role="presentation"></span>
@@ -29,13 +29,17 @@
                        data-panel hx-get="@Model.DayFragmentUrl(day.Date)" hx-target="#panel-host" hx-swap="innerHTML"><span>@(today ? $"{Short(day.Date)}, today" : Short(day.Date))</span><b>@day.Date.Day</b></a>
                 }
             </div>
-            @if (days.Any(d => d.Parts.Count > 0))
+            @if (days.Any(d => d.HasAhead))
             {
                 <div class="board__row" role="row">
                     <span class="board__rowlabel" role="rowheader">Ahead</span>
                     @foreach (var day in days)
                     {
                         <div class="board__ahead" role="gridcell">
+                            @foreach (var prep in day.Preps)
+                            {
+                                <a class="@(prep.Cooked ? "board__part board__part--done" : "board__part")" href="@Model.DayUrl(day.Date)" data-panel hx-get="@Model.DayFragmentUrl(day.Date)" hx-target="#panel-host" hx-swap="innerHTML"><Icon Name="@(prep.Cooked ? IconName.Check : IconName.Timer)" Size="16" /><span>Meal prep: @prep.Title@(prep.Cooked ? " · cooked" : "")</span></a>
+                            }
                             @foreach (var part in day.Parts)
                             {
                                 <a class="@(part.DoneTime is null ? "board__part" : "board__part board__part--done")" href="@Model.DayUrl(day.Date)" data-panel hx-get="@Model.DayFragmentUrl(day.Date)" hx-target="#panel-host" hx-swap="innerHTML"><Icon Name="@(part.DoneTime is null ? IconName.Timer : IconName.Check)" Size="16" /><span>@part.Title@(part.DoneTime is null ? "" : " · done")</span></a>

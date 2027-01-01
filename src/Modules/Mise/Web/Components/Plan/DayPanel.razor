@@ -18,6 +18,17 @@
                 }
             </section>
         }
+        @if (Model.Day.Preps.Count > 0)
+        {
+            <section class="list" aria-labelledby="day-prep">
+                <h2 id="day-prep" class="section-title">Meal prep</h2>
+                @foreach (var clash in Model.Day.Clashes) { <Alert Tone="AlertTone.Warn" data-oven-clash>@clash</Alert> }
+                @foreach (var prep in Model.Day.Preps)
+                {
+                    <PrepCard Prep="prep" Date="Model.Day.Date" Today="Model.Plan.Today" Ways="Model.Plan.Ways" Cooking="@Model.Plan.Cooking.GetValueOrDefault(prep.EntryId)" CanPlan="Model.CanPlan" CanMarkCooked="Model.Plan.CanMarkCooked" />
+                }
+            </section>
+        }
         @foreach (var (slot, name) in PlanView.Shown(Model.Plan.Ways, Model.Day))
         {
             var planned = Model.Day.Planned(slot);
@@ -111,7 +122,8 @@
                     <h3 class="t-h3">@if (e.RecipeId.Length > 0) { <a href="/mise/recipes/@e.RecipeId">@e.RecipeTitle</a> } else { @e.RecipeTitle }</h3>
                     <span class="tags">
                         <Chip Kind="MealText.Tone(e)" Icon="MealText.Icon(e)">@MealText.Word(e)</Chip>
-                        @if (e.Cooked) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip> }
+                        @if (PrepText.Waiting(e, Model.Plan.Today)) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">@PrepText.Ready(e)</Chip> }
+                        else if (e.Cooked) { <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip> }
                     </span>
                 </div>
             </div>
@@ -128,7 +140,13 @@
             <StillNeeds RecipeId="@e.FinishRecipeId" Title="@e.FinishRecipeTitle" />
             <FoodAlerts Warnings="e.Warnings" />
             <MealAhead Entry="e" Ways="Model.Plan.Ways" />
+            <CookedAheadLine Entry="e" Ways="Model.Plan.Ways" />
             <CookOnceLine Model="Model.Plan" Entry="e" Date="Model.Day.Date" />
+            @if (Model.CanPlan && !e.FreezerCook && StartCookingModel.CanCook(e) && !Model.Plan.Cooking.ContainsKey(e.Id))
+            {
+                <CookAheadForm EntryId="@e.Id" Title="@e.RecipeTitle" Eaten="Model.Day.Date" Leftovers="@Model.LeftoversOf(e)" On="@(e.CookAhead?.Date ?? "")" At="@(e.CookAhead?.StartTime ?? "")"
+                               Date="Model.Day.Date" Today="Model.Plan.Today" Ways="Model.Plan.Ways" />
+            }
             @if (StartCookingModel.CookRecipeId(e).Length > 0)
             {
                 <ServeTimeForm Entry="e" Date="Model.Day.Date" />
@@ -149,7 +167,7 @@
             {
                 <CookingNow Session="cooking" Size="UiSize.Lg" Block="true" />
             }
-            else if (StartCookingModel.CanCook(e))
+            else if (StartCookingModel.CooksOnItsDay(e))
             {
                 <Button Href="@StartCookingModel.PrepUrl(e)" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(e.Equipment)" Size="UiSize.Lg" Block="true"
                         data-panel hx-get="@StartCookingModel.PrepUrl(e, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
@@ -208,7 +226,7 @@
                     {
                         <IconButton Icon="IconName.Flame" Small="true" Label="@($"{CookText.UnderWay(dishCooking)}: {d.RecipeTitle}")" Href="@CookText.At(dishCooking)" />
                     }
-                    else if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked)
+                    else if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked && d.CookAhead is null)
                     {
                         <IconButton Icon="EquipmentText.Icon(d.Equipment)" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
                                     data-panel hx-get="@StartCookingModel.PrepUrl(d, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />

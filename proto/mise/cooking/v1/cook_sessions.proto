@@ -269,6 +269,8 @@ message CookSession {
   // While it's being cooked: what to freeze as it's plated up, by title then date. Its extra, the meals later than the fridge keeps
   // leftovers, and the same for the dishes cooked with it. Output only.
   repeated FreezeNow freeze_now = 24;
+  // Its planned meal is cooked ahead of the day it's eaten (mise.plans.v1 MealEntry.cook_ahead): the plan's serve time is when it's ready. Output only.
+  bool cooked_ahead = 25;
 }
 
 // Portions to put in the freezer the moment a meal is plated up.

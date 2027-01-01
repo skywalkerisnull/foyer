@@ -16,6 +16,10 @@
         {
             <p>@served</p>
         }
+        @if (PrepText.Ready(dinners[0]) is { } ready)
+        {
+            <p>@ready</p>
+        }
         @foreach (var other in dinners.Skip(1))
         {
             <p>and @other.RecipeTitle</p>
@@ -42,12 +46,19 @@
         <p>@part.Title · @CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), Zones.Home)</p>
         <div class="btns"><a class="btn" href="@StartCookingModel.PrepUrl(part)">Start cooking</a></div>
     }
+    @foreach (var prep in preps)
+    {
+        <p class="n">Today, for later</p>
+        <p>Meal prep: @prep.Title · @PrepText.Line(prep) · @CookPlanText.Clock(prep.StartTime.ToDateTimeOffset(), Zones.Home)</p>
+        <div class="btns"><a class="btn" href="@StartCookingModel.PrepUrl(prep)">Start cooking</a></div>
+    }
 </section>
 
 @code {
     private IReadOnlyList<MealEntry> all = [];
     private IReadOnlyList<MealEntry> dinners = [];
     private IReadOnlyList<MealPart> ahead = [];
+    private IReadOnlyList<MealPrep> preps = [];
     private CookSession? cooking;
     private string? serve;
 
@@ -62,6 +73,7 @@
         dinners = [.. all.Where(e => e.WithEntryId.Length == 0)];
         cooking = sessions.FirstOrDefault(s => all.Any(e => e.Id == s.MealEntryId));
         ahead = [.. (await week).EarlyParts.Where(p => p.Date == Weeks.ToText(today) && p.DoneTime is null && sessions.All(s => s.MealEntryId != p.EntryId))];
+        preps = [.. (await week).Preps.Where(p => p.Date == Weeks.ToText(today) && !p.Cooked && p.RecipeId.Length > 0 && sessions.All(s => s.MealEntryId != p.EntryId))];
         serve = dinners.Count > 0 ? MealText.ServeClock(dinners[0]) : null;
     }
 }

@@ -1,3 +1,4 @@
+@inject ISettings Settings
 @* "Which days?" in the add sheet: one recipe or freezer meal on several days and meals. A checkbox per day and slot of
    the week shown (posted as days=YYYY-MM-DD:slot, so it works without JS), quick picks ("2 nights", "3 nights",
    "Weekday lunches") and "Next week ›" as submit buttons that re-render the sheet with the days changed. For a recipe,
@@ -74,6 +75,28 @@
             </div>
             <p class="t-small muted">@CookingHint</p>
         </fieldset>
+        @if (Model.AheadDays.Count > 0)
+        {
+            @* Cooked before the first of them (ADR-0019). *@
+            <div class="field bulk__ahead" data-cook-ahead-days>
+                <label class="field__label" for="ahead-on">Cook it all on</label>
+                <div class="serve-time">
+                    <select id="ahead-on" name="aheadOn" class="select part__on">
+                        <option value="">@MealText.DayName(Model.BulkDaysTicked.Min(b => b.Date)), its first day</option>
+                        @foreach (var day in Model.AheadDays.Reverse())
+                        {
+                            <option value="@Weeks.ToText(day)" selected="@(day == Model.Ahead)">@(day == Model.Today ? "Today" : MealText.DayAndDate(day))</option>
+                        }
+                    </select>
+                    @if (Model.Ahead is not null)
+                    {
+                        <label class="t-small muted" for="ahead-at">start at</label>
+                        <input id="ahead-at" class="input t-num serve-time__input" type="time" name="aheadAt" value="@(Model.AheadAt ?? ServeTimes.ToText(Settings.Get(MiseSettings.EarlyStepsAt)))" />
+                    }
+                </div>
+                <p class="field__hint">To cook it before the day it's first eaten.@(Model.AheadWhy is { } why ? " " + why : "")</p>
+            </div>
+        }
         @if (Model.CookOnceProblem is { } problem)
         {
             <Alert Tone="AlertTone.Warn" data-cook-once-problem>@problem</Alert>

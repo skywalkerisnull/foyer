@@ -43,7 +43,10 @@ internal sealed class MealDates(MiseApiClient api, WeekRule rule, IZones zones) 
         // What's done ahead for one, on its own day (ADR-0011).
         var ahead = weeks.SelectMany(w => w.EarlyParts.Select(p => (w.WeekStart, Part: p, Day: Weeks.TryParse(p.Date, out var day) ? day : default))).Where(p => p.Day >= first && p.Day <= last)
             .Select(p => new DatedItem(p.Day, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.Part.StartTime.ToDateTimeOffset(), zones.Home).DateTime), p.Part.Title, "Ahead of time", $"/mise/plan/{p.WeekStart}/day/{p.Part.Date}"));
-        return [.. ahead, .. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
+        // What's cooked ahead for days to come (ADR-0019): on the day it's cooked, as well as the days it's eaten.
+        var preps = weeks.SelectMany(w => w.Preps.Select(p => (w.WeekStart, Prep: p, Day: Weeks.TryParse(p.Date, out var day) ? day : default))).Where(p => p.Day >= first && p.Day <= last)
+            .Select(p => new DatedItem(p.Day, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.Prep.StartTime.ToDateTimeOffset(), zones.Home).DateTime), $"Meal prep: {p.Prep.Title}", "Meal prep", $"/mise/plan/{p.WeekStart}/day/{p.Prep.Date}"));
+        return [.. ahead, .. preps, .. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
             .Select(m => (m.Week, m.Meal, Day: Weeks.TryParse(m.Meal.Date, out var day) ? day : default)).Where(m => m.Day >= first && m.Day <= last)
             .Select(m => new DatedItem(m.Day, ServeTimes.TryParse(m.Meal.ServeTime, out var at) ? at : null, m.Meal.RecipeTitle, Slot(m.Meal.Slot), $"/mise/plan/{m.Week}/day/{m.Meal.Date}"))];
     }

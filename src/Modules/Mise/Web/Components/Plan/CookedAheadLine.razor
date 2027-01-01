@@ -1,0 +1,13 @@
+@* On the day a meal cooked ahead is eaten (ADR-0019): that it's cooked before then, and a way to that day. Once it's cooked, its chip says so. *@
+@if (!Entry.Cooked && PrepText.Ready(Entry) is { } said && Weeks.TryParse(Entry.CookAhead.Date, out var day))
+{
+    var week = Weeks.ToText(Weeks.StartOf(day, Ways.WeekStarts));
+    <ul class="meal-parts" data-cooked-ahead>
+        <li><Icon Name="IconName.Timer" Size="16" /><a class="text-link" href="@PlanLinks.Day(week, day)" data-panel hx-get="@PlanLinks.DayFragment(week, day)" hx-target="#panel-host" hx-swap="innerHTML">@said</a></li>
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public MealEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public PlanWays Ways { get; set; } = null!;
+}

@@ -94,9 +94,9 @@ public sealed partial class MealPlanGrpcService
         var wanted = db.MealEntries.AsNoTracking().Where(m => m.Status == Planned);
         // A week's go by the week each meal is bought for, not its date: a meal moved out of a shopped week stays there.
         wanted = scope.IsWeek
-            ? wanted.Where(m => m.ShoppingWeek == from || (m.ShoppingWeek > from && m.Date <= ahead
+            ? wanted.Where(m => m.ShoppingWeek == from || (m.ShoppingWeek > from && (m.CookAheadOn ?? m.Date) <= ahead
                 && db.Recipes.Any(r => (r.Id == m.RecipeId || r.Id == m.FreezerBatch!.FinishRecipeId) && r.Steps.Any(s => s.TimingKind == (short)Contracts.Recipes.V1.StepTimingKind.LongWait))))
-            : wanted.Where(m => !m.Cooked && m.Date >= from && (m.Date <= until || (m.Date <= ahead
+            : wanted.Where(m => !m.Cooked && m.Date >= from && ((m.CookAheadOn ?? m.Date) <= until || ((m.CookAheadOn ?? m.Date) <= ahead
                 && db.Recipes.Any(r => (r.Id == m.RecipeId || r.Id == m.FreezerBatch!.FinishRecipeId) && r.Steps.Any(s => s.TimingKind == (short)Contracts.Recipes.V1.StepTimingKind.LongWait)))));
         var meals = await wanted
             .Include(m => m.Recipe!).ThenInclude(r => r.Ingredients)
@@ -117,11 +117,11 @@ public sealed partial class MealPlanGrpcService
         // What a part that's done used isn't bought for the days to come. A week's list keeps it, with the rest of that week.
         var used = scope.IsWeek ? [] : early.ToDictionary(p => p.Key, p => MealParts.Used(p.Value));
         DateOnly WeekFor(MealEntryEntity m, DateOnly? day) => day is { } on && Weeks.StartOf(on, starts) is var week && week < m.ShoppingWeek ? week : m.ShoppingWeek;
-        bool Whole(MealEntryEntity m) => scope.IsWeek ? m.ShoppingWeek == from : m.Date <= until;
+        bool Whole(MealEntryEntity m) => scope.IsWeek ? m.ShoppingWeek == from : m.CookedOn <= until;
         bool Buys(MealEntryEntity m, int line)
         {
             var day = neededOn.GetValueOrDefault(m.Id)?.TryGetValue(line, out var on) == true ? on : (DateOnly?)null;
-            return scope.IsWeek ? WeekFor(m, day) == from : (day ?? m.Date) <= until && used.GetValueOrDefault(m.Id)?.Contains(line) != true;
+            return scope.IsWeek ? WeekFor(m, day) == from : (day ?? m.CookedOn) <= until && used.GetValueOrDefault(m.Id)?.Contains(line) != true;
         }
 
         meals.RemoveAll(m => !Whole(m) && !(neededOn.TryGetValue(m.Id, out var on) && on.Keys.Any(line => Buys(m, line))));
@@ -159,19 +159,19 @@ public sealed partial class MealPlanGrpcService
                 yield return new ShoppingListBuilder.PlannedRecipe(recipe.Title, recipe.Servings, servingsToBuy[m.Id], recipe.Ingredients, m.Id.ToString(), source.Id,
                     m.Recipe is null ? null : IngredientPicking.Load(m.Picks))
                 {
-                    Buys = neededOn.ContainsKey(m.Id) ? line => Buys(m, line) : null, On = m.Date, EarlierOn = neededOn.GetValueOrDefault(m.Id),
+                    Buys = neededOn.ContainsKey(m.Id) ? line => Buys(m, line) : null, On = m.CookedOn, EarlierOn = neededOn.GetValueOrDefault(m.Id),
                     Scale = m.PizzaMm is { } mm ? (decimal)PizzaAmounts.DoughScale(m.Pizzas.Sum(p => p.Count), mm, source.Bases, source.BaseMm, source.Servings) : null,
                 };
             }
 
             // What's for everyone that isn't a recipe: for each person, or for each of the several made.
             if (Whole(m) && linesFor.GetValueOrDefault(m.Id) is > 0 and var many && m.Lines.Where(l => !l.Make && l.FreezerBatchId is null).OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)).ToList() is { Count: > 0 } lines)
-                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, many, lines, m.Id.ToString()) { On = m.Date };
+                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, many, lines, m.Id.ToString()) { On = m.CookedOn };
 
             // Toppings are for the day itself, whenever the dough is made.
             if (m.PizzaMm is { } size && Whole(m))
                 yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, 1,
-                    [.. m.Pizzas.OrderBy(p => p.Position).SelectMany(p => PizzaAmounts.Toppings(PizzaRules.ToToppings(p).Where(t => !MealLines.IsDish(t)), p.WrittenMm, size, p.Count))], m.Id.ToString()) { On = m.Date };
+                    [.. m.Pizzas.OrderBy(p => p.Position).SelectMany(p => PizzaAmounts.Toppings(PizzaRules.ToToppings(p).Where(t => !MealLines.IsDish(t)), p.WrittenMm, size, p.Count))], m.Id.ToString()) { On = m.CookedOn };
         }
     }
 
@@ -273,9 +273,10 @@ public sealed partial class MealPlanGrpcService
         var list = new ShoppingList { WeekStart = scope.IsWeek ? Weeks.ToText(scope.From) : "", FromDate = Weeks.ToText(scope.From), UntilDate = Weeks.ToText(scope.Until) };
         var me = Caller(context).Subject;
         var liked = await LikedAsync(meals, ct);
+        var ready = await ReadyAsync(meals, ct);
         list.Meals.AddRange(meals.Select(m => new ShoppingMeal
         {
-            Entry = ToContract(m, me, m.Kind == RecipeKind || m.PizzaMm is not null ? read.List.LeftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
+            Entry = ToContract(m, me, m.Kind == RecipeKind || m.PizzaMm is not null ? read.List.LeftoversOf : null, eating[m.Id], warnings[m.Id], liked(m), null, ready),
             ServingsToBuy = read.List.ServingsToBuy.GetValueOrDefault(m.Id),
             EarlyPartOnly = !read.List.Whole(m),
         }));

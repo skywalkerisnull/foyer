@@ -8,13 +8,13 @@
     }
     @if (Model.Plan is { } plan)
     {
-        @if (Model.Choices.When == "at" && CookPlanText.LateWarning(plan, Model.Now, Model.Zone) is { } late)
+        @if (Model.Choices.When == "at" && CookPlanText.LateWarning(plan, Model.Now, Model.Zone, Model.IsAhead) is { } late)
         {
             <Alert Tone="AlertTone.Warn">@late <a href="@Model.Url(start: false, when: "now")">Start now instead</a></Alert>
         }
         else
         {
-            <Alert><b>@CookPlanText.Scale(plan)</b>@(Model.Choices.Extra + Model.Choices.Later > 0 ? $" ({Model.ServesText})" : "")<br />@CookPlanText.Summary(plan, Model.Zone, Model.Today)@if (MakesText.Of(Model.Recipe, plan.Scale) is { } makes) {<br />@makes}</Alert>
+            <Alert><b>@CookPlanText.Scale(plan)</b>@(Model.Choices.Extra + Model.Choices.Later > 0 ? $" ({Model.ServesText})" : "")<br />@CookPlanText.Summary(plan, Model.Zone, Model.Today, Model.IsAhead)@if (MakesText.Of(Model.Recipe, plan.Scale) is { } makes) {<br />@makes}</Alert>
         }
 
         @if (WaitText.TooLong(plan) is { } tooLong)
@@ -42,7 +42,7 @@
                     <h3 class="t-h3" id="prep-timeline-title">Your timeline</h3>
                     @if (profile is not null) { <span class="rule"><Icon Name="IconName.Timer" Size="14" />@profile.Name</span> }
                 </div>
-                <CookTimeline Rows="CookPlanText.Rows(plan, profile, Model.Zone)" />
+                <CookTimeline Rows="CookPlanText.Rows(plan, profile, Model.Zone, Model.IsAhead)" />
                 @if (profile is not null)
                 {
                 <span class="field__hint only-phone">Change the weight and every time updates.</span>

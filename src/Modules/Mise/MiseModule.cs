@@ -65,6 +65,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<PersonDirectory>();
         services.AddScoped<MealServings>();
         services.AddScoped<MealCooking>();
+        services.AddScoped<MealPreps>();
         services.AddScoped<MealParts>();
         services.AddScoped<CookSessionStore>();
         services.AddSingleton<CookSessionNotifier>();

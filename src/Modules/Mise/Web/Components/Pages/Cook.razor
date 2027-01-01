@@ -107,7 +107,7 @@
         }
     </section>
 
-    <AheadToday Parts="ahead" Skip="@sessions.Select(s => s.MealEntryId).ToList()" />
+    <AheadToday Parts="ahead" Preps="preps" Skip="@sessions.Select(s => s.MealEntryId).ToList()" />
 
     @foreach (var session in sessions.Where(s => s.Resting))
     {
@@ -224,6 +224,7 @@
     private IReadOnlyList<CookSession> sessions = [];
     private IReadOnlyList<MealEntry> cookable = [];
     private IReadOnlyList<MealPart> ahead = [];
+    private IReadOnlyList<MealPrep> preps = [];
     private MealEntry? tonight;
     private MealEntry? next;
     private bool nextRoast;
@@ -266,6 +267,7 @@
         var dinners = planned.Where(e => e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner).ToList();
         cookable = Starts(dinners);
         ahead = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(today))];
+        preps = [.. week.Preps.Where(p => p.Date == Weeks.ToText(today))];
         tonightDinners = dinners;
         tonight = dinners.FirstOrDefault();
         // Only tonight's own meals (not their dishes, which the meal's plan already cooks) with a time, so it's one plan each.
@@ -311,7 +313,7 @@
         }
     }
 
-    private static bool IsCookable(MealEntry e) => StartCookingModel.CanCook(e);
+    private static bool IsCookable(MealEntry e) => StartCookingModel.CooksOnItsDay(e);
 
     /// <summary>
     /// Tonight's meals that start cooking on their own: a meal's dishes are cooked with it from its start sheet, so they get

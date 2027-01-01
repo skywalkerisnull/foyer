@@ -31,6 +31,10 @@
         <span class="board__with">@served</span>
     }
     <span class="board__sub">@MealText.Detail(Entry, Model.People.Count)@(MealText.ServeClock(Entry) is { } serveAt ? " · serve " + serveAt : "")</span>
+    @if (PrepText.Ready(Entry) is { } ahead && (!Entry.Cooked || PrepText.Waiting(Entry, Model.Today)))
+    {
+        <span class="@(Entry.Cooked ? "board__sub board__ready" : "board__sub")"><Icon Name="@(Entry.Cooked ? IconName.Check : IconName.Timer)" Size="14" /> @ahead</span>
+    }
     @if (WaitText.TooLate(Entry) is { } late)
     {
         <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" class="board__late">@late</Chip>
@@ -49,7 +53,7 @@
     {
         <Chip Variant="ChipVariant.Danger" Icon="IconName.Warning" title="@WarningText.Headline(food, group)">@WarningText.Chip(group[0])</Chip>
     }
-    @if (Entry.Cooked)
+    @if (Entry.Cooked && !PrepText.Waiting(Entry, Model.Today))
     {
         <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Had it</Chip>
     }
@@ -95,6 +99,6 @@
 
     /// <summary>Tonight's first dinner, when it is a recipe and not yet had, offers "Start cooking"; other cards link the recipe.</summary>
     private bool StartCooking =>
-        !Entry.Cooked && date == Model.Today && Entry.Slot == MealSlot.Dinner
+        StartCookingModel.CooksOnItsDay(Entry) && date == Model.Today && Entry.Slot == MealSlot.Dinner
         && Model.Tonight?.Planned(MealSlot.Dinner).FirstOrDefault()?.Id == Entry.Id;
 }

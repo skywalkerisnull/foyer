@@ -112,7 +112,9 @@ public static class MealText
         switch (entry.Kind)
         {
             case MealKind.Leftovers:
-                return Weeks.TryParse(entry.LeftoversSourceDate, out var source) ? $"Leftovers from {DayName(source)}" : "Leftovers";
+                // Cooked ahead of its first day (ADR-0019), the day it was cooked is the one that says how old it is.
+                return !Weeks.TryParse(entry.LeftoversSourceDate, out var source) ? "Leftovers"
+                    : Weeks.TryParse(entry.LeftoversCookedDate, out var made) && made < source ? $"Leftovers · cooked {DayName(made)}" : $"Leftovers from {DayName(source)}";
             case MealKind.Freezer when entry.Servings < entry.ServingsNeeded:
                 return $"Freezer · {(entry.Servings == 1 ? "1 portion" : $"{entry.Servings} portions")} for {entry.ServingsNeeded}{part}";
             case MealKind.Freezer:
