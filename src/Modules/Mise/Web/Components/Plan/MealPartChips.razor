@@ -13,7 +13,7 @@
                 @if (MealChoiceText.Amount(line) is { Length: > 0 } amount) { <span class="meal-chip__much">@amount</span> }
                 @if (Have(line)) { <span class="meal-chip__have">in the pantry</span> }
             </Chip>
-            @if (Made?.Invoke(line) is { } made) { <MealMade Made="made" /> }
+            @if (Made?.Invoke(line) is { } made) { <MealMade Made="made" Changed="Changed" /> }
         }
     </div>
 </fieldset>

@@ -317,10 +317,16 @@
     const button = document.getElementById('install'), steps = document.getElementById('install-iphone');
     if (button) button.hidden = !prompt;
     if (steps) steps.hidden = !iPhone || installed;
+    // Setup's page says the same at more length. Without this it has the steps for both kinds of phone.
+    const show = (what, on) => document.querySelectorAll(`[data-app=${what}]`).forEach(e => { e.hidden = !on; });
+    show('in', installed);
+    show('offered', !installed && !!prompt);
+    show('iphone', !installed && iPhone);
+    show('other', !installed && !iPhone && !prompt);
   };
   window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); prompt = event; offer(); });
   document.addEventListener('click', event => {
-    if (!prompt || !event.target.closest?.('#install')) return;
+    if (!prompt || !event.target.closest?.('#install, [data-app=offered]')) return;
     prompt.prompt();
     prompt = null;
     offer();

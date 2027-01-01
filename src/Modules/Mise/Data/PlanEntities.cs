@@ -136,6 +136,18 @@ public sealed class PizzaEntity
     public List<PizzaToppingEntity> Toppings { get; set; } = [];
 }
 
+/// <summary>How one recipe of a meal's favourite is made, where that isn't as the recipe has it (<see cref="FavouriteMade"/>).</summary>
+public sealed class PizzaMadeEntity
+{
+    public Guid PizzaId { get; set; }
+    public Guid RecipeId { get; set; }
+    /// <summary>What's picked from its groups; null for the recipe's defaults.</summary>
+    public string[]? Picks { get; set; }
+    /// <summary>The groups it had when that was said: one it has got since is as usual.</summary>
+    public string[]? PickGroups { get; set; }
+    public short? Doneness { get; set; }
+}
+
 /// <summary>One topping of a pizza, for one of them at the size it's written for.</summary>
 public sealed class PizzaToppingEntity : LineOfMeal
 {
@@ -222,6 +234,8 @@ public sealed class SavedMealDishEntity
 public sealed class TakeawayPlaceEntity
 {
     public Guid Id { get; set; }
+    /// <summary>The move it was left at, in <c>home.moves</c>, as it doesn't deliver to the new home (Foyer's ADR-0027). Null for one they use. It's hidden from everything that doesn't ask for it.</summary>
+    public Guid? LeftWith { get; set; }
     public required string Name { get; set; }
     /// <summary>The name trimmed, lower-cased and single-spaced: unique.</summary>
     public required string NameKey { get; set; }

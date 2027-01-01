@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using Foyer.Host.Home;
+using Foyer.Host.Moving;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Yarp.ReverseProxy.Forwarder;
@@ -35,6 +37,14 @@ internal static class PartRoutes
                 LetRead(http, id, dates, nameof(IDates.GetAsync));
                 return Results.Ok((await dates.GetAsync(first, last, http.User, ct)).Where(d => (d.Feature is null || features.On(d.Feature)) && d.Kinds?.Any(k => without?.Contains(k) == true) != true).ToList());
             });
+            // An adult's alone, and never an assistant's: none of Foyer's tools asks for it.
+            routes.MapGet("/_parts/setup", async (HttpContext http, IEnumerable<ISetup> all, IFeatures features, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } setup) return [];
+                var steps = (await setup.GetAsync(http.User, ct)).Where(s => s.Feature is null || features.On(s.Feature)).ToList();
+                // Kept by its id, and its link is pressed from Foyer's own page.
+                return steps.FirstOrDefault(s => !SetupRules.IsPartsOwn(s, id)) is null ? steps : throw new InvalidOperationException($"Each of {id}'s setup steps has to have an id and a page that start with the part's.");
+            }).RequireAuthorization(Policies.Adult);
             // Beside the switches on "What shows on your calendar", which is a person's own page.
             routes.MapGet("/_parts/dates/chosen", async (HttpContext http, IEnumerable<IDates> all, CancellationToken ct) =>
                 http.User.IsAssistant() || all.FirstOrDefault(d => d.Module == id) is not { } dates ? new Dictionary<string, string>() : await dates.ChosenAsync(http.User, ct));
@@ -54,6 +64,7 @@ internal static class PartRoutes
                 return of is null or { Says.Length: > 0, Link: null, LinkTitle: null } or { Says.Length: > 0, LinkTitle.Length: > 0 } && (of?.Link is not { } link || link.StartsWith($"/{id}/", StringComparison.Ordinal))
                     ? Results.Ok(new PartsGateway.Said(of)) : throw new InvalidOperationException($"What {id} says of {asked.Setting} has to be a sentence, and a link one of its own pages with words for it.");
             }).RequireAuthorization(Policies.Adult);
+            routes.MapPartsMove(id);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];

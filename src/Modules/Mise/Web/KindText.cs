@@ -1,4 +1,6 @@
+using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
+using Mise.Server.Cooking;
 using Mise.Server.Plans;
 
 namespace Mise.Server.Web;
@@ -11,6 +13,12 @@ public static class KindText
     public static string Add(SavedMeal meal) => $"Add a {One(meal)}";
     public static string Edit(SavedMeal meal) => $"Edit {One(meal)}";
     public static string Placeholder(SavedMeal meal) => meal.Several switch { null => $"{meal.Name} with everything", { Sized: true } => "Margherita", _ => $"House {One(meal)}" };
+
+    /// <summary>What one has: "Roast beef (medium), vegetables (pumpkin, beetroot), gravy".</summary>
+    public static string Has(SavedPizza kind) => kind.Toppings.Count == 0 ? "Nothing on it" : string.Join(", ", kind.Toppings.Select(t =>
+        kind.Made.FirstOrDefault(m => MealLines.IsMade(t) && m.RecipeId == t.Meal.RecipeId) is { } made && Said(made) is { Length: > 0 } said ? $"{t.Name} ({said})" : t.Name));
+
+    private static string Said(FavouriteRecipe made) => string.Join(", ", [.. made.Picks?.Names ?? [], .. made.Doneness == Doneness.Unspecified ? Array.Empty<string>() : [RoastCalculator.DonenessName(made.Doneness).ToLowerInvariant()]]);
 
     /// <summary>A meal's page, at its saved kinds.</summary>
     public static string Url(SavedMeal meal) => $"/mise/meals/{Uri.EscapeDataString(meal.Id)}/parts#kinds";

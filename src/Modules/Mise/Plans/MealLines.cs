@@ -53,6 +53,9 @@ public static class MealLines
     /// <summary>Cooked, or out of the freezer, as a dish of the meal: so the line itself is nothing to buy.</summary>
     public static bool IsDish(Ingredient line) => line.Meal is { } meal && (meal.FreezerBatchId.Length > 0 || (meal.Make && meal.RecipeId.Length > 0));
 
+    /// <summary>Whether its recipe is made for the meal: not bought, and not from the freezer.</summary>
+    public static bool IsMade(Ingredient line) => line.Meal is { Make: true, FreezerBatchId.Length: 0, RecipeId.Length: > 0 };
+
     /// <summary>Whether it goes on once everything's cooked.</summary>
     public static bool IsGarnish(Ingredient line) => line.Meal is { Part: MealPartKind.Garnish };
 

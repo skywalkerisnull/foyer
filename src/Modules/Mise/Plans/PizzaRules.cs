@@ -143,9 +143,9 @@ public static class PizzaRules
     };
 
     /// <summary>One kept by name, as the API gives it.</summary>
-    public static SavedPizza ToSaved(PizzaEntity p) => new()
+    public static SavedPizza ToSaved(PizzaEntity p, IEnumerable<FavouriteRecipe>? made = null) => new()
     {
-        Id = p.Id.ToString(), Name = p.Name, WrittenMm = p.WrittenMm, CreateTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(p.CreatedAt), SavedMealId = p.SavedMealId?.ToString() ?? "", Toppings = { ToToppings(p) },
+        Id = p.Id.ToString(), Name = p.Name, WrittenMm = p.WrittenMm, CreateTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(p.CreatedAt), SavedMealId = p.SavedMealId?.ToString() ?? "", Toppings = { ToToppings(p) }, Made = { made ?? [] },
     };
 
     /// <summary>A copy of a stored pizza, belonging to nothing yet.</summary>

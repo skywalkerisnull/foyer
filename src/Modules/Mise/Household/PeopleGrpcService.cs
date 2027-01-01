@@ -159,6 +159,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
 
         // Every allergy is kept, even past the usual 20: dropping one would be the worse failure.
         target.Allergies = [.. PeopleRules.CleanFoods(target.Allergies.Concat(other.Allergies))];
+        target.AllergiesSaid |= other.AllergiesSaid;
         target.Dislikes = [.. PeopleRules.CleanFoods(target.Dislikes.Concat(other.Dislikes))];
         target.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(ct);
@@ -303,6 +304,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         entity.Role = (short)input.Role;
         entity.Portion = PeopleRules.ToPortion(input.Portion)!.Value;
         entity.Allergies = [.. PeopleRules.CleanFoods(input.Allergies)];
+        entity.AllergiesSaid = entity.Allergies.Length > 0 || (input.HasAllergiesSaid ? input.AllergiesSaid : entity.AllergiesSaid);
         entity.Dislikes = [.. PeopleRules.CleanFoods(input.Dislikes)];
         if (input.AvatarColour != 0) entity.AvatarColour = (short)input.AvatarColour;
         entity.BirthYear = PeopleRules.BirthYear(input.Age, servings.Today.Year);
@@ -354,6 +356,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
             IsMe = p.Subject is not null && p.Subject == me,
             CreateTime = Timestamp.FromDateTimeOffset(p.CreatedAt),
             ClaimableByName = p.ClaimableByName,
+            AllergiesSaid = p.AllergiesSaid,
         };
         person.Allergies.AddRange(p.Allergies);
         person.Dislikes.AddRange(p.Dislikes);

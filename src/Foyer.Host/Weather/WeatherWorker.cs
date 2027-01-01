@@ -1,4 +1,5 @@
 using Foyer.Host.Data;
+using Foyer.Host.Moving;
 
 namespace Foyer.Host.Weather;
 
@@ -36,6 +37,7 @@ internal sealed class WeatherWorker(IServiceScopeFactory scopes, TimeProvider cl
     {
         await using var scope = scopes.CreateAsyncScope();
         var (store, openMeteo, house) = (scope.ServiceProvider.GetRequiredService<WeatherStore>(), scope.ServiceProvider.GetRequiredService<OpenMeteo>(), scope.ServiceProvider.GetRequiredService<HouseWeather>());
+        await LookAheadAsync(store, scope.ServiceProvider.GetRequiredService<HomeMover>(), openMeteo, ct);
         if (await store.ClaimAsync(ct) is not { } place) return;
         var fromHouse = place.Source == WeatherPlaceEntity.HomeAssistant;
         await Telemetry.RoundAsync("home", "fetch weather", async () =>
@@ -66,5 +68,20 @@ internal sealed class WeatherWorker(IServiceScopeFactory scopes, TimeProvider cl
                 log.LogWarning(ex, "No past weather: {Why}", ex.Message);
             }
         });
+    }
+
+    /// <summary>What it's usually like where they're moving to, so they can see what changes before the day (ADR-0027).</summary>
+    private async Task LookAheadAsync(WeatherStore store, HomeMover mover, OpenMeteo openMeteo, CancellationToken ct)
+    {
+        if (await mover.ClaimLookAsync(ct) is not { } home) return;
+        var years = store.YearsWanted(home) ?? throw new InvalidOperationException("It was asked about already.");
+        try
+        {
+            await mover.KeepLookAsync(home, ClimateRules.Usual(await openMeteo.PastAsync(home, years.From, years.To, ct), south: home.LatitudeTenths < 0), years, ct);
+        }
+        catch (NoWeatherException ex)
+        {
+            log.LogWarning(ex, "No past weather of where they're moving to: {Why}", ex.Message);
+        }
     }
 }

@@ -14,7 +14,7 @@ namespace Mise.Server.Products;
 
 /// <summary>Hand-written handlers behind the generated <c>ProductLinkService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock, ProductCache search, IOptionsSnapshot<ColesOptions> coles) : ProductLinkService.ProductLinkServiceBase
+public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock, ProductCache search, IOptionsSnapshot<ColesOptions> coles, ISettings settings) : ProductLinkService.ProductLinkServiceBase
 {
     public override async Task<ListProductLinksResponse> ListProductLinks(ListProductLinksRequest request, ServerCallContext context)
     {
@@ -136,6 +136,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         var query = request.Query.Trim();
         if (query.Length is 0 or > 200) throw RpcErrors.Invalid("query", "Say what to look for, in 200 characters or fewer.");
         if (!coles.Value.CanSearch) throw RpcErrors.FailedPrecondition("No product search is set up.");
+        if (settings.Get(MiseSettings.ColesStore) == 0) throw RpcErrors.FailedPrecondition("Choose your Coles store in Settings first. Products are looked up there.");
 
         var response = new SearchProductsResponse { Query = query };
         foreach (var words in ProductRanking.Tries(query))

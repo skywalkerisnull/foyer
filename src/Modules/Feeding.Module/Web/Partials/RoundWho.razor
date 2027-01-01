@@ -6,18 +6,18 @@
 @* Whose pages these are, in the top bar in place of the part's name, with their colour washed over the page (feeding.css). Drawn apart from the page (IHasAround). The strip and the forms go by the same child. *@
 @if (kid is not null)
 {
-    <div class="kid-who" data-colour="@kid.Colour" data-kids="@kid.Among.Count">
+    <div class="kid-who" data-colour="@kid.Colour" data-kids="@kid.Among.Count" data-long="@(kid.Name.Length switch { >= 10 => "2", >= 8 => "1", _ => null })">
         @if (kid.Name.Length == 0)
         {
         }
         else if (kid.Among.Count == 1)
         {
-            <p class="kid-now"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span></p>
+            <p class="kid-now"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-words"><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span></span></p>
         }
         else
         {
             <details class="menu kid-menu">
-                <summary class="kid-now" aria-label="@kid.Name. Change child"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span><Icon Name="down" /></summary>
+                <summary class="kid-now" aria-label="@kid.Name. Change child"><span class="kid-av" aria-hidden="true">@kid.Initial</span><span class="kid-words"><span class="kid-said"><b>@kid.Name</b><small>@Said</small></span><Icon Name="down" /></span></summary>
                 <nav class="pop l kid-go" aria-label="Which child">
                     @foreach (var (id, name, colour, _) in kid.Among)
                     {

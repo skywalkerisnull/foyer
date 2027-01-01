@@ -184,14 +184,13 @@ public sealed partial class MealPlanGrpcService
         {
             var id = Guid.TryParse(made.RecipeId, out var recipe) ? recipe : Guid.Empty;
             if (new[] { meal }.Concat(dishes).FirstOrDefault(m => m.Kind == RecipeKind && m.RecipeId == id && id != Guid.Empty) is not { } entry) throw RpcErrors.Invalid("chosen", "One of those recipes isn't being made for it.");
-            if (PicksProblem(made.Picks) is { } problem) throw RpcErrors.Invalid("chosen", problem);
+            if (made.UsualDoneness && made.Doneness != Contracts.Cooking.V1.Doneness.Unspecified) throw RpcErrors.Invalid("chosen", "Say how well done it is, or that it's as usual, not both.");
+            if (await FavouriteMade.ProblemAsync(db, id, made.Picks, made.Doneness, ct) is { } problem) throw RpcErrors.Invalid("chosen", problem);
             if (made.Picks is not null) entry.Picks = IngredientPicking.Store(made.Picks);
-            if (made.Doneness == Contracts.Cooking.V1.Doneness.Unspecified) continue;
-            if (await Cooking.CookPlanSource.LoadAsync(db, id, ct) is not (_, { } guide)) throw RpcErrors.Invalid("chosen", "Only a recipe with a roast guide can be said to be rare or well done.");
-            if (!System.Enum.IsDefined(made.Doneness)) throw RpcErrors.Invalid("chosen", "Unknown doneness.");
-            if (Cooking.CookPlanner.DonenessError(guide, made.Doneness) is { } wrong) throw RpcErrors.Invalid("chosen", wrong);
-            done |= entry.Doneness != (short)made.Doneness;
-            entry.Doneness = (short)made.Doneness;
+            if (made.Doneness == Contracts.Cooking.V1.Doneness.Unspecified && !made.UsualDoneness) continue;
+            short? now = made.UsualDoneness ? null : (short)made.Doneness;
+            done |= entry.Doneness != now;
+            entry.Doneness = now;
         }
 
         await db.SaveChangesAsync(ct);

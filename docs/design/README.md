@@ -255,6 +255,8 @@ Medicine doses get tests against the present behaviour before anything moves.
 8. **Potager:** the garden, feeding Mise's pantry.
 9. **Feeding, reworked** as a module. Last, as decided 27 December.
 
+Planned for after that, and not started: [a phone app](phone-app.md).
+
 Today's apps keep running at their own addresses until each is replaced. Each move is rehearsed on a copy of its data.
 
 ## Departures from the platform standard

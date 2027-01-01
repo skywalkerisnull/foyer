@@ -11,7 +11,7 @@
                 <li class="row">
                     <div class="row__body">
                         <span class="row__title"><a href="@KindText.EditUrl(Meal, k.Id)">@k.Name</a></span>
-                        <span class="row__sub">@(k.Toppings.Count == 0 ? "Nothing on it" : string.Join(", ", k.Toppings.Select(t => t.Name)))</span>
+                        <span class="row__sub">@KindText.Has(k)</span>
                     </div>
                 </li>
             }

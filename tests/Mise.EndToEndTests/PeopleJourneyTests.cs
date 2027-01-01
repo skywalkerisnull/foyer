@@ -153,7 +153,7 @@ public class PeopleJourneyTests(E2eFixture fixture)
 
         var page = await fixture.SignInAsync("kid-" + Tag(), width: 390, height: 844);
         await page.GotoAsync(fixture.BaseUrl + "/mise/people");
-        await Expect(Row(page, name).Locator(".row__sub")).ToHaveTextAsync("Child, ¾ portion");
+        await Expect(Row(page, name).Locator(".row__sub")).ToHaveTextAsync("Child, ¾ portion, allergies not said yet");
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add person" })).ToHaveCountAsync(0);
         await Expect(page.Locator("#people a[href^='/mise/people/']")).ToHaveCountAsync(0);
 

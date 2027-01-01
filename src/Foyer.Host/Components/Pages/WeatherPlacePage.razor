@@ -8,7 +8,7 @@
 @if (ready)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>Where home is, for the weather</h1></div>
+        <div class="head">@if (FromSetup) { <div class="setup"><a class="backto" href="/setup/place">Back to setup</a></div> }<h1>Where home is, for the weather</h1></div>
         @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
         @if (Saved is not null) { <p class="note" role="status">@(place?.Source.Kind == WeatherSourceKind.Unspecified ? "Saved. Now choose where the weather comes from." : "Saved. The weather is here within a minute.")</p> }
         @if (place is null && house.Place is { } home)
@@ -16,13 +16,14 @@
             <section>
                 <h2>Home Assistant knows</h2>
                 <p>It has home near @WeatherRules.Degrees(WeatherRules.Tenths(home.Latitude)), @WeatherRules.Degrees(WeatherRules.Tenths(home.Longitude)), at about @home.ElevationM m. That's already rounded to about 10 km, and the exact place isn't kept.</p>
-                <form method="post" action="/weather/place/house"><AntiforgeryToken /><div class="btns"><button class="btn p">Use that</button></div></form>
+                <form method="post" action="/weather/place/house"><AntiforgeryToken /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" /><div class="btns"><button class="btn p">Use that</button></div></form>
             </section>
         }
         <section>
             <h2>@(place is null ? "Choose a town" : "Somewhere else")</h2>
+            @if (place is not null) { <p class="n">This puts right a mistake, and removes the weather written down here. If you’re moving, <a href="/moving">Moving home</a> keeps it.</p> }
             @* A post: what's typed stays out of addresses, which are written to logs. *@
-            <form method="post" action="/weather/place" @formname="find" role="search" class="find">
+            <form method="post" action="@Here" @formname="find" role="search" class="find">
                 <AntiforgeryToken />
                 <input class="box" type="search" name="q" value="@Words" aria-label="Town" placeholder="Town" autocomplete="off" />
                 <button class="btn p">Find</button>
@@ -30,7 +31,7 @@
             @if (towns.Count > 0)
             {
                 <form method="post" action="/weather/place/town">
-                    <AntiforgeryToken />
+                    <AntiforgeryToken /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" />
                     <fieldset>
                         <legend>Which one?</legend>
                         @foreach (var t in towns) { <label class="pick"><input type="radio" name="town" value="@t.Id" required />@t.Name, @t.State</label> }
@@ -45,7 +46,7 @@
             <p class="wrong">@Error("starts")</p>
             <details open="@(Point is not null)">
                 <summary class="btn">Not in the list</summary>
-                <form method="post" action="/weather/place" @onsubmit="UsePointAsync" @formname="point" novalidate>
+                <form method="post" action="@Here" @onsubmit="UsePointAsync" @formname="point" novalidate>
                     <AntiforgeryToken />
                     <div class="field"><label for="name">What to call it</label><input class="box" id="name" name="Point.Town" value="@Point?.Town" maxlength="80" autocomplete="off" /><p class="wrong">@Error("town")</p></div>
                     <div class="field"><label for="latitude">Latitude</label><input class="box" id="latitude" name="Point.Latitude" value="@Point?.Latitude" autocomplete="off" aria-describedby="rough" /><p class="wrong">@Error("latitude")</p></div>
@@ -61,7 +62,7 @@
                 <h2>@place.Town</h2>
                 <p>@(place.Sent.Length > 0 ? $"What's sent to Open-Meteo: {place.Sent}. Nothing else." : "Nothing about where home is leaves the house.")</p>
                 <p class="n">Foyer keeps the place to about 10 km, which is as fine as the forecast is.@(place.SetBy.Length > 0 ? $" {place.SetBy} chose it." : "") <a href="/weather">The weather</a></p>
-                <form method="post" action="/weather/place" @onsubmit="CorrectAsync" @formname="correct" novalidate>
+                <form method="post" action="@Here" @onsubmit="CorrectAsync" @formname="correct" novalidate>
                     <AntiforgeryToken />
                     <div class="field"><label for="height">Height above the sea, in metres</label><input class="box" id="height" name="Correct.Height" value="@Correct!.Height" inputmode="numeric" autocomplete="off" /><p class="wrong">@Error("elevation_m")</p></div>
                     <fieldset>
@@ -91,7 +92,7 @@
                 @if (house.Trouble.Length > 0 && house.Trouble != place.Trouble) { <p class="wrong" data-standing>@house.Trouble</p> }
                 @if (place.Missing.Count > 0) { <p class="n">The forecast in use doesn't give @string.Join(", ", place.Missing). Whatever needs that says it can't tell.</p> }
                 @if (!house.Connected) { <p class="n">It can come from your own Home Assistant, and then nothing need leave the house. <a href="/connections">Connect it</a></p> }
-                <form method="post" action="/weather/place" @onsubmit="SourceAsync" @formname="source" novalidate>
+                <form method="post" action="@Here" @onsubmit="SourceAsync" @formname="source" novalidate>
                     <AntiforgeryToken />
                     <fieldset>
                         <legend>Forecast</legend>
@@ -120,7 +121,7 @@
             <section>
                 <h2>Stop using weather</h2>
                 <p class="n">Foyer stops asking for it, and removes the place and the weather it has.</p>
-                <form method="post" action="/weather/place/stop"><AntiforgeryToken /><div class="btns"><button class="btn danger">Stop</button></div></form>
+                <form method="post" action="/weather/place/stop"><AntiforgeryToken /><input type="hidden" name="setup" value="@(FromSetup ? "true" : "false")" /><div class="btns"><button class="btn danger">Stop</button></div></form>
             </section>
         }
         <p class="n">Town list: <a href="https://www.geonames.org/" rel="noreferrer">GeoNames</a></p>
@@ -164,6 +165,9 @@
     [SupplyParameterFromQuery(Name = "saved")] public string? Saved { get; set; }
     [SupplyParameterFromQuery(Name = "error")] public string? Problem { get; set; }
     [SupplyParameterFromForm(FormName = "source")] private SourceInput? From { get; set; }
+    /// <summary>From setup: the way back stays on the page while they look for a town and choose where the weather comes from.</summary>
+    [SupplyParameterFromQuery(Name = "setup")] private bool FromSetup { get; set; }
+    private string Here => FromSetup ? "/weather/place?setup=true" : "/weather/place";
     private WeatherPlace? place;
     private GetHouseWeatherResponse house = new();
     private IReadOnlyList<Town> towns = [];
@@ -208,7 +212,7 @@
         {
             try
             {
-                towns = await Api.TownsAsync(Words, Context.RequestAborted);
+                towns = await Api.TownsAsync(Words, ct: Context.RequestAborted);
             }
             catch (ApiValidationException ex)
             {
@@ -247,6 +251,6 @@
             return;
         }
 
-        Nav.NavigateTo("/weather/place?saved=1");
+        Nav.NavigateTo(FromSetup ? "/weather/place?saved=1&setup=true" : "/weather/place?saved=1");
     }
 }

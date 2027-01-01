@@ -47,32 +47,32 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/time-zone?saved=1");
         }).RequireAuthorization(Policies.Member);
 
-        app.MapPost("/weather/place/town", async ([FromForm] string? town, HomeClient api, CancellationToken ct) =>
+        app.MapPost("/weather/place/town", async ([FromForm] string? town, [FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
         {
             try
             {
                 await api.SetWeatherPlaceAsync(new() { TownId = town ?? "" }, ct);
-                return Results.LocalRedirect("/weather/place?saved=1");
+                return Results.LocalRedirect(PlacePage("saved=1", setup));
             }
             catch (ApiValidationException)
             {
-                return Results.LocalRedirect("/weather/place?error=" + Uri.EscapeDataString("Choose one of the towns."));
+                return Results.LocalRedirect(PlacePage("error=" + Uri.EscapeDataString("Choose one of the towns."), setup));
             }
         }).RequireAuthorization(Policies.Adult);
 
         // Where Home Assistant has home, rounded by the API before it's seen here. It's asked again: nothing rougher or finer can be put in its place by a form.
-        app.MapPost("/weather/place/house", async (HomeClient api, CancellationToken ct) =>
+        app.MapPost("/weather/place/house", async ([FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
         {
-            if ((await api.HouseWeatherAsync(ct)) is not { Place: { } home } said) return Results.LocalRedirect("/weather/place?error=" + Uri.EscapeDataString("Home Assistant couldn't say where home is."));
+            if ((await api.HouseWeatherAsync(ct)) is not { Place: { } home } said) return Results.LocalRedirect(PlacePage("error=" + Uri.EscapeDataString("Home Assistant couldn't say where home is."), setup));
             await api.SetWeatherPlaceAsync(new() { Town = home.Name, Latitude = home.Latitude, Longitude = home.Longitude, ElevationM = home.ElevationM }, ct);
-            return Results.LocalRedirect("/weather/place?saved=1");
-        }).RequireAuthorization(Policies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
+            return Results.LocalRedirect(PlacePage("saved=1", setup));
+        }).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/weather/place/stop", async (HomeClient api, CancellationToken ct) =>
+        app.MapPost("/weather/place/stop", async ([FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
         {
             await api.ClearWeatherPlaceAsync(ct);
-            return Results.LocalRedirect("/weather/place");
-        }).RequireAuthorization(Policies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
+            return Results.LocalRedirect(PlacePage("", setup));
+        }).RequireAuthorization(Policies.Adult);
 
         // js/foyer.js says when the device is somewhere new. Answers with what to tell them, if what they see changes.
         app.MapPost("/time-zone/device", async ([FromForm] string zone, HomeClient api, CancellationToken ct) =>
@@ -405,4 +405,11 @@ internal static class HomeEndpoints
     }
 
     private sealed record Tapped(string? Key);
+
+    /// <summary>The page the weather's forms are on, still with its way back to setup if that's where they came from.</summary>
+    private static string PlacePage(string said, bool? setup)
+    {
+        var query = string.Join('&', new[] { said, setup == true ? "setup=true" : "" }.Where(q => q.Length > 0));
+        return "/weather/place" + (query.Length > 0 ? "?" + query : "");
+    }
 }

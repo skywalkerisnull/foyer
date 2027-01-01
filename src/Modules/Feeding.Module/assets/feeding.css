@@ -143,7 +143,23 @@
 .fd .tags{display:flex;flex-wrap:wrap;gap:4px 16px}.fd .tags a:not(.btn){display:inline-flex;align-items:center;min-height:44px}.fd h3{margin:18px 0 0;font-size:16px;font-weight:680}
 .fd .clash ol{margin:10px 0;padding-left:22px}.fd .clash ol li{padding:3px 0}
 .fd .pick input{flex:none}.fd .clash h2{margin-bottom:8px}.fd .finds+.n{margin-bottom:18px}.fd .sh+.n{padding-bottom:10px}
-.fd .cam{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:contain}
+.fd .cam{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:contain;touch-action:manipulation}
+/* A picture that isn't moving never looks as if it were: it's dark and grey, and the words say why (camera.js). */
+.fd [data-picture]:not([data-picture=live]) .cam{filter:grayscale(1) brightness(.35)}
+.cam-box{--on-cam:#fff;--cam-glass:rgb(0 0 0/.62);--cam-rim:rgb(255 255 255/.55)}
+.cam-pic{position:relative}.cam-over{position:absolute;top:8px;right:8px;display:flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;border:1px solid var(--cam-rim);border-radius:12px;background:var(--cam-glass);color:var(--on-cam);font-weight:640}
+/* Over everything else there is, and all black. The stage is the picture with its words and buttons: on a phone held upright it's turned on its side whole. */
+.cam-box[data-full]{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:#000;color:var(--on-cam);container:camera/size;touch-action:none;overscroll-behavior:contain;
+--cam-top:env(safe-area-inset-top,0px);--cam-right:env(safe-area-inset-right,0px);--cam-bottom:env(safe-area-inset-bottom,0px);--cam-left:env(safe-area-inset-left,0px)}
+[data-full] .cam-stage{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end}
+[data-full] .cam-pic{position:static}.fd [data-full] .cam{position:absolute;inset:0;height:100%;aspect-ratio:auto;border-radius:0;touch-action:none}
+[data-full] .cam-over{z-index:1;top:calc(var(--cam-top) + 12px);right:calc(var(--cam-right) + 12px);height:56px;padding:0 20px 0 14px;border-radius:16px;font-size:18px}
+[data-full] .cam-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px calc(var(--cam-right) + 12px) calc(var(--cam-bottom) + 12px) calc(var(--cam-left) + 12px)}
+.fd [data-full] .cam-bar .state{margin:0;padding:8px 14px;border-radius:12px;background:var(--cam-glass);font-weight:640}.fd [data-full] .cam-bar .btns{margin:0 0 0 auto;flex-wrap:wrap}.fd [data-full] .cam-bar .btn{flex:none;border:1px solid var(--cam-rim);background:var(--cam-glass);color:var(--on-cam)}
+/* What's wrong goes in the middle, large enough to see from across a room. */
+.fd [data-full]:not([data-picture=live]) .cam-bar{position:static}.fd [data-full]:not([data-picture=live]) .cam-bar .btns{position:relative}.fd [data-full]:not([data-picture=live]) .cam-bar .state{position:absolute;inset:0;width:fit-content;max-width:80%;height:fit-content;margin:auto;font-size:28px;line-height:1.25;text-align:center}
+/* What's the screen's left is the turned stage's bottom, and so on round. */
+@container camera (max-width:600px) and (orientation:portrait){[data-full] .cam-stage{inset:0 auto auto 100%;width:100cqh;height:100cqw;transform-origin:0 0;transform:rotate(90deg);--cam-top:env(safe-area-inset-right,0px);--cam-right:env(safe-area-inset-bottom,0px);--cam-bottom:env(safe-area-inset-left,0px);--cam-left:env(safe-area-inset-top,0px)}}
 /* A conversation with Lumen: what was asked is in a box of its own, and what was answered runs the width. */
 .fd .say{margin:0 0 18px}.fd .say .by{font-size:14px;color:var(--soft);margin:0 0 4px}.fd .say:not(.asked){border-left:3px solid var(--lumen);padding-left:14px}.fd .say.asked{background:var(--ground);border-radius:16px;padding:12px 14px}.fd .say.asked .lines{margin:0;overflow-wrap:anywhere}
 .fd .md{overflow-wrap:anywhere}.fd .md>:first-child{margin-top:0}.fd .md p,.fd .md ul,.fd .md ol{margin:0 0 12px}.fd .md ul,.fd .md ol,.fd .say ol,.fd .sent{padding-left:22px;list-style:disc}.fd .md ol,.fd .say ol{list-style:decimal}.fd textarea.box{font:inherit;padding-top:10px;padding-bottom:10px}.fd .md li{padding:2px 0}.fd .md table{display:block;overflow-x:auto;margin:0 0 12px}.fd .md h3,.fd .md h4,.fd .md h5,.fd .md h6{margin:16px 0 6px;font-size:16px;font-weight:680}.fd .md pre{overflow-x:auto}
@@ -243,10 +259,14 @@
    Said for the page and not the part, so what opens over it is the same. */
 :root:has(.app[data-area=feeding]){--ground:light-dark(#efeae0,#0e1115);--surface:light-dark(#faf6ec,#181c23);--raised:light-dark(#fffdf6,#20262f);--sunken:light-dark(#ece4d2,#262d38);--line:light-dark(#dfd6c3,#2a303a);--strong:light-dark(#84775f,#7f8998);--ink:light-dark(#1a1612,#eceef2);--soft:light-dark(#5f5546,#a3aab6);--on-ink:light-dark(#faf6ec,#0e1115);--edge:light-dark(#cbbfa6,#3c4452);--here:light-dark(#8e2e2e,#ff8a7b)}
 .app[data-area=feeding] .bars .above{border:0;padding-block:8px 4px}.app[data-area=feeding]:has(#today) .bars .above{display:none}
-.app[data-area=feeding] nav.tabs{background:var(--ground)}.app[data-area=feeding] .tab[aria-current]{color:var(--here)}.app[data-area=feeding] .tab[aria-current] span,.app[data-area=feeding] .tab.plus span{background:none;color:inherit}
-.app[data-area=feeding] .tab.plus{color:var(--soft)}.app[data-area=feeding] .tab.plus[aria-current]{color:var(--here)}.app[data-area=feeding] .tab.plus span{width:auto;height:auto;margin:0;padding:3px 16px;box-shadow:none}
-@container app (min-width:800px){.app[data-area=feeding] header::after{content:"";grid-area:1/1/2/-1;border-bottom:1px solid var(--line)}.app[data-area=feeding] nav.tabs{background:none}.app[data-area=feeding] .tab,.app[data-area=feeding] .tab.plus{background:none;color:var(--soft)}.app[data-area=feeding] .tab:hover{background:var(--sunken);color:var(--ink)}
-.app[data-area=feeding] .tab[aria-current]{color:var(--ink)}.app[data-area=feeding] .tab[aria-current]::after{content:"";position:absolute;inset:auto 14px -12px;height:2px;border-radius:2px;background:var(--here)}.app[data-area=feeding] .tab.plus span{padding:0}}
+.app[data-area=feeding] nav.tabs{background:var(--ground)}.app[data-area=feeding] .tab[aria-current]{color:var(--here)}.app[data-area=feeding] .tab[aria-current] span{background:none;color:inherit}
+/* Log stands out from the rest: the shell's raised tile, in Feeding's own colour, a deeper one by day so that it does on every child's wash. Its own page is open when there's a ring round it. */
+.app[data-area=feeding]{--log:light-dark(#8e2e2e,#ff9d7d);--on-log:light-dark(#fffdf6,#13211b);--log-on:var(--ground)}.app:has(>header>.kid-who[data-colour]){--log-on:var(--kid-bar)}
+.app[data-area=feeding] .tab.plus span{background:var(--log);color:var(--on-log);box-shadow:0 0 0 4px var(--log-on),0 8px 18px color-mix(in srgb,var(--log) 45%,transparent)}.app[data-area=feeding] .tab.plus[aria-current] span{box-shadow:0 0 0 3px var(--log-on),0 0 0 6px var(--ink)}
+@container app (min-width:800px){.app[data-area=feeding] header::after{content:"";grid-area:1/1/2/-1;border-bottom:1px solid var(--line)}.app[data-area=feeding] nav.tabs{background:none}.app[data-area=feeding] .tab{background:none;color:var(--soft)}.app[data-area=feeding] .tab:hover{background:var(--sunken);color:var(--ink)}
+.app[data-area=feeding] .tab[aria-current]{color:var(--ink)}.app[data-area=feeding] .tab[aria-current]::after{content:"";position:absolute;inset:auto 14px -12px;height:2px;border-radius:2px;background:var(--here)}
+.app[data-area=feeding] nav.tabs a.tab.plus[href]{background:var(--log);color:var(--on-log)}.app[data-area=feeding] nav.tabs a.tab.plus[href]:hover{background:color-mix(in srgb,var(--log) 88%,var(--ink))}.app[data-area=feeding] .tab.plus[href] span{background:none;box-shadow:none}
+.app[data-area=feeding] .tab.plus[aria-current]{box-shadow:0 0 0 2px var(--log-on),0 0 0 4px var(--ink)}.app[data-area=feeding] .tab.plus[aria-current]::after{content:none}}
 /* Every kind is in the row over the page, so Log has nothing to add. */
 @container app (min-width:1100px){.app[data-area=feeding] .tab.plus{display:none}}@container app (max-width:1099px){.fd.round .six a:nth-child(n+7){display:none}}
 .fd.round .six a{border:1px solid var(--line);background:var(--surface);font-weight:560}.fd.round .six a:hover{background:var(--sunken)}
@@ -282,26 +302,35 @@
 /* On a wash the amber is a shade deeper, to stand out as it does without one. */
 .app:has(>header>.kid-who[data-colour]) .fd{--amber:light-dark(#744000,#ffb770);--k-dose:light-dark(#744000,#ffb770)}
 .app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
-.app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
-/* The name stands where the part's did; its picture still opens the other parts. */
-.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>svg,.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
-.app:has(>header>.kid-who) header .sw{padding-right:6px}
-header>.kid-who{grid-area:1/1;justify-self:start;align-self:center;margin-left:66px;max-width:calc(100% - 66px);z-index:4;display:flex}
+.app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current],.plus){color:var(--ink)}
+/* The name stands where the part's did. Its picture and arrow still open the other parts; a line keeps them apart from the child's own. */
+.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
+.app:has(>header>.kid-who) header .sw{gap:2px;padding:5px 2px 5px 6px}
+header>.kid-who{--from:91px;grid-area:1/1;position:relative;justify-self:start;align-self:center;margin-left:calc(var(--from) - var(--no-arrow,0px));max-width:calc(100% - var(--from) + var(--no-arrow,0px));z-index:4;display:flex}
+/* With no other part there's nothing to open, and no arrow. */
+.app:has(>header>a.sw){--no-arrow:24px}
+header>.kid-who:has(>*)::before{content:"";position:absolute;left:-5px;top:50%;width:1px;height:26px;margin-top:-13px;background:color-mix(in srgb,var(--ink) 35%,transparent)}
 header>.kid-who .kid-menu{position:static;min-width:0;margin:0}
-.kid-now{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;min-height:48px;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
-.kid-now>svg.i{flex:none;width:18px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
+/* What gives way when it's short of room: the child's picture, which goes to a second line that isn't shown, then the age, then the end of the name. Never an arrow. */
+.kid-now{display:flex;flex-wrap:wrap-reverse;align-content:flex-end;column-gap:8px;min-width:0;max-width:100%;height:48px;overflow:hidden;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
+.kid-now>.kid-av{margin-block:7px}.kid-words{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:44px}
+.kid-words>svg.i{flex:none;width:16px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
 .kid-av{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink));font-weight:750;font-size:15px}
 .kid-menu .row strong{overflow-wrap:anywhere}
-@container app (max-width:379px){header>.kid-who .kid-now>.kid-av{display:none}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}header>.kid-who{margin-left:62px;max-width:calc(100% - 62px)}}
+@container app (max-width:389px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:6px}header>.kid-who{--from:85px}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}}
+@container app (max-width:359px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:4px}.app:has(>header>.kid-who) header .sw{gap:0;padding-inline:4px 0}.app:has(>header>.kid-who) header .sw>svg.i{width:18px}header>.kid-who{--from:73px}.kid-said small{display:none}}
+/* A name about to be cut has no age under it: RoundWho says how long it is. The arrow beside one of several takes some of its room. */
+@container app (max-width:389px){header>.kid-who:is([data-long="2"],[data-long]:has(.kid-menu)) .kid-said small{display:none}}
+@container app (max-width:411px){header>.kid-who[data-long="2"]:has(.kid-menu) .kid-said small{display:none}}
 /* A phone with Ask Lumen in the bar has four tools there: they close up, or a name of four letters is cut. */
-@container app (max-width:439px){.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) .tools{gap:0;padding-right:4px}.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) header .tools>*{min-width:44px;width:44px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now{gap:4px;padding:2px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now>svg.i{width:14px}}
+@container app (max-width:439px){.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) .tools{gap:0;padding-right:4px}.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) header .tools>*{min-width:44px;width:44px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now{padding:2px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-words{gap:3px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-words>svg.i{width:14px}}
 /* Every child a tab: two from a small tablet, three from a larger one, four or more stay a list. Names are cut at about eight letters; all of one is still there to be read out. */
 .kid-tabs{display:none;gap:4px}.kid-tabs a{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px 0 6px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
 .kid-tabs .kid-av{width:28px;height:28px}.kid-tabs b{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
 @container app (min-width:768px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}}
 /* Where the pages' links share the top bar: they, and the tools, close up. What still doesn't fit is under More, which lists it: the camera first, then the charts.
    The widths are by the letters' own, at the sizes here (two tabs of the longest names and six links need 931). */
-@container app (min-width:800px){header>.kid-who{margin-left:74px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
+@container app (min-width:800px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:14px}header>.kid-who{--from:93px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
 @container app (min-width:800px) and (max-width:839px){.app:has(>header>.kid-who .kid-now) nav.tabs .tab[href="/feeding/camera"]{display:none}}
 @container app (min-width:800px) and (max-width:859px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .gives-way{display:none}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .stands-in{display:flex}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
 @container app (min-width:860px) and (max-width:939px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}

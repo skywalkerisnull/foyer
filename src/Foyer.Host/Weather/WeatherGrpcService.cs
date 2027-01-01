@@ -11,7 +11,7 @@ using Said = Foyer.Contracts.Home.V1;
 namespace Foyer.Host.Weather;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house, ConnectionStore connections, HomeDbContext db, PersonDirectory people, TimeProvider clock) : Said.WeatherService.WeatherServiceBase
+internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house, ConnectionStore connections, HomeDbContext db, PersonDirectory people, TimeProvider clock, IZones zones) : Said.WeatherService.WeatherServiceBase
 {
     private const int MostDays = 60;
 
@@ -38,9 +38,10 @@ internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house,
     {
         var starts = request.Starts.Trim();
         if (starts.Length < Towns.Fewest) throw RpcErrors.Invalid("starts", "Type two letters or more.");
+        Func<string, bool>? first = request.HomeClockFirst ? z => Moving.MoveRules.Differs(Zones.Find(z)!, zones.Home, clock.GetUtcNow()) is null : null;
         return Task.FromResult(new Said.FindTownsResponse
         {
-            Towns = { Towns.Starting(starts).Select(t => new Said.Town { Id = t.Id, Name = t.Name, State = t.State, Latitude = t.LatitudeTenths / 10.0, Longitude = t.LongitudeTenths / 10.0, ElevationM = t.ElevationM }) },
+            Towns = { Towns.Starting(starts, first).Select(t => new Said.Town { Id = t.Id, Name = t.Name, State = t.State, Latitude = t.LatitudeTenths / 10.0, Longitude = t.LongitudeTenths / 10.0, ElevationM = t.ElevationM, TimeZone = t.Zone }) },
         });
     }
 

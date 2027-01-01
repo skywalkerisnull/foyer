@@ -17,7 +17,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101052140_Bins";
+    public override string LastMigrationId => "20270101092418_LeftWithAHome";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,43 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.MovedEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("MoveId");
+
+                b.ToTable("moved", "tablinum");
+            });
+
+        modelBuilder.Entity("Foyer.MovingAnswerEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.Property<short>("Way")
+                    .HasColumnType("smallint")
+                    .HasColumnName("way");
+
+                b.HasKey("MoveId", "ThingId");
+
+                b.ToTable("moving_answers", "tablinum", t =>
+                    {
+                        t.HasCheckConstraint("ck_moving_answers_way", "way BETWEEN 1 AND 3");
+                    });
+            });
 
         modelBuilder.Entity("Tablinum.Data.BatteryChangeEntity", b =>
             {
@@ -140,6 +177,14 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("known");
 
+                b.Property<short?>("LeftDay")
+                    .HasColumnType("smallint")
+                    .HasColumnName("left_day");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<string>("Lid")
                     .IsRequired()
                     .HasMaxLength(7)
@@ -188,6 +233,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("yes");
 
                 b.HasKey("Id");
+
+                b.HasIndex("LeftWith");
 
                 b.ToTable("bins", "tablinum", t =>
                     {
@@ -393,6 +440,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("last_done");
 
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<int>("ManualPage")
                     .HasColumnType("integer")
                     .HasColumnName("manual_page");
@@ -472,6 +523,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("LeftWith");
+
                 b.HasIndex("NextDue");
 
                 b.HasIndex("PersonId");
@@ -548,6 +601,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
 
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(120)
@@ -571,6 +628,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("work_id");
 
                 b.HasKey("Id");
+
+                b.HasIndex("LeftWith");
 
                 b.HasIndex("ThingId");
 
@@ -682,6 +741,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("battery_id");
 
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -710,12 +773,37 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("BatteryId");
 
+                b.HasIndex("LeftWith");
+
                 b.HasIndex("ThingId");
 
                 b.ToTable("rooms", "tablinum", t =>
                     {
                         t.HasCheckConstraint("ck_rooms_battery_count", "battery_count >= 0");
                     });
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoundBeforeMoveEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.HasKey("MoveId", "JobId");
+
+                b.HasIndex("JobId");
+
+                b.HasIndex("ThingId");
+
+                b.ToTable("rounds_before_move", "tablinum");
             });
 
         modelBuilder.Entity("Tablinum.Data.ThingEntity", b =>
@@ -742,6 +830,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
 
                 b.Property<string>("Make")
                     .IsRequired()
@@ -793,6 +885,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("LeftWith");
+
                 b.ToTable("things", "tablinum");
             });
 
@@ -808,6 +902,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("does");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -832,6 +930,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("revision");
 
                 b.HasKey("Id");
+
+                b.HasIndex("LeftWith");
 
                 b.ToTable("trades", "tablinum");
             });
@@ -870,6 +970,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("JobId")
                     .HasColumnType("uuid")
                     .HasColumnName("job_id");
+
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -939,6 +1043,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DoneOn");
 
                 b.HasIndex("JobId");
+
+                b.HasIndex("LeftWith");
 
                 b.HasIndex("PersonId");
 
@@ -1162,6 +1268,21 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Battery");
 
                 b.Navigation("Thing");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoundBeforeMoveEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.JobEntity", null)
+                    .WithMany()
+                    .HasForeignKey("JobId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Tablinum.Data.ThingEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ThingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Tablinum.Data.WorkEntity", b =>

@@ -1,0 +1,131 @@
+@page "/mise/setup"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject MiseApiClient Api
+@inject IPeople Home
+@inject ISettings Settings
+
+@* Mise's part of setting Foyer up. Each card is saved by itself. What's said of a step is Foyer's to keep, so those forms post to /setup/step. *@
+<PageTitle>Set up meals · Mise</PageTitle>
+
+@if (people is not null)
+{
+    <div class="kitchen-setup">
+        <PageHeader Title="Meals" Sub="Each one is saved as you go." BackHref="/setup" BackLabel="All of setup" />
+        @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@(Error.Length > 300 ? Error[..300] : Error)</Alert> }
+        else if (Saved is not null) { <Alert Tone="AlertTone.Success">Saved.</Alert> }
+
+        <div class="kitchen-setup__cards">
+        <div>
+        @if (missing.Count > 0 && kitchen)
+        {
+            <Card id="eating">
+                <h2 class="t-h3">Who eats with you?</h2>
+                <p class="muted">Used to work out how much to cook. Leave out a baby who isn’t eating meals yet.</p>
+                @foreach (var p in missing)
+                {
+                    <form method="post" action="/mise/setup/eats" class="row"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" />
+                        <Avatar Name="@p.Name" Colour="p.Colour" /><span class="row__body"><span class="row__title">@p.Name</span><span class="row__sub">@(p.Kind == PersonKind.Child ? "Child" : "Adult"), not in Mise yet</span></span>
+                        <Button Variant="ButtonVariant.Secondary" aria-label="@($"{p.Name} eats with us")">Eats with us</Button></form>
+                }
+                @Say(KitchenSetup.Eating, "That’s everyone")
+            </Card>
+        }
+        <Card id="allergies">
+            <h2 class="t-h3">Any allergies?</h2>
+            <p class="muted">Used to warn you on recipes and the plan. If someone has none, say so, so Foyer knows it was asked.</p>
+            @foreach (var p in people)
+            {
+                <div class="row">
+                    <Avatar Name="@p.Name" Colour="p.AvatarColour" />
+                    <span class="row__body"><span class="row__title">@p.Name</span><span class="row__sub @(p.AllergiesSaid ? null : "warn-text")">@(p.Allergies.Count > 0 ? string.Join(", ", p.Allergies) : p.AllergiesSaid ? "None" : "Not said yet")</span></span>
+                    @if (!p.AllergiesSaid && kitchen)
+                    {
+                        <form method="post" action="/mise/setup/allergies"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="none" value="true" /><Button Variant="ButtonVariant.Secondary" aria-label="@($"{p.Name} has none")">None</Button></form>
+                    }
+                </div>
+                @if (kitchen)
+                {
+                    <details open="@(!p.AllergiesSaid && p.Id == first)"><summary class="text-link">@(p.AllergiesSaid ? "Change" : "Add") <span class="sr-only">@p.Name’s allergies</span></summary>
+                        <form method="post" action="/mise/setup/allergies" class="form-stack"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" />
+                            <TextField Id="@($"a-{p.Id}")" Name="foods" Label="@($"What is {p.Name} allergic to?")" Value="@string.Join(", ", p.Allergies)" Hint="Separate with commas, e.g. peanuts, sesame. Or “none”." autocomplete="off" maxlength="900" />
+                            <div><Button Variant="ButtonVariant.Secondary">Save</Button></div></form></details>
+                }
+            }
+            @if (!kitchen) { <p class="muted">You can see these, but someone who looks after Mise’s people has to change them.</p> }
+        </Card>
+        </div>
+        <div>
+        <Card id="dinner">
+            <h2 class="t-h3">When’s dinner, usually?</h2>
+            <form method="post" action="/setup/step" class="form-stack"><AntiforgeryToken /><input type="hidden" name="id" value="@KitchenSetup.Dinner" /><input type="hidden" name="state" value="Done" /><input type="hidden" name="back" value="@KitchenSetup.Page" />
+                <TextField Id="eat-at" Name="@($"set:{MiseSettings.EatAt.Id}")" Label="Usual time" Type="time" Value="@Settings.Get(MiseSettings.EatAt).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)" Hint="Used to work out when to start cooking. Each meal can have its own." required />
+                <div><Button Variant="ButtonVariant.Secondary">Save</Button></div>
+            </form>
+        </Card>
+        <Card id="shop">
+            <h2 class="t-h3">Where do you shop?</h2>
+            <form method="post" action="/setup/step" class="form-stack"><AntiforgeryToken /><input type="hidden" name="id" value="@KitchenSetup.Shop" /><input type="hidden" name="state" value="Done" /><input type="hidden" name="back" value="@KitchenSetup.Page" />
+                <fieldset class="fieldset"><legend class="sr-only">Where do you shop?</legend>
+                    <label class="check-line"><input type="radio" name="@($"set:{MiseSettings.Coles.Id}")" value="true" checked="@coles" required /><span><b>Coles</b><span class="field__hint">Finds products there, and fills your trolley when you open the link.</span></span></label>
+                    <label class="check-line"><input type="radio" name="@($"set:{MiseSettings.Coles.Id}")" value="false" required /><span><b>Somewhere else</b><span class="field__hint">You get a plain list to take with you.</span></span></label>
+                </fieldset>
+                <TextField Id="store" Name="@($"set:{MiseSettings.ColesStore.Id}")" Label="Your Coles store’s number" Type="number" Value="@(Settings.Get(MiseSettings.ColesStore) is var store and > 0 ? store.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" Hint="Products are looked up there, with its prices. If you don’t know it, leave this empty: you’re asked again when you look for one." min="1" max="9999" />
+                <div><Button Variant="ButtonVariant.Secondary">Save</Button></div>
+            </form>
+        </Card>
+        @if (recipes == 0)
+        {
+            <Card id="starters">
+                <h2 class="t-h3">Some recipes to start with?</h2>
+                <p class="muted">A few that come with Mise. Only the ones you tick are added.</p>
+                <div class="form-actions">
+                    @if (Context.User.May(MisePolicies.Recipes)) { <Button Href="/mise/recipes/starters?setup=true" Variant="ButtonVariant.Secondary">Choose some</Button> }
+                    @Say(KitchenSetup.Starters, "Not for us", "NotForUs")
+                </div>
+            </Card>
+        }
+        @if (meals == 0)
+        {
+            <Card id="meals">
+                <h2 class="t-h3">Some meals to start with?</h2>
+                <p class="muted">Ready-made ones, each with its parts to choose from. They bring any recipes they need. Change them or add your own later, in Kitchen under Meals.</p>
+                <div class="form-actions">
+                    @if (Context.User.May(MisePolicies.Plan)) { <Button Href="/mise/meals/starters?setup=true" Variant="ButtonVariant.Secondary">Choose some</Button> }
+                    @Say(KitchenSetup.Meals, "Not for us", "NotForUs")
+                </div>
+            </Card>
+        }
+        </div>
+        </div>
+        <div class="form-actions"><Button Href="/setup">Done</Button></div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+
+    private IReadOnlyList<Person>? people;
+    private IReadOnlyList<HomePerson> missing = [];
+    private int recipes, meals;
+    private bool kitchen, coles;
+    private string? first;
+
+    private static RenderFragment Say(string step, string words, string state = "Done") =>
+        @<form method="post" action="/setup/step"><AntiforgeryToken /><input type="hidden" name="id" value="@step" /><input type="hidden" name="state" value="@state" /><input type="hidden" name="back" value="@KitchenSetup.Page" /><Button Variant="ButtonVariant.Secondary">@words</Button></form>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        kitchen = Context.User.May(MisePolicies.Kitchen);
+        coles = Settings.Get(MiseSettings.Coles);
+        var asked = Api.ListRecipesAsync(null, ct);
+        var here = await Api.ListPeopleAsync(ct);
+        missing = KitchenSetup.NotHere(await Home.AllAsync(ct), here);
+        recipes = (await asked).Recipes.Count;
+        meals = (await Api.ListSavedMealsAsync(ct)).Count;
+        first = here.FirstOrDefault(p => !p.AllergiesSaid)?.Id;
+        people = here;
+    }
+}

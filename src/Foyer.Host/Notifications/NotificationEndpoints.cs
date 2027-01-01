@@ -25,8 +25,8 @@ internal static class NotificationEndpoints
         });
 
         // The browser's subscription, posted by js/notifications.js once the phone has said yes. The API sees this page calling, not the phone, so it's named here.
-        app.MapPost(Page + "/devices", async (HttpContext http, [FromForm] string? endpoint, [FromForm] string? p256dh, [FromForm] string? auth, HomeClient api, CancellationToken ct) =>
-            Back("on", await ProblemAsync(() => api.AddDeviceAsync(new PushDevice { Endpoint = endpoint ?? "", P256Dh = p256dh ?? "", Auth = auth ?? "", Label = PushEndpoints.LabelFor(http.Request.Headers.UserAgent, endpoint ?? "") }, ct))));
+        app.MapPost(Page + "/devices", async (HttpContext http, [FromForm] string? endpoint, [FromForm] string? p256dh, [FromForm] string? auth, [FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
+            Back("on", await ProblemAsync(() => api.AddDeviceAsync(new PushDevice { Endpoint = endpoint ?? "", P256Dh = p256dh ?? "", Auth = auth ?? "", Label = PushEndpoints.LabelFor(http.Request.Headers.UserAgent, endpoint ?? "") }, ct)), setup));
 
         app.MapPost(Page + "/devices/{id}/on", async (string id, [FromForm] bool on, HomeClient api, CancellationToken ct) =>
             Back(on ? "resumed" : "off", await ProblemAsync(() => api.ChangeDeviceAsync(id, on, null, ct))));
@@ -34,11 +34,11 @@ internal static class NotificationEndpoints
         app.MapPost(Page + "/devices/{id}/remove", async (string id, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
             Back("removed", await ProblemAsync(() => api.RemoveDeviceAsync(id, ct))));
 
-        app.MapPost(Page + "/test", async Task<IResult> ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
+        app.MapPost(Page + "/test", async Task<IResult> ([FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
         {
             SendTestNotificationResponse? sent = null;
             var problem = await ProblemAsync(async () => sent = await api.TestAsync(ct));
-            return problem is null ? Results.Redirect($"{Page}?done=test&sent={sent!.Delivered}&failed={sent.Failed}") : Back(null, problem);
+            return problem is null ? Results.Redirect($"{PageOf(setup)}?done=test&sent={sent!.Delivered}&failed={sent.Failed}") : Back(null, problem, setup);
         });
 
         // "Send to my phone", and to someone else's. A refusal is error=, which a phone sending it later understands (SentChanges).
@@ -78,6 +78,9 @@ internal static class NotificationEndpoints
         }
     }
 
-    private static IResult Back(string? done, string? problem) => Results.Redirect(
-        problem is not null ? $"{Page}?problem={Uri.EscapeDataString(problem.Length > 300 ? problem[..300] : problem)}" : $"{Page}?done={done}");
+    /// <summary>Back to the page it's from: setup has the same two forms on its own.</summary>
+    private static string PageOf(bool? setup) => setup == true ? "/setup/phone" : Page;
+
+    private static IResult Back(string? done, string? problem, bool? setup = null) => Results.Redirect(
+        problem is not null ? $"{PageOf(setup)}?problem={Uri.EscapeDataString(problem.Length > 300 ? problem[..300] : problem)}" : $"{PageOf(setup)}?done={done}");
 }

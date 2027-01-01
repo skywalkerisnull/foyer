@@ -282,6 +282,85 @@ public class ArrangementTests(Services services)
         }
     }
 
+    /// <summary>Who to tell of a move, from its bills: a name for those who are in, and nothing for anyone else, before it's in the list or after.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Who_sends_the_bills_is_offered_when_moving_and_only_to_those_who_are_in(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], null);
+        using var gran = await foyer.SignInAsync("gran");
+        using var api = await foyer.ApiAsync("parent");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).DateTime);
+        string Day(int days) => today.AddDays(days).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        (await api.GetAsync("/v1/time-zone", Ct)).EnsureSuccessStatusCode(); // which makes them a person of Foyer's
+        await SayAsync("INSERT INTO home.person_access (person_id, what, allowed, updated_at) SELECT id, 'prospera', true, now() FROM home.people WHERE name NOT LIKE 'gran%'");
+        var me = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Tests" });
+        using var home = new Household { Client = api, Alex = me, Sam = me };
+        var (account, bills, wages) = (await home.AddAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync(CategoryKind.Income));
+        foreach (var (name, kind, of, cents) in new[] { (Name, RecurringKind.Bill, bills, -4321_09L), ("ZQWAGES", RecurringKind.Income, wages, 4321_09L) })
+        {
+            await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = name, Kind = kind, AccountId = account.Id, CategoryId = of.Id, AmountCents = cents, Frequency = Frequency.Weekly, FirstDue = today.ToProto(), MatchText = name,
+            });
+        }
+
+        using (var plan = await api.PutAsync("/v1/moving/plan", Json(new { town = "Otter Bay, Queensland", latitude = -25, longitude = 152, timeZone = "Australia/Brisbane", day = Day(40) }), Ct)) Assert.Equal(HttpStatusCode.OK, plan.StatusCode);
+        var offered = await api.GetStringAsync("/v1/moving/jobs", Ct);
+        Assert.Contains(Name, offered, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"ZQWAGES|4,321|4321\.09|432109", offered);
+        var key = System.Text.RegularExpressions.Regex.Match(offered, "prospera:[0-9a-f-]+").Value;
+        // Somebody who isn't in can't add it, even by its key.
+        await NothingAsync("offered");
+        using (await gran.SendAsync(Press(await gran.ReadPageAsync("/moving/jobs"), "/moving/jobs/start", ("key", key)), Ct)) Assert.Equal(0L, await AskAsync("SELECT count(*) FROM home.moving_jobs"));
+
+        using (var add = await api.PostAsync("/v1/moving/jobs:start", Json(new { keys = new[] { key } }), Ct)) Assert.Equal(HttpStatusCode.OK, add.StatusCode);
+        var id = await AskAsync("SELECT id::text FROM home.moving_jobs");
+        using (var day = await api.PutAsync($"/v1/moving/jobs/{id}", Json(new { name = Name, day = Day(5) }), Ct)) Assert.Equal(HttpStatusCode.OK, day.StatusCode);
+        var calendar = $"/v1/calendar?first_day={Day(5)}&last_day={Day(5)}";
+        foreach (var read in new[] { "/v1/moving/jobs", calendar }) Assert.Contains(Name, await api.GetStringAsync(read, Ct), StringComparison.Ordinal);
+        await NothingAsync("in the list");
+        var page = await gran.ReadPageAsync("/moving/jobs");
+        foreach (var press in new[] { Press(page, "/moving/jobs/finish", ("id", (string)id!), ("done", "true")), Press(page, "/moving/jobs/remove", ("id", (string)id!)) })
+            using (var refused = await gran.SendAsync(press, Ct)) Assert.DoesNotContain(Name, await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(1L, await AskAsync("SELECT count(*) FROM home.moving_jobs WHERE done_at IS NULL"));
+
+        // Put out since, it's gone for them too.
+        await SayAsync("UPDATE home.person_access SET allowed = false WHERE what = 'prospera'");
+        foreach (var read in new[] { "/v1/moving/jobs", calendar }) Assert.DoesNotContain(Name, await api.GetStringAsync(read, Ct), StringComparison.Ordinal);
+
+        async Task NothingAsync(string when)
+        {
+            foreach (var address in new[] { "/moving/jobs", "/moving", $"/calendar?day={Day(5)}" })
+                Assert.Equal((when, address, false), (when, address, (await gran.GetStringAsync(address, Ct)).Contains(Name, StringComparison.Ordinal)));
+        }
+
+        // Her own page has no form for it, so it's sent with another's token.
+        static HttpRequestMessage Press(string page, string action, params (string, string)[] fields)
+        {
+            var form = Pages.FormRequest(page, "/moving/jobs/save", fields);
+            form.RequestUri = new(action, UriKind.Relative);
+            return form;
+        }
+
+        static StringContent Json(object of) => new(System.Text.Json.JsonSerializer.Serialize(of), System.Text.Encoding.UTF8, "application/json");
+
+        async Task<object?> AskAsync(string sql)
+        {
+            await using var ask = db.CreateCommand(sql);
+            return await ask.ExecuteScalarAsync(Ct);
+        }
+
+        async Task SayAsync(string sql)
+        {
+            await using var say = db.CreateCommand(sql);
+            Assert.NotEqual(0, await say.ExecuteNonQueryAsync(Ct));
+            await Arrangement.SettleAsync();
+        }
+    }
+
     /// <summary>What an adult's visit left in memory is for those who may see it: the right is asked before anything remembered is given.</summary>
     [Theory]
     [InlineData(false)]

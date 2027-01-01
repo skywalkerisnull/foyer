@@ -73,7 +73,7 @@ public class MiseSettingsTests
     [InlineData("mise.products_first", "25")]
     [InlineData("mise.shop_ahead", "7")]
     [InlineData("mise.fresh_shop_keeps_home", "true")]
-    [InlineData("mise.coles_store", "584")]
+    [InlineData("mise.coles_store", "0")]
     [InlineData("mise.eat_at", "18:30")]
     [InlineData("mise.oven_heats", "20")]
     [InlineData("mise.air_fryer_heats", "3")]
@@ -397,7 +397,7 @@ public class MiseSettingsTests
     [Setting("mise.coles_search_pages")]
     public async Task A_product_search_asks_the_store_chosen_in_pages_as_big_and_as_many()
     {
-        var settings = new Chosen();
+        var settings = new Chosen().With(MiseSettings.ColesStore, 584);
         var shop = new Answers(r => r.Method == HttpMethod.Post ? """{"data":{"accessToken":"t"}}""" : """{"data":[{"external_id":"1","meta":{"title":"Salt"}}],"pagination":{"results":900}}""");
         var search = Search(shop, settings);
         await search.SearchAsync("salt", Ct);
@@ -408,7 +408,7 @@ public class MiseSettingsTests
         await search.SearchAsync("salt", Ct);
         // Another store, so another token.
         Assert.Equal((1, 2), (shop.Asked.Count(a => a.EndsWith("/token", StringComparison.Ordinal)), shop.Asked.Count(a => a.Contains("storeId=0007&storeProvider=coles&limit=40&", StringComparison.Ordinal))));
-        // And answers kept of its own; the usual store's are under the words alone, as they were.
+        // And answers kept of its own; the store every home began with has its under the words alone, as they were.
         Assert.Equal(("sea salt", "sea salt @7"), (ProductCache.Key(" Sea  salt", 584), ProductCache.Key("Sea salt", 7)));
     }
 

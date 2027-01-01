@@ -82,7 +82,7 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptionsMo
     private const string TokenUrl = "https://content-cart-api-prod-au-auth.northfork.se/token";
     private const string SearchUrl = "https://content-cart-api-prod-au.northfork.se/products/search";
 
-    /// <summary>The store asked about, as it's sent. Its list of stores is empty, so it's a general one until the home says: prices are a guide.</summary>
+    /// <summary>The store asked about, as it's sent. Nothing is asked until the home has chosen one. Prices are a guide.</summary>
     public static string Store(ISettings settings) => settings.Get(MiseSettings.ColesStore).ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
 
     private T Limit<T>(Setting<T> setting) => settings.Get(setting, Whom.Platform);

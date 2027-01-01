@@ -53,10 +53,10 @@ else
                 }
                 @if (meal.Several is null && meal.Kinds.Count > 0)
                 {
-                    <div class="tags meal-ways" role="group" aria-label="Favourites">
+                    <div class="tags meal-ways" id="meal-ways" role="group" aria-label="Favourites">
                         @foreach (var k in meal.Kinds)
                         {
-                            var on = ChosenMeals.SameLines(k.Toppings, AllLines);
+                            var on = Form.Is(k, offered.Count > 0 ? offered.Values : bases);
                             <Chip Element="ChipElement.Button" Variant="@(on ? ChipVariant.Selected : ChipVariant.Outline)" name="Form.Command" value="@(MealForm.Ready + PizzaRules.Key(k.Name))" formnovalidate aria-pressed="@(on ? "true" : "false")" id="@($"meal-ready-{k.Id}")" @attributes="Again">@k.Name</Chip>
                         }
                     </div>
@@ -267,7 +267,7 @@ else
         ["hx-select"] = "#meal-chosen", ["hx-target"] = "#meal-chosen", ["hx-swap"] = "outerHTML show:none", ["hx-select-oob"] = $"#meal-left,#meal-do{and}",
     };
 
-    private static readonly Dictionary<string, object> Recount = Just(",#how-all");
+    private static readonly Dictionary<string, object> Recount = Just(",#how-all,#meal-ways");
     private static Dictionary<string, object> CardChanged(int n) => Just($",#how-{n},#meal-{n}-line");
 
     protected override async Task OnInitializedAsync()
@@ -325,14 +325,8 @@ else
         if (guides.Count == 0 && offered.Values.Any(r => r.RoastProfileId.Length > 0)) guides = (await Api.ListRoastProfilesAsync()).ToDictionary(g => g.Id, StringComparer.Ordinal);
     }
 
-    /// <summary>What can be said of a choice: nothing when it isn't made, is from the freezer, or has nothing to pick and no guide.</summary>
-    private MadeChoice? MadeOf(Ingredient line)
-    {
-        if (!MealLines.IsDish(line) || !offered.TryGetValue(line.Meal.RecipeId, out var recipe)) return null;
-        var guide = guides.GetValueOrDefault(recipe.RoastProfileId);
-        if (!IngredientPicking.HasGroups(recipe.Ingredients) && guide is not { Timings.Count: > 1 }) return null;
-        return new MadeChoice(recipe, guide, Form!.PicksOf(recipe.Id), Form.DonenessOf(recipe.Id), entry?.LikedDoneness is { } liked && liked != Doneness.Unspecified ? liked : CookWays.For(Settings, HttpContext).Liked);
-    }
+    private MadeChoice? MadeOf(Ingredient line) =>
+        MadeChoice.Of(line, Form!, offered, guides, entry?.LikedDoneness is { } liked && liked != Doneness.Unspecified ? liked : CookWays.For(Settings, HttpContext).Liked);
 
     private IReadOnlyDictionary<string, string> byTitle = new Dictionary<string, string>();
 
@@ -505,7 +499,7 @@ else
     {
         var name = Form!.KeepName!.Trim();
         var there = meal!.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == PizzaRules.Key(name));
-        var kind = new SavedPizza { Id = there?.Id ?? "", Name = name, SavedMealId = meal.Id, Toppings = { AllLines.Select(MealForm.Fresh) } };
+        var kind = new SavedPizza { Id = there?.Id ?? "", Name = name, SavedMealId = meal.Id, Toppings = { AllLines.Select(MealForm.Fresh) }, Made = { Form.ToKeep(AllLines, bases) } };
         kind = there is null ? await Api.CreateSavedPizzaAsync(kind) : await Api.UpdateSavedPizzaAsync(kind);
         meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == meal.Id) ?? meal;
         Form.KeepName = null;

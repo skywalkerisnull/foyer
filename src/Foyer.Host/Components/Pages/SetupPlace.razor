@@ -1,0 +1,95 @@
+@page "/setup/place"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using Foyer.Host.Weather
+@inject HomeClient Api
+@inject TimeProvider Clock
+<PageTitle>Your home</PageTitle>
+@if (zone is not null)
+{
+    <div class="wrap narrow setup">
+        <div class="head"><a class="backto" href="/setup">All of setup</a><h1>Your home</h1><p class="lead">You can change any of it later.</p></div>
+        @if (Saved is not null) { <p class="note" role="status">Saved. Your home goes by @Says(zone.Value).</p> }
+        @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+        <section>
+            <h2>Where is it?</h2>
+            <div class="li">
+                <Icon Name="home" />
+                <span class="grow"><strong>@(place?.Town ?? "Not said yet")</strong><small>@Weather</small></span>
+                <a class="goes" href="/weather/place?setup=true">@(place is null ? "Choose" : "Change")<span class="unseen"> where home is</span></a>
+            </div>
+            <p class="use"><b>Used for</b> the forecast, frost warnings and when to plant. Skip it, and there’s no weather.</p>
+            <p class="n">The town is enough. Foyer never asks for your address.</p>
+        </section>
+        <form class="ask" method="post" action="/setup/place">
+            <AntiforgeryToken />
+            <section>
+                <h2><label for="zone">What time is it there?</label></h2>
+                @if (zone.YoursToChange)
+                {
+                    <input type="hidden" name="zoneWas" value="@zone.Value" />
+                    <select class="box" id="zone" name="zone" aria-describedby="zone-use">
+                        <optgroup label="Likely">@foreach (var id in likely) { @Option(id, id == picked) }</optgroup>
+                        <optgroup label="All of them">@foreach (var id in Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Except(likely)) { @Option(id, false) }</optgroup>
+                    </select>
+                    @if (phone is not null)
+                    {
+                        @* Its own press, and its own form: agreeing with the rest of the page never moves the home's clock to where somebody happens to be. *@
+                        <div class="instead"><p>This phone says @Says(phone).</p><button class="btn" form="from-phone">Use that instead</button></div>
+                    }
+                }
+                else { <p>@Says(zone.Value), set by whoever runs Foyer.</p> }
+                <p class="use" id="zone-use"><b>Used for</b> when a day starts, and when reminders come.</p>
+                @if (answered && zone.YoursToChange) { <p class="n">Changing it moves the times already written down too, so only change it if it’s wrong.</p> }
+            </section>
+            <section>
+                <h2><label for="emergency">Who do you ring in an emergency?</label></h2>
+                @if (emergency!.YoursToChange)
+                {
+                    <input type="hidden" name="emergencyWas" value="@emergency.Value" />
+                    <select class="box" id="emergency" name="emergency" aria-describedby="emergency-use">
+                        @foreach (var c in emergency.Choices) { <option value="@c.Value" selected="@(c.Value == emergency.Value)">@c.Name</option> }
+                    </select>
+                }
+                else { <p>@emergency.Value, set by whoever runs Foyer.</p> }
+                <p class="use" id="emergency-use"><b>Shown</b> wherever Foyer says to call an ambulance.</p>
+            </section>
+            <div class="btns end"><button class="btn p">Save</button></div>
+        </form>
+        @if (phone is not null)
+        {
+            <form id="from-phone" method="post" action="/setup/place/zone"><AntiforgeryToken /><input type="hidden" name="zone" value="@phone" /></form>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    [SupplyParameterFromQuery(Name = "saved")] private string? Saved { get; set; }
+    private Contracts.Home.V1.Setting? zone, emergency;
+    private WeatherPlace? place;
+    private bool answered;
+    private string picked = "";
+    /// <summary>Where this phone says it is, when the home isn't said to be there.</summary>
+    private string? phone;
+    private IReadOnlyList<string> likely = [];
+
+    private string Weather => place?.Source.Kind switch { WeatherSourceKind.HomeAssistant => "Weather from Home Assistant", WeatherSourceKind.OpenMeteo => "Weather from Open-Meteo", null => "So there’s no weather yet", _ => "Choose where the weather comes from" };
+
+    private string Says(string id) => $"{Zones.Place(id)}, {TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zones.Find(id) ?? TimeZoneInfo.Utc).ToString(Wording.Time, System.Globalization.CultureInfo.GetCultureInfo("en-AU"))} now";
+    private RenderFragment Option(string id, bool selected) => @<option value="@id" selected="@selected">@(likely.Contains(id) ? Says(id) : id.Replace('_', ' '))</option>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        answered = (await Api.SetupAsync(ct)).Areas.First(a => a.Id == SetupRules.Place).ToGo == 0;
+        place = await Api.WeatherPlaceAsync(ct);
+        var all = (await Api.SettingsAsync(ct)).Settings;
+        var (now, device) = (all.First(s => s.Id == HomeSettings.TimeZone.Id), (await Api.TimeZoneAsync(ct)).Device);
+        picked = SetupRules.ZoneToShow(now.Value, now.Source is not (SettingSource.Usual or SettingSource.Unspecified) || answered, place is not null, device);
+        phone = now.YoursToChange && SetupRules.IsAnother(device, picked) ? device : null;
+        likely = [.. new[] { picked, now.Value, device }.Where(Foyer.Setting.TimeZones.Contains).Distinct(StringComparer.Ordinal)];
+        emergency = all.First(s => s.Id == HouseSettings.Emergency.Id);
+        zone = now;
+    }
+}

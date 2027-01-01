@@ -48,6 +48,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<MealEntryPartEntity> MealEntryParts => Set<MealEntryPartEntity>();
     public DbSet<PizzaEntity> Pizzas => Set<PizzaEntity>();
     public DbSet<PizzaToppingEntity> PizzaToppings => Set<PizzaToppingEntity>();
+    public DbSet<PizzaMadeEntity> PizzaMade => Set<PizzaMadeEntity>();
     public DbSet<MealLineEntity> MealLines => Set<MealLineEntity>();
     public DbSet<SavedMealPartEntity> SavedMealParts => Set<SavedMealPartEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
@@ -55,6 +56,9 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
 
     /// <summary>PostgreSQL's array_to_string, so tag search can run in the database.</summary>
     public static string ArrayToString(string[] array, string separator) => throw new NotSupportedException("Database-only function.");
+
+    /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
+    public const string Here = "here";
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -315,6 +319,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
         model.Entity<TakeawayPlaceEntity>(e =>
         {
             e.ToTable("takeaway_places");
+            e.Property(p => p.LeftWith).HasColumnName("left_with");
+            e.HasQueryFilter(Here, p => p.LeftWith == null);
             e.HasKey(p => p.Id);
             e.Property(p => p.Id).HasColumnName("id");
             e.Property(p => p.Name).HasColumnName("name").HasMaxLength(80);
@@ -323,8 +329,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(200).IsRequired();
             e.Property(p => p.CreatedAt).HasColumnName("created_at");
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
-            e.HasIndex(p => p.NameKey).IsUnique();
+            e.HasIndex(p => p.NameKey).IsUnique().HasFilter("left_with IS NULL");
         });
+
+        model.HasMoving();
 
         model.Entity<SavedMealEntity>(e =>
         {
@@ -420,6 +428,19 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.HasKey(t => new { t.PizzaId, t.Position });
             e.Property(t => t.PizzaId).HasColumnName("pizza_id");
             LineColumns(e);
+        });
+
+        model.Entity<PizzaMadeEntity>(e =>
+        {
+            e.ToTable("pizza_made");
+            e.HasKey(m => new { m.PizzaId, m.RecipeId });
+            e.Property(m => m.PizzaId).HasColumnName("pizza_id");
+            e.Property(m => m.RecipeId).HasColumnName("recipe_id");
+            e.PrimitiveCollection(m => m.Picks).HasColumnName("picks").HasColumnType("text[]");
+            e.PrimitiveCollection(m => m.PickGroups).HasColumnName("pick_groups").HasColumnType("text[]");
+            e.Property(m => m.Doneness).HasColumnName("doneness");
+            e.HasOne<PizzaEntity>().WithMany().HasForeignKey(m => m.PizzaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<RecipeEntity>().WithMany().HasForeignKey(m => m.RecipeId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<SavedMealDishEntity>(e =>
@@ -577,6 +598,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(p => p.Role).HasColumnName("role");
             e.Property(p => p.Portion).HasColumnName("portion").HasColumnType("numeric(3,2)");
             e.PrimitiveCollection(p => p.Allergies).HasColumnName("allergies").HasColumnType("text[]").IsRequired();
+            e.Property(p => p.AllergiesSaid).HasColumnName("allergies_said").HasDefaultValue(false);
             e.PrimitiveCollection(p => p.Dislikes).HasColumnName("dislikes").HasColumnType("text[]").IsRequired();
             e.Property(p => p.AvatarColour).HasColumnName("avatar_colour");
             e.Property(p => p.BirthYear).HasColumnName("birth_year");

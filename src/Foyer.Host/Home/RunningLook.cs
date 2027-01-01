@@ -8,6 +8,8 @@ namespace Foyer.Host.Home;
 internal static class RunningLook
 {
     public const string Page = "/running";
+    /// <summary>The services outside Foyer, on that page.</summary>
+    public const string ServicesId = "services", ServicesAt = Page + "#" + ServicesId;
 
     internal sealed record Group(string Part, IReadOnlyList<RunningSetting> Settings);
 

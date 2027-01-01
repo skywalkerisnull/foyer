@@ -20,13 +20,14 @@ internal sealed class PeopleTools(MiseApiClient api)
         string name,
         [Description("A child rather than a grown-up. Describes them; what they may do comes from their sign-in.")] bool isChild = false,
         [Description("How much they eat: 0.5, 0.75, 1 or 1.5 adult portions. Leave out for 1, or 0.75 for a child.")] double? portion = null,
-        [Description("Foods they must not eat.")] string[]? allergies = null,
+        [Description("Foods they must not eat. An empty list says they have none; leave it out if nobody has said.")] string[]? allergies = null,
         [Description("Foods they won't eat.")] string[]? dislikes = null,
         [Description("In years; 0 for not given. It goes up by itself each year.")] int age = 0,
         CancellationToken ct = default)
     {
         var person = new Person { Name = name, Role = isChild ? HouseholdRole.Child : HouseholdRole.Parent, Portion = portion ?? (isChild ? 0.75 : 1), Age = age };
         person.Allergies.AddRange(allergies ?? []);
+        if (allergies is not null) person.AllergiesSaid = true;
         person.Dislikes.AddRange(dislikes ?? []);
         return McpJson.Of(await api.CreatePersonAsync(person, ct));
     }
@@ -56,6 +57,7 @@ internal sealed class PeopleTools(MiseApiClient api)
         {
             person.Allergies.Clear();
             person.Allergies.AddRange(allergies);
+            person.AllergiesSaid = true;
         }
 
         if (dislikes is not null)

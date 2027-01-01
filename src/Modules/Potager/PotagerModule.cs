@@ -23,7 +23,8 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/spray", "Spray", "spray", Feature: Switches.Spraying),
         ],
         [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind, ChoreNotices.Before, ChoreNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All, Switches: Switches.All, OnADay: [new("A garden chore", "/potager/chores/new", PotagerPolicies.Plan)],
-        Calendar: new("Garden chores, what will be ready to pick, and the last days to plant"));
+        Calendar: new("Garden chores, what will be ready to pick, and the last days to plant"),
+        Plain: new("Garden", "What’s growing where, when to sow and water, and the week’s jobs."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
@@ -58,6 +59,8 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<ISearch, GardenSearch>();
         services.AddScoped<IAttention, GardenAttention>();
         services.AddScoped<IDates, GardenDates>();
+        services.AddScoped<ISetup, GardenSetup>();
+        services.AddScoped<IMovesHome, GardenMove>();
         services.AddScoped<ISaysWhatChanges, WickingOff>();
         AddClient(services, configuration);
     }

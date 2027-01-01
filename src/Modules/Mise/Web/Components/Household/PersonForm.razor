@@ -36,6 +36,11 @@
     }
     <TextField Id="p-allergies" Name="allergies" Label="Allergies" Value="@string.Join(", ", Person.Allergies)"
                Hint="Separate with commas, e.g. peanuts, sesame" Error="@FieldError("allergies")" autocomplete="off" maxlength="900" />
+    @if (Person.Allergies.Count == 0)
+    {
+        <input type="hidden" name="allergiesAsked" value="true" />
+        <label class="check-line" for="p-none"><input type="checkbox" id="p-none" name="allergiesNone" value="true" checked="@Person.AllergiesSaid" /><span><b>They have none</b><span class="field__hint">Tick it once you know. Until then Mise says nobody has asked.</span></span></label>
+    }
     @if (Person.Dislikes.Count > 0)
     {
         <span class="person-foods">@foreach (var food in Person.Dislikes) { <Chip>@PeopleText.DislikeChip(food)</Chip> }</span>

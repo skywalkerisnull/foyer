@@ -24,7 +24,8 @@ public sealed class TablinumModule : IModule, IHasCard
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
         ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)],
-        Calendar: new("Jobs, booked visits and warranties that end", [new(BinSettings.OnCalendar, "Bins")]));
+        Calendar: new("Jobs, booked visits and warranties that end", [new(BinSettings.OnCalendar, "Bins")]),
+        Plain: new("House", "Appliances and their papers, jobs that come round, and who to call."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);
@@ -47,6 +48,8 @@ public sealed class TablinumModule : IModule, IHasCard
         services.AddScoped<UpkeepGrpcService>();
         services.AddScoped<IAttention, HouseAttention>();
         services.AddScoped<IDates, HouseDates>();
+        services.AddScoped<ISetup, HouseSetup>();
+        services.AddScoped<IMovesHome, HouseMove>();
         services.AddScoped<ISearch, HouseSearch>();
         services.AddScoped<ReminderRound>();
         services.AddScoped<BinReader>();

@@ -33,7 +33,7 @@ else
             <p class="t-small muted">Amounts are for one of @PizzaSize.Text(written, Settings.Inches()). Another size has more or less, by its area.</p>
         }
         <div class="meal-parts">
-            <MealPicks Form="Form" Meal="each" Card="0" Parts="MealForm.ForEach(each)" Lines="row.Lines" Times="row.Times(each)" CanKeep="false" ElseHint="A recipe's name, or anything with an amount. Typing one that's there changes how much." Changed="Changed" Again="Again" />
+            <MealPicks Form="Form" Meal="each" Card="0" Parts="MealForm.ForEach(each)" Lines="row.Lines" Times="row.Times(each)" Made="@(meal.Several is null ? MadeOf : null)" CanKeep="false" ElseHint="A recipe's name, or anything with an amount. Typing one that's there changes how much." Changed="Changed" Again="Again" />
         </div>
         <datalist id="meal-recipes">@foreach (var title in titles) { <option value="@title"></option> }</datalist>
         <div class="form-actions"><Button Size="UiSize.Lg">Save</Button><Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button></div>
@@ -49,6 +49,7 @@ else
 }
 
 @code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
     [Parameter] public string MealId { get; set; } = "";
     [Parameter] public string? Id { get; set; }
     [SupplyParameterFromForm(FormName = "meal-kind")] public MealForm? Form { get; set; }
@@ -57,6 +58,9 @@ else
     private string? error;
     private SavedMeal? meal, each;
     private SavedPizza? kind;
+    /// <summary>A favourite's recipes that can be chosen, whole, to say what's picked from each and how well done it is.</summary>
+    private IReadOnlyDictionary<string, Recipe> offered = new Dictionary<string, Recipe>();
+    private IReadOnlyDictionary<string, RoastProfile> guides = new Dictionary<string, RoastProfile>();
     private IReadOnlyList<string> titles = [];
     private IReadOnlyDictionary<string, string> byTitle = new Dictionary<string, string>();
 
@@ -82,12 +86,26 @@ else
             var all = (await Api.ListRecipesAsync(null)).Recipes.GroupBy(r => r.Title.Trim().ToLowerInvariant(), StringComparer.Ordinal).ToList();
             titles = [.. all.Select(g => g.First().Title)];
             byTitle = all.ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+            var first = Form is null;
             Form ??= MealForm.From(new MealChosen { Several = new MealPizza { Pizzas = { kind is null ? Usual() : new Pizza { Name = kind.Name, Count = 1, WrittenMm = kind.WrittenMm, Toppings = { kind.Toppings } } } } }, each, "", null, default);
             if (Form.Kinds.Count == 0) Form.Kinds.Add(new MealKindRow());
+            if (first && kind is not null) Form.SayOnly(kind);
+            await OfferAsync();
         }
 
         loaded = true;
     }
+
+    /// <summary>Gets a favourite's recipes there are to choose, with their lines. A tick by itself brings back none of what's said of them.</summary>
+    private async Task OfferAsync()
+    {
+        if (meal!.Several is not null || Form!.Command == MakingForm.Look) return;
+        var wanted = each!.Parts.SelectMany(p => p.Choices).Select(c => c.Line).Concat(Form.Kinds[0].Lines).Select(l => l.Meal?.RecipeId ?? "").Where(id => id.Length > 0 && !offered.ContainsKey(id)).Distinct(StringComparer.Ordinal).ToList();
+        offered = (await Task.WhenAll(wanted.Select(id => Api.GetRecipeAsync(id)))).OfType<Recipe>().Concat(offered.Values).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        if (guides.Count == 0 && offered.Values.Any(r => r.RoastProfileId.Length > 0)) guides = (await Api.ListRoastProfilesAsync()).ToDictionary(g => g.Id, StringComparer.Ordinal);
+    }
+
+    private MadeChoice? MadeOf(Ingredient line) => MadeChoice.Of(line, Form!, offered, guides, CookWays.For(Settings, HttpContext).Liked);
 
     /// <summary>A new one begins as the meal usually is.</summary>
     private Pizza Usual() => new()
@@ -98,7 +116,14 @@ else
 
     private async Task SubmitAsync()
     {
-        if (each is null || Form!.Apply(each, byTitle, 0, 0)) return;
+        if (each is null) return;
+        var look = Form!.Command == MakingForm.Look;
+        if (Form.Apply(each, byTitle, 0, 0))
+        {
+            if (!look) await OfferAsync();
+            return;
+        }
+
         Form.Command = null;
         var row = Form.Kinds[0];
         var saving = new SavedPizza
@@ -106,6 +131,7 @@ else
             Id = Id ?? "", Name = (row.Name ?? "").Trim(), WrittenMm = meal!.Several is { Sized: true } ? row.WrittenMm : 0,
             // Every meal that's pizza has the pizzas.
             SavedMealId = meal.Several is { Sized: true } ? "" : meal.Id, Toppings = { row.Lines },
+            Made = { meal.Several is null ? Form.ToKeep(row.Lines, offered.Values) : [] },
         };
         try
         {

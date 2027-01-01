@@ -13,9 +13,20 @@
     else
     {
         <section data-camera data-live>
-            <video class="cam" playsinline controls aria-label="The baby's room, live"></video>
-            <p class="state" role="status" data-said>The camera needs JavaScript.</p>
-            <div class="btns"><button class="btn p" type="button" data-sound hidden>Turn the sound on</button><button class="btn" type="button" data-pip hidden>Keep it on top</button><button class="btn" type="button" data-again hidden>Try again</button></div>
+            @* All of it fills the screen together, so what's said of the picture is always with it (camera.js). Its buttons are ours: an iPhone's own don't work on a live picture. *@
+            <div class="cam-box" data-box>
+                <div class="cam-stage">
+                    <div class="cam-pic">
+                        <video class="cam" playsinline aria-label="The baby's room"></video>
+                        <button class="cam-over" type="button" data-full hidden aria-label="Full screen" title="Full screen"><Icon Name="full" /></button>
+                        <button class="cam-over" type="button" data-leave hidden><Icon Name="shut" />Close</button>
+                    </div>
+                    <div class="cam-bar">
+                        <p class="state" role="status" data-said>The camera needs JavaScript.</p>
+                        <div class="btns"><button class="btn p" type="button" data-go hidden>Start the picture</button><button class="btn" type="button" data-sound hidden>Turn the sound on</button><button class="btn" type="button" data-pause hidden>Pause</button><button class="btn" type="button" data-pip hidden>Keep it on top</button><button class="btn" type="button" data-air hidden>AirPlay</button><button class="btn" type="button" data-again hidden>Try again</button></div>
+                    </div>
+                </div>
+            </div>
         </section>
     }
     <RoomNow />

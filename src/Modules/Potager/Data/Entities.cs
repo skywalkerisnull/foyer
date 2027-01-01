@@ -1,8 +1,54 @@
 namespace Potager.Data;
 
-public sealed class BedEntity
+/// <summary>What stays with a garden when the household moves (Foyer's ADR-0027). It's hidden from everything that doesn't ask for it, and isn't deleted.</summary>
+public interface IMayBeLeft
+{
+    /// <summary>The move it was left at, in <c>home.moves</c>. Null for what they have now.</summary>
+    Guid? LeftWith { get; set; }
+}
+
+/// <summary>A bed that came at a move, as it was in the old garden.</summary>
+public sealed class BedBeforeMoveEntity
+{
+    public Guid MoveId { get; set; }
+    public Guid BedId { get; set; }
+    public Guid? AreaId { get; set; }
+    public int? XCm { get; set; }
+    public int? YCm { get; set; }
+    public short? TurnDeg { get; set; }
+    public decimal WaterFactor { get; set; }
+    /// <summary>The bed's revision that the move made. Changed since, and it stays as they have it.</summary>
+    public DateTimeOffset MadeRevision { get; set; }
+}
+
+/// <summary>What was planted in a bed, or climbing something, that stayed. Like one whose bed has been removed, it's without it now; here is which it was.</summary>
+public sealed class PlantingBeforeMoveEntity
+{
+    public Guid MoveId { get; set; }
+    public Guid PlantingId { get; set; }
+    public Guid? BedId { get; set; }
+    public Guid? SupportId { get; set; }
+    /// <summary>It was still growing, and the move ended it that day.</summary>
+    public DateOnly? EndedOn { get; set; }
+}
+
+/// <summary>A plant whose months were changed for the new climate, with what they were.</summary>
+public sealed class MonthsBeforeMoveEntity
+{
+    public Guid MoveId { get; set; }
+    public Guid PlantId { get; set; }
+    public short? SowFrom { get; set; }
+    public short? SowTo { get; set; }
+    public short? MonthsFor { get; set; }
+    public string Source { get; set; } = "";
+    public string Note { get; set; } = "";
+    public DateTimeOffset MadeRevision { get; set; }
+}
+
+public sealed class BedEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public short Kind { get; set; }
@@ -93,9 +139,10 @@ public sealed class FrostNightEntity
 public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, Guid? AreaId, int? XCm, int? YCm, short? TurnDeg);
 
 /// <summary>A part of the garden with a map of its own. What's true of all of it (shade, a frost pocket, under cover) belongs here when it comes.</summary>
-public sealed class AreaEntity
+public sealed class AreaEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public string Name { get; set; } = "";
     public string NameKey { get; set; } = "";
     public int WidthCm { get; set; }
@@ -107,9 +154,10 @@ public sealed class AreaEntity
 }
 
 /// <summary>Something to climb: on a bed, along one of its own sides, or standing by itself between two points of an area.</summary>
-public sealed class SupportEntity
+public sealed class SupportEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public string Name { get; set; } = "";
     public short Kind { get; set; }
     public Guid? BedId { get; set; }
@@ -377,8 +425,11 @@ public sealed class SprayGroundEntity
 }
 
 /// <summary>A lawn or a hedge: looked after and not planted, so it's never a bed.</summary>
-public sealed class GroundEntity
+public sealed class GroundEntity : IMayBeLeft
 {
+    public Guid? LeftWith { get; set; }
+    /// <summary>Said by the database.</summary>
+    public DateTimeOffset AddedAt { get; set; }
     public Guid Id { get; set; }
     public short Kind { get; set; }
     public string Name { get; set; } = "";
@@ -400,8 +451,9 @@ public sealed class GroundEntity
 }
 
 /// <summary>A chore somebody set up. When it's due isn't kept: it's worked out from this and its records (<see cref="Rules.ChoreRules"/>).</summary>
-public sealed class ChoreEntity
+public sealed class ChoreEntity : IMayBeLeft
 {
+    public Guid? LeftWith { get; set; }
     public Guid Id { get; set; }
     public short Kind { get; set; }
     public string Name { get; set; } = "";
@@ -446,8 +498,9 @@ public sealed class ChoreEntity
 }
 
 /// <summary>One time a chore was done or skipped. It stays when the chore goes.</summary>
-public sealed class ChoreRecordEntity
+public sealed class ChoreRecordEntity : IMayBeLeft
 {
+    public Guid? LeftWith { get; set; }
     public Guid Id { get; set; }
     public Guid? ChoreId { get; set; }
     public Guid? GroundId { get; set; }

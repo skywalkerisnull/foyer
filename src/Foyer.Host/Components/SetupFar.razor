@@ -1,0 +1,6 @@
+@* How far along setup is. *@
+<div class="far"><div class="bar" aria-hidden="true"><i style="width:@(Of.Total == 0 ? 0 : 100 * Of.Done / Of.Total)%"></i></div><span>@Of.Done of @Of.Total done</span></div>
+
+@code {
+    [Parameter, EditorRequired] public GetSetupResponse Of { get; set; } = null!;
+}
