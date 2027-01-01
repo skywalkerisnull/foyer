@@ -40,7 +40,7 @@ internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house,
         if (starts.Length < Towns.Fewest) throw RpcErrors.Invalid("starts", "Type two letters or more.");
         return Task.FromResult(new Said.FindTownsResponse
         {
-            Towns = { Towns.Starting(starts).Select(t => new Said.Town { Id = t.Id, Name = t.Name, State = t.State, Latitude = t.LatitudeTenths / 10.0, Longitude = t.LongitudeTenths / 10.0, ElevationM = t.ElevationM }) },
+            Towns = { Towns.Starting(starts).Select(t => new Said.Town { Id = t.Id, Name = t.Name, State = t.State, Latitude = t.LatitudeTenths / 10.0, Longitude = t.LongitudeTenths / 10.0, ElevationM = t.ElevationM, TimeZone = t.Zone }) },
         });
     }
 

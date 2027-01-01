@@ -1,0 +1,190 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "foyer/home/v1/weather.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Moving home (ADR-0027): saying where to and when, seeing what will change, changing it all over on the day, and taking that back for a while. Adults only,
+// and not by an assistant. Nothing is deleted. It's the same household in another place: nobody gains or loses what they may see.
+//
+// For now it's within one time zone. A place whose clocks aren't the same as here is refused, and nothing here ever changes the home's time zone.
+service MovingService {
+  // The move that's coming or was last made, and where the household has lived.
+  rpc GetMoving(GetMovingRequest) returns (GetMovingResponse) {
+    option (google.api.http) = {get: "/v1/moving"};
+  }
+
+  // Says where they're moving to and when, or changes it. Nothing else changes until the day.
+  rpc PlanMove(PlanMoveRequest) returns (PlanMoveResponse) {
+    option (google.api.http) = {
+      put: "/v1/moving/plan"
+      body: "*"
+    };
+  }
+
+  // Not moving after all: what was said of it goes.
+  rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse) {
+    option (google.api.http) = {delete: "/v1/moving/plan"};
+  }
+
+  // Everything that would change if it were changed over now. Nothing does by asking.
+  rpc PreviewMove(PreviewMoveRequest) returns (PreviewMoveResponse) {
+    option (google.api.http) = {get: "/v1/moving/preview"};
+  }
+
+  // They've moved: changes it all over, as of this moment.
+  rpc SwitchMove(SwitchMoveRequest) returns (SwitchMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving:switch"
+      body: "*"
+    };
+  }
+
+  // Takes back the last one, by any adult, while there's still time. What's been added since stays.
+  rpc TakeBackMove(TakeBackMoveRequest) returns (TakeBackMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving:takeBack"
+      body: "*"
+    };
+  }
+
+  // A home they've lived in.
+  rpc GetHomeLivedIn(GetHomeLivedInRequest) returns (GetHomeLivedInResponse) {
+    option (google.api.http) = {
+      get: "/v1/moving/homes/{id}"
+      response_body: "home"
+    };
+  }
+}
+
+// A home the household is in, has lived in or is moving to.
+message LivedIn {
+  string id = 1;
+  // What they call it.
+  string name = 2;
+  // "Mallee Hollow, New South Wales". Empty when nobody ever said where it was.
+  string town = 3;
+  // YYYY-MM-DD at home. Empty for the first, and for one they haven't moved to.
+  string from = 4;
+  // YYYY-MM-DD. Empty for the one they're in, and for one they haven't moved to.
+  string until = 5;
+  // IANA. The clock it went by.
+  string time_zone = 6;
+  Climate climate = 7;
+  // MM-DD. Empty when there's no usual frost, or it isn't known.
+  string first_frost = 8;
+  string last_frost = 9;
+}
+
+// The move there is: one that's coming, or the last one made.
+message Move {
+  string id = 1;
+  LivedIn from = 2;
+  LivedIn to = 3;
+  // YYYY-MM-DD: the day they mean to.
+  string day = 4;
+  string planned_by = 5;
+  // Unset while it's to come.
+  google.protobuf.Timestamp switched_at = 6;
+  string switched_by = 7;
+  // YYYY-MM-DD: the last day it can be taken back. Empty while it's to come, and when that's over.
+  string take_back_until = 8;
+  // To a tenth of a degree, as it's kept. Where they're moving to.
+  double latitude = 9;
+  double longitude = 10;
+}
+
+// One thing that changes, as it is now and as it will be.
+message MoveChange {
+  // "Weather".
+  string what = 1;
+  string now = 2;
+  string after = 3;
+  // Why, or what it means. Empty for most.
+  string note = 4;
+}
+
+// What changes in one place: where they are, or one app.
+message MoveGroup {
+  // The part's id. Empty for Foyer's own.
+  string part = 1;
+  string title = 2;
+  repeated MoveChange changes = 3;
+}
+
+message GetMovingRequest {}
+
+message GetMovingResponse {
+  // Unset when they aren't moving and haven't.
+  Move move = 1;
+  // The one they're in first, then back through the years. Empty until a move is planned.
+  repeated LivedIn homes = 2;
+  // How many days there are to take one back (home.move_take_back).
+  int32 take_back_days = 3;
+  // Whether what's said of the new place would be sent to Open-Meteo to learn its climate.
+  bool asks_open_meteo = 4;
+}
+
+message PlanMoveRequest {
+  // What they'll call it. Empty: the town's name.
+  string name = 1;
+  // What they call the one they're in. Empty leaves it as it was: the town's name, to begin with.
+  string now_name = 2;
+  // One of WeatherService.FindTowns'.
+  string town_id = 3;
+  // Somewhere that isn't in the list, in place of town_id. All of these are required then, but the height.
+  string town = 4;
+  double latitude = 5;
+  double longitude = 6;
+  optional int32 elevation_m = 7;
+  // IANA.
+  string time_zone = 8;
+  // YYYY-MM-DD, today or later. Required.
+  string day = 9;
+}
+
+message PlanMoveResponse {
+  Move move = 1;
+}
+
+message CancelMoveRequest {}
+message CancelMoveResponse {}
+message PreviewMoveRequest {}
+
+message PreviewMoveResponse {
+  Move move = 1;
+  repeated MoveGroup groups = 2;
+  // What stays just as it is, in words.
+  repeated string same = 3;
+}
+
+message SwitchMoveRequest {
+  // The move they were shown. Another adult's change since is refused.
+  string id = 1;
+  // The home they were shown they'd be moving to.
+  string to = 2;
+}
+
+message SwitchMoveResponse {
+  Move move = 1;
+}
+
+message TakeBackMoveRequest {
+  string id = 1;
+}
+
+message TakeBackMoveResponse {
+  Move move = 1;
+}
+
+message GetHomeLivedInRequest {
+  string id = 1;
+}
+
+message GetHomeLivedInResponse {
+  LivedIn home = 1;
+}

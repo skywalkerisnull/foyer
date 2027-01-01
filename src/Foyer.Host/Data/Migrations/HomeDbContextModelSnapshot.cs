@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101062659_SetupOwnSteps";
+    public override string LastMigrationId => "20270101081000_HomesLivedIn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -618,6 +618,182 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("heard_back", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.HomeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short>("Climate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("climate");
+
+                b.Property<DateOnly?>("ClimateFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("climate_from");
+
+                b.Property<DateOnly?>("ClimateTo")
+                    .HasColumnType("date")
+                    .HasColumnName("climate_to");
+
+                b.Property<short?>("ElevationM")
+                    .HasColumnType("smallint")
+                    .HasColumnName("elevation_m");
+
+                b.Property<bool>("FillIn")
+                    .HasColumnType("boolean")
+                    .HasColumnName("fill_in");
+
+                b.Property<DateOnly?>("FirstFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("first_frost");
+
+                b.Property<DateTimeOffset?>("FromAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("from_at");
+
+                b.Property<string>("GustSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("gust_sensor");
+
+                b.Property<string>("HouseCredit")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("house_credit");
+
+                b.Property<string>("HouseWeather")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("house_weather");
+
+                b.Property<string>("HumiditySensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("humidity_sensor");
+
+                b.Property<DateOnly?>("LastFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("last_frost");
+
+                b.Property<short>("LatitudeTenths")
+                    .HasColumnType("smallint")
+                    .HasColumnName("latitude_tenths");
+
+                b.Property<short>("LongitudeTenths")
+                    .HasColumnType("smallint")
+                    .HasColumnName("longitude_tenths");
+
+                b.Property<DateTimeOffset?>("LookAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("look_at");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("name");
+
+                b.Property<DateOnly?>("OwnFirstFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("own_first_frost");
+
+                b.Property<DateOnly?>("OwnLastFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("own_last_frost");
+
+                b.Property<string>("RainSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("rain_sensor");
+
+                b.Property<short>("Source")
+                    .HasColumnType("smallint")
+                    .HasColumnName("source");
+
+                b.Property<short>("SuggestedClimate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("suggested_climate");
+
+                b.Property<string>("TemperatureSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("temperature_sensor");
+
+                b.Property<string>("Town")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("town");
+
+                b.Property<DateTimeOffset?>("UntilAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until_at");
+
+                b.Property<string>("WindSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("wind_sensor");
+
+                b.Property<string>("Zone")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("zone");
+
+                b.HasKey("Id");
+
+                b.ToTable("homes", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_homes_dates", "until_at IS NULL OR from_at IS NULL OR from_at < until_at");
+
+                        t.HasCheckConstraint("ck_homes_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HomeMonthEntity", b =>
+            {
+                b.Property<Guid>("HomeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("home_id");
+
+                b.Property<short>("Month")
+                    .HasColumnType("smallint")
+                    .HasColumnName("month");
+
+                b.Property<decimal>("FrostNights")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("frost_nights");
+
+                b.Property<decimal>("MeanEt0Mm")
+                    .HasPrecision(5, 2)
+                    .HasColumnType("numeric(5,2)")
+                    .HasColumnName("mean_et0_mm");
+
+                b.Property<decimal>("MeanMaxC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("mean_max_c");
+
+                b.Property<decimal>("MeanMinC")
+                    .HasPrecision(4, 1)
+                    .HasColumnType("numeric(4,1)")
+                    .HasColumnName("mean_min_c");
+
+                b.Property<decimal>("MeanRainMm")
+                    .HasPrecision(6, 1)
+                    .HasColumnType("numeric(6,1)")
+                    .HasColumnName("mean_rain_mm");
+
+                b.HasKey("HomeId", "Month");
+
+                b.ToTable("home_months", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_home_months_month", "month BETWEEN 1 AND 12");
+                    });
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.HouseholdEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -925,6 +1101,64 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Use", "Day");
 
                 b.ToTable("model_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.MoveEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<Guid>("FromHome")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_home");
+
+                b.Property<DateTimeOffset>("PlannedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("planned_at");
+
+                b.Property<Guid?>("PlannedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("planned_by");
+
+                b.Property<DateTimeOffset?>("SwitchedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("switched_at");
+
+                b.Property<Guid?>("SwitchedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("switched_by");
+
+                b.Property<DateTimeOffset?>("TakenBackAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("taken_back_at");
+
+                b.Property<Guid?>("TakenBackBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("taken_back_by");
+
+                b.Property<Guid>("ToHome")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_home");
+
+                b.HasKey("Id");
+
+                b.HasIndex("FromHome");
+
+                b.HasIndex("PlannedBy");
+
+                b.HasIndex("SwitchedBy");
+
+                b.HasIndex("TakenBackBy");
+
+                b.HasIndex("ToHome")
+                    .IsUnique();
+
+                b.ToTable("moves", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NoticeEntity", b =>
@@ -2060,6 +2294,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.HomeMonthEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HomeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HomeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -2108,6 +2351,36 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.MoveEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HomeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FromHome")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PlannedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SwitchedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TakenBackBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Foyer.Host.Data.HomeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ToHome")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 

@@ -164,6 +164,10 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 fieldset{border:0;padding:0;margin:0}.choose{cursor:pointer;align-items:flex-start}.choose small{display:block;font-size:15px}.choose input[type=checkbox]{flex:none;width:26px;height:26px;margin:6px 0 0;accent-color:var(--ink)}
 .end{margin:0 6px}.ask{display:grid;gap:16px}.use{margin:12px 0 0;color:var(--soft);font-size:15px}.use b{font-weight:640;color:var(--ink)}.n{margin-top:10px}select.box{margin-top:12px}
 .instead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}.goes{display:inline-flex;align-items:center}.li>.i{flex:none}.how{margin:12px 0 0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px}.kinds{list-style:disc}.address{overflow-wrap:anywhere;user-select:all}section>p,section form+p,section>div>p{margin-top:8px}.elsewhere{display:none}@media(hover:hover) and (pointer:fine){.elsewhere{display:block}}legend h2{margin-bottom:6px}[data-push-status]+p{margin-top:8px}
+/* Moving home: as it is, and as it will be. */
+.of{display:flex;align-items:center;gap:12px}.ch{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:2px 8px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.ch.hd{display:none}.ch strong,.ch small{grid-column:1/-1}.ch small{font-size:15px;color:var(--soft)}.ch .i{width:18px;height:18px}.ch span{overflow-wrap:anywhere}.was{color:var(--soft)}.aft{font-weight:640}
+@container app (min-width:520px){.ch{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px minmax(0,1.2fr)}.ch.hd{display:grid;border:0;padding:6px 0 4px;color:var(--soft);font-size:15px}.ch strong{grid-column:auto}}
+.same{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px}.same li{display:flex;gap:10px}.same .i{flex:none;color:var(--good)}.pick small{display:block;color:var(--soft);font-size:15px}.pick:has(:disabled){color:var(--soft)}.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:8px 0 0}.facts dt{color:var(--soft)}.facts dd{margin:0}
 .btns form{display:contents}.step-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 }
 /* About Foyer */

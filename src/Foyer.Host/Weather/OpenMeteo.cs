@@ -61,7 +61,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
     }
 
     /// <summary>Days long past, by the clock there: the service works out which from the point it's given.</summary>
-    public async Task<IReadOnlyList<PastDay>> PastAsync(WeatherPlaceEntity place, DateOnly from, DateOnly to, CancellationToken ct)
+    public async Task<IReadOnlyList<PastDay>> PastAsync(PlaceFacts place, DateOnly from, DateOnly to, CancellationToken ct)
     {
         using var answer = await AskAsync($"{At("https://archive-api.open-meteo.com")}/v1/archive?{Where(place)}&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&daily={string.Join(',', Daily)}&timezone=auto", ct);
         return Read(() =>
@@ -78,7 +78,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
 
     private string At(string usual) => (configuration[OwnKey] is { Length: > 0 } own ? own : usual).TrimEnd('/');
 
-    private static string Where(WeatherPlaceEntity place) =>
+    private static string Where(PlaceFacts place) =>
         $"latitude={WeatherRules.Degrees(place.LatitudeTenths)}&longitude={WeatherRules.Degrees(place.LongitudeTenths)}{(place.ElevationM is { } metres ? string.Create(CultureInfo.InvariantCulture, $"&elevation={metres}") : "")}";
 
     private async Task<JsonDocument> AskAsync(string address, CancellationToken ct)

@@ -21,6 +21,7 @@
         }
         <section>
             <h2>@(place is null ? "Choose a town" : "Somewhere else")</h2>
+            @if (place is not null) { <p class="n">This puts right a mistake, and removes the weather written down here. If you’re moving, <a href="/moving">Moving home</a> keeps it.</p> }
             @* A post: what's typed stays out of addresses, which are written to logs. *@
             <form method="post" action="@Here" @formname="find" role="search" class="find">
                 <AntiforgeryToken />

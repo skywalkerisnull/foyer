@@ -2,7 +2,22 @@ using System.Globalization;
 
 namespace Foyer.Host.Weather;
 
-internal sealed record KnownTown(string Id, string Name, string State, short LatitudeTenths, short LongitudeTenths, short ElevationM);
+internal sealed record KnownTown(string Id, string Name, string State, short LatitudeTenths, short LongitudeTenths, short ElevationM)
+{
+    /// <summary>The clock people there go by: the state's, but for the one town that keeps South Australia's.</summary>
+    public string Zone => (State, Name) switch
+    {
+        ("New South Wales", "Broken Hill") => "Australia/Broken_Hill",
+        ("New South Wales" or "Australian Capital Territory", _) => "Australia/Sydney",
+        ("Victoria", _) => "Australia/Melbourne",
+        ("Queensland", _) => "Australia/Brisbane",
+        ("South Australia", _) => "Australia/Adelaide",
+        ("Northern Territory", _) => "Australia/Darwin",
+        ("Tasmania", _) => "Australia/Hobart",
+        ("Western Australia", _) => "Australia/Perth",
+        _ => throw new InvalidOperationException($"Nobody has said which clock {State} goes by."),
+    };
+}
 
 /// <summary>Australian towns, the biggest first, from GeoNames (CC BY 4.0) by tools/towns. In the program, so nobody outside is told what's looked for.</summary>
 internal static class Towns

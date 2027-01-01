@@ -37,6 +37,9 @@ internal static class HomeSettings
     public static Setting<int> BackupsAsked { get; } =
         Setting.Number("home.backups_asked", "Home:BackupsAsked", "Backups: ask again after", "Setup asks whoever runs Foyer once more whether there are backups.", 365, 30, 730) with { Measure = "days", Group = "Needs a look" };
 
+    public static Setting<int> TakeBackMove { get; } =
+        Setting.Number("home.move_take_back", "Home:MoveTakeBack", "Moving home: how long it can be taken back", "After you've changed over to a new home, either adult can put it all back for this long.", 14, 1, 60) with { Measure = "days", Group = "Moving home" };
+
     /// <summary>What's offered first when an assistant asks, in hours; "0" is until it's taken back.</summary>
     public static Setting<string> AssistantGrant { get; } =
         Setting.Choice("home.assistant_grant", "Home:AssistantGrant", "Assistants: how long to offer first", "What's chosen to begin with when one asks to use a part. You can always choose another.", "720", [("1", "an hour"), ("24", "a day"), ("720", "30 days"), ("0", "until I take it back")])
@@ -61,6 +64,7 @@ internal static class HomeSettings
         ClearedFor,
         SetupShown,
         BackupsAsked,
+        TakeBackMove,
         AssistantGrant,
         .. Notifications.QuietHours.All,
         HouseWeeks.Setting,

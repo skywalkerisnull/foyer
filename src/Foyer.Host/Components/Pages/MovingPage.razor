@@ -1,0 +1,223 @@
+@page "/moving"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using System.Globalization
+@using Foyer.Host.Moving
+@using Foyer.Host.Weather
+@inject HomeClient Api
+@inject NavigationManager Nav
+@inject IZones Clocks
+@inject TimeProvider Clock
+<PageTitle>@(Moved ? $"Welcome to {move!.To.Name}" : "Moving home")</PageTitle>
+@if (moving is not null)
+{
+    <div class="wrap two setup moving">
+        <div class="head">
+            <a class="backto" href="/setup">All of setup</a>
+            <h1>@(Moved ? $"Welcome to {move!.To.Name}" : "Moving home")</h1>
+            <p class="lead">@(Moved ? "You’ve changed over." : "Get ready now. Change over on the day.")</p>
+        </div>
+        <div class="col">
+            @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            @if (Told is { } told) { <p class="note" role="status">@told</p> }
+            @if (Coming)
+            {
+                <section class="next">
+                    <small>@Away</small>
+                    <h2>@move!.From.Name to @move.To.Name</h2>
+                    <p>@Long(move.Day)</p>
+                    <div class="btns"><a class="btn p" href="/moving/preview">See what will change</a></div>
+                </section>
+            }
+            @if (Moved)
+            {
+                <section>
+                    <h2>Changed over on @switched.ToString("d MMMM", Plain)</h2>
+                    @if (move!.TakeBackUntil.Length > 0)
+                    {
+                        <p>@Who Either adult can take it back until @Long(move.TakeBackUntil). What you’ve added since is kept.</p>
+                        <form method="post" action="/moving/take-back"><AntiforgeryToken /><input type="hidden" name="id" value="@move.Id" /><div class="btns"><button class="btn">We haven’t moved: take it back</button></div></form>
+                    }
+                    else { <p>@Who It can’t be taken back any more.</p> }
+                </section>
+                @if (place?.Source.Kind is null or WeatherSourceKind.Unspecified)
+                {
+                    <section>
+                        <h2>@move.To.Name needs</h2>
+                        <a class="li" href="/weather/place"><Icon Name="sun" /><span class="grow"><strong>Its weather</strong><small>Choose where it comes from</small></span><Icon Name="right" /></a>
+                    </section>
+                }
+            }
+            @if (!Moved || Again is not null || Words.Length > 0 || Plan is not null)
+            {
+                <section>
+                    <h2>Where are you moving to?</h2>
+                    @if (Coming) { <p><strong>@move!.To.Town</strong>. Its clocks are the same as here.</p> }
+                    <p class="n">For now it has to go by the same clock as here. Foyer can’t move a home to another time zone yet, and won’t change yours.</p>
+                    @* A post, as where they're going stays out of addresses, which are written to logs. *@
+                    <form method="post" action="/moving" @formname="find" role="search" class="find">
+                        <AntiforgeryToken />
+                        <input class="box" type="search" name="q" value="@Words" aria-label="@(Coming ? "Another town" : "Town")" placeholder="@(Coming ? "Another town" : "Town")" autocomplete="off" />
+                        <button class="btn @(Shown ? null : "p")">Find</button>
+                    </form>
+                    @if (Words.Length > 0 && towns.Count == 0) { <p class="n">@(Error("starts") ?? $"No town in Foyer’s list starts with “{Words}”. It has Australian towns only.")</p> }
+                    @if (!Typing) { <p><a class="goes" href="/moving?typed=1">It isn’t in the list</a></p> }
+                </section>
+            }
+            @if (Shown)
+            {
+                <form class="ask" method="post" action="/moving@(Typing ? "?typed=1" : "")" @onsubmit="PlanAsync" @formname="plan" novalidate>
+                    <AntiforgeryToken /><input type="hidden" name="Plan.Q" value="@Words" />
+                    @if (towns.Count > 0)
+                    {
+                        <section>
+                            <fieldset>
+                                <legend><h2>Which one?</h2></legend>
+                                @foreach (var t in towns)
+                                {
+                                    var no = Apart(t);
+                                    <label class="pick"><input type="radio" name="Plan.TownId" value="@t.Id" checked="@(Plan?.TownId == t.Id)" disabled="@(no is not null)" /><span>@t.Name, @t.State<small>@(no is null ? "The same time as here" : $"{no}: not yet")</small></span></label>
+                                }
+                            </fieldset>
+                            <p class="wrong">@Error("town_id")</p>
+                        </section>
+                    }
+                    @if (Typing)
+                    {
+                        <section>
+                            <h2>Somewhere that isn’t in the list</h2>
+                            <div class="field"><label for="town">Town</label><input class="box" id="town" name="Plan.Town" value="@Plan?.Town" maxlength="80" autocomplete="off" /><p class="wrong">@Error("town")</p></div>
+                            <div class="field"><label for="latitude">Latitude</label><input class="box" id="latitude" name="Plan.Latitude" value="@Plan?.Latitude" autocomplete="off" aria-describedby="rough" /><p class="wrong">@Error("latitude")</p></div>
+                            <div class="field"><label for="longitude">Longitude</label><input class="box" id="longitude" name="Plan.Longitude" value="@Plan?.Longitude" autocomplete="off" aria-describedby="rough" /><p class="wrong">@Error("longitude")</p></div>
+                            <p class="n" id="rough">One decimal place is enough, and all that’s kept. South of the equator is a minus.</p>
+                            <div class="field"><label for="zone">Its time zone</label><select class="box" id="zone" name="Plan.Zone">@foreach (var id in Foyer.Setting.TimeZones.Order(StringComparer.Ordinal)) { <option value="@id" selected="@(id == (Plan?.Zone ?? Clocks.Home.Id))">@id.Replace('_', ' ')</option> }</select><p class="wrong">@Error("time_zone")</p></div>
+                        </section>
+                    }
+                    <section>
+                        <div class="field"><label for="day">When?</label><input class="box" id="day" type="date" name="Plan.Day" value="@(Plan?.Day ?? move?.Day)" required /><p class="wrong">@Error("day")</p></div>
+                        <div class="field"><label for="name">What will you call it?</label><input class="box" id="name" name="Plan.Name" value="@(Plan?.Name ?? (Coming ? move!.To.Name : ""))" maxlength="80" placeholder="The town’s name" autocomplete="off" /><p class="wrong">@Error("name")</p></div>
+                        <div class="field"><label for="now-name">And the home you’re in now?</label><input class="box" id="now-name" name="Plan.NowName" value="@(Plan?.NowName ?? HereName)" maxlength="80" autocomplete="off" /><p class="wrong">@Error("now_name")</p></div>
+                        <p class="use"><b>Used for</b> telling the two apart, now and in years to come.</p>
+                    </section>
+                    <p class="n end"><strong>Nothing changes yet.</strong> On the day, Foyer shows you everything first and waits for your yes.@(moving.AsksOpenMeteo ? " It asks Open-Meteo what the climate is like there, and sends it only the place, to about 10 km." : "")</p>
+                    <div class="btns end"><button class="btn p">Save</button></div>
+                </form>
+            }
+        </div>
+        <div class="col">
+            <section>
+                <h2>What you never lose</h2>
+                <p>Nothing is deleted. Everything you’ve written down stays, and who may see what doesn’t change.</p>
+            </section>
+            @if (moving.Homes.Any(h => h.Until.Length > 0))
+            {
+                <section>
+                    <h2>Where you’ve lived</h2>
+                    @foreach (var home in moving.Homes.Where(h => h.Until.Length > 0))
+                    {
+                        <a class="li" href="/moving/lived/@home.Id"><Icon Name="home" /><span class="grow"><strong>@home.Name</strong><small>@LivedInPage.Dates(home)</small></span><Icon Name="right" /></a>
+                    }
+                </section>
+            }
+            @if (Moved && !Shown && Again is null) { <p class="end"><a class="goes" href="/moving?again=1">Moving again?</a></p> }
+            @if (Coming)
+            {
+                <form class="end" method="post" action="/moving/cancel"><AntiforgeryToken /><div class="btns"><button class="btn">Not moving after all</button></div></form>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    public sealed class PlanInput
+    {
+        public string? Q { get; set; }
+        public string? TownId { get; set; }
+        public string? Town { get; set; }
+        public string? Latitude { get; set; }
+        public string? Longitude { get; set; }
+        public string? Zone { get; set; }
+        public string? Day { get; set; }
+        public string? Name { get; set; }
+        public string? NowName { get; set; }
+    }
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromForm(Name = "q", FormName = "find")] private string? Q { get; set; }
+    [SupplyParameterFromForm(FormName = "plan")] private PlanInput? Plan { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    [SupplyParameterFromQuery(Name = "said")] private string? Said { get; set; }
+    [SupplyParameterFromQuery(Name = "typed")] private string? Typed { get; set; }
+    /// <summary>Having moved, they're moving once more.</summary>
+    [SupplyParameterFromQuery(Name = "again")] private string? Again { get; set; }
+    private GetMovingResponse? moving;
+    private Move? move;
+    private WeatherPlace? place;
+    private DateTimeOffset switched;
+    private IReadOnlyList<Town> towns = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+
+    private static readonly CultureInfo Plain = CultureInfo.InvariantCulture;
+    private string Words => (Q ?? Plan?.Q)?.Trim() is { } q ? q[..Math.Min(q.Length, 80)] : "";
+    private bool Moved => move?.SwitchedAt is not null;
+    private bool Coming => move is not null && !Moved;
+    private bool Typing => Typed is not null;
+    /// <summary>The rest is asked once there's somewhere to say it of.</summary>
+    private bool Shown => Coming || Typing || towns.Count > 0;
+    private string HereName => Coming ? move!.From.Name : Moved ? move!.To.Name : MoveRules.ShortName(place?.Town ?? "");
+    private string? Told => Said switch { "saved" => "Saved. Nothing else changes until you say you’ve moved.", "cancelled" => "You’re not moving. Nothing was changed.", "back" => $"Taken back. Home is {move?.From.Name} again, and the move is still to come.", _ => null };
+
+    private string Away => (Day(move!.Day).DayNumber - WeatherRules.DayOf(Clock.GetUtcNow(), Clocks.Home).DayNumber) switch { < 0 => "The day has come and gone", 0 => "Today", 1 => "Tomorrow", < 14 and var days => $"In {days} days", var days => $"In {days / 7} weeks" };
+    private string? Apart(Town town) => MoveRules.Differs(Zones.Find(town.TimeZone)!, Clocks.Home, Clock.GetUtcNow());
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private static DateOnly Day(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", Plain);
+    private static string Long(string day) => Day(day).ToString("dddd d MMMM yyyy", Plain);
+    /// <summary>"At 4:10 pm, by Alex."</summary>
+    private string Who => $"At {switched.ToString(Wording.Time, CultureInfo.GetCultureInfo("en-AU"))}{(move!.SwitchedBy.Length > 0 ? $", by {move.SwitchedBy}" : "")}.";
+    private static double Number(string? said) => double.TryParse(said?.Trim().Replace('−', '-'), NumberStyles.Float, Plain, out var n) && double.IsFinite(n) ? n : 999;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        place = await Api.WeatherPlaceAsync(ct);
+        var now = await Api.MovingAsync(ct);
+        move = now.Move;
+        switched = TimeZoneInfo.ConvertTime(move?.SwitchedAt?.ToDateTimeOffset() ?? Clock.GetUtcNow(), Clocks.Home);
+        if (Words.Length > 0)
+        {
+            try
+            {
+                // Those that can be chosen first.
+                towns = [.. (await Api.TownsAsync(Words, ct)).OrderBy(t => Apart(t) is not null)];
+            }
+            catch (ApiValidationException ex)
+            {
+                errors = ex.Fields;
+            }
+        }
+
+        moving = now;
+    }
+
+    private async Task PlanAsync()
+    {
+        var plan = new PlanMoveRequest { Name = Plan!.Name ?? "", NowName = Plan.NowName ?? "", Day = Plan.Day ?? "", TownId = Plan.TownId ?? "" };
+        if (Typing) (plan.Town, plan.Latitude, plan.Longitude, plan.TimeZone) = (Plan.Town is { Length: > 0 } town ? town : " ", Number(Plan.Latitude), Number(Plan.Longitude), Plan.Zone ?? "");
+        else if (Words.Length > 0 && plan.TownId.Length == 0)
+        {
+            errors = new Dictionary<string, string> { ["town_id"] = "Choose one of these." };
+            return;
+        }
+
+        try
+        {
+            await Api.PlanMoveAsync(plan, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/moving?said=saved");
+    }
+}

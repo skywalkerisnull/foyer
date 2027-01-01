@@ -99,6 +99,7 @@ public static class FoyerApp
         if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
         // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
         services.AddScoped<WeatherStore>();
+        services.AddScoped<Moving.HomeMover>();
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();
@@ -203,6 +204,7 @@ public static class FoyerApp
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SetupGrpcService>();
+            app.MapGrpcService<Moving.MovingGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<YourSettingsGrpcService>();
             app.MapGrpcService<RunningGrpcService>();
@@ -222,6 +224,7 @@ public static class FoyerApp
             app.MapModelsDoor();
             app.MapHomeEndpoints();
             app.MapSetupEndpoints();
+            Moving.MovingEndpoints.MapMovingEndpoints(app);
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
         }
