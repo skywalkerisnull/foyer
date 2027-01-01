@@ -26,6 +26,9 @@ public static class RpcErrors
 
     public static RpcException FailedPrecondition(string message) => new(new Status(StatusCode.FailedPrecondition, message));
 
+    /// <summary>RESOURCE_EXHAUSTED: too many in too short a time (transcoding renders 429).</summary>
+    public static RpcException TooMany(string message) => new(new Status(StatusCode.ResourceExhausted, message));
+
     /// <summary>UNAVAILABLE: something Foyer depends on isn't answering (transcoding renders 503).</summary>
     public static RpcException Unavailable(string message) => new(new Status(StatusCode.Unavailable, message));
 

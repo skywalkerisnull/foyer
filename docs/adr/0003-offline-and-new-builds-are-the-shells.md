@@ -16,6 +16,7 @@ Mise worked without a connection and installed like an app. Foyer is one install
 - **Only for the person who made them.** Pages carry a hash of who's signed in. Saved pages and waiting changes belong to that sign-in, and signing out removes both.
 - **`X-Foyer` is on every answer**, with the build's id. An answer without it (the proxy's 403 away from home, a Wi-Fi sign-in page) isn't Foyer and counts as offline.
 - **A new build is taken at once.** An open page reloads itself, except over something half typed, an open sheet or a page marked `data-live`; a bar then offers it. The front's id is the one that counts, so a part's container replaced by itself reloads nobody.
+- **A link on a computer goes to the window that's open** (`launch_handler` in the manifest: `focus-existing`, else the browser's `auto`), and the page goes there itself (`foyer.open`). Over something that would hold a new build it asks, and never goes by itself. `navigate-existing` was the other way: the browser then takes the page away with no chance to ask. Foyer's own icon brings back what was open. **It isn't a setting**: the browser asks for the manifest without saying who for, and keeps one for the whole app, so it can't be one person's or one device's. Browsers have their own choice of whether links open in the app. Chrome and Edge on a computer do this; an iPhone ignores it.
 
 ## What would make us revisit it
 

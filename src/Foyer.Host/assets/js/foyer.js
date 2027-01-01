@@ -347,7 +347,58 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   document.addEventListener('click', e => { if (e.target.closest?.('#update-now')) update(true); });
 
+  // ---- Opened from outside: a link the window that's open is given (launch_handler in the manifest), or a notification (js/sw.js) ----
+
+  // Goes there, unless something here is half done or live, as cook mode is: then it's asked, and nothing goes by itself however long that takes.
+  let going = null;
+  const goBar = Object.assign(document.createElement('div'), { id: 'go-bar', className: 'said asks', popover: 'manual' });
+  goBar.setAttribute('role', 'alert');
+  goBar.append('You opened another page, and this one isn’t finished. ', ...[['Open it', true], ['Stay here', false]].map(([words, go]) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'words', textContent: words });
+    button.addEventListener('click', () => {
+      const to = going;
+      going = null;
+      goBar.hidePopover();
+      if (go && to) location.assign(to);
+    });
+    return button;
+  }));
+  const askToGo = () => {
+    // What's outside an open sheet can't be pressed.
+    (document.querySelector('dialog[open]') ?? document.body).append(goBar);
+    if (!goBar.matches(':popover-open')) goBar.showPopover();
+  };
+  foyer.open = address => {
+    let url;
+    try { url = new URL(address, location.href); } catch { return 'no'; }
+    if (url.origin !== location.origin) return 'no';
+    if (url.href === location.href) return 'here';
+    going = url.href;
+    if (foyer.busy()) { askToGo(); return 'asked'; }
+    going = null;
+    location.assign(url.href);
+    return 'going';
+  };
+  // The sheet it was put in has gone, or closed over it.
+  setInterval(() => { if (going && !goBar.matches(':popover-open')) askToGo(); }, 1000);
+  navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.open === 'string') e.ports[0]?.postMessage(foyer.open(e.data.open)); });
+  if ('launchQueue' in window) {
+    // What's waiting as the page loads is how it came to be loaded.
+    let loaded = false;
+    setTimeout(() => { loaded = true; }, 0);
+    window.launchQueue.setConsumer(launch => {
+      // Foyer's own icon brings back what was open, as it was.
+      if (loaded && launch.targetURL && new URL(launch.targetURL).href !== location.origin + '/') foyer.open(launch.targetURL);
+    });
+  }
+
   // ---- Small things ----
+
+  // A page's address can change under it (a day chosen in the calendar), and a menu's link to send it goes with it.
+  document.addEventListener('toggle', e => {
+    const link = e.target.id === 'me' && e.target.open && document.getElementById('send-this');
+    if (link) link.setAttribute('href', '/send?page=' + encodeURIComponent(location.pathname + location.search));
+  }, true);
 
   // Menus close as menus do.
   const close = except => { for (const m of document.querySelectorAll('details.menu[open]')) if (m !== except) m.open = false; };

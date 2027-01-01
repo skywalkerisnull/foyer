@@ -385,7 +385,10 @@ internal static class HomeEndpoints
             object[] shortcuts = [.. modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On && !p.LetInOnly).SelectMany(m => m.Shortcuts ?? []).Select(s => new { name = s.Name, url = s.Path })];
             return Results.Json(new
         {
-            name = "Foyer", short_name = "Foyer", id = "/", start_url = "/", scope = "/", display = "standalone", background_color = "#f3f5f4", theme_color = "#f3f5f4",
+            name = "Foyer", short_name = "Foyer", id = "/", start_url = "/", scope = "/", display = "standalone",
+            // A link goes to the window that's open, which asks before it leaves something half done (js/foyer.js). "navigate-existing" would take the page from under it. The same for everyone: the browser
+            // asks for this without saying who for, and keeps it.
+            launch_handler = new { client_mode = new[] { "focus-existing", "auto" } }, background_color = "#f3f5f4", theme_color = "#f3f5f4",
             icons = new object[]
             {
                 new { src = assets.Url("/_foyer/icons/icon-192.png"), sizes = "192x192", type = "image/png" },

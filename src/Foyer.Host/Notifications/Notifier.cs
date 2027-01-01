@@ -60,39 +60,59 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
         var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
         var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, Item = key?.Item };
-        if (!(key is null ? await db.InsertMissingAsync(claim, ct) == 1 : await ClaimListedAsync(claim, key))) return false;
+        if (!(key is null ? await db.InsertMissingAsync(claim, ct) == 1 : await ClaimListedAsync(claim, key, module, kind, notice, ct))) return false;
         if (push && !held) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
+    }
 
-        // Claimed and kept as one: a container that stops here has done both or neither.
-        async Task<bool> ClaimListedAsync(NotificationSentEntity claim, AttentionKey key)
+    /// <summary>Claimed and kept as one: a container that stops here has done both or neither.</summary>
+    private async Task<bool> ClaimListedAsync(NotificationSentEntity claim, AttentionKey key, string module, NotificationKind kind, Notice notice, CancellationToken ct)
+    {
+        var tag = Short(notice.Tag);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Which it takes the place of on their list, looked at before this one is on it.
+        var was = await db.Notices.Where(n => n.PersonId == claim.PersonId && n.Part == module && n.Tag == tag).Select(n => n.Item).FirstOrDefaultAsync(ct);
+        var got = await db.InsertMissingAsync(claim, ct) == 1;
+        if (got)
         {
-            var tag = Short(notice.Tag);
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            // Which it takes the place of on their list, looked at before this one is on it.
-            var was = await db.Notices.Where(n => n.PersonId == claim.PersonId && n.Part == module && n.Tag == tag).Select(n => n.Item).FirstOrDefaultAsync(ct);
-            var got = await db.InsertMissingAsync(claim, ct) == 1;
-            if (got)
+            await db.UpsertAsync(new NoticeEntity
             {
-                await db.UpsertAsync(new NoticeEntity
-                {
-                    Id = Guid.CreateVersion7(), PersonId = claim.PersonId, Part = module, Kind = kind.Id, Tag = tag, Item = key.Item, About = notice.About, Occasion = notice.Occasion, Words = notices.Close(notice), At = now, Until = now + kind.Listed,
-                }, ct, on: n => new { n.PersonId, n.Part, n.Tag }, change: n => new { n.Id, n.Kind, n.Item, n.About, n.Occasion, n.Words, n.At, n.Until });
-            }
-
-            // What was replaced is no longer among what they're told of after quiet hours. The one just claimed can be about the same thing, and keeps its own mark.
-            if (got && was is not null)
-            {
-                await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
-            }
-
-            await transaction.CommitAsync(ct);
-            return got;
+                Id = Guid.CreateVersion7(), PersonId = claim.PersonId, Part = module, Kind = kind.Id, Tag = tag, Item = key.Item, About = notice.About, Occasion = notice.Occasion, Words = notices.Close(notice), At = claim.SentAt, Until = claim.SentAt + kind.Listed,
+            }, ct, on: n => new { n.PersonId, n.Part, n.Tag }, change: n => new { n.Id, n.Kind, n.Item, n.About, n.Occasion, n.Words, n.At, n.Until });
         }
 
-        static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
+        // What was replaced is no longer among what they're told of after quiet hours. The one just claimed can be about the same thing, and keeps its own mark.
+        if (got && was is not null)
+        {
+            await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+        }
+
+        await transaction.CommitAsync(ct);
+        return got;
     }
+
+    /// <summary>
+    /// A page somebody sent (<see cref="PagesSent"/>). To oneself it's pressed, so it's sent whatever's off or quiet. To another it's theirs to have off, and their quiet hours hold it. Whether they may
+    /// open the part has been asked.
+    /// </summary>
+    /// <param name="part">The one the page is in, or Foyer itself.</param>
+    /// <param name="own">Which of their devices, when it's to oneself; null when it's to another.</param>
+    public async Task<(int Delivered, int Failed)> SendPageAsync(Guid person, string part, Notice notice, IReadOnlyList<Guid>? own, CancellationToken ct)
+    {
+        var (now, kind, choice) = (clock.GetUtcNow(), PagesSent.Kind, Key(ModuleSet.Home, PagesSent.Kind));
+        var status = part == ModuleSet.Home ? null : (await parts.AllAsync(ct)).GetValueOrDefault(part);
+        var letIn = status is not null && await db.PersonAccess.AnyAsync(a => a.PersonId == person && a.What == part && a.Allowed, ct);
+        await house.TakeUpAsync(ct);
+        var push = own is not null || settings.Get(NotificationSettings.IsOn(choice, kind), person);
+        var held = push && own is null && await IsQuietAsync(person, ct);
+        var key = Notices.KeyOf(part, notice, now);
+        // Each press is one of its own.
+        await ClaimListedAsync(new() { PersonId = person, Kind = choice, About = Guid.CreateVersion7().ToString("N"), DueAt = now, SentAt = now, Held = held, Item = key.Item }, key, part, kind, notice, ct);
+        return push && !held ? await SendAsync(person, part, kind, notice, key, status is { NoChildren: true } || status is { AdultsOnly: true } && !letIn, ct, own) : (0, 0);
+    }
+
+    private static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
 
     /// <summary>Whether it's quiet hours for them, by their own clock.</summary>
     private async Task<bool> IsQuietAsync(Guid person, CancellationToken ct) => settings.Get(QuietHours.On, person)
@@ -120,10 +140,11 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 
     /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>
     /// <param name="key">Which it is on their list; null when it isn't there.</param>
-    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct)
+    /// <param name="only">These of their devices and no others.</param>
+    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct, IReadOnlyList<Guid>? only = null)
     {
         if (!configuration.GetValue("Push:Enabled", true)) return (0, 0);
-        var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly)).ToListAsync(ct);
+        var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly) && (only == null || only.Contains(d.Id))).ToListAsync(ct);
         var from = modules.Known.FirstOrDefault(m => m.Id == module);
         var (delivered, failed) = (0, 0);
         foreach (var device in devices)
