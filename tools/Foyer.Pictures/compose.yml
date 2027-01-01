@@ -12,9 +12,9 @@ services:
     environment: { JSON_CONFIG_PATH: /config/sign-in.json }
     volumes: ["${SIGN_IN:?}:/config/sign-in.json:ro"]
     ports: ["127.0.0.1:5632:8080"]
-  # On this machine's own network, so "localhost" is the same place to it as to Foyer.
+  # What it asks "localhost" for goes through Foyer.Pictures' own connection, so it's the same place to it as to Foyer.
   browser:
     image: mcr.microsoft.com/playwright:v1.66.0-noble
-    network_mode: host
+    ports: ["127.0.0.1:5633:3000"]
     init: true
-    command: npx -y playwright@1.66.0 run-server --port 5633 --host 127.0.0.1 --path /pictures
+    command: npx -y playwright@1.66.0 run-server --port 3000 --host 0.0.0.0 --path /pictures

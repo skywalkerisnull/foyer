@@ -30,7 +30,7 @@ internal static class Program
         var ids = await FindAsync(home, when, gateway);
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.ConnectAsync(Browser);
+        await using var browser = await playwright.Chromium.ConnectAsync(Browser, new() { ExposeNetwork = "<loopback>" });
         var fine = true;
         foreach (var group in shots.GroupBy(s => (s.Who, s.Phone, s.Dark, s.Pizza)).OrderBy(g => g.Key.Pizza))
         {

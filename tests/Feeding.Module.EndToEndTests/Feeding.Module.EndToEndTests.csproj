@@ -18,7 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <Compile Include="../Feeding.Module.Tests/Containers.cs;../Feeding.Module.Tests/FeedingApp.cs;../Feeding.Module.Tests/CameraGateway.cs;../Feeding.Module.Tests/ModelGateway.cs;../Feeding.Module.Tests/Api/Rest.cs;../Foyer.EndToEndTests/BrowserServer.cs;../Foyer.EndToEndTests/Landing.cs;../Support/Ports.cs" LinkBase="Support" />
+    <Compile Include="../Feeding.Module.Tests/Containers.cs;../Feeding.Module.Tests/FeedingApp.cs;../Feeding.Module.Tests/CameraGateway.cs;../Feeding.Module.Tests/ModelGateway.cs;../Feeding.Module.Tests/Api/Rest.cs;../Support/Browser/*.cs;../Foyer.EndToEndTests/Landing.cs;../Support/Ports.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
