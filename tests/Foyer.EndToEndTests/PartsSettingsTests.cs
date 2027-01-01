@@ -201,4 +201,47 @@ public class PartsSettingsTests(Services services, Browser browser)
         await File.WriteAllLinesAsync($"{folder}/pressed.txt", wrong.Distinct(), Ct);
         Assert.Empty(wrong.Distinct());
     }
+
+    /// <summary>The switcher, with the longest of the parts' names in it, is beside the tools and not under them, in every part and on the smallest phone. With Lumen on and a count on the bell, as at home.</summary>
+    [Fact]
+    public async Task The_switcher_keeps_clear_of_the_tools_on_a_small_phone()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum", "prospera", "feeding"],
+            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule()], null, ["--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", .. Arrangement.WithLumen]);
+        using var api = await foyer.ApiAsync("parent");
+        var me = JsonDocument.Parse(await api.GetStringAsync("/v1/people/me/access", Ct)).RootElement.GetProperty("personId").GetString();
+        (await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/parts/prospera", new { letInOnly = false }, Ct)).EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("/feeding/v1/babies", new { name = "Wren", clientId = Guid.NewGuid().ToString("N") }, Ct)).EnsureSuccessStatusCode();
+        var context = await browser.Chromium.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#me")).ToBeVisibleAsync();
+
+        var (wrong, measured) = (new List<string>(), new List<string>());
+        foreach (var (where, name) in new[] { ("", "Home"), ("mise/recipes", "Mise"), ("potager/garden", "Potager"), ("tablinum/things", "Tablinum"), ("prospera", "Prospera"), ("feeding/today", "Feeding") })
+        {
+            await page.GotoAsync(foyer.Address + where);
+            await Expect(page.Locator("header .sw")).ToHaveAccessibleNameAsync(new Regex("^" + name));
+            await Expect(page.Locator(".tools > *")).ToHaveCountAsync(4);
+            await page.EvaluateAsync("() => { document.querySelector('.tools [href=\"/attention\"] span').innerHTML = '<b>12</b>'; return document.fonts.ready; }");
+            foreach (var width in new[] { 320, 340, 359, 360, 375, 389, 390, 411, 412 })
+            {
+                await page.SetViewportSizeAsync(width, 844);
+                var at = await page.EvaluateAsync<double[]>("""
+                    () => { const sw = document.querySelector('header .sw'), box = e => e.getBoundingClientRect(), tools = [...document.querySelector('.tools').children].map(t => box(t.querySelector('summary') ?? t));
+                            return [tools[0].left - box(sw).right, box(sw.querySelector(':scope > span:last-of-type')).width, Math.min(...tools.slice(0, 3).map(t => t.width)), innerWidth - tools.at(-1).right, box(sw).height, Math.min(...tools.slice(1).map((t, i) => t.left - tools[i].right)), sw.scrollWidth - sw.clientWidth]; }
+                    """);
+                var says = $"{name} at {width}: {string.Join(", ", at.Select(a => Math.Round(a, 1)))}";
+                measured.Add(says);
+                if (at[0] < 4 || at[2] < 43.5 || at[3] < 4 || at[4] < 43.5 || at[5] < 0 || at[6] > 0) wrong.Add(says);
+                if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is { Length: > 0 } folder) await page.ScreenshotAsync(new() { Path = $"{folder}/small-{name}-{width}.png", Clip = new() { X = 0, Y = 0, Width = width, Height = 120 } });
+            }
+        }
+
+        Assert.True(wrong.Count == 0, "Between them, the name, the narrowest tool, after the tools, the switcher's height, between tools, what's cut off:\n" + string.Join('\n', wrong) + "\nall:\n" + string.Join('\n', measured));
+    }
 }
