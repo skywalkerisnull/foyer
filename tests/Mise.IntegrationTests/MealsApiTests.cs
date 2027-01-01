@@ -342,8 +342,8 @@ public class MealsApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var (meal, roast, vegetables, mash) = await RoastAsync(parent);
         object Kind(string name, params object[] toppings) => new { name, savedMealId = Str(meal, "id"), toppings };
-        var kept = await MadeAsync(parent, "/mise/v1/saved-pizzas", Kind("With mash", Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables), Recipe("", "SIDE", mash)));
-        await RefusedAsync(await parent.PostAsJsonAsync("/mise/v1/saved-pizzas", Kind("with MASH", Recipe("", "MAIN", roast)), Ct), "You already have one called");
+        var kept = await MadeAsync(parent, "/mise/v1/saved-pizzas", Kind("With mash", Recipe("Roast", "MAIN", roast), Recipe("Vegetables", "SIDE", vegetables), Recipe("Mash", "SIDE", mash)));
+        await RefusedAsync(await parent.PostAsJsonAsync("/mise/v1/saved-pizzas", Kind("with MASH", Recipe("Roast", "MAIN", roast)), Ct), "You already have one called");
 
         async Task<JsonNode> Now() => List(await ReadAsync(await parent.GetAsync(Saved, Ct)), "savedMeals").First(m => Str(m, "id") == Str(meal, "id"));
         var kind = Assert.Single(List(await Now(), "kinds"));
