@@ -2,6 +2,7 @@
 <div id="day-on" data-name="@Of.Say(Of.Day)">
     @foreach (var part in Gone) { <CalendarGone Of="part" /> }
     <CalendarDay Of="Of" Day="Of.Day" />
+    <CalendarAdd Of="Of" Day="Of.Day" />
 </div>
 
 @code {

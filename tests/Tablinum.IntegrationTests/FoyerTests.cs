@@ -81,10 +81,11 @@ public class FoyerTests(Services services)
         var thing = await adult.ThingAsync("Dish<b>washer</b>");
         var job = await adult.JobAsync(thing);
         var filter = (await adult.PostItAsync("consumables", new { name = "Filter", left = 1 })).Id();
+        var room = (await adult.PostItAsync($"things/{thing}/rooms", new { names = new[] { "Hallway" }, batteryName = "AA battery", batteryCount = 2 })).All("rooms")[0].Id();
         var trade = (await adult.PostItAsync("trades", new { name = "Pip's Plumbing", phone = "07 5550 0100" })).Id();
         await adult.PaperAsync(thing);
-        string[] looked = ["things", $"things/{thing}", "papers", "upkeep", $"upkeep/{job.Id()}", "consumables", "trades"];
-        string[] changing = ["things/new", $"things/{thing}/edit", "upkeep/new", $"upkeep/{job.Id()}/edit", "consumables/new", $"consumables/{filter}", "trades/new", $"trades/{trade}"];
+        string[] looked = ["things", $"things/{thing}", "papers", "upkeep", $"upkeep/{job.Id()}", "consumables", "trades", "upkeep/done", "low"];
+        string[] changing = [$"rooms/{room}", "things/new", $"things/{thing}/edit", "upkeep/new", $"upkeep/{job.Id()}/edit", "consumables/new", $"consumables/{filter}", "trades/new", $"trades/{trade}"];
         foreach (var page in (string[])[.. looked, .. changing])
         {
             var answer = await alex.GetAsync("/tablinum/" + page, Ct);
@@ -178,7 +179,7 @@ public class FoyerTests(Services services)
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
+    internal static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
     {
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var given = scope.ServiceProvider;

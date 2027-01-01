@@ -28,6 +28,9 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     /// <summary>"Bins collected: red and green, out Sunday night".</summary>
     public static string SayBins(Shown one) => one.Entry.Detail.Length > 0 ? $"{one.Entry.Title}: {one.Entry.Detail}" : one.Entry.Title;
 
+    /// <summary>What whoever is looking can add on a day (<see cref="ModuleInfo.OnADay"/>).</summary>
+    public IReadOnlyList<DayAdd> Adds { get; init; } = [];
+
     /// <summary>How many the list goes over, which is a setting.</summary>
     public int Listed { get; init; } = 7;
     private int Days => View == CalendarViews.List ? Listed : 7;

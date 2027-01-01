@@ -1,0 +1,40 @@
+@* A round: each room, and what was said of it so far. Kept as it's said, one form to each answer, so a phone without a connection can keep it too (waits.js). *@
+<section id="rooms">
+    <div class="sh"><h2>Rooms</h2><span class="n">@said of @Job.Rooms.Count</span></div>
+    @foreach (var r in Job.Rooms)
+    {
+        <div class="li room" id="r-@r.RoomId" data-room="@r.RoomName">
+            <span class="grow"><strong>@r.RoomName</strong><small>@string.Join(". ", new[] { many ? r.ThingName : "", r.About }.Where(s => s.Length > 0))</small></span>
+            @if (r.Result != RoomResult.Unspecified)
+            {
+                <span class="told @(r.Result == RoomResult.NeedsSomething ? "short" : null)"><Icon Name="@(r.Result == RoomResult.NeedsSomething ? "tool" : "check")" />@Text.Of(r)</span>
+                @if (May) { @Press(r, "", "Undo", $"Undo: {r.RoomName}") }
+            }
+            else if (May)
+            {
+                <div class="says">
+                    @Press(r, "fine", "Fine", $"Fine: {r.RoomName}")
+                    @if (r.HasBattery) { @Press(r, "battery", "Battery changed", $"Battery changed: {r.RoomName}") }
+                    <details>
+                        <summary class="btn" aria-label="Needs something: @r.RoomName">Needs something</summary>
+                        <form method="post" action="/tablinum/upkeep/@Job.Id/rooms/@r.RoomId"><AntiforgeryToken /><input type="hidden" name="round" value="@Job.Round" /><input type="hidden" name="result" value="needs" />
+                            <label for="n-@r.RoomId">What it needs</label><div class="often"><input class="box" id="n-@r.RoomId" name="note" maxlength="60" required autocomplete="off" /><button class="btn p">Save</button></div>
+                        </form>
+                    </details>
+                </div>
+            }
+        </div>
+    }
+    @if (said < Job.Rooms.Count) { <p class="n">It's done when every room is. You can finish sooner with "Done", and the rooms left are written down.</p> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Job Job { get; set; } = null!;
+    [Parameter] public bool May { get; set; }
+    private bool many;
+    private int said;
+
+    protected override void OnParametersSet() => (many, said) = (Job.Rooms.Select(r => r.ThingId).Distinct().Count() > 1, Job.Rooms.Count(r => r.Result != RoomResult.Unspecified));
+
+    private RenderFragment Press(RoomCheck r, string result, string name, string says) => @<form method="post" action="/tablinum/upkeep/@Job.Id/rooms/@r.RoomId"><AntiforgeryToken /><input type="hidden" name="round" value="@Job.Round" /><input type="hidden" name="result" value="@result" /><button class="btn" aria-label="@says">@name</button></form>;
+}

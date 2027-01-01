@@ -26,7 +26,7 @@ public sealed class TablinumClient(HttpClient http) : ApiClient(http)
     public async Task<Paper> AddPaperAsync(AddPaperRequest paper, Stream file, CancellationToken ct)
     {
         using var body = new PaperBody(paper, file);
-        return await SendContentAsync<Paper>(HttpMethod.Post, $"{Root}things/{Of(paper.ThingId)}/papers", body, ct);
+        return await SendContentAsync<Paper>(HttpMethod.Post, $"{Root}{(paper.WorkId.Length > 0 ? $"work/{Of(paper.WorkId)}" : $"things/{Of(paper.ThingId)}")}/papers", body, ct);
     }
     public Task DeletePaperAsync(string id, CancellationToken ct) => SendAsync<DeletePaperResponse>(HttpMethod.Delete, $"{Root}papers/{Of(id)}", null, ct);
 
@@ -45,13 +45,24 @@ public sealed class TablinumClient(HttpClient http) : ApiClient(http)
     }
 
     public Task<GetOverviewResponse> OverviewAsync(CancellationToken ct) => GetAsync<GetOverviewResponse>("overview", ct);
-    /// <summary>Every job, one thing's, or those due between two days (YYYY-MM-DD).</summary>
-    public async Task<IReadOnlyList<Job>> JobsAsync(CancellationToken ct, string? thing = null, string? from = null, string? to = null) =>
-        (await GetAsync<ListJobsResponse>("jobs" + Query(("thingId", thing), ("dueFrom", from), ("dueTo", to)), ct)).Jobs;
+    /// <summary>Every job with a day, one thing's, or those on between two days (YYYY-MM-DD). With <paramref name="all"/>, those without a day too.</summary>
+    public async Task<IReadOnlyList<Job>> JobsAsync(CancellationToken ct, string? thing = null, string? from = null, string? to = null, bool all = false) =>
+        (await GetAsync<ListJobsResponse>("jobs" + Query(("thingId", thing), ("dueFrom", from), ("dueTo", to), ("all", all ? "true" : null)), ct)).Jobs;
     public Task<Job> JobAsync(string id, CancellationToken ct) => GetAsync<Job>($"jobs/{Of(id)}", ct);
     public Task<Job> SaveAsync(Job job, CancellationToken ct) => SaveAsync("jobs", job.Id, job, ct);
     public Task DeleteJobAsync(string id, CancellationToken ct) => SendAsync<DeleteJobResponse>(HttpMethod.Delete, $"{Root}jobs/{Of(id)}", null, ct);
     public Task<FinishJobResponse> FinishAsync(FinishJobRequest done, CancellationToken ct) => SendAsync<FinishJobResponse>(HttpMethod.Post, $"{Root}jobs/{Of(done.Id)}:finish", done, ct);
+
+    public Task<Job> BookAsync(BookJobRequest booking, CancellationToken ct) => SendAsync<Job>(HttpMethod.Post, $"{Root}jobs/{Of(booking.Id)}:book", booking, ct);
+    public Task<Job> CancelBookingAsync(CancelBookingRequest booking, CancellationToken ct) => SendAsync<Job>(HttpMethod.Post, $"{Root}jobs/{Of(booking.Id)}:cancelBooking", booking, ct);
+    public Task<CheckRoomResponse> CheckRoomAsync(CheckRoomRequest said, CancellationToken ct) => SendAsync<CheckRoomResponse>(HttpMethod.Post, $"{Root}jobs/{Of(said.Id)}:checkRoom", said, ct);
+
+    public async Task<IReadOnlyList<Room>> RoomsAsync(CancellationToken ct, string? thing = null) => (await GetAsync<ListRoomsResponse>("rooms" + Query(("thingId", thing)), ct)).Rooms;
+    public async Task<IReadOnlyList<Room>> AddRoomsAsync(AddRoomsRequest rooms, CancellationToken ct) => (await SendAsync<AddRoomsResponse>(HttpMethod.Post, $"{Root}things/{Of(rooms.ThingId)}/rooms", rooms, ct)).Rooms;
+    public Task<Room> SaveRoomAsync(Room room, CancellationToken ct) => SendAsync<Room>(HttpMethod.Put, $"{Root}rooms/{Of(room.Id)}", room, ct);
+    public Task DeleteRoomAsync(string id, CancellationToken ct) => SendAsync<DeleteRoomResponse>(HttpMethod.Delete, $"{Root}rooms/{Of(id)}", null, ct);
+    public async Task<Job> LowBatteryAsync(ReportLowBatteryRequest low, CancellationToken ct) => (await SendAsync<ReportLowBatteryResponse>(HttpMethod.Post, $"{Root}rooms/{Of(low.Id)}:lowBattery", low, ct)).Job;
+    public async Task<IReadOnlyList<BatteryChange>> BatteryChangesAsync(CancellationToken ct, string? thing = null, string? room = null) => (await GetAsync<ListBatteryChangesResponse>("battery-changes" + Query(("thingId", thing), ("roomId", room)), ct)).Changes;
 
     public async Task<IReadOnlyList<Work>> WorkAsync(CancellationToken ct, string? thing = null, string? job = null, string? trade = null, int limit = 0) =>
         (await GetAsync<ListWorkResponse>("work" + Query(("thingId", thing), ("jobId", job), ("tradeId", trade), ("limit", limit == 0 ? null : limit.ToString(System.Globalization.CultureInfo.InvariantCulture))), ct)).Work;

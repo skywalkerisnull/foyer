@@ -20,10 +20,10 @@ public sealed class TablinumModule : IModule, IHasCard
         [
             new("/tablinum/things", "Things", "box"),
             new("/tablinum/papers", "Papers", "book"),
-            new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades", "/tablinum/bins"]),
+            new("/tablinum/upkeep", "Upkeep", "tool", ["/tablinum/trades", "/tablinum/low", "/tablinum/bins"]),
             new("/tablinum/consumables", "Consumables", "cart"),
         ],
-        ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All);
+        ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)]);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);
@@ -42,6 +42,8 @@ public sealed class TablinumModule : IModule, IHasCard
         services.AddSingleton<HomeClock>();
         // The largest that could be chosen, and what's said of it: fixed as Foyer starts. The service refuses one over what was chosen, more kindly.
         services.AddGrpc().AddServiceOptions<PaperGrpcService>(o => o.MaxReceiveMessageSize = TablinumSettings.PaperSize.Most + 4096);
+        // Saying a battery is low answers with a job, as it lists them.
+        services.AddScoped<UpkeepGrpcService>();
         services.AddScoped<IAttention, HouseAttention>();
         services.AddScoped<IDates, HouseDates>();
         services.AddScoped<ISearch, HouseSearch>();
@@ -58,6 +60,7 @@ public sealed class TablinumModule : IModule, IHasCard
         routes.MapGrpcService<ThingGrpcService>();
         routes.MapGrpcService<PaperGrpcService>().AFewAtATime(routes.ServiceProvider.GetRequiredService<ISettings>());
         routes.MapGrpcService<UpkeepGrpcService>();
+        routes.MapGrpcService<RoomGrpcService>();
         routes.MapGrpcService<ConsumableGrpcService>();
         routes.MapGrpcService<TradeGrpcService>();
         routes.MapGrpcService<BinGrpcService>();

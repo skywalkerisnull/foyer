@@ -17,7 +17,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101034612_Bins";
+    public override string LastMigrationId => "20270101052140_Bins";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -28,6 +28,54 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Tablinum.Data.BatteryChangeEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("CheckId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("check_id");
+
+                b.Property<Guid?>("ConsumableId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("consumable_id");
+
+                b.Property<DateOnly>("On")
+                    .HasColumnType("date")
+                    .HasColumnName("on");
+
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at");
+
+                b.Property<Guid>("RoomId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("room_id");
+
+                b.Property<int>("Took")
+                    .HasColumnType("integer")
+                    .HasColumnName("took");
+
+                b.Property<Guid?>("WorkId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CheckId");
+
+                b.HasIndex("ConsumableId");
+
+                b.HasIndex("RoomId");
+
+                b.HasIndex("WorkId");
+
+                b.ToTable("battery_changes", "tablinum");
+            });
 
         modelBuilder.Entity("Tablinum.Data.BinChangeEntity", b =>
             {
@@ -209,6 +257,61 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("bins_out", "tablinum");
             });
 
+        modelBuilder.Entity("Tablinum.Data.BookingEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("CostCents")
+                    .HasColumnType("integer")
+                    .HasColumnName("cost_cents");
+
+                b.Property<TimeOnly?>("From")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("from");
+
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("note");
+
+                b.Property<DateOnly>("On")
+                    .HasColumnType("date")
+                    .HasColumnName("on");
+
+                b.Property<Guid?>("TradeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("trade_id");
+
+                b.Property<TimeOnly?>("Until")
+                    .HasColumnType("time without time zone")
+                    .HasColumnName("until");
+
+                b.Property<Guid?>("WorkId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("JobId");
+
+                b.HasIndex("TradeId");
+
+                b.HasIndex("WorkId");
+
+                b.ToTable("bookings", "tablinum", t =>
+                    {
+                        t.HasCheckConstraint("ck_bookings_times", "until IS NULL OR (\"from\" IS NOT NULL AND until >= \"from\")");
+                    });
+            });
+
         modelBuilder.Entity("Tablinum.Data.ConsumableEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -282,6 +385,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("every_weeks");
 
+                b.Property<bool>("ForBattery")
+                    .HasColumnType("boolean")
+                    .HasColumnName("for_battery");
+
                 b.Property<DateOnly?>("LastDone")
                     .HasColumnType("date")
                     .HasColumnName("last_done");
@@ -300,17 +407,33 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(80)")
                     .HasColumnName("name");
 
-                b.Property<DateOnly>("NextDue")
+                b.Property<DateOnly?>("NextDue")
                     .HasColumnType("date")
                     .HasColumnName("next_due");
+
+                b.Property<bool>("Once")
+                    .HasColumnType("boolean")
+                    .HasColumnName("once");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
 
+                b.Property<string>("Place")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasDefaultValue("")
+                    .HasColumnName("place");
+
                 b.Property<int>("Revision")
                     .HasColumnType("integer")
                     .HasColumnName("revision");
+
+                b.Property<Guid?>("RoomId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("room_id");
 
                 b.Property<int>("Round")
                     .HasColumnType("integer")
@@ -321,7 +444,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("steps");
 
-                b.Property<Guid>("ThingId")
+                b.Property<Guid?>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
 
@@ -334,6 +457,10 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
+
+                b.Property<bool>("WhenNeeded")
+                    .HasColumnType("boolean")
+                    .HasColumnName("when_needed");
 
                 b.Property<short?>("YearDay")
                     .HasColumnType("smallint")
@@ -349,12 +476,31 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("PersonId");
 
+                b.HasIndex("RoomId");
+
                 b.HasIndex("ThingId");
 
                 b.ToTable("jobs", "tablinum", t =>
                     {
-                        t.HasCheckConstraint("ck_jobs_schedule", "(every_weeks IS NOT NULL)::int + (every_months IS NOT NULL)::int + (year_month IS NOT NULL AND year_day IS NOT NULL)::int = 1");
+                        t.HasCheckConstraint("ck_jobs_schedule", "(every_weeks IS NOT NULL)::int + (every_months IS NOT NULL)::int + (year_month IS NOT NULL AND year_day IS NOT NULL)::int + once::int + when_needed::int = 1");
                     });
+            });
+
+        modelBuilder.Entity("Tablinum.Data.JobThingEntity", b =>
+            {
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.HasKey("JobId", "ThingId");
+
+                b.HasIndex("ThingId");
+
+                b.ToTable("job_things", "tablinum");
             });
 
         modelBuilder.Entity("Tablinum.Data.JobUseEntity", b =>
@@ -416,13 +562,19 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("size_bytes");
 
-                b.Property<Guid>("ThingId")
+                b.Property<Guid?>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
+
+                b.Property<Guid?>("WorkId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_id");
 
                 b.HasKey("Id");
 
                 b.HasIndex("ThingId");
+
+                b.HasIndex("WorkId");
 
                 b.ToTable("papers", "tablinum");
             });
@@ -467,6 +619,103 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ConsumableId");
 
                 b.ToTable("purchases", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoomCheckEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("JobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("job_id");
+
+                b.Property<Guid?>("MadeJobId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("made_job_id");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("note");
+
+                b.Property<short>("Result")
+                    .HasColumnType("smallint")
+                    .HasColumnName("result");
+
+                b.Property<Guid>("RoomId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("room_id");
+
+                b.Property<Guid?>("WorkId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("work_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("JobId");
+
+                b.HasIndex("MadeJobId");
+
+                b.HasIndex("RoomId");
+
+                b.HasIndex("WorkId");
+
+                b.ToTable("room_checks", "tablinum");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoomEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("BatteryCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("battery_count");
+
+                b.Property<Guid?>("BatteryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("battery_id");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("note");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<int>("Revision")
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("BatteryId");
+
+                b.HasIndex("ThingId");
+
+                b.ToTable("rooms", "tablinum", t =>
+                    {
+                        t.HasCheckConstraint("ck_rooms_battery_count", "battery_count >= 0");
+                    });
             });
 
         modelBuilder.Entity("Tablinum.Data.ThingEntity", b =>
@@ -638,6 +887,14 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(40)")
                     .HasColumnName("person_name");
 
+                b.Property<string>("Place")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasDefaultValue("")
+                    .HasColumnName("place");
+
                 b.Property<DateTimeOffset>("RecordedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("recorded_at");
@@ -646,7 +903,18 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("recorded_by");
 
-                b.Property<Guid>("ThingId")
+                b.Property<int>("RoomsChecked")
+                    .HasColumnType("integer")
+                    .HasColumnName("rooms_checked");
+
+                b.Property<List<string>>("RoomsLeft")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("text[]")
+                    .HasColumnName("rooms_left")
+                    .HasDefaultValueSql("'{}'::text[]");
+
+                b.Property<Guid?>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
 
@@ -707,6 +975,32 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("work_uses", "tablinum");
             });
 
+        modelBuilder.Entity("Tablinum.Data.BatteryChangeEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.RoomCheckEntity", null)
+                    .WithMany()
+                    .HasForeignKey("CheckId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Tablinum.Data.ConsumableEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ConsumableId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Tablinum.Data.RoomEntity", "Room")
+                    .WithMany("Changes")
+                    .HasForeignKey("RoomId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Tablinum.Data.WorkEntity", null)
+                    .WithMany()
+                    .HasForeignKey("WorkId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Room");
+            });
+
         modelBuilder.Entity("Tablinum.Data.BinChangeEntity", b =>
             {
                 b.HasOne("Tablinum.Data.BinEntity", null)
@@ -716,13 +1010,59 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Tablinum.Data.BookingEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.JobEntity", "Job")
+                    .WithMany("Bookings")
+                    .HasForeignKey("JobId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Tablinum.Data.TradeEntity", "Trade")
+                    .WithMany()
+                    .HasForeignKey("TradeId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Tablinum.Data.WorkEntity", null)
+                    .WithMany()
+                    .HasForeignKey("WorkId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Job");
+
+                b.Navigation("Trade");
+            });
+
         modelBuilder.Entity("Tablinum.Data.JobEntity", b =>
             {
+                b.HasOne("Tablinum.Data.RoomEntity", null)
+                    .WithMany()
+                    .HasForeignKey("RoomId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasOne("Tablinum.Data.ThingEntity", "Thing")
                     .WithMany("Jobs")
                     .HasForeignKey("ThingId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Thing");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.JobThingEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.JobEntity", "Job")
+                    .WithMany("Also")
+                    .HasForeignKey("JobId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Tablinum.Data.ThingEntity", "Thing")
+                    .WithMany()
+                    .HasForeignKey("ThingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Job");
 
                 b.Navigation("Thing");
             });
@@ -751,10 +1091,16 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Tablinum.Data.ThingEntity", "Thing")
                     .WithMany("Papers")
                     .HasForeignKey("ThingId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Tablinum.Data.WorkEntity", "Work")
+                    .WithMany()
+                    .HasForeignKey("WorkId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.Navigation("Thing");
+
+                b.Navigation("Work");
             });
 
         modelBuilder.Entity("Tablinum.Data.PaperFileEntity", b =>
@@ -775,6 +1121,49 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Tablinum.Data.RoomCheckEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.JobEntity", null)
+                    .WithMany()
+                    .HasForeignKey("JobId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Tablinum.Data.JobEntity", null)
+                    .WithMany()
+                    .HasForeignKey("MadeJobId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Tablinum.Data.RoomEntity", null)
+                    .WithMany()
+                    .HasForeignKey("RoomId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Tablinum.Data.WorkEntity", null)
+                    .WithMany()
+                    .HasForeignKey("WorkId")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoomEntity", b =>
+            {
+                b.HasOne("Tablinum.Data.ConsumableEntity", "Battery")
+                    .WithMany("Rooms")
+                    .HasForeignKey("BatteryId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Tablinum.Data.ThingEntity", "Thing")
+                    .WithMany("Rooms")
+                    .HasForeignKey("ThingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Battery");
+
+                b.Navigation("Thing");
+            });
+
         modelBuilder.Entity("Tablinum.Data.WorkEntity", b =>
             {
                 b.HasOne("Tablinum.Data.JobEntity", null)
@@ -785,8 +1174,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Tablinum.Data.ThingEntity", "Thing")
                     .WithMany()
                     .HasForeignKey("ThingId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
+                    .OnDelete(DeleteBehavior.Cascade);
 
                 b.HasOne("Tablinum.Data.TradeEntity", null)
                     .WithMany("Work")
@@ -813,14 +1201,25 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Tablinum.Data.ConsumableEntity", b =>
             {
+                b.Navigation("Rooms");
+
                 b.Navigation("Uses");
             });
 
         modelBuilder.Entity("Tablinum.Data.JobEntity", b =>
             {
+                b.Navigation("Also");
+
+                b.Navigation("Bookings");
+
                 b.Navigation("Uses");
 
                 b.Navigation("Work");
+            });
+
+        modelBuilder.Entity("Tablinum.Data.RoomEntity", b =>
+            {
+                b.Navigation("Changes");
             });
 
         modelBuilder.Entity("Tablinum.Data.ThingEntity", b =>
@@ -828,6 +1227,8 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Jobs");
 
                 b.Navigation("Papers");
+
+                b.Navigation("Rooms");
             });
 
         modelBuilder.Entity("Tablinum.Data.TradeEntity", b =>

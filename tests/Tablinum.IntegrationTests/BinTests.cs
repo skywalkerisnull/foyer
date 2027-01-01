@@ -234,7 +234,27 @@ public class BinTests(Services services)
         Assert.Contains("/tablinum/bins", await (await alex.SendFormAsync("/search", "/search", ("_handler", "search"), ("q", "green bin"))).Content.ReadAsStringAsync(Ct));
         // A phone keeps them for when it has no signal.
         Assert.Contains("/tablinum/_assets/js/worker.js", await alex.GetStringAsync("/sw.js", Ct));
-        Assert.Contains("always: () => ['/tablinum/bins']", await alex.GetStringAsync("/tablinum/_assets/js/worker.js", Ct));
+        Assert.Contains("const PAGES = ['/tablinum/upkeep', '/tablinum/bins']", await alex.GetStringAsync("/tablinum/_assets/js/worker.js", Ct));
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task Around_the_house_has_a_booked_visit_with_its_time_and_who_is_coming(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        using var adult = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        object months = new { every = new { count = 12, unit = "UNIT_MONTHS" } };
+        await adult.PostItAsync("jobs", new { name = "Pest control", schedule = months, nextDue = House.In(3), booking = new { on = House.In(2), from = "09:00", until = "11:00", tradeName = "Ant & Co" } });
+        await adult.PostItAsync("jobs", new { name = "Clean the gutters", schedule = months, nextDue = House.In(-4) });
+        await BinAsync(adult, "Red", "#d5224f", 2);
+
+        var found = (await adult.GetFromJsonAsync<JsonElement>("/v1/around", Ct)).All("entries");
+        // Late first, and a day's bins before its visits.
+        Assert.Equal(["Clean the gutters", "Bins collected", "Pest control, booked"], found.Select(e => e.Say("title")));
+        Assert.Equal(("True", "09:00", "11:00", "True"), (found[0].Say("late"), found[2].Say("start"), found[2].Say("end"), found[2].Say("booked")));
+        var page = System.Text.RegularExpressions.Regex.Replace(WebUtility.HtmlDecode(await alex.GetStringAsync("/around", Ct)), "<[^>]+>", " ");
+        Assert.Contains("9 am to 11 am · Ant & Co", page);
+        Assert.Contains("Was ", page);
     }
 
     [Theory, MemberData(nameof(Both))]

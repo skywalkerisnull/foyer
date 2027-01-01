@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Tablinum.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101034612_Bins : Migration
+public partial class _20270101052140_Bins : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

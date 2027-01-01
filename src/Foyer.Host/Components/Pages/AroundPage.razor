@@ -17,7 +17,7 @@
                     <div class="li">
                         @if (e.Bins.Count > 0) { <span class="bins">@foreach (var b in e.Bins) { <BinPicture Of="CalendarBins.Drawn(b)" Silent="true" /> }</span> }
                         else if (areas.FirstOrDefault(a => a.Info.Id == e.Part)?.Info is { } part) { <AreaTile Of="part" Small="true" /> }
-                        <span class="grow"><strong>@e.Title</strong><small>@string.Join(" · ", new[] { e.Late ? "Was " + Date(e.Day) : "", When(e), e.Booked ? "Booked" : "", e.Detail, e.IsMine ? "Yours" : "" }.Where(s => s.Length > 0))</small>
+                        <span class="grow"><strong>@e.Title</strong><small>@string.Join(" · ", new[] { e.Late ? "Was " + Date(e.Day) : "", When(e), e.Booked && !e.Title.Contains("booked", StringComparison.OrdinalIgnoreCase) ? "Booked" : "", e.Detail, e.IsMine ? "Yours" : "" }.Where(s => s.Length > 0))</small>
                             @if (e.GardenWasteOn.Length > 0) { <small>Garden waste goes on @Date(e.GardenWasteOn)</small> }</span>
                         <a href="@e.Path" aria-label="Look: @e.Title">Look</a>
                     </div>
