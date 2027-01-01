@@ -22,6 +22,9 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     /// <summary>Days that may have more on than was read: a part didn't answer, or a calendar's copy doesn't reach them.</summary>
     public IReadOnlySet<DateOnly> Unsure { get; init; } = new HashSet<DateOnly>();
 
+    /// <summary>What whoever is looking can add on a day (<see cref="ModuleInfo.OnADay"/>).</summary>
+    public IReadOnlyList<DayAdd> Adds { get; init; } = [];
+
     /// <summary>How many the list goes over, which is a setting.</summary>
     public int Listed { get; init; } = 7;
     private int Days => View == CalendarViews.List ? Listed : 7;

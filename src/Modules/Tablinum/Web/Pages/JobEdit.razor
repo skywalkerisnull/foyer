@@ -4,17 +4,21 @@
 @inject TablinumClient Api
 @inject ISettings Settings
 @inject NavigationManager Nav
+@inject HomeClock Clock
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
 {
     <div class="wrap narrow tablinum">
-        <div class="head">@if (job is not null) { <p>@job.ThingName: @job.Name</p> }<h1>@title</h1></div>
-        @if (things.Count == 0)
+        <div class="head">@if (job is not null) { <p>@Text.For(job): @job.Name</p> }<h1>@title</h1></div>
+        @if (job is null)
         {
-            <section><h2>Add a thing first</h2><p class="n">A job belongs to something in the house, such as the dishwasher or the gutters.</p><div class="btns">@if (Context.User.May(TablinumPermissions.Things)) { <a class="btn p" href="/tablinum/things/new">Add a thing</a> }</div></section>
+            <section>
+                <h2 class="small">Start from one of these, if it helps</h2>
+                <nav class="chips" aria-label="Common jobs">@foreach (var q in QuickStart.All) { <a class="btn" href="@Starting(q)" aria-current="@(start == q ? "true" : null)">@q.Name</a> }</nav>
+                @if (start?.Says is not null) { <p class="n">@start.Says Check what came with yours, and your state's own rules, which may differ. <a href="@start.Source" target="_blank" rel="noopener">Read it there</a></p> }
+                else if (start is not null) { <p class="n">How often depends on the home, so that's for you to say.</p> }
+            </section>
         }
-        else
-        {
             <section>
                 <form method="post" @onsubmit="SaveAsync" @formname="job" novalidate>
                     <AntiforgeryToken />
@@ -22,10 +26,26 @@
                     <input type="hidden" name="Form.NextDueWas" value="@Form.NextDueWas" />
                     <Changed Error="@Wrong("revision")" Now="@Now" />
                     <TextField Label="Job" Name="Form.Name" Value="@Form.Name" Max="80" Hint="Such as: Clean the filter" Error="@Wrong("name")" />
-                    @if (job is null) { <ChoiceField Label="What it's for" Name="Form.Thing" Value="@Form.Thing" Options="things" Error="@Wrong("thingId")" /> }
+                    @if (job is null)
+                    {
+                        <ChoiceField Label="What it's for" Name="Form.Thing" Value="@Form.Thing" Options="things" Error="@Wrong("thingId")" />
+                        <TextField Label="Or another place" Name="Form.Place" Value="@Form.Place" Max="60" Hint="Such as: Hallway" Error="@Wrong("place")" />
+                    }
+                    else if (job.ThingId.Length == 0) { <TextField Label="Where" Name="Form.Place" Value="@Form.Place" Max="60" Hint="Empty is the whole house." Error="@Wrong("place")" /> }
+                    @if (rounds.Count > 0 && job is not { ThingId: "" } && job is not { RoomId.Length: > 0 })
+                    {
+                        <details class="more" open="@(Form.Also is { Length: > 0 } || Wrong("also") is not null)">
+                            <summary><Icon Name="down" />The same round covers something else too</summary>
+                            <fieldset><legend>Other things with rooms</legend>
+                                <input type="hidden" name="Form.AlsoAsked" value="true" />
+                                @foreach (var (id, name) in rounds) { <label class="pick"><input type="checkbox" name="Form.Also" value="@id" checked="@(Form.Also?.Contains(id) == true)" />@name</label> }
+                            </fieldset>
+                            <p class="wrong">@Wrong("also")</p>
+                        </details>
+                    }
                     <fieldset aria-describedby="often-error">
                         <legend>How often</legend>
-                        <label class="pick"><input type="radio" name="Form.How" value="every" checked="@(Form.How != "yearly")" />Counted from when it was last done</label>
+                        <label class="pick"><input type="radio" name="Form.How" value="every" checked="@(Form.How is not ("yearly" or "once" or "needed"))" />Counted from when it was last done</label>
                         <div class="often">
                             <input class="box" type="number" name="Form.Count" value="@Form.Count" min="1" max="520" aria-label="Every how many" />
                             <select class="box" name="Form.Unit" aria-label="Weeks or months"><option value="weeks" selected="@(Form.Unit == "weeks")">weeks</option><option value="months" selected="@(Form.Unit != "weeks")">months</option></select>
@@ -35,12 +55,21 @@
                             <input class="box" type="number" name="Form.Day" value="@Form.Day" min="1" max="31" aria-label="Day of the month" />
                             <select class="box" name="Form.Month" aria-label="Month">@for (var m = 1; m <= 12; m++) { <option value="@m" selected="@(Form.Month == m)">@CultureInfo.GetCultureInfo("en-AU").DateTimeFormat.GetMonthName(m)</option> }</select>
                         </div>
+                        <label class="pick"><input type="radio" name="Form.How" value="once" checked="@(Form.How == "once")" />Just once, on a day</label>
+                        <label class="pick"><input type="radio" name="Form.How" value="needed" checked="@(Form.How == "needed")" />Only when it's needed</label>
                         <p class="wrong" id="often-error">@Wrong("schedule")</p>
                     </fieldset>
                     <div class="pair">
-                        <TextField Label="Next due" Name="Form.NextDue" Type="date" Value="@Form.NextDue" Hint="@(job is null ? "Leave it empty to count from today." : "Change it to put the job off.")" Error="@Wrong("nextDue")" />
+                        <TextField Label="@(job is null ? "Next due, or the day it's on" : "Next due")" Name="Form.NextDue" Type="date" Value="@Form.NextDue" Hint="@(job is null ? "Empty counts from today. Just once needs a day." : "Change it to put the job off.")" Error="@Wrong("nextDue")" />
                         <ChoiceField Label="Whose job" Name="Form.Person" Value="@Form.Person" Options="people" Error="@Wrong("personId")" />
                     </div>
+                    @if (job is null)
+                    {
+                        <details class="more" open="@(!Form.Booking.IsEmpty)">
+                            <summary><Icon Name="down" />Somebody is booked to come</summary>
+                            <BookingFields Prefix="Form.Booking" Said="Form.Booking" Errors="errors" Trades="trades" Today="today" Costs="@Context.User.May(TablinumPermissions.Costs)" />
+                        </details>
+                    }
                     <TextField Label="Steps, one on each line" Name="Form.Steps" Rows="6" Value="@Form.Steps" Error="@Wrong("steps")" />
                     <TextField Label="Tools" Name="Form.Tools" Value="@Form.Tools" Max="300" Error="@Wrong("tools")" />
                     <div class="pair">
@@ -50,13 +79,12 @@
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="@Back">Cancel</a></div>
                 </form>
             </section>
-        }
         @if (job is not null)
         {
             <section>
                 <h2>Delete this job</h2>
-                <p class="n">When it was done stays in the history of what it's for.</p>
-                <form method="post" action="/tablinum/upkeep/@job.Id/delete"><AntiforgeryToken /><input type="hidden" name="thing" value="@job.ThingId" /><div class="btns"><button class="btn danger">Delete</button></div></form>
+                <p class="n">When it was done stays in the history.</p>
+                <form method="post" action="/tablinum/upkeep/@job.Id/delete"><AntiforgeryToken />@if (job.ThingId.Length > 0) { <input type="hidden" name="thing" value="@job.ThingId" /> }<div class="btns"><button class="btn danger">Delete</button></div></form>
             </section>
         }
     </div>
@@ -69,6 +97,11 @@
         public string? Revision { get; set; }
         public string? Name { get; set; }
         public string? Thing { get; set; }
+        public string? Place { get; set; }
+        public string[]? Also { get; set; }
+        /// <summary>The list was there to tick: none ticked is none, and not "as it was".</summary>
+        public bool AlsoAsked { get; set; }
+        public BookingInput Booking { get; set; } = new();
         public string? How { get; set; } = "every";
         public string? Count { get; set; } = "3";
         public string? Unit { get; set; } = "months";
@@ -86,13 +119,19 @@
 
     [Parameter] public Guid? Id { get; set; }
     [SupplyParameterFromQuery(Name = "thing")] private string? For { get; set; }
+    [SupplyParameterFromQuery(Name = "on")] private string? On { get; set; }
+    [SupplyParameterFromQuery(Name = "start")] private string? Start { get; set; }
     [SupplyParameterFromForm(FormName = "job")] private Input? Form { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Job? job;
-    private IReadOnlyList<(string, string)> things = [], people = [];
+    private IReadOnlyList<(string, string)> things = [], people = [], rounds = [];
+    private IReadOnlyList<Trade> trades = [];
+    private QuickStart? start;
+    private DateOnly today;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Add a job";
     private string Back => Id is not null ? $"/tablinum/upkeep/{Id}" : Guid.TryParse(For, out var t) ? $"/tablinum/things/{t}" : "/tablinum/upkeep";
+    private string Starting(QuickStart q) => $"/tablinum/upkeep/new?start={q.Key}{(Text.Date(On) is null ? "" : $"&on={On}")}{(Guid.TryParse(For, out var t) ? $"&thing={t}" : "")}";
     private IEnumerable<(string, string, string?)>? Now => job is null ? null : From(job) is var now ?
     [
         ("Job", job.Name, Form!.Name), ("How often", Text.Often(job.Schedule), Text.Often(Often(Form))), ("Next due", Text.Full(job.NextDue), Text.Full(Form.NextDue ?? "")), ("Whose job", Whose(job.PersonId), Whose(Form.Person ?? "")),
@@ -101,7 +140,7 @@
     private string Whose(string id) => people.FirstOrDefault(p => p.Item1 == id).Item2 ?? "";
     // What isn't a number is one the API refuses, with its own words for it. Nothing is none.
     private static int Number(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0 : int.TryParse(typed, CultureInfo.InvariantCulture, out var n) ? n : -1;
-    private static Schedule Often(Input form) => form.How == "yearly" ? new() { Yearly = new Yearly { Month = form.Month, Day = Number(form.Day) } } : new() { Every = new Every { Count = Number(form.Count), Unit = form.Unit == "weeks" ? Unit.Weeks : Unit.Months } };
+    private static Schedule Often(Input form) => form.How == "once" ? new() { Once = new Once() } : form.How == "needed" ? new() { WhenNeeded = new WhenNeeded() } : form.How == "yearly" ? new() { Yearly = new Yearly { Month = form.Month, Day = Number(form.Day) } } : new() { Every = new Every { Count = Number(form.Count), Unit = form.Unit == "weeks" ? Unit.Weeks : Unit.Months } };
     private string? Wrong(string field) => errors.GetValueOrDefault(field);
 
     protected override async Task OnInitializedAsync()
@@ -113,19 +152,34 @@
             title = "Edit job";
         }
 
-        things = [.. (await Api.ThingsAsync(ct)).Select(t => (t.Id, t.Place.Length > 0 ? $"{t.Name}, {Text.InSentence(t.Place)}" : t.Name))];
+        today = Clock.Today;
+        start = job is null ? QuickStart.All.FirstOrDefault(q => q.Key == Start) : null;
+        var all = await Api.ThingsAsync(ct);
+        var places = all.Select(t => t.Place).Concat((await Api.JobsAsync(ct, all: true)).Where(j => j.ThingId.Length == 0).Select(j => j.Place)).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+        things = [("", Text.WholeHouse), .. places.Select(p => (AtPlace + p, p)), .. all.Select(t => (t.Id, t.Place.Length > 0 ? $"{t.Name}, {Text.InSentence(t.Place)}" : t.Name))];
+        rounds = [.. (await Api.RoomsAsync(ct)).Where(r => r.ThingId != (job?.ThingId ?? For)).Select(r => (r.ThingId, r.ThingName)).Distinct()];
+        trades = await Api.TradesAsync(ct);
         people = [("", "Anyone's"), .. (await Api.PeopleAsync(ct)).Select(p => (p.Id, p.IsMe ? $"{p.Name} (you)" : p.Name))];
-        Form ??= job is null ? new Input { Thing = For, Count = Settings.Get(TablinumSettings.NewJobEvery).ToString(CultureInfo.InvariantCulture) } : From(job);
+        Form ??= job is null ? new Input
+        {
+            Thing = For, Name = start?.Name, Count = (start?.Count ?? Settings.Get(TablinumSettings.NewJobEvery)).ToString(CultureInfo.InvariantCulture),
+            // From a day in the calendar, it's for that day.
+            NextDue = Text.Date(On)?.Iso(), How = Text.Date(On) is not null && start?.Count is null ? "once" : "every",
+        } : From(job);
     }
+
+    private const string AtPlace = "place:";
 
     private static Input From(Job job)
     {
         var form = new Input
         {
-            Revision = job.Revision, Name = job.Name, NextDue = job.NextDue, NextDueWas = job.NextDue, Person = job.PersonId, Steps = string.Join('\n', job.Steps), Tools = job.Tools,
+            Revision = job.Revision, Name = job.Name, Place = job.ThingId.Length == 0 ? job.Place : "", Also = [.. job.Also?.Things.Select(t => t.ThingId) ?? []], NextDue = job.NextDue, NextDueWas = job.NextDue, Person = job.PersonId, Steps = string.Join('\n', job.Steps), Tools = job.Tools,
             Minutes = job.Minutes > 0 ? job.Minutes.ToString(CultureInfo.InvariantCulture) : "", Page = job.ManualPage > 0 ? job.ManualPage.ToString(CultureInfo.InvariantCulture) : "",
         };
         if (job.Schedule.Yearly is { } y) (form.How, form.Day, form.Month) = ("yearly", y.Day.ToString(CultureInfo.InvariantCulture), y.Month);
+        else if (job.Schedule.Once is not null) form.How = "once";
+        else if (job.Schedule.WhenNeeded is not null) form.How = "needed";
         else if (job.Schedule.Every is { } e) (form.Count, form.Unit) = (e.Count.ToString(CultureInfo.InvariantCulture), e.Unit == Unit.Weeks ? "weeks" : "months");
         return form;
     }
@@ -136,8 +190,16 @@
         try
         {
             // The rest of it, what it uses, stays.
-            var said = job?.Clone() ?? new Job { ThingId = Form!.Thing ?? "" };
-            said.Revision = Form!.Revision ?? "";
+            var said = job?.Clone() ?? new Job();
+            var place = Form!.Place?.Trim() ?? "";
+            if (job is not null) { if (job.ThingId.Length == 0) said.Place = place; }
+            // What's typed is meant over what the list was left at.
+            else if (place.Length > 0) said.Place = place;
+            else if (Form.Thing?.StartsWith(AtPlace, StringComparison.Ordinal) == true) said.Place = Form.Thing[AtPlace.Length..];
+            else said.ThingId = Form.Thing ?? "";
+            if (Form.AlsoAsked) said.Also = new OtherThings { Things = { (Form.Also ?? []).Select(t => new OtherThing { ThingId = t }) } };
+            if (job is null && !Form.Booking.IsEmpty) said.Booking = Form.Booking.Read(Context.User.May(TablinumPermissions.Costs));
+            said.Revision = Form.Revision ?? "";
             said.Name = Form.Name ?? "";
             said.Schedule = Often(Form);
             said.NextDue = Form.NextDue ?? "";

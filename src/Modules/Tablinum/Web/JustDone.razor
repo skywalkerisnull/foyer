@@ -3,12 +3,12 @@
 @* After "Done": what was recorded, when it's next due, and a way back. Nothing when the record has gone. *@
 @if (Error is not null)
 {
-    <section role="alert"><p class="note">Somebody has already said this is done. This is how things are now.</p></section>
+    <section role="alert"><p class="note">@(Error == "done" ? "Somebody has already said this is done. This is how things are now." : Error)</p></section>
 }
 else if (work is not null)
 {
     <section role="status" class="said-done">
-        <span class="grow"><strong>@work.What: done</strong><small>@next</small></span>
+        <span class="grow"><strong>@work.What: done</strong><small>@next</small>@if (Text.Left(work) is { Length: > 0 } left) { <small>@left</small> }</span>
         @if (work.CanUndo)
         {
             <form method="post" action="/tablinum/work/@work.Id/undo"><AntiforgeryToken />@if (Thing is not null) { <input type="hidden" name="thing" value="@Thing" /> }<button class="btn">Undo</button></form>
@@ -30,7 +30,7 @@ else if (work is not null)
     {
         if (!Guid.TryParse(Of, out var id)) return;
         var found = (await Api.WorkAsync(Context.RequestAborted, Thing, limit: 50)).FirstOrDefault(w => w.Id == id.ToString());
-        if (found is { JobId.Length: > 0 }) next = $"Next due {Text.Day((await Api.JobAsync(found.JobId, Context.RequestAborted)).NextDue, Clock.Today)}";
+        if (found is { JobId.Length: > 0 } && (await Api.JobAsync(found.JobId, Context.RequestAborted)).NextDue is { Length: > 0 } due) next = $"Next due {Text.Day(due, Clock.Today)}";
         work = found;
     }
 }

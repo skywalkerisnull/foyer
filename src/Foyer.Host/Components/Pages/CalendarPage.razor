@@ -47,6 +47,10 @@
                 </section>
             }
         }
+        @if (look.View != CalendarViews.Month)
+        {
+            <CalendarAdd Of="look" Day="@(look.First > look.Today ? look.First : look.Today)" />
+        }
         @if (look.View != CalendarViews.List)
         {
             <CalendarDetails Of="look" />

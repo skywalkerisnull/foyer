@@ -14,7 +14,10 @@ internal sealed class CalendarDesk(HomeClient api, ShellData shell, IZones zones
         var (zone, at) = (await zones.OfAsync(user, ct), clock.GetUtcNow());
         var now = TimeZoneInfo.ConvertTime(at, zone).DateTime;
         var today = DateOnly.FromDateTime(now);
-        return (new(CalendarViews.Month, today, today, now, await weeks.OfAsync(user, ct), false, zone, []), at);
+        return (new(CalendarViews.Month, today, today, now, await weeks.OfAsync(user, ct), false, zone, [])
+        {
+            Adds = [.. (await shell.AreasAsync()).Where(a => a.Answering).SelectMany(a => a.Info.OnADay ?? []).Where(a => a.Needs is null || user.May(a.Needs))],
+        }, at);
     }
 
     /// <summary>The page with what's on over some days, and the parts that didn't answer.</summary>
