@@ -52,4 +52,21 @@ public sealed class AroundHouseTests
         Assert.Equal(["Mow"], AroundGrpcService.Gather(All, Today, 7, People, Robin, true).Select(e => e.Title));
         Assert.Empty(AroundGrpcService.Gather(All, Today, 7, People, null, true));
     }
+
+    [Fact]
+    public void Home_says_todays_or_whats_next()
+    {
+        string Words(int from) => Foyer.Host.Components.AroundLine.Words(Said(AroundGrpcService.Gather(All, Today.AddDays(from), 7, People, Kim, false), Today.AddDays(from)));
+        static ListAroundHouseResponse Said(IReadOnlyList<AroundHouseEntry> all, DateOnly today) => new() { Today = today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), Entries = { all } };
+        Assert.Equal("Today: Bins collected, Piano tuner and 2 more. 1 late", Words(0));
+        Assert.Equal("Next, Monday: Bins collected. 4 late", Words(1));
+    }
+
+    [Fact]
+    public void The_home_a_phone_saves_has_nothing_of_a_part_that_keeps_nothing()
+    {
+        var all = new ListAroundHouseResponse { Today = "2026-06-03", Entries = { AroundGrpcService.Gather(All, Today, 7, People, Kim, false) } };
+        var kept = Foyer.Host.Components.AroundLine.ToKeep(all, [new("beta", "Beta", "", "box", "#fff", [], []), new("gamma", "Gamma", "", "box", "#fff", [], []) { KeepsNothing = true }]);
+        Assert.Equal(["Mow"], kept.Entries.Select(e => e.Title));
+    }
 }

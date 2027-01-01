@@ -263,13 +263,13 @@ public class JourneyTests(Services services, Browser browser)
         await Add("bins", new { name = "Green", lid = "#27b981", holds = "Garden waste", count = 1, gardenWaste = true, onlyIfFull = true, schedule = Weekly(1, 1) });
         await Add("bins", new { name = "Glass and bottles", lid = "#7a3fa0", body = "#2b2e30", holds = "Glass", count = 1, schedule = Weekly(4, 1) });
 
-        string[] pages = ["", "attention", "calendar?view=month", $"calendar?view=week&day={In(1)}", "around", "tablinum/bins", "tablinum/bins/setup", $"tablinum/bins/{red}", $"tablinum/bins/days/{In(1)}", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}"];
-        string[] names = ["home", "attention", "month", "week", "around", "bins", "bins-setup", "bin", "bin-day", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
+        string[] pages = ["", "attention", "calendar?view=month", $"calendar?view=week&day={In(1)}", "around", "tablinum/bins", "tablinum/bins/setup", $"tablinum/bins/{red}", $"tablinum/bins/days/{In(1)}", "settings/apps/tablinum", "tablinum/things", $"tablinum/things/{dishwasher}", "tablinum/things/new", "tablinum/papers", "tablinum/upkeep", $"tablinum/upkeep/{clean}", $"tablinum/upkeep/{clean}/edit", "tablinum/consumables", "tablinum/trades", $"tablinum/trades/{plumber}"];
+        string[] names = ["home", "attention", "month", "week", "around", "bins", "bins-setup", "bin", "bin-day", "settings", "things", "thing", "thing-new", "papers", "upkeep", "job", "job-edit", "consumables", "trades", "trade"];
         foreach (var (size, width) in new[] { ("narrow", 320), ("phone", 390), ("desktop", string.IsNullOrEmpty(folder) ? 1280 : 1440) })
         {
             foreach (var theme in string.IsNullOrEmpty(folder) ? [ColorScheme.Light] : new[] { ColorScheme.Light, ColorScheme.Dark })
             {
-                var page = await SignInAsync(foyer, "alex", new() { ColorScheme = theme, ViewportSize = new() { Width = width, Height = width > 1000 ? 1000 : 1500 } });
+                var page = await SignInAsync(foyer, "alex", new() { ColorScheme = theme, ViewportSize = new() { Width = width, Height = string.IsNullOrEmpty(folder) ? width > 1000 ? 1000 : 1500 : width > 1000 ? 1500 : 3000 } });
                 foreach (var (path, name) in pages.Zip(names))
                 {
                     await page.GotoAsync(new Uri(foyer.Address, path).ToString());

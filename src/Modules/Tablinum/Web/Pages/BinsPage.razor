@@ -73,7 +73,7 @@
                                 @if (May) { <a href="/tablinum/bins/@b.Id" aria-label="Edit @b.Name">Edit</a> }</div>
                             @if (b.Yes.Count + b.No.Count > 0)
                             {
-                                <div class="goes">
+                                <div class="takes">
                                     @if (b.Yes.Count > 0) { <div><h4>Yes</h4><ul>@foreach (var y in b.Yes) { <li>@y</li> }</ul></div> }
                                     @if (b.No.Count > 0) { <div><h4>No</h4><ul>@foreach (var n in b.No) { <li>@n</li> }</ul></div> }
                                 </div>
