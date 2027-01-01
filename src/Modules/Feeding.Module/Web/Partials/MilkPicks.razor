@@ -21,6 +21,6 @@
     private bool One => Starts && Shown.Count == 1;
 
     /// <summary>Ticked though nobody has: breast on a new one, or the first offered where that isn't.</summary>
-    private string? Chosen => !Starts || Of.Editing || Of.Errors.Count > 0 || Milks.All.Any(m => m.Milk != Milks.Breast && Of.Posted.Ticked(m.Milk)) || Milks.Offered(Of.On).Contains(Milks.Breast) && Of.Posted.Ticked(Milks.Breast)
+    private string? Chosen => !Starts || Of.Editing || Of.Posted.Form.Length > 0 || Milks.All.Any(m => Of.Posted.Ticked(m.Milk))
         ? null : Shown[0].Milk;
 }

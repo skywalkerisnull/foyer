@@ -362,7 +362,7 @@ internal static class Everything
 
     public static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
 
-    private static bool Defined(object row) => row.GetType().GetProperties().All(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is not { IsEnum: true } choice || !p.CanWrite || p.GetValue(row) is not { } value || Enum.IsDefined(choice, value));
+    private static bool Defined(object row) => row.GetType().GetProperties().All(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is not { IsEnum: true } choice || !p.CanWrite || p.GetValue(row) is not { } value || Enum.IsDefined(choice, value) || value.Equals(NappySizes.NotSaid));
 
     /// <summary>As the database keeps it: to the microsecond.</summary>
     private static DateTime Utc(DateTime time)

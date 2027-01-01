@@ -134,7 +134,7 @@ public class FeedingContext : DbContext
     private List<Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<FeedingEntry>> Milks() =>
         [.. ChangeTracker.Entries<FeedingEntry>().Where(e => e.State == EntityState.Modified || e.State == EntityState.Added && e.Entity.OtherMilkFoodId != null)];
 
-    private IQueryable<SolidFoodLog> OfFeed(FeedingEntry feed) => SolidFoodLogs.IgnoreQueryFilters([Deleted]).Where(l => l.OfFeedId == feed.Id);
+    private IQueryable<SolidFoodLog> OfFeed(FeedingEntry feed) => SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.OfFeedId == feed.Id);
 
     /// <summary>
     /// Other milk is that food, had then: kept as a food's record in the same save, so everything that goes by what's been had goes by it too, and whatever

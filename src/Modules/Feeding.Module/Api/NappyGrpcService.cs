@@ -13,7 +13,6 @@ namespace Feeding.Module.Api;
 internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines, Ways ways) : NappyService.NappyServiceBase
 {
     private const string What = "Nappy";
-    public const string NotLogged = "Nappies aren't logged any more, so this wasn't recorded. An adult can change How nappies are logged in Foyer's settings.";
 
     // As today's app writes them.
     private static readonly Dictionary<NappyColour, string> Colours = new()
@@ -42,7 +41,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
         return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, MakeAsync, context.CancellationToken)) };
 
         // Asked only of one that isn't here yet: the same one sent again is answered with what was made of it.
-        Task<FeedingEntry> MakeAsync() => ways.Logs("nappy", WhoseRecords.Baby) ? feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()) : throw Problems.NotNow(NotLogged);
+        Task<FeedingEntry> MakeAsync() => ways.Logs("nappy", WhoseRecords.Baby) ? feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()) : throw Problems.NotNow(Ways.NappiesNotLogged);
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

@@ -348,8 +348,8 @@
       // The food form's milk line keeps its own words.
       if (first.form.elements._handler?.value !== 'log-feed' && !first.form.elements.breast_minutes && first.form.elements.food_ids) continue;
       legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
-      // One that's changed still says so.
-      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes/.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
+      // One that's changed still says so, and one that names the child goes on naming them.
+      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes| for /.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
     }
   };
   document.addEventListener('change', event => { if (['breast', 'ebm', 'formula', 'other'].includes(event.target.name)) kinds(); });
@@ -364,7 +364,8 @@
     }
     // What Save saves.
     const save = form.querySelector('.saves');
-    if (save) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
+    // Where it names the child, it goes on naming them.
+    if (save && !/ for /.test(save.textContent)) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
   };
   // A figure in any box of it, such as the room's beside a temperature.
   const holds = one => [...one.querySelectorAll('input[inputmode]')].some(box => box.value.trim());

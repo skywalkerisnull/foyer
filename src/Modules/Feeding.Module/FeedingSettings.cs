@@ -212,6 +212,8 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
     /// <summary>What <see cref="FeedingSettings.NappyLogging"/> is kept as.</summary>
     public const string Full = "full", Basic = "basic", NotLogged = "none", WithFood = "food";
 
+    public const string NappiesNotLogged = "Nappies aren't logged any more, so this wasn't recorded. An adult can change How nappies are logged in Foyer's settings.";
+
     /// <summary>What <see cref="FeedingSettings.ChildColour"/> is kept as.</summary>
     public const string ColourAlways = "always", ColourSeveral = "several", ColourNever = "never";
 

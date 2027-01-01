@@ -23,8 +23,8 @@ public class NappyLoggingJourneyTests(Containers containers, Browsers browsers) 
 
         await OpenAsync(page, "Nappy");
         // The whole button is the tick's.
-        await page.Locator(".seg.had").GetByText("Wet").ClickAsync();
-        await page.Locator(".seg.had").GetByText("Poo").ClickAsync();
+        await page.Locator("[name=had_wet]").CheckAsync();
+        await page.Locator("[name=had_dirty]").CheckAsync();
         await visit.LooksRightAsync("basic-" + look);
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("Wet, Dirty");
@@ -61,7 +61,12 @@ public class NappyLoggingJourneyTests(Containers containers, Browsers browsers) 
         await app.SetAsync("feeding.nappy_logging", "basic");
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
         var page = visit.Page;
-        await page.WaitForFunctionAsync("() => caches.open('foyer-pages-v1').then(c => c.keys()).then(k => k.some(r => r.url.endsWith('/feeding/log/nappy')))", null, new() { Timeout = 45_000 });
+        // Asked again and again: WaitForFunction takes a promise for a yes.
+        for (var tries = 0; !await page.EvaluateAsync<bool>("() => caches.open('foyer-pages-v1').then(c => c.keys()).then(k => k.some(r => r.url.endsWith('/feeding/log/nappy')))"); tries++)
+        {
+            Assert.True(tries < 225, "The page was never kept.");
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+        }
         visit.Away = true;
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/nappy");
@@ -69,7 +74,7 @@ public class NappyLoggingJourneyTests(Containers containers, Browsers browsers) 
         // Neither ticked would certainly be refused, so it isn't kept.
         await Button(page, "Save").ClickAsync();
         Assert.NotEqual("", await page.Locator("[name=had_wet]").EvaluateAsync<string>("box => box.validationMessage"));
-        await page.Locator(".seg.had").GetByText("Wet").ClickAsync();
+        await page.Locator("[name=had_wet]").CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         await app.ReturnAsync();

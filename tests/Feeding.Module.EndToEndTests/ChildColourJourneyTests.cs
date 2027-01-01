@@ -33,6 +33,8 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
         var look = $"{children}-{width}-{(dark ? "dark" : "light")}";
         await page.GotoAsync(app.Address + "feeding/today?baby=1");
         await Expect(page.Locator("header .kid-who")).ToContainTextAsync("Wren");
+        // The way to Lumen, which this host can't turn on, as the shell draws it: the home with it has a tool more to fit beside the name.
+        await page.EvaluateAsync("() => document.querySelector('header .tools [aria-label=Search]').insertAdjacentHTML('beforebegin', '<a class=\"ib\" data-lumen href=\"/lumen\" aria-label=\"Ask Lumen\"><svg class=\"i\" viewBox=\"0 0 24 24\"><circle cx=\"12\" cy=\"12\" r=\"8\"/></svg><span>Ask Lumen</span></a>')");
         foreach (var tool in (string[])["Ask Lumen", "Search", "Needs a look"])
         {
             var link = page.Locator($"header .tools [aria-label='{tool}']");
@@ -42,6 +44,9 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
         }
 
         await visit.LooksRightAsync("today-" + look);
+        // A short name is never cut, on the narrowest phone either.
+        foreach (var said in await page.Locator("header .kid-said b:visible").AllAsync())
+            Assert.False(await said.EvaluateAsync<bool>("b => b.scrollWidth > b.clientWidth"), "The name is cut.");
         // Two are tabs from a small tablet and three from a larger one, with nothing over anything else.
         if (children == 2 && width >= 768 || children == 3 && width >= 1000)
         {
@@ -51,11 +56,13 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
         var over = await page.EvaluateAsync<string>("""
             () => {
               const seen = [...document.querySelectorAll('header .menu > summary, header > a.sw, header .kid-tabs a, header .kid-now, nav.tabs a, header .tools > *')]
-                .map(e => [e.textContent.trim() || e.getAttribute('aria-label'), e.getBoundingClientRect()]).filter(([, r]) => r.width > 0 && r.height > 0);
+                .map(e => [e.textContent.trim() || e.getAttribute('aria-label'), e.getBoundingClientRect(), e]).filter(([, r]) => r.width > 0 && r.height > 0);
               const bad = seen.filter(([, r]) => r.left < -1 || r.right > innerWidth + 1).map(([n]) => `${n} is off the screen`);
               for (let i = 0; i < seen.length; i++) for (let j = i + 1; j < seen.length; j++) {
-                const [a, p] = seen[i], [b, q] = seen[j];
-                if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(`${a} is over ${b}`);
+                const [a, p, one] = seen[i], [b, q, other] = seen[j];
+                // A menu and the button that opens it are one thing.
+                if (one.contains(other) || other.contains(one)) continue;
+                if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(`${a} ${p.left}-${p.right} is over ${b} ${q.left}-${q.right}`);
               }
               return bad.join('; ');
             }
@@ -89,7 +96,10 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
         await other.GotoAsync(app.Address + "feeding/today?baby=2");
         await Expect(page.Locator("header .kid-who")).ToContainTextAsync("Wren");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save for Wren", Exact = true }).ClickAsync();
+        // Saved and gone on from, before anything is asked of the records.
+        await Expect(page.Locator("#today")).ToBeVisibleAsync();
         await Expect(page.Locator("header .kid-who")).ToContainTextAsync("Wren");
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=2")).Feeds);
     }
 }

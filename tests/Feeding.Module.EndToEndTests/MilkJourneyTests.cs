@@ -39,7 +39,8 @@ public class MilkJourneyTests(Containers containers, Browsers browsers) : Journe
         await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("60");
         await visit.LooksRightAsync("food-and-milk-" + look);
         await page.Locator("form .btns .btn.p").First.ClickAsync();
-        await Expect(page.Locator("#today")).ToContainTextAsync("Pear, Formula 60 mL");
+        // The other milk a moment ago is on the same line when it was the same minute.
+        await Expect(page.Locator("#today")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("Pear, (Cow's Milk 110 mL, )?Formula 60 mL"));
         await visit.LooksRightAsync("today-with-food-" + look);
     }
 }

@@ -291,8 +291,8 @@ public class FeaturesOffTests(Containers containers)
         var words = Browsing.Words(page);
         Assert.Contains("You won't see when a dose is due or was last given.", words, StringComparison.Ordinal);
         Assert.Contains("You won't see warnings about foods there's been a reaction to.", words, StringComparison.Ordinal);
-        Assert.Contains("Off for every child, in Foyer's settings : events", words, StringComparison.Ordinal);
-        Assert.Equal(Switches.All.Count(f => f.ForEach) - 1, System.Text.RegularExpressions.Regex.Count(page, "role=\"switch\""));
+        Assert.Contains("Off for every child, in Foyer's settings : other milk and events", words, StringComparison.Ordinal);
+        Assert.Equal(Switches.All.Count(f => f.ForEach) - 2, System.Text.RegularExpressions.Regex.Count(page, "role=\"switch\""));
         var from = page.IndexOf($"value=\"{Switches.Solids}\"", StringComparison.Ordinal);
         var form = page[page.LastIndexOf("<form", from, StringComparison.Ordinal)..];
         var (action, fields) = Browsing.Form(form[..(form.IndexOf("</form>", StringComparison.Ordinal) + 7)], "feature", ("on", "false"));

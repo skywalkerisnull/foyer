@@ -78,10 +78,10 @@ public class ChildrenPagesTests(Containers containers)
         var browser = await app.SignInAsync("sam");
         Assert.Contains("data-baby=\"1\"", await browser.PageAsync("/feeding/today?baby=1"), StringComparison.Ordinal);
         using var live = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/feeding/today?baby={second}") { Headers = { { "X-Foyer-Live", "1" } } }, Ct);
-        Assert.Matches(@"(?<!\d)222(?!\d)", await live.Content.ReadAsStringAsync(Ct));
+        Assert.Matches(@"(?<![0-9a-f])222(?![0-9a-f])", await live.Content.ReadAsStringAsync(Ct));
         var after = await browser.PageAsync("/feeding/today");
         Assert.Contains("data-baby=\"1\"", after, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", after);
+        Assert.DoesNotMatch(@"(?<![0-9a-f])222(?![0-9a-f])", after);
         // What opens from a page is for the page's child.
         Assert.Contains($"/feeding/log/feed/panel?baby={second}", await browser.PageAsync($"/feeding/today?baby={second}"), StringComparison.Ordinal);
         // One that isn't there isn't quietly another.
@@ -128,15 +128,15 @@ public class ChildrenPagesTests(Containers containers)
         await ChildrenTests.PutAwayAsync(api, second);
 
         // This browser last looked at the one who's now put away.
-        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", await browser.PageAsync("/"));
+        Assert.DoesNotMatch(@"(?<![0-9a-f])222(?![0-9a-f])", await browser.PageAsync("/"));
         var today = await browser.PageAsync("/feeding/today");
         Assert.Contains("data-baby=\"1\"", today, StringComparison.Ordinal);
-        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", today);
+        Assert.DoesNotMatch(@"(?<![0-9a-f])222(?![0-9a-f])", today);
         Assert.Equal("1", Baby(await browser.PageAsync("/feeding/log/feed"), "log-feed"));
 
         // Asked for, it's them, and it says so. What's opened from there is theirs too.
         var theirs = await browser.PageAsync($"/feeding/today?baby={second}");
-        Assert.Matches(@"(?<!\d)222(?!\d)", theirs);
+        Assert.Matches(@"(?<![0-9a-f])222(?![0-9a-f])", theirs);
         Assert.Contains("Jay, put away", Browsing.Words(theirs), StringComparison.Ordinal);
         Assert.Contains($"/feeding/log/feed?baby={second}", theirs, StringComparison.Ordinal);
         foreach (var path in (string[])["log/feed", "log/dose", "log/feed/panel", "timeline", "medicines", "charts/intake"])
@@ -218,8 +218,8 @@ public class ChildrenPagesTests(Containers containers)
         Assert.All(links, l => Assert.Contains("baby=1", l, StringComparison.Ordinal));
         await browser.PageAsync($"/feeding/today?baby={second}");
         var figures = await browser.PageAsync(links.Single(l => l.StartsWith("/feeding/charts/intake/figures", StringComparison.Ordinal)));
-        Assert.Matches(@"(?<!\d)111(?!\d)", figures);
-        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", figures);
+        Assert.Matches(@"(?<![0-9a-f])111(?![0-9a-f])", figures);
+        Assert.DoesNotMatch(@"(?<![0-9a-f])222(?![0-9a-f])", figures);
     }
 
     /// <summary>Whatever another tab has gone on to, and for one who's put away, who is only shown when the address says so.</summary>
@@ -602,8 +602,8 @@ public class ChildrenPagesTests(Containers containers)
             return Assert.Single(sent.Headers.GetValues("HX-Trigger"));
         }
 
-        // With one there's nobody to tell them from.
-        foreach (var sheet in sheets) Assert.DoesNotContain("Wren", await SheetAsync(sheet), StringComparison.Ordinal);
+        // One child's sheets say whose they are too, by the name over them (ADR 25), though what's said after saving needn't.
+        foreach (var sheet in sheets) Assert.Contains("Wren", await SheetAsync(sheet), StringComparison.Ordinal);
         Assert.Contains("\"Nappy recorded, ", await SavedAsync("log-nappy", ("wet", "1")), StringComparison.Ordinal);
         await ChildrenTests.SecondAsync(api, "Jay");
         foreach (var sheet in sheets) Assert.Contains("Wren", await SheetAsync(sheet), StringComparison.Ordinal);

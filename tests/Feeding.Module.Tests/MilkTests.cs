@@ -81,7 +81,7 @@ public class MilkTests(Containers containers)
         using var api = await app.ApiAsync();
         var (cows, name) = await CowsAsync(api);
         await app.TurnAsync(Switches.OtherMilk, true);
-        var made = await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(1), OtherMilkFoodId = cows, OtherMilkMl = 100 });
+        var made = await api.PostAsync<Feed>("feeds", new Feed { OtherMilkFoodId = cows, OtherMilkMl = 100 });
         Assert.Equal(name, made.OtherMilk);
         var food = await FoodAsync();
         Assert.Equal((1, $"{made.Time.ToDateTime():yyyy-MM-dd}"), (food.TimesGiven, food.LastHad));
@@ -163,7 +163,7 @@ public class MilkTests(Containers containers)
         var pear = await api.FoodAsync("Pear");
         await app.SetAsync("feeding.feeds_logged", "food");
         var request = new CreateServingsRequest { ClientId = Rest.NewId(), TimeZone = "UTC", FoodIds = { pear.Id }, Milk = new Feed { Formula = true, FormulaMl = 5000 } };
-        Assert.Contains("formulaMl", (await api.RefusedAsync(HttpMethod.Post, "servings", request)).Keys);
+        Assert.Contains("formula_ml", (await api.RefusedAsync(HttpMethod.Post, "servings", request)).Keys);
         var day = $"{DateTime.UtcNow:yyyy-MM-dd}";
         Assert.Empty((await api.GetAsync<ListServingsResponse>($"servings?first={day}&last={day}")).Servings);
         request.Milk.FormulaMl = 90;
@@ -173,7 +173,7 @@ public class MilkTests(Containers containers)
         Assert.Equal(made.Servings[0].Time, feed.Time);
         var browser = await app.SignInAsync("sam");
         var today = await browser.PageAsync("/feeding/today");
-        Assert.Matches("Pear, Formula", Browsing.Words(today));
+        Assert.Matches("Pear, Formula 90 mL", Browsing.Words(today));
         Assert.DoesNotContain("/feeding/log/feed", Browsing.Inside(today), StringComparison.Ordinal);
         // Off, Solids leaves it as Basic.
         await app.TurnAsync(Switches.Solids, false);
@@ -201,6 +201,8 @@ public class MilkTests(Containers containers)
         using var api = await app.ApiAsync();
         var browser = await app.SignInAsync("sam");
         var (action, fields) = Browsing.Form(await browser.PageAsync("/feeding/log/feed"), "log-feed");
+        // As the script fills it in when Save is pressed (waits.js).
+        fields["pressed"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
         await app.TurnAsync(Switches.Breast, false);
         using var answer = await browser.SendAsync(new(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
         Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);

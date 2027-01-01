@@ -77,7 +77,8 @@ public sealed class Used(IFeatures features, int? child)
     public bool Any(params IEnumerable<string> some) => some.Any(f => this[f]);
 
     /// <summary>What an answer about several of them leaves out: said in it, as nothing of a kind isn't the same as not being told.</summary>
-    public IEnumerable<string> Off(params IEnumerable<string> some) => some.Where(f => !this[f]);
+    /// <remarks>Never a milk that's only no longer offered: what was had of it is still said.</remarks>
+    public IEnumerable<string> Off(params IEnumerable<string> some) => some.Where(f => !this[f] && f is not (Switches.Breast or Switches.Expressed or Switches.OtherMilk));
 
     /// <summary>The first that's off of what an address, a method or a tool says it's of, or null when it can be used.</summary>
     /// <param name="kind">Of the record in its address, or the chart's name.</param>

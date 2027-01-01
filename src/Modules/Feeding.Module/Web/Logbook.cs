@@ -54,7 +54,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms, Ways
         return new(new Dictionary<string, string>
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
-            ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true",
+            ["category"] = "1", ["meal_of_day"] = "0",
             // An amount is only filled in for someone who's asked for one: the short forms never make one up.
             ["ebm_ml"] = Starts(FeedingSettings.ExpressedStarts), ["formula_ml"] = Starts(FeedingSettings.FormulaStarts),
             ["clothing_grams"] = "0", ["temperature_site"] = "1", ["scale"] = "0", ["length_method"] = "0", ["length_posture"] = "0", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
