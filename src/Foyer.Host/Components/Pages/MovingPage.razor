@@ -78,6 +78,7 @@
                         <section>
                             <fieldset>
                                 <legend><h2>Which one?</h2></legend>
+                                @if (towns.All(t => Apart(t) is not null)) { <p class="none" role="status">@(towns.Count == 1 ? "This one goes" : "All of these go") by another clock, so Foyer can’t move you there yet.</p> }
                                 @foreach (var t in towns)
                                 {
                                     var no = Apart(t);
@@ -199,7 +200,7 @@
             try
             {
                 // Those that can be chosen first.
-                towns = [.. (await Api.TownsAsync(Words, ct)).OrderBy(t => Apart(t) is not null)];
+                towns = await Api.TownsAsync(Words, homeClockFirst: true, ct);
             }
             catch (ApiValidationException ex)
             {

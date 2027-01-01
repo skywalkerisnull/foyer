@@ -38,6 +38,15 @@ public sealed class MoveRulesTests
         Assert.Equal("Australia/Broken_Hill", Towns.Starting("Broken Hill").First().Zone);
     }
 
+    [Fact]
+    public void Those_with_the_homes_clock_come_first_however_small()
+    {
+        Assert.DoesNotContain("Port Douglas", Towns.Starting("port").Select(t => t.Name));
+        var found = Towns.Starting("port", z => z == "Australia/Brisbane").ToList();
+        Assert.Equal(["Port Douglas", "Port Macquarie", "Port Melbourne"], found.Take(3).Select(t => t.Name));
+        Assert.Equal(Towns.Most, found.Count);
+    }
+
     /// <summary>To the end of the last day at home, whatever time it was pressed.</summary>
     [Fact]
     [Setting("home.move_take_back")]

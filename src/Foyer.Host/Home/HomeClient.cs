@@ -38,7 +38,7 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
     public Task<GetWeatherResponse> WeatherAsync(string from = "", string to = "", CancellationToken ct = default) =>
         SendAsync<GetWeatherResponse>(HttpMethod.Get, $"v1/weather?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
-    public async Task<IReadOnlyList<Town>> TownsAsync(string starts, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts }, ct)).Towns;
+    public async Task<IReadOnlyList<Town>> TownsAsync(string starts, bool homeClockFirst = false, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts, HomeClockFirst = homeClockFirst }, ct)).Towns;
     public async Task<WeatherPlace?> WeatherPlaceAsync(CancellationToken ct = default) => (await SendAsync<GetWeatherPlaceResponse>(HttpMethod.Get, "v1/weather/place", null, ct)).Place;
     public Task SetWeatherPlaceAsync(SetWeatherPlaceRequest place, CancellationToken ct = default) => SendAsync<SetWeatherPlaceResponse>(HttpMethod.Put, "v1/weather/place", place, ct);
     public Task<GetHouseWeatherResponse> HouseWeatherAsync(CancellationToken ct = default) => SendAsync<GetHouseWeatherResponse>(HttpMethod.Get, "v1/weather/house", null, ct);

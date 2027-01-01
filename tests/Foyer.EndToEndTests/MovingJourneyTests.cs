@@ -37,6 +37,7 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         await page.GetByLabel("Town", new() { Exact = true }).FillAsync("Perth");
         await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
         await Expect(page.GetByLabel("Perth, Western Australia")).ToBeDisabledAsync();
+        await Expect(page.GetByText("by another clock, so Foyer can’t move you there yet")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "It isn’t in the list" }).ClickAsync();
         await SayAsync(page);
         // The other home's name is no name for this one, and nothing typed is lost by saying so.
@@ -221,8 +222,13 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await page.GotoAsync(foyer.Address + "moving");
             await page.GetByLabel("Town", new() { Exact = true }).FillAsync("Port");
             await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
-            await Expect(page.GetByText("Which one?")).ToBeVisibleAsync();
+            // Ten bigger ones have another clock, and it's first all the same.
+            await Expect(page.Locator(".pick").First).ToContainTextAsync("Port Douglas");
             await SeeAsync("find");
+            await page.GetByLabel("Town", new() { Exact = true }).FillAsync("Perth");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
+            await Expect(page.GetByText("by another clock")).ToBeVisibleAsync();
+            await SeeAsync("none");
             await page.GotoAsync(foyer.Address + "moving?typed=1");
             await SayAsync(page);
             await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();

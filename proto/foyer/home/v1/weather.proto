@@ -196,6 +196,8 @@ message Town {
 message FindTownsRequest {
   // How its name starts: two letters or more.
   string starts = 1;
+  // Those that go by the home's own clock first, before the ten are taken: the only ones a home can be moved to for now.
+  bool home_clock_first = 2;
 }
 
 message FindTownsResponse {

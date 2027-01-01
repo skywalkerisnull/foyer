@@ -212,7 +212,7 @@
         {
             try
             {
-                towns = await Api.TownsAsync(Words, Context.RequestAborted);
+                towns = await Api.TownsAsync(Words, ct: Context.RequestAborted);
             }
             catch (ApiValidationException ex)
             {

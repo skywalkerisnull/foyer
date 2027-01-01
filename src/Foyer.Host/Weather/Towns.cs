@@ -30,7 +30,16 @@ internal static class Towns
         return [.. lines.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split('\t')).Select(t => new KnownTown(t[0], t[1], t[2], Number(t[3]), Number(t[4]), Number(t[5])))];
     });
 
-    public static IEnumerable<KnownTown> Starting(string with) => All.Value.Where(t => t.Name.StartsWith(with, StringComparison.OrdinalIgnoreCase)).Take(Most);
+    /// <param name="first">The zones whose towns come before the others, so that a bigger one elsewhere doesn't take their place in the ten.</param>
+    public static IEnumerable<KnownTown> Starting(string with, Func<string, bool>? first = null)
+    {
+        var found = All.Value.Where(t => t.Name.StartsWith(with, StringComparison.OrdinalIgnoreCase));
+        if (first is null) return found.Take(Most);
+        var all = found.ToList();
+        var zones = all.Select(t => t.Zone).Distinct().Where(first).ToHashSet();
+        return all.OrderBy(t => !zones.Contains(t.Zone)).Take(Most);
+    }
+
     public static KnownTown? Find(string id) => All.Value.FirstOrDefault(t => t.Id == id);
 
     private static short Number(string text) => short.Parse(text, CultureInfo.InvariantCulture);
