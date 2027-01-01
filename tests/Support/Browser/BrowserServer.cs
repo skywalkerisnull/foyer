@@ -6,8 +6,9 @@ namespace Foyer.Tests;
 
 /// <summary>
 /// The browsers of the Playwright image (their system libraries included), on a network of their own: on this machine's, Chromium drops
-/// what it is loading (ERR_NETWORK_CHANGED) whenever any container here starts or stops. What they ask "localhost" for goes through
-/// the test's own connection, so it means the same thing to them as to the server and the OIDC container's mapped port.
+/// what it is loading (ERR_NETWORK_CHANGED) whenever any container here starts or stops. Whatever they ask for goes through a
+/// <see cref="ToThisMachine"/>, so "localhost" means the same thing to them as to the server and the OIDC container's mapped port.
+/// Playwright can do that itself (ExposeNetwork), but pages take about twice as long to load.
 /// </summary>
 public sealed class BrowserServer : IAsyncDisposable
 {
@@ -16,11 +17,25 @@ public sealed class BrowserServer : IAsyncDisposable
         .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("Listening on"))
         .Build();
 
-    public Task StartAsync() => container.StartAsync();
+    private ToThisMachine? way;
+
+    public async Task StartAsync()
+    {
+        await container.StartAsync();
+        way = new(container.IpAddress);
+    }
 
     /// <summary>By the container's own address: a published port would let the rest of the network use the browsers.</summary>
-    public Task<IBrowser> ConnectAsync(IBrowserType browser) =>
-        browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new() { ExposeNetwork = "<loopback>" });
+    public Task<IBrowser> ConnectAsync(IBrowserType browser) => browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new()
+    {
+        // "<-loopback>": localhost too, which browsers otherwise never ask a proxy for.
+        Headers = new Dictionary<string, string> { ["x-playwright-launch-options"] = $$$"""{"proxy":{"server":"socks5://{{{way!.Address}}}","bypass":"<-loopback>"}}""" },
+    });
 
-    public ValueTask DisposeAsync() => container.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        way?.Dispose();
+        await container.DisposeAsync();
+        ToThisMachine.NothingOutside();   // the last test's, if it came too late for it
+    }
 }

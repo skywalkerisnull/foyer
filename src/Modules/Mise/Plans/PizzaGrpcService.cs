@@ -96,14 +96,17 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
     private async Task<PizzaEntity> CheckAsync(SavedPizza? input, Guid? id, CancellationToken ct)
     {
         if (input is null) throw RpcErrors.Invalid("saved_pizza", "A pizza is required.");
-        if (PizzaRules.Problem(input.Name, input.Toppings, input.WrittenMm) is { } problem)
-            throw RpcErrors.Invalid(input.Name.Trim().Length is 0 or > PizzaRules.NameMax ? "name" : input.WrittenMm != 0 && !PizzaSize.IsSize(input.WrittenMm) ? "written_mm" : "toppings", problem);
-        var key = PizzaRules.Key(input.Name);
         // It stays a kind of what it was made for, whatever the request says.
         var was = id is null ? null : await Kept().AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct);
-        var of = was is not null ? was.SavedMealId : input.SavedMealId.Length > 0 ? Guid.TryParse(input.SavedMealId, out var meal) ? meal : Guid.Empty : null;
-        var sized = of is null || await db.SavedMeals.AnyAsync(m => m.Id == of && m.Sized, ct);
-        if (of is not null && !await db.SavedMeals.AnyAsync(m => m.Id == of && m.Several, ct)) throw RpcErrors.Invalid("saved_meal_id", "That meal doesn't make several.");
+        var of = was is not null ? was.SavedMealId : input.SavedMealId.Length > 0 ? Guid.TryParse(input.SavedMealId, out var said) ? said : Guid.Empty : null;
+        var meal = of is null ? null : await db.SavedMeals.AsNoTracking().Where(m => m.Id == of).Select(m => new { m.Several, m.Sized, m.Each, Parts = m.Parts.Count }).FirstOrDefaultAsync(ct)
+            ?? throw RpcErrors.Invalid("saved_meal_id", "That meal isn't there any more.");
+        if (meal is { Several: false, Parts: 0 }) throw RpcErrors.Invalid("saved_meal_id", "That meal has nothing to choose.");
+        var sized = meal is null or { Sized: true };
+        var one = sized ? PizzaRules.Pizza : meal!.Several ? PizzaRules.One(meal.Each) : "favourite";
+        if (PizzaRules.Problem(input.Name, input.Toppings, input.WrittenMm, one) is { } problem)
+            throw RpcErrors.Invalid(input.Name.Trim().Length is 0 or > PizzaRules.NameMax ? "name" : input.WrittenMm != 0 && !PizzaSize.IsSize(input.WrittenMm) ? "written_mm" : "toppings", problem);
+        var key = PizzaRules.Key(input.Name);
         if (await Kept().AnyAsync(p => p.NameKey == key && p.SavedMealId == of && p.Id != id, ct)) throw RpcErrors.Invalid("name", Duplicate(input.Name.Trim()));
         List<Guid> recipes = [.. input.Toppings.Where(t => t.Meal is { RecipeId.Length: > 0 }).Select(t => Guid.Parse(t.Meal.RecipeId)).Distinct()];
         if (await db.Recipes.CountAsync(r => recipes.Contains(r.Id), ct) < recipes.Count) throw RpcErrors.Invalid("toppings", "One of those recipes doesn't exist.");
@@ -124,7 +127,7 @@ public sealed class PizzaGrpcService(MiseDbContext db, TimeProvider clock, ISett
         }
     }
 
-    private static string Duplicate(string name) => $"You already have a pizza called {name}.";
+    private static string Duplicate(string name) => $"You already have one called {name}.";
 
     private static Guid ParseId(string? id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Saved pizza");
 }

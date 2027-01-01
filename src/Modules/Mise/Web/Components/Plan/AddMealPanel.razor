@@ -313,6 +313,7 @@
             @Body(c)
             @if (Model.AllowsSeveral) { <span class="check" aria-hidden="true"><Icon Name="IconName.Check" Size="18" /></span> }
         </label>
+        @foreach (var (text, url) in c.Within) { <a class="add-choice__within product-link" href="@url" aria-label="@($"{c.Title}: {text}")">@text<Icon Name="IconName.ChevronRight" Size="16" /></a> }
     };
 
     private RenderFragment Body(AddChoice c) => __builder =>

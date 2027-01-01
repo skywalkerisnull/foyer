@@ -58,7 +58,8 @@ public static class ChosenMeals
         return line;
     }
 
-    private static bool SameLines(IEnumerable<Ingredient> a, IEnumerable<Ingredient> b) => a.Select(Same).Order(StringComparer.Ordinal).SequenceEqual(b.Select(Same).Order(StringComparer.Ordinal));
+    /// <summary>Whether they're the same things in the same parts, however much of each.</summary>
+    public static bool SameLines(IEnumerable<Ingredient> a, IEnumerable<Ingredient> b) => a.Select(Same).Order(StringComparer.Ordinal).SequenceEqual(b.Select(Same).Order(StringComparer.Ordinal));
     private static string Same(Ingredient line) => $"{(int)PartKinds.Of(line.Meal?.Part ?? 0).Kind}/{ShoppingListBuilder.Key(line.Name)}";
 
     /// <summary>Whether a line is in a part: of its kind, and of its word when the part has one.</summary>

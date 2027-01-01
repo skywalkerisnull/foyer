@@ -140,16 +140,23 @@ public sealed partial class MovingTests
         Assert.Equal(["Dishwasher", "Fridge", "Gate", "Gutters"], Ids(await SendAsync(alex, HttpMethod.Get, House + "things"), "things").Keys.Order(StringComparer.Ordinal));
     }
 
-    /// <summary>The list is the family's and not the house's: what's ticked, what's at home, what went to Coles and where a list began again are the same the minute after as the minute before.</summary>
+    /// <summary>The plan and the list are the family's and not the house's: a meal cooked ahead, what's ticked, what's at home, what went to Coles and where a list began again are the same the minute after as the minute before.</summary>
     [Fact]
-    public async Task The_shopping_goes_on_as_it_was()
+    public async Task The_plan_and_the_shopping_go_on_as_they_were()
     {
         await using var foyer = await WithPartsAsync(split: false);
         using var alex = await foyer.ApiAsync("parent");
         await HomeAsync(foyer, alex);
         const string Kitchen = "/mise/v1/";
         var recipe = await AddAsync(alex, Kitchen + "recipes", new { title = "Noodles", servings = 4, ingredients = new object[] { new { name = "leek", quantity = 2 }, new { name = "noodles", quantity = 400, unit = "g" }, new { name = "chilli", quantity = 1 } } });
-        await AddAsync(alex, Kitchen + "meal-entries", new { date = Day(3), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 });
+        // One to cook the day before, and one that has been, to eat in the new home.
+        foreach (var (day, cooked) in new[] { (3, false), (4, true) })
+        {
+            var meal = await AddAsync(alex, Kitchen + "meal-entries", new { date = Day(day), slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4 });
+            await SendAsync(alex, HttpMethod.Post, $"{Kitchen}meal-entries/{meal}:cookAhead", new { date = Day(1), startTime = "16:00" });
+            if (cooked) await SendAsync(alex, HttpMethod.Post, $"{Kitchen}meal-entries/{meal}:cook", new { });
+        }
+
         object days = new { fromDate = Day(1), untilDate = Day(7) };
         Task<JsonElement> ListAsync() => SendAsync(alex, HttpMethod.Get, $"{Kitchen}shopping-days?days.fromDate={Day(1)}&days.untilDate={Day(7)}");
         async Task TickAsync(string name)
@@ -166,16 +173,19 @@ public sealed partial class MovingTests
             WITH sent AS (INSERT INTO mise.shopping_sends (press, sent_to, again, stockcode, name, quantity, at, by) VALUES (gen_random_uuid(), 1, false, '123', 'Leeks', 2, now(), 'Alex') RETURNING id)
             INSERT INTO mise.shopping_send_shares (send_id, entry_id, ingredient, early, unit, quantity) SELECT sent.id, e.id, 'leek', false, '?', 2 FROM sent, mise.meal_entries e;
             """);
-        string[] tables = ["shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts", "shopping_checks", "shopped_weeks", "coles_sends"];
+        string[] tables = ["shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
+        // All the kitchen has, whatever is added to it later, but for what the move itself writes.
+        var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent')")).Split(',');
+        Assert.Contains("meal_entries", every);
         async Task<string> KeptAsync()
         {
-            List<string> all = [(await ListAsync()).GetRawText()];
-            foreach (var table in tables) all.Add(await AskAsync(foyer, $"SELECT count(*) || ' ' || coalesce(string_agg(t::text, ',' ORDER BY t::text), '') FROM mise.{table} t"));
+            List<string> all = [(await ListAsync()).GetRawText(), (await SendAsync(alex, HttpMethod.Get, $"/v1/calendar?first_day={Day(1)}&last_day={Day(7)}")).GetProperty("entries").EnumerateArray().Where(e => Of(e, "part") == "mise").Aggregate("", (a, e) => a + e.GetRawText())];
+            foreach (var table in every) all.Add(await AskAsync(foyer, $"SELECT count(*) || ' ' || coalesce(string_agg(t::text, ',' ORDER BY t::text), '') FROM mise.{table} t"));
             return string.Join('\n', all);
         }
 
         var before = await KeptAsync();
-        foreach (var table in tables[..6]) Assert.NotEqual("0", await AskAsync(foyer, $"SELECT count(*) FROM mise.{table}"));
+        foreach (var table in tables) Assert.NotEqual("0", await AskAsync(foyer, $"SELECT count(*) FROM mise.{table}"));
         await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
         var (id, to) = await ComingAsync(alex);
         await PressAsync(alex, "switch", new { id, to });

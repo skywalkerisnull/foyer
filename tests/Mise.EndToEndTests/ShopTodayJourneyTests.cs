@@ -34,10 +34,10 @@ public class ShopTodayJourneyTests(E2eFixture fixture)
         await Expect(page.Locator("#shopping-for")).Not.ToHaveAttributeAsync("open", "");
         Assert.True((await page.Locator("#shopping-to-buy").BoundingBoxAsync())!.Y < (await page.Locator("#shopping-for").BoundingBoxAsync())!.Y);
 
-        // The days are changed without typing anything.
+        // The days are changed without typing anything. A fortnight, as fewer days may be the week's own.
         await page.Locator("#shop-days > summary").ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "5 days" }).ClickAsync();
-        await Expect(page.Locator("#shop-days a[aria-current]")).ToContainTextAsync("5 days");
+        await page.GetByRole(AriaRole.Link, new() { Name = "14 days" }).ClickAsync();
+        await Expect(page.Locator("#shop-days a[aria-current]")).ToHaveTextAsync("14 days");
         var row = page.Locator(".shopping-item", new() { HasText = noodles });
         await row.GetByRole(AriaRole.Checkbox).ClickAsync();
         await Expect(row).ToHaveClassAsync(new System.Text.RegularExpressions.Regex("checked"));

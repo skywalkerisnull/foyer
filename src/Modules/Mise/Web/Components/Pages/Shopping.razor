@@ -20,7 +20,7 @@
         <details class="shop-days" id="shop-days">
             <summary class="chip chip--tap">Change days</summary>
             <div class="shop-days__choices" role="group" aria-label="Shop for">
-                @foreach (var (text, until) in Choices) { <a class="chip chip--tap" href="@(new ShopList(today, until).Url)" aria-current="@(until == shown.Until ? "true" : null)">@text</a> }
+                @foreach (var (text, until) in ShopText.Choices(today, Rule.Starts)) { <a class="chip chip--tap" href="@(new ShopList(today, until).Url)" aria-current="@(until == shown.Until ? "true" : null)">@text</a> }
             </div>
             <form method="get" action="@ShopList.Today" class="shop-days__pick">
                 <label for="shop-until">Until</label>
@@ -61,14 +61,6 @@
     private ShopList? days;
     private DateOnly start;
     private DateOnly today;
-
-    private DateOnly WeekEnd => Weeks.StartOf(today, Rule.Starts).AddDays(6);
-
-    private IEnumerable<(string Text, DateOnly Until)> Choices =>
-    [
-        (WeekEnd == today ? "Today" : "Until " + MealText.DayName(WeekEnd), WeekEnd),
-        .. new[] { 3, 5, 7, 14 }.Select(n => ($"{n} days", today.AddDays(n - 1))),
-    ];
 
     protected override async Task OnInitializedAsync()
     {

@@ -1,0 +1,131 @@
+@page "/mise/meals/{MealId}/kinds/new"
+@page "/mise/meals/{MealId}/kinds/{Id}"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+@inject ISettings Settings
+@inject NavigationManager Nav
+
+@* One of a meal's saved kinds (KindText): its name, and what it has of the meal's parts, chosen as on the page that plans it. *@
+<PageTitle>@Heading · Mise</PageTitle>
+
+@if (!loaded)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else if (each is null || Form is null)
+{
+    <EmptyState Title="@(meal is null ? "That meal isn't there any more" : "That isn't saved any more")" Icon="IconName.Recipe" IsPageTitle="true">
+        <Actions><Button Href="@Back" Variant="ButtonVariant.Secondary">@BackLabel</Button></Actions>
+    </EmptyState>
+}
+else
+{
+    var row = Form.Kinds[0];
+    <PageHeader Title="@Heading" BackHref="@Back" BackLabel="@BackLabel" />
+    <EditForm Model="Form" FormName="meal-kind" OnSubmit="SubmitAsync" id="kind-form" class="form-stack meal-form" Enhance="false">
+        <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
+        @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
+        <TextField Id="kind-name" Name="Form.Kinds[0].Name" Label="Name" Value="@row.Name" maxlength="80" autocomplete="off" placeholder="@KindText.Placeholder(meal!)" required />
+        <input type="hidden" name="Form.Kinds[0].WrittenMm" value="@row.WrittenMm" />
+        @if (meal!.Several is { Sized: true })
+        {
+            var written = row.WrittenMm > 0 ? row.WrittenMm : Settings.Get(MiseSettings.PizzaSize);
+            <p class="t-small muted">Amounts are for one of @PizzaSize.Text(written, Settings.Inches()). Another size has more or less, by its area.</p>
+        }
+        <div class="meal-parts">
+            <MealPicks Form="Form" Meal="each" Card="0" Parts="MealForm.ForEach(each)" Lines="row.Lines" Times="row.Times(each)" CanKeep="false" ElseHint="A recipe's name, or anything with an amount. Typing one that's there changes how much." Changed="Changed" Again="Again" />
+        </div>
+        <datalist id="meal-recipes">@foreach (var title in titles) { <option value="@title"></option> }</datalist>
+        <div class="form-actions"><Button Size="UiSize.Lg">Save</Button><Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button></div>
+    </EditForm>
+    @if (kind is not null)
+    {
+        <form method="post" action="/mise/meals/@MealId/kinds/@Id/delete" class="form-stack">
+            <AntiforgeryToken />
+            <Button Variant="ButtonVariant.DangerSecondary" Block="true" Icon="IconName.Trash">Remove @kind.Name</Button>
+            <p class="t-small muted">Meals already planned with it keep it.</p>
+        </form>
+    }
+}
+
+@code {
+    [Parameter] public string MealId { get; set; } = "";
+    [Parameter] public string? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "meal-kind")] public MealForm? Form { get; set; }
+
+    private bool loaded;
+    private string? error;
+    private SavedMeal? meal, each;
+    private SavedPizza? kind;
+    private IReadOnlyList<string> titles = [];
+    private IReadOnlyDictionary<string, string> byTitle = new Dictionary<string, string>();
+
+    private static readonly Dictionary<string, object> Again = new()
+    {
+        ["hx-post"] = "", ["hx-include"] = "closest form", ["hx-select"] = "#kind-form", ["hx-target"] = "#kind-form", ["hx-swap"] = "outerHTML show:none", ["hx-indicator"] = "#kind-form",
+    };
+
+    /// <summary>A tick changes only what's said of what's ticked.</summary>
+    private static readonly Dictionary<string, object> Changed = new()
+    {
+        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{MakingForm.Look}}"}""", ["hx-sync"] = "closest form:queue last",
+        ["hx-select"] = "#how-0", ["hx-target"] = "#how-0", ["hx-swap"] = "outerHTML show:none",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == MealId && m.HasChoices);
+        kind = Id is null ? null : meal?.Kinds.FirstOrDefault(k => k.Id == Id);
+        if (meal is not null && (Id is null || kind is not null))
+        {
+            each = KindText.AsKinds(meal);
+            var all = (await Api.ListRecipesAsync(null)).Recipes.GroupBy(r => r.Title.Trim().ToLowerInvariant(), StringComparer.Ordinal).ToList();
+            titles = [.. all.Select(g => g.First().Title)];
+            byTitle = all.ToDictionary(g => g.Key, g => g.First().Id, StringComparer.Ordinal);
+            Form ??= MealForm.From(new MealChosen { Several = new MealPizza { Pizzas = { kind is null ? Usual() : new Pizza { Name = kind.Name, Count = 1, WrittenMm = kind.WrittenMm, Toppings = { kind.Toppings } } } } }, each, "", null, default);
+            if (Form.Kinds.Count == 0) Form.Kinds.Add(new MealKindRow());
+        }
+
+        loaded = true;
+    }
+
+    /// <summary>A new one begins as the meal usually is.</summary>
+    private Pizza Usual() => new()
+    {
+        Count = 1, WrittenMm = each!.Several.WrittenMm,
+        Toppings = { MealForm.ForEach(each).SelectMany(p => p.Choices.Where(c => c.Usual).Take(p.PickMany ? ChosenMeals.LinesMax : 1).Select(c => ChosenMeals.Line(p, c))) },
+    };
+
+    private async Task SubmitAsync()
+    {
+        if (each is null || Form!.Apply(each, byTitle, 0, 0)) return;
+        Form.Command = null;
+        var row = Form.Kinds[0];
+        var saving = new SavedPizza
+        {
+            Id = Id ?? "", Name = (row.Name ?? "").Trim(), WrittenMm = meal!.Several is { Sized: true } ? row.WrittenMm : 0,
+            // Every meal that's pizza has the pizzas.
+            SavedMealId = meal.Several is { Sized: true } ? "" : meal.Id, Toppings = { row.Lines },
+        };
+        try
+        {
+            await (Id is null ? Api.CreateSavedPizzaAsync(saving) : Api.UpdateSavedPizzaAsync(saving));
+        }
+        catch (ApiValidationException e)
+        {
+            error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values.Distinct()) : e.Message;
+            return;
+        }
+        catch (ApiNotFoundException)
+        {
+            each = null;
+            return;
+        }
+
+        Nav.NavigateTo(KindText.Url(meal));
+    }
+
+    private string Heading => meal is null ? "Meals" : Id is null ? KindText.Add(meal) : KindText.Edit(meal);
+    private string Back => meal is null ? "/mise/meals" : KindText.Url(meal);
+    private string BackLabel => meal is null ? "Back to meals" : $"Back to {meal.Name}";
+}

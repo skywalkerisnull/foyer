@@ -24,7 +24,7 @@ else if (meal is null)
 }
 else
 {
-    <PageHeader Title="@Heading" BackHref="@Back" BackLabel="Back to the plan" />
+    <PageHeader Title="@Heading" BackHref="@Back" BackLabel="@BackLabel" />
     <EditForm Model="Form" FormName="meal" OnSubmit="SubmitAsync" id="meal-form" class="form-stack pizza-form meal-form" Enhance="false">
         <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">@SaveText</button>
         <input type="hidden" name="Form.PlanId" value="@Form.PlanId" />
@@ -51,17 +51,31 @@ else
                         <InputStepper Id="meal-total" Name="Form.Total" Label="How many" Value="Form.Total" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {One} fewer")" IncreaseLabel="@($"One {One} more")" @attributes="Recount" />
                     </div>
                 }
+                @if (meal.Several is null && meal.Kinds.Count > 0)
+                {
+                    <div class="tags meal-ways" role="group" aria-label="Favourites">
+                        @foreach (var k in meal.Kinds)
+                        {
+                            var on = ChosenMeals.SameLines(k.Toppings, AllLines);
+                            <Chip Element="ChipElement.Button" Variant="@(on ? ChipVariant.Selected : ChipVariant.Outline)" name="Form.Command" value="@(MealForm.Ready + PizzaRules.Key(k.Name))" formnovalidate aria-pressed="@(on ? "true" : "false")" id="@($"meal-ready-{k.Id}")" @attributes="Again">@k.Name</Chip>
+                        }
+                    </div>
+                }
                 @if (ForAll.Count > 0)
                 {
                     <div class="meal-parts" role="group" aria-label="@(meal.Several is null ? "What's in it" : "For all of them")">
-                        @foreach (var (part, i) in ForAll.Select((p, i) => (p, i)))
+                        @* Of several, each has its own box for something else: here it wouldn't be clear which one it goes on. *@
+                        <MealPicks Form="Form" Meal="meal" Parts="ForAll" Lines="AllLines" Have="Have" Made="MadeOf" Else="@(meal.Several is null)" Changed="Recount" Again="Again" />
+                        @if (meal.Several is null && meal.Id.Length > 0)
                         {
-                            <MealPartChips Part="part" Index="i" Prefix="all" Name="Form.Pick" Choices="MealForm.Offer(part, AllLines, Have)" Have="Have" Changed="Recount" />
+                            <details class="meal-keep" id="meal-keep" open="@(keepWrong)">
+                                <summary class="btn btn--ghost btn--sm"><Icon Name="IconName.Book" Size="16" />Keep it as a favourite</summary>
+                                <div class="meal-keep__as">
+                                    <TextField Id="meal-keep-name" Name="Form.KeepName" Label="What to call it" Value="@Form.KeepName" Hint="@($"It's there to pick in one press the next time you have {meal.Name.ToLowerInvariant()}.")" maxlength="80" autocomplete="off" placeholder="@($"{meal.Name} with everything")" />
+                                    <Button Variant="ButtonVariant.Secondary" name="Form.Command" value="@MealForm.KeepAll" formnovalidate id="meal-keep-all" @attributes="Again">Keep it</Button>
+                                </div>
+                            </details>
                         }
-                        @Besides(null, MealForm.Besides(ForAll, AllLines), "Form.Pick")
-                        @Chosen(null, AllLines)
-                        @* Of several, each has its own box: here it wouldn't be clear which one it goes on. *@
-                        @if (meal.Several is null) { @SomethingElse(null, ForAll, "Form.New", "Form.NewPart", Form.NewPart) }
                     </div>
                 }
             </div>
@@ -98,13 +112,7 @@ else
                             <details class="pizza-card__on" id="@($"meal-{n}-on")" open="@(Form.Open == n || lines.Count == 0)">
                                 <summary class="btn btn--secondary btn--sm"><Icon Name="IconName.Edit" Size="16" />@(Sized ? "Change toppings" : "Change what's on it")</summary>
                                 <div class="meal-parts">
-                                    @foreach (var (part, p) in ForEach.Select((p, i) => (p, i)))
-                                    {
-                                        <MealPartChips Part="part" Index="p" Prefix="@Number(n)" Name="@Field(n, "Pick")" Choices="MealForm.Offer(part, lines, Have, row.Times(meal))" Have="Have" Changed="change" />
-                                    }
-                                    @Besides(n, MealForm.Besides(ForEach, lines), Field(n, "Pick"))
-                                    @Chosen(n, lines)
-                                    @SomethingElse(n, ForEach, Field(n, "New"), Field(n, "NewPart"), row.NewPart)
+                                    <MealPicks Form="Form" Meal="meal" Card="n" Parts="ForEach" Lines="lines" Have="Have" Times="row.Times(meal)" Changed="change" Again="Again" />
                                     <div class="meal-keep"><Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Book" name="Form.Command" value="@(MealForm.Keep + n)" formnovalidate @attributes="Again">@(KeptAs(row) is null ? $"Keep this {One} to choose again" : $"Change our {row.Name}")</Button></div>
                                 </div>
                             </details>
@@ -118,6 +126,7 @@ else
             }
         </div>
 
+        @if (meal.Several is null) { <span id="meal-chosen" class="sr-only"></span> }
         <div class="pizza-give">
             @if (meal.Several is not null)
             {
@@ -182,7 +191,7 @@ else
                 </section>
             }
 
-            <div class="form-actions pizza-do" id="meal-do">
+            <div class="pizza-do" id="meal-do">
                 @if (Starts is { } starts) { <p class="@Css.Join("t-small meal-start", starts.Late ? "pizza-chosen--not" : null)" role="status">@starts.Text</p> }
                 @if (Headlines.Count > 0)
                 {
@@ -190,19 +199,21 @@ else
                         @foreach (var h in Headlines) { <div>@h</div> }
                     </Alert>
                 }
-                <Button Size="UiSize.Lg">@SaveText</Button>
-                @if (meal.Several is not null && Form.NotAll is not null)
-                {
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@MealForm.MakeChosen" formnovalidate id="meal-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
-                }
-                else if (entry is null)
-                {
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@MealForm.Vote">Add as an option to vote on</Button>
-                }
-                <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button>
+                @* In sight wherever the page is scrolled to, as the add sheet's. *@
+                <div class="actionbar pizza-bar">
+                    <Button Size="UiSize.Lg">@SaveText</Button>
+                    @if (meal.Several is not null && Form.NotAll is not null)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@MealForm.MakeChosen" formnovalidate id="meal-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
+                    }
+                    else if (entry is null)
+                    {
+                        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@MealForm.Vote">Add as an option to vote on</Button>
+                    }
+                </div>
+                <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg" class="only-wide">Cancel</Button>
             </div>
         </div>
-        @if (meal.Several is null) { <span id="meal-chosen" class="sr-only"></span> }
         <datalist id="meal-recipes">@foreach (var title in recipes.Values) { <option value="@title"></option> }</datalist>
     </EditForm>
 }
@@ -216,9 +227,13 @@ else
     [SupplyParameterFromQuery] public int? Slot { get; set; }
     /// <summary>What went wrong with a later day, once the meal itself was planned.</summary>
     [SupplyParameterFromQuery] public string? Error { get; set; }
+    /// <summary>A recipe to begin with as its main, when it was come to from that recipe.</summary>
+    [SupplyParameterFromQuery] public string? Main { get; set; }
+    /// <summary>The start sheet this was come to from, to go back to.</summary>
+    [SupplyParameterFromQuery(Name = "back")] public string? From { get; set; }
     [SupplyParameterFromForm(FormName = "meal")] public MealForm? Form { get; set; }
 
-    private bool loaded, inches;
+    private bool loaded, inches, keepWrong;
     private int usualMm, serves;
     private string? error, kept;
     private MealEntry? entry;
@@ -226,6 +241,11 @@ else
     private PlanWays ways = PlanWays.Usual;
     private IReadOnlyDictionary<string, string> recipes = new Dictionary<string, string>();
     private IReadOnlyList<Recipe> bases = [];
+    /// <summary>The recipes that can be chosen for everyone, whole, to say what's picked from each; and the roast guides of any that have one.</summary>
+    private IReadOnlyDictionary<string, Recipe> offered = new Dictionary<string, Recipe>();
+    private IReadOnlyDictionary<string, RoastProfile> guides = new Dictionary<string, RoastProfile>();
+    /// <summary>The planned meal and what goes with it.</summary>
+    private IReadOnlyList<MealEntry> planned = [];
     private IReadOnlyList<Person> people = [];
     private IReadOnlyList<Absence> absences = [];
     private IReadOnlyList<string> home = [];
@@ -280,6 +300,8 @@ else
             var chosen = entry is not null ? ChosenOf(entry) : (await Api.PlanSavedMealAsync(new PlanSavedMealRequest { SavedMealId = meal.Id, Date = Weeks.TryParse(Date, out var on) ? Date : Weeks.ToText(Today), Slot = MealSlots.Parse(Slot) ?? ways.NewMeal, Preview = true })).Chosen;
             Form = MealForm.From(chosen ?? new(), meal, PizzaSize.Number(chosen?.Several is { SizeMm: > 0 } s ? s.SizeMm : usualMm, inches), entry?.Date ?? (Weeks.TryParse(Date, out _) ? Date : Weeks.ToText(Today)), entry?.Slot ?? MealSlots.Parse(Slot) ?? ways.NewMeal);
             Form.PlanId = Guid.NewGuid().ToString();
+            Form.Say(entry is null ? chosen?.Made ?? [] : planned.Where(e => e.RecipeId.Length > 0).DistinctBy(e => e.RecipeId).Select(e => new MadeRecipe { RecipeId = e.RecipeId, Picks = e.Picks, Doneness = e.Doneness }));
+            if (entry is null && Main is not null) Form.StartWith(Main, meal);
             await WhoAsync();
             Form.Eaters = [.. home];
         }
@@ -289,7 +311,27 @@ else
         // Whole, for when each has to be started.
         bases = [.. (await Task.WhenAll(made.Select(id => Api.GetRecipeAsync(id)))).OfType<Recipe>()];
         await WarnAsync();
+        // Ticking one thing only brings back what's said of it, which none of this is.
+        if (Form.Command != MakingForm.Look) await OfferAsync();
         loaded = true;
+    }
+
+    /// <summary>Gets the recipes there are to choose, with their lines.</summary>
+    private async Task OfferAsync()
+    {
+        var wanted = ForAll.SelectMany(p => p.Choices).Select(c => c.Line).Concat(AllLines).Select(l => l.Meal?.RecipeId ?? "").Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).ToList();
+        var missing = wanted.Where(id => bases.All(b => b.Id != id) && !offered.ContainsKey(id));
+        offered = (await Task.WhenAll(missing.Select(id => Api.GetRecipeAsync(id)))).OfType<Recipe>().Concat(bases).Concat(offered.Values).DistinctBy(r => r.Id).ToDictionary(r => r.Id, StringComparer.Ordinal);
+        if (guides.Count == 0 && offered.Values.Any(r => r.RoastProfileId.Length > 0)) guides = (await Api.ListRoastProfilesAsync()).ToDictionary(g => g.Id, StringComparer.Ordinal);
+    }
+
+    /// <summary>What can be said of a choice: nothing when it isn't made, is from the freezer, or has nothing to pick and no guide.</summary>
+    private MadeChoice? MadeOf(Ingredient line)
+    {
+        if (!MealLines.IsDish(line) || !offered.TryGetValue(line.Meal.RecipeId, out var recipe)) return null;
+        var guide = guides.GetValueOrDefault(recipe.RoastProfileId);
+        if (!IngredientPicking.HasGroups(recipe.Ingredients) && guide is not { Timings.Count: > 1 }) return null;
+        return new MadeChoice(recipe, guide, Form!.PicksOf(recipe.Id), Form.DonenessOf(recipe.Id), entry?.LikedDoneness is { } liked && liked != Doneness.Unspecified ? liked : CookWays.For(Settings, HttpContext).Liked);
     }
 
     private IReadOnlyDictionary<string, string> byTitle = new Dictionary<string, string>();
@@ -298,7 +340,8 @@ else
     {
         try
         {
-            return (await Api.ListMealEntriesAsync(EntryId!)).FirstOrDefault(e => e.Id == EntryId);
+            planned = await Api.ListMealEntriesAsync(EntryId!);
+            return planned.FirstOrDefault(e => e.Id == EntryId);
         }
         catch (ApiNotFoundException)
         {
@@ -341,10 +384,20 @@ else
     {
         if (meal is null) return;
         var form = Form!;
+        var look = form.Command == MakingForm.Look;
         var again = form.Apply(meal, byTitle, ways.LeftoversLatest, Tonight);
         if (again)
         {
             await WarnAsync();
+            if (!look) await OfferAsync();
+            return;
+        }
+
+        if (form.Command == MealForm.KeepAll)
+        {
+            form.Command = null;
+            error = string.IsNullOrWhiteSpace(form.KeepName) ? "Say what to call it." : await TryAsync(KeepAllAsync);
+            keepWrong = error is not null;
             return;
         }
 
@@ -385,13 +438,14 @@ else
         }
 
         var chosen = form.ToChosen(meal, SizeMm ?? 0);
-        MealEntry? planned = null;
+        chosen.Made.AddRange(form.Made(bases, planned));
+        MealEntry? now = null;
         var already = false;
         error = await TryAsync(async () =>
         {
             if (entry is not null)
             {
-                planned = (await Api.SetMealEntryChosenAsync(entry.Id, chosen)).Entries[0];
+                now = (await Api.SetMealEntryChosenAsync(entry.Id, chosen)).Entries[0];
                 return;
             }
 
@@ -409,30 +463,30 @@ else
             }
             catch (ApiValidationException e) when (e.Fields.ContainsKey("entry_id"))
             {
-                // Gone back to, and planned for another day: that's another one.
+                // Gone back to, and now for another day: that's another one.
                 request.EntryId = "";
                 answer = await Api.PlanSavedMealAsync(request);
             }
 
-            (planned, already) = (answer.Entries[0], answer.Already);
+            (now, already) = (answer.Entries[0], answer.Already);
         });
-        if (planned is null)
+        if (now is null)
         {
             await WarnAsync();
             return;
         }
 
         // Pressed twice, the first press plans the leftovers too.
-        foreach (var later in vote || already ? [] : form.LaterMeals(planned.Id))
+        foreach (var later in vote || already ? [] : form.LaterMeals(now.Id))
         {
             // The meal is planned by now, so a day that can't be is said on its own page, not by planning it twice.
             if (await TryAsync(() => Api.CreateMealEntryAsync(later)) is not { } problem) continue;
             var day = Weeks.TryParse(later.Date, out var on) ? MealText.DayName(on) : "That day";
-            Nav.NavigateTo($"{MealChoiceText.EditUrl(planned)}?error={Uri.EscapeDataString($"{planned.RecipeTitle} is planned, but {day}'s leftovers aren't: {problem}")}");
+            Nav.NavigateTo($"{MealChoiceText.EditUrl(now)}?error={Uri.EscapeDataString($"{now.RecipeTitle} is planned, but {day}'s leftovers aren't: {problem}")}");
             return;
         }
 
-        Nav.NavigateTo(planned.Pizza is { Short: > 0 } ? MealChoiceText.EditUrl(planned) : BackTo(planned.Date));
+        Nav.NavigateTo(now.Pizza is { Short: > 0 } ? MealChoiceText.EditUrl(now) : StartSheetLink.Return(From, now) ?? BackTo(now.Date));
     }
 
     /// <summary>Keeps a card by its name among the meal's ready-made kinds, over the one there is.</summary>
@@ -444,6 +498,18 @@ else
         kind = there is null ? await Api.CreateSavedPizzaAsync(kind) : await Api.UpdateSavedPizzaAsync(kind);
         meal = meal!.Id.Length > 0 ? (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == meal.Id) ?? meal : meal;
         kept = there is null ? $"{kind.Name} is there to choose from now on." : $"Changed our {kind.Name}. Meals already planned keep theirs.";
+    }
+
+    /// <summary>Keeps what's ticked by the name typed, over the one there is.</summary>
+    private async Task KeepAllAsync()
+    {
+        var name = Form!.KeepName!.Trim();
+        var there = meal!.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == PizzaRules.Key(name));
+        var kind = new SavedPizza { Id = there?.Id ?? "", Name = name, SavedMealId = meal.Id, Toppings = { AllLines.Select(MealForm.Fresh) } };
+        kind = there is null ? await Api.CreateSavedPizzaAsync(kind) : await Api.UpdateSavedPizzaAsync(kind);
+        meal = (await Api.ListSavedMealsAsync()).FirstOrDefault(m => m.Id == meal.Id) ?? meal;
+        Form.KeepName = null;
+        kept = there is null ? $"{kind.Name} is there to pick from now on." : $"Changed our {kind.Name}. Meals already planned keep theirs.";
     }
 
     /// <summary>What the recipes being made have in them that someone can't eat.</summary>
@@ -492,9 +558,10 @@ else
     private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
     private string? SizeSays => SizeMm is not { } mm ? null : $"That's {PizzaSize.Text(mm, !inches)}.{(meal!.Several.WrittenMm > 0 && Math.Abs(meal.Several.WrittenMm - mm) > 5 ? $" The amounts below are for {PizzaSize.Text(meal.Several.WrittenMm, inches)}: yours have {(mm > meal.Several.WrittenMm ? "more" : "less")}, by area." : "")}";
     private string Name => entry?.RecipeTitle ?? meal?.Name ?? "Meal";
-    private string Heading => entry is not null ? $"Change {Night}'s {Name.ToLowerInvariant()}" : Weeks.TryParse(Form?.Date, out var day) ? $"{Name} for {MealText.DayName(day)}" : Name;
-    private string SaveText => entry is not null ? "Save changes" : $"Plan {(meal?.Name ?? "it").ToLowerInvariant()}";
-    private string Back => BackTo(Form?.Date);
+    private string Heading => entry is not null ? $"Change {Night}'s {Name}" : Weeks.TryParse(Form?.Date, out var day) ? $"{Name} for {MealText.DayName(day)}" : Name;
+    private string SaveText => entry is not null ? "Save changes" : $"Plan {meal?.Name ?? "it"}";
+    private string Back => StartSheetLink.Valid(From) ?? BackTo(Form?.Date);
+    private string BackLabel => StartSheetLink.Valid(From) is null ? "Back to the plan" : "Back to start cooking";
     private string BackTo(string? date) => $"/mise/plan/{(Weeks.TryParse(date, out var day) || Weeks.TryParse(Week, out day) ? Weeks.ToText(Weeks.StartOf(day, ways.WeekStarts)) : "")}";
 
     /// <summary>The first thing that has to be started days ahead.</summary>
@@ -515,84 +582,6 @@ else
 
     private RenderFragment Count => @<strong id="meal-chosen" class="@Css.Join("pizza-chosen", Form!.NotAll is null ? null : "pizza-chosen--not")" role="status">@Form.ChosenText</strong>;
 
-    private RenderFragment Besides(int? card, IReadOnlyList<Ingredient> lines, string name) => __builder =>
-    {
-        if (lines.Count == 0) return;
-        <MealPartChips Part="@(new SavedMealPart { ShownWord = "Besides", PickMany = true })" Index="99" Prefix="@Where(card)" Name="@name" Choices="@([.. lines.Select(l => new PartChoice(l, true, null))])" Changed="@(card is { } n ? CardChanged(n) : Recount)" />
-    };
-
-    /// <summary>What's ticked, each with how much and whether it's made: recipes to make or buy in sight, the amounts folded away.</summary>
-    private RenderFragment Chosen(int? card, IReadOnlyList<Ingredient> lines) => __builder =>
-    {
-        var choices = (card is null ? ForAll : ForEach).SelectMany(p => MealForm.Offer(p, lines, _ => false)).Where(c => c.Ticked).ToList();
-        var eithers = choices.Where(c => c.Line.Meal is { RecipeId.Length: > 0 } && (c.Choice is null or { CanBuy: true } || c.Choice.Frozen.Count > 0)).ToList();
-        var amounts = choices.Where(c => c.Line.HasQuantity || c.Choice is null).ToList();
-        <div class="meal-how" id="@($"how-{Where(card)}")">
-            @foreach (var c in eithers)
-            {
-                var (line, frozen) = (c.Line, c.Line.Meal.FreezerBatchId);
-                <div class="meal-how__row" role="group" aria-label="@line.Name">
-                    <span class="meal-how__what">@MealChoiceText.Capital(line.Name)</span>
-                    <span class="tags">
-                        @Press(card, c, MealForm.Make, "Make it", line.Meal.Make && frozen.Length == 0)
-                        @if (c.Choice is null or { CanBuy: true }) { @Press(card, c, MealForm.Buy, "Buy it", !line.Meal.Make && frozen.Length == 0) }
-                        @if (card is null)
-                        {
-                            foreach (var batch in c.Choice?.Frozen ?? []) { @Press(card, c, MealForm.Frozen + batch.FreezerBatchId, $"From the freezer ({batch.Portions} left)", frozen == batch.FreezerBatchId) }
-                        }
-                    </span>
-                </div>
-            }
-            @if (amounts.Count > 0)
-            {
-                <details class="meal-amounts">
-                    <summary class="btn btn--ghost btn--sm"><Icon Name="IconName.Edit" Size="16" />Change how much</summary>
-                    @foreach (var c in amounts)
-                    {
-                        var much = Form!.HowMuch(c.Line, meal!, card);
-                        <div class="meal-how__row" role="group" aria-label="@($"How much {c.Line.Name}")">
-                            <span class="meal-how__what">@MealChoiceText.Capital(c.Line.Name) <span class="muted">@MealChoiceText.Amount(c.Line)</span></span>
-                            <span class="tags">
-                                @if (much is not null || Form.UsualOf(c.Line, meal!, card) is not null)
-                                {
-                                    @Press(card, c, MealForm.Little, "A little", much == MealForm.Little)
-                                    @Press(card, c, MealForm.Usual, "Usual", much == MealForm.Usual)
-                                    @Press(card, c, MealForm.More, "Extra", much == MealForm.More)
-                                }
-                                @if (c.Choice is null && meal!.Id.Length > 0) { @Press(card, c, MealForm.KeepChoice, $"Keep it as a choice for {meal.Name}", false) }
-                            </span>
-                        </div>
-                    }
-                    <p class="t-small muted">For another amount, type it below: 55 g ham.</p>
-                </details>
-            }
-        </div>
-    };
-
-    private RenderFragment Press(int? card, PartChoice choice, string what, string text, bool pressed) => __builder =>
-    {
-        <Chip Element="ChipElement.Button" Variant="@(pressed ? ChipVariant.Selected : ChipVariant.Outline)" name="Form.Command" value="@($"{MealForm.Do}{Where(card)}:{choice.Id}:{what}")" formnovalidate
-              id="@($"do-{Where(card)}-{choice.Id}-{what}")" aria-pressed="@(pressed ? "true" : "false")" @attributes="Again">@text</Chip>
-    };
-
-    /// <summary>A box for what isn't among the chips: one of the household's recipes, or anything plain with an amount.</summary>
-    private RenderFragment SomethingElse(int? card, IReadOnlyList<SavedMealPart> parts, string name, string partName, int part) => __builder =>
-    {
-        if (parts.Count == 0) return;
-        <div class="meal-else">
-            <TextField Id="@($"else-{Where(card)}")" Name="@name" Label="Something else" Hint="A recipe's name, or anything with an amount, just for this time." placeholder="30 g pineapple" maxlength="200" autocomplete="off" list="meal-recipes" />
-            @if (parts.Count > 1)
-            {
-                <SelectField Id="@($"else-{Where(card)}-part")" Name="@partName" Label="For" Value="@Number(part > 0 ? part : Usually(parts))" Options="@([.. parts.Select((p, i) => new SelectOption(Number(i), p.ShownWord))])" />
-            }
-            <Button Variant="ButtonVariant.Secondary" Icon="IconName.Plus" name="Form.Command" value="@(MealForm.TakeNew + Where(card))" formnovalidate id="@($"else-{Where(card)}-add")" @attributes="Again">Add it</Button>
-        </div>
-    };
-
-    /// <summary>What's typed is mostly one more of whatever several go on.</summary>
-    private static int Usually(IReadOnlyList<SavedMealPart> parts) => Math.Max(0, parts.ToList().FindIndex(p => p.PickMany));
-
-    private static string Where(int? card) => card is { } n ? Number(n) : MealForm.Everyone;
     private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
     private static string Field(int n, string name) => $"Form.Kinds[{n}].{name}";
     private static string Later(int n, string name) => $"Form.Later[{n}].{name}";

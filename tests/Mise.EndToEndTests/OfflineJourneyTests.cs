@@ -228,7 +228,9 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("1 tick still to send.");
 
         await page.UnrouteAllAsync();
-        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        // Once they're sent the page loads itself again, and a reload of ours before that would run into it.
+        await page.EvaluateAsync("() => { window.before = true; window.dispatchEvent(new Event('online')); }");
+        await page.WaitForFunctionAsync("() => !window.before && document.readyState === 'complete'");
         await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
         await page.ReloadAsync();
         await Expect(Item(page, mince)).ToHaveClassAsync(new Regex("checked"));

@@ -21,7 +21,7 @@ public class AppNavTests
     public void Sidebar_lists_the_pages_that_exist()
     {
         Assert.Equal(
-            ["Plan", "Recipes", "What can we make", "Cook", "Shopping", "Pantry", "Products", "Pizzas", "Freezer", "Takeaway places", "People", "Roast guides"],
+            ["Plan", "Recipes", "What can we make", "Cook", "Shopping", "Pantry", "Products", "Meals", "Freezer", "Takeaway places", "People", "Roast guides"],
             AppNav.Sidebar(isParent: true).Select(i => i.Text));
         var sidebar = AppNav.Sidebar(isParent: false);
         Assert.Equal(("/mise/what-can-we-make", IconName.Search), sidebar.Where(i => i.Text == "What can we make").Select(i => (i.Href, i.Icon)).Single());
@@ -86,7 +86,7 @@ public class AppNavTests
         Assert.DoesNotContain(AppNav.Sidebar(false), i => i.Text == "Roast guides");
         Assert.Contains(AppNav.More(true, true), i => i.Text == "Roast guides");
         Assert.DoesNotContain(AppNav.More(false, false), i => i.Text == "Roast guides");
-        Assert.Equal(["Pantry", "Pizzas", "Freezer", "Takeaway places", "People"], AppNav.More(false, false).Select(i => i.Text));
+        Assert.Equal(["Pantry", "Meals", "Freezer", "Takeaway places", "People"], AppNav.More(false, false).Select(i => i.Text));
     }
 
     [Theory]

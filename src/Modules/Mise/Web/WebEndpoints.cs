@@ -782,6 +782,17 @@ internal static class WebEndpoints
             ShoppingMealAsync(http, api, week, id, entry => ShoppingServings.Typed(entry, form.Servings), ct))
             .RequireAuthorization(MisePolicies.Plan);
 
+        // "Weight on the pack": what a roast's meat weighs, from whoever is at the shop (the API checks who may), so that its times can be worked out. Nothing on the
+        // list changes. Kept on a phone with no signal, it's for the meal and not for the days the list was for; emptied, it's taken away again.
+        app.MapPost("/shopping/meals/{id}/weight", async Task<IResult> (string id, [FromForm] PackWeightForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (!ShopList.TryParse(form.List ?? "", out var of)) return Results.NotFound();
+            var grams = string.IsNullOrWhiteSpace(form.Kg) ? 0 : MealRoasts.ParseKg(form.Kg);
+            var error = grams is { } weight ? await TryAsync(() => api.SetMealEntryRoastAsync(id, weight, Doneness.Unspecified, ct, weightOnly: true)) : MealRoasts.WeightProblem;
+            if (!IsHtmx(http)) return BackToList(http, of, error);
+            return await ShoppingListAsync(http, api, of, ct, error);
+        });
+
         // "Extra for the freezer": a step (delta) from the dish's extra to freeze; a freezer cook keeps at least 1.
         app.MapPost("/shopping/{week}/meals/{id}/freeze", async Task<IResult> (string week, string id, [FromForm] AdjustForm form, HttpContext http,
             MiseApiClient api, CancellationToken ct) =>
@@ -869,10 +880,27 @@ internal static class WebEndpoints
             return Results.Redirect("/mise/meals");
         }).RequireAuthorization(MisePolicies.Plan).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
-        app.MapPost("/pizzas/{id}/delete", async (string id, MiseApiClient api, CancellationToken ct) =>
+        // Saved pizzas were a page of their own, and are their meal's now. Where there's no meal for them, the meals page offers one.
+        foreach (var old in new[] { "/pizzas", "/pizzas/new", "/pizzas/{id}/edit" })
+        {
+            app.MapGet(old, async (string? id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            {
+                var meals = http.User.May(MisePolicies.Plan) ? await api.ListSavedMealsAsync(ct) : [];
+                if (KindText.PizzaMeal(meals) is not { } meal) return Results.Redirect("/mise/meals");
+                return Results.Redirect(old.EndsWith("/new", StringComparison.Ordinal) ? KindText.NewUrl(meal) : id is not null && meal.Kinds.Any(k => k.Id == id) ? KindText.EditUrl(meal, id) : KindText.Url(meal));
+            });
+        }
+
+        app.MapPost("/meals/{meal}/kinds/starters", async (string meal, [FromForm] string[]? starter, MiseApiClient api, CancellationToken ct) =>
+        {
+            var error = starter is not { Length: > 0 } ? "Tick the ones you want first." : await TryAsync(() => api.AddStarterPizzasAsync(starter, ct));
+            return Results.Redirect($"/mise/meals/{Uri.EscapeDataString(meal)}/parts{(error is null ? "" : ErrorQuery(error))}#kinds");
+        }).RequireAuthorization(MisePolicies.Plan);
+
+        app.MapPost("/meals/{meal}/kinds/{id}/delete", async (string meal, string id, MiseApiClient api, CancellationToken ct) =>
         {
             await api.DeleteSavedPizzaAsync(id, ct);
-            return Results.Redirect("/mise/pizzas");
+            return Results.Redirect($"/mise/meals/{Uri.EscapeDataString(meal)}/parts#kinds");
         }).RequireAuthorization(MisePolicies.Plan).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
     }
 
@@ -1658,6 +1686,14 @@ internal static class WebEndpoints
         public string? Serve { get; set; }
         /// <summary>"1": take the serve time away.</summary>
         public string? Clear { get; set; }
+    }
+
+    internal sealed class PackWeightForm
+    {
+        /// <summary>The list it was typed on.</summary>
+        public string? List { get; set; }
+        /// <summary>As <see cref="MealRoasts.ParseKg"/> reads it.</summary>
+        public string? Kg { get; set; }
     }
 
     internal sealed class RoastWeightForm

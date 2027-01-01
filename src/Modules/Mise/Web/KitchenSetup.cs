@@ -33,7 +33,7 @@ internal sealed class KitchenSetup(MiseApiClient api, IPeople home, ISettings se
             new(Dinner, "When’s dinner, usually?", "Used to work out when to start cooking", Page, BySaying: true),
             new(Shop, "Where do you shop?", settings.Get(MiseSettings.Coles) ? "Coles" : "Used to find products and fill your trolley", Page, BySaying: true),
             new(Starters, "Some recipes to start with?", "Only the ones you tick are added", Page, recipes > 0),
-            new(Meals, "Some meals to start with?", "A pizza night, say, with its parts to choose from", Page, meals > 0, IfYouLike: true),
+            new(Meals, "Some meals to start with?", "Pizza, say, with its parts to choose from", Page, meals > 0, IfYouLike: true),
         ];
     }
 

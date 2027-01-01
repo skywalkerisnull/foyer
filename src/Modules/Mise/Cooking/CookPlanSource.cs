@@ -39,7 +39,7 @@ public static class CookPlanSource
     public static (int Grams, Doneness Doneness) RoastOr(int grams, Doneness doneness, MealEntryEntity? entry, Recipe recipe, RoastProfile? profile, Doneness liked)
     {
         var kept = entry is null || !CookPlanner.NeedsWeight(recipe) ? null : Plans.MealRoasts.Stored(entry.WeightGrams, entry.Doneness, profile, liked);
-        if (doneness == Doneness.Unspecified && profile is not null) doneness = kept?.Doneness ?? RoastCalculator.DonenessOr(profile, liked);
+        if (doneness == Doneness.Unspecified && profile is not null) doneness = kept?.Doneness ?? RoastCalculator.DonenessOr(profile, (Doneness)(entry?.Doneness ?? 0), liked);
         return (grams == 0 && kept is { } roast ? roast.Grams : grams, doneness);
     }
 

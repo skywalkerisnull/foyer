@@ -44,6 +44,10 @@ public static class IngredientPicking
         return resolved;
     }
 
+    /// <summary>Whether two sets of picks use the same lines (null: the defaults).</summary>
+    public static bool Same(IReadOnlyCollection<Ingredient> lines, IngredientPicks? a, IngredientPicks? b) =>
+        (Resolve(lines, a)?.Names ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(Resolve(lines, b)?.Names ?? []);
+
     /// <summary>The groups in the recipe's order, each with its lines.</summary>
     public static IReadOnlyList<(string Group, IReadOnlyList<Ingredient> Lines)> Groups(IEnumerable<Ingredient> lines) =>
         lines.Where(l => l.PickGroup.Length > 0).GroupBy(l => l.PickGroup, StringComparer.OrdinalIgnoreCase)

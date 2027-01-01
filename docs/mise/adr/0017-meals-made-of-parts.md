@@ -31,6 +31,9 @@ sides or a curry fitted none of them. And someone who wants pizza thinks "pizza"
 - **D11: a meal with nothing to choose is its dishes,** however it was written, so it's changed and planned as saved meals always were. An amount, "buy it" or a word of its own is more than a dish can say, and keeps its parts.
 - **D12: twice is once, and nobody's change is undone.** The planning page gives the meal its id, so a button pressed twice plans it once. A saved meal says which state of it was read (`revision`), and a change made from an older one is refused.
 - **D13: settings** (the home's): `mise.meal_ticks` (its usual ones, last time's, or none), `mise.meals_first`, `mise.part_words`.
+- **D14: what's picked from a dish is said with the meal.** A choice whose recipe has its own "pick from" groups, or a roast guide, shows them under its chip, and they're kept on that dish. A roast's weight isn't asked there: it's known when the meat is bought, so the shopping list asks, and the start sheet if nobody said.
+- **D15: saved pizzas belong to their meal.** Kitchen has Meals, not Pizzas, and a meal that makes several lists its saved ones on its page. The old addresses go there. Pizzas saved in a home with no pizza meal stay as they are, and the meals page offers to add one.
+- **D16: every meal with choices has favourites.** For one that's the same for everyone it's what's chosen of every part, kept by name ("With horseradish") where it's planned or on the meal's page, and picked in one press. It's the same record as a saved pizza, whose toppings are the lines. What's picked from a dish's own groups and how well done it is aren't kept in it.
 
 Rejected: a "meal type" beside saved meals, with pizza as the first. It would have been two lists of meals, two searches and a question about which one to make, for the same thing to eat.
 

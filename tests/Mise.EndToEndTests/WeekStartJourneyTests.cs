@@ -194,13 +194,13 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(slow.Locator("#week-changed")).ToHaveCountAsync(0);
     }
 
-    /// <summary>The phone is away while weeks change. Its tick was for the list as it was, and reaches it; then the plan and list open offline by the new week.</summary>
+    /// <summary>The phone is away while weeks change. Its tick was for the list as it was, and goes with its meal to the week of its date; then the plan and list open offline by the new week.</summary>
     [Fact]
     public async Task A_phone_that_was_away_sends_its_tick_to_the_list_that_moved_and_keeps_the_new_week()
     {
         using var api = await fixture.ApiClientAsync("parent");
         var (title, mince, onion) = await PlanTonightAsync(api);
-        var (monday, thisMonday) = (Saturday.AddDays(2), Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7)));
+        var monday = Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7)); // at a weekend, the week before the one Saturday's list would be renamed to
         var phone = await fixture.SignInAsync("aubrey", width: 390, height: 844, serviceWorker: true);
         await SavedAsync(phone, "/mise/shopping/" + Text(Saturday), title);
         await SavedAsync(phone, "/mise/plan/" + Text(Saturday), title);
@@ -223,12 +223,12 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         // Its next look at what to keep brings the new week, under the new week's address.
         await phone.EvaluateAsync("sessionStorage.removeItem('foyer.saved')");
         await phone.GotoAsync(fixture.BaseUrl + "/mise/recipes");
-        await SavedAsync(phone, "/mise/plan/" + Text(thisMonday), title);
+        await SavedAsync(phone, "/mise/plan/" + Text(monday), title);
         await SavedAsync(phone, "/mise/shopping/" + Text(monday), title);
         await AwayAsync(phone);
         await phone.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await Expect(phone.Locator("#offline-bar")).ToContainTextAsync("You're offline.");
-        await WeekEndsAsync(phone, thisMonday);
+        await WeekEndsAsync(phone, monday);
         await TonightIsAsync(phone, title);
         await PlanUi.ShotAsync(phone, "week-offline-plan");
         // Any day of the week finds its list, whichever day an old link names.
