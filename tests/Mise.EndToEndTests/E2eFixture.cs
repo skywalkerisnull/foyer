@@ -145,8 +145,7 @@ public class E2eFixture : IAsyncLifetime
             ColorScheme = colorScheme,
         });
         if (test is not null) open.Add(context);
-        // Never Coles' own picture server; a test that's about the photos answers for it.
-        await context.RouteAsync("https://productimages.coles.com.au/**", route => route.FulfillAsync(new() { Status = 404 }));
+        await NoPhotosAsync(context);
         // On this week, tests that plan a day of it find it whatever today is; null is a device that has never chosen.
         if (planRange is not null) await context.AddCookiesAsync([new() { Name = "mise-plan-range", Value = planRange, Url = BaseUrl }]);
         var page = await context.NewPageAsync();
@@ -156,6 +155,10 @@ public class E2eFixture : IAsyncLifetime
         await page.WaitForURLAsync(url => url.StartsWith(BaseUrl + "/mise/recipes", StringComparison.Ordinal));
         return page;
     }
+
+    /// <summary>Never Coles' own picture server; a test that's about the photos answers for it.</summary>
+    public static Task NoPhotosAsync(IBrowserContext context) =>
+        context.RouteAsync("https://productimages.coles.com.au/**", route => route.FulfillAsync(new() { Status = 404 }));
 
     /// <summary>
     /// A REST client for Mise's /v1 routes with a bearer token whose role is chosen by scope ("parent" or "child"), for

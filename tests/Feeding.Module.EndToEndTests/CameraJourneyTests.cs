@@ -68,6 +68,13 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
             await Expect(page.Locator("[data-said]")).ToHaveTextAsync("Live");
         }
 
+        // The servers look at who may see what every so often, not at once.
+        async Task GoneAsync()
+        {
+            for (var tries = 0; tries < 100 && (await (await page.Context.APIRequest.GetAsync(app.Address + "feeding/camera")).TextAsync()).Contains("data-camera", StringComparison.Ordinal); tries++)
+                await Task.Delay(200, TestContext.Current.CancellationToken);
+        }
+
         await LiveAsync();
         await page.Clock.RunForAsync(31_000);
         await Expect(page.Locator("[data-said]")).ToHaveTextAsync("Live");
@@ -79,14 +86,14 @@ public class CameraJourneyTests(Containers containers, Browsers browsers) : Jour
             var sam = people.Single(p => string.Equals(p.GetProperty("name").GetString(), "sam", StringComparison.OrdinalIgnoreCase)).GetProperty("id").GetString();
             using var changed = await api.PatchAsJsonAsync($"/v1/people/{sam}/access", new { changes = new Dictionary<string, bool> { ["feeding.camera"] = false } }, TestContext.Current.CancellationToken);
             Assert.True(changed.IsSuccessStatusCode);
-            await Task.Delay(1500, TestContext.Current.CancellationToken);
+            await GoneAsync();
         }
         else if (taken == "part")
         {
             await using var data = Npgsql.NpgsqlDataSource.Create(app.Database);
             await using var off = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'feeding'");
             await off.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
-            await Task.Delay(1500, TestContext.Current.CancellationToken);
+            await GoneAsync();
         }
         else
         {
