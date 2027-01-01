@@ -102,7 +102,10 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
             await photo.ScrollIntoViewIfNeededAsync();
             await Expect(photo).ToHaveJSPropertyAsync("naturalWidth", 600);
             Assert.Equal(56, (await photo.BoundingBoxAsync())!.Width);
-            await Expect(page.Locator(".product-row", new() { HasTextString = $"ream {tag}" }).Locator("img")).ToHaveCSSAsync("visibility", "hidden");
+            // It's asked for only as it's scrolled to, and other tests' products may come between the two.
+            var missing = page.Locator(".product-row", new() { HasTextString = $"ream {tag}" }).Locator("img");
+            await missing.EvaluateAsync("e => e.scrollIntoView()");
+            await Expect(missing).ToHaveCSSAsync("visibility", "hidden");
             await Expect(page.Locator(".product-row", new() { HasTextString = $"ilk {tag}" }).Locator("img")).ToHaveCountAsync(0);
             Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
             if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, address.Contains("recipes") ? "photos-recipe.png" : "photos-products.png") });

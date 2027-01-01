@@ -67,6 +67,16 @@ public sealed class FeedingColourTests
         }
     }
 
+    [Theory, InlineData(Light), InlineData(Dark)]
+    public void Log_stands_out_from_every_bar_and_its_plus_from_it(int mode)
+    {
+        double[] Named(string name) => Rgb(Regex.Match(Css, $@"--{name}:light-dark\((#\w{{6}}),(#\w{{6}})\)").Groups[mode + 1].Value);
+        var tile = Named("log");
+        Assert.True(Contrast(Named("on-log"), tile) >= 4.5);
+        foreach (var bar in ChildColours.All.Select(c => (c.Id, Mix(Rgb(Of(c.Id, mode)), Rgb(Ground[mode]), .22))).Append(("nobody's", Rgb(Ground[mode]))))
+            Assert.True(Contrast(tile, bar.Item2) >= 4.5, $"{bar.Item1}: {Contrast(tile, bar.Item2):0.00}");
+    }
+
     [Fact]
     public void Each_child_is_given_the_first_nobody_else_has_and_keeps_what_was_chosen()
     {

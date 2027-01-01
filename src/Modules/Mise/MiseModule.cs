@@ -36,7 +36,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "photos", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
-        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use], Calendar: new("Meals on the plan"));
+        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use], Calendar: new("Meals on the plan"),
+        Plain: new("Meals", "Recipes, a plan for the week and the shopping list."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
@@ -95,6 +96,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         AddClient(services, configuration);
         services.AddScoped<ISearch, RecipeSearch>();
         services.AddScoped<IDates, MealDates>();
+        services.AddScoped<ISetup, KitchenSetup>();
+        services.AddScoped<IMovesHome, Plans.KitchenMove>();
         services.AddScoped<IKeepsSettings, WeekStartKept>();
     }
 
@@ -119,6 +122,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<PeopleGrpcService>();
         routes.MapHub<CookHub>("/hubs/cook").RequireAuthorization(Policies.Member);
         routes.MapWebEndpoints();
+        routes.MapKitchenSetup();
         routes.MapCookEndpoints();
         routes.MapCookHelpEndpoints();
         routes.MapRecipePhotoEndpoints();

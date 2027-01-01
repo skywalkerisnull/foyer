@@ -57,6 +57,8 @@
         // What's closed to them, or off, has no setting of theirs, so it's nowhere here.
         on = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings.ToDictionary(s => s.Id, s => s.Value == "true", StringComparer.Ordinal);
         parts = [.. (await Shell.AreasAsync()).Select(a => a.Info).Where(p => p.Calendar is not null && on.ContainsKey(p.Id + CalendarShown.Ends))];
+        // A move has its own, for those who may know of it, and only once there's one.
+        if (on.ContainsKey(CalendarShown.MovingSetting.Id) && Context.User.IsAdult() && (await Api.MovingAsync(Context.RequestAborted)).Move is not null) parts = [.. parts, CalendarShown.Moving];
         chosen = await Gateway.ChosenOnCalendarAsync(Context.User, Context.RequestAborted);
     }
 

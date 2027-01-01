@@ -1,11 +1,8 @@
 namespace Foyer.Host.Data;
 
-/// <summary>Where home is, for the weather: one row, and none until an adult says. Never finer than what's sent.</summary>
-public sealed class WeatherPlaceEntity
+/// <summary>Somewhere a home is, as the weather needs it: a rough place, its climate, and where its weather comes from. Of home now, and of each other the household has lived in or is moving to.</summary>
+public abstract class PlaceFacts
 {
-    public const short Only = 1;
-
-    public short Id { get; set; } = Only;
     /// <summary>For people to read. Never sent.</summary>
     public required string Town { get; set; }
     public short LatitudeTenths { get; set; }
@@ -23,17 +20,6 @@ public sealed class WeatherPlaceEntity
     /// <summary>The years the usual weather was worked out from.</summary>
     public DateOnly? ClimateFrom { get; set; }
     public DateOnly? ClimateTo { get; set; }
-    public Guid? SetBy { get; set; }
-    /// <summary>When this place was chosen. A fetch begun for another isn't kept.</summary>
-    public DateTimeOffset SetAt { get; set; }
-    public DateTimeOffset NextFetchAt { get; set; }
-    public DateTimeOffset? LastTriedAt { get; set; }
-    /// <summary>When the days were last given.</summary>
-    public DateTimeOffset? LastOkAt { get; set; }
-    /// <summary>When the hours were. Null: there are none to come.</summary>
-    public DateTimeOffset? HoursAt { get; set; }
-    public short Failures { get; set; }
-    public DateTimeOffset UpdatedAt { get; set; }
 
     public const short NotChosen = 0, OpenMeteo = 1, HomeAssistant = 2;
 
@@ -50,13 +36,42 @@ public sealed class WeatherPlaceEntity
     public bool FillIn { get; set; }
     /// <summary>Whom Home Assistant's weather says to credit.</summary>
     public string? HouseCredit { get; set; }
-    /// <summary>What went wrong last, in words; empty when nothing did.</summary>
-    public string Trouble { get; set; } = "";
 
     /// <summary>Whether anything about this place goes out of the house.</summary>
     public bool AsksOpenMeteo => Source == OpenMeteo || (Source == HomeAssistant && FillIn);
     public DateOnly? UsualFirstFrost => OwnFirstFrost ?? FirstFrost;
     public DateOnly? UsualLastFrost => OwnLastFrost ?? LastFrost;
+
+    /// <summary>All of it, onto another.</summary>
+    public void CopyTo(PlaceFacts to)
+    {
+        (to.Town, to.LatitudeTenths, to.LongitudeTenths, to.ElevationM, to.Climate, to.SuggestedClimate) = (Town, LatitudeTenths, LongitudeTenths, ElevationM, Climate, SuggestedClimate);
+        (to.FirstFrost, to.LastFrost, to.OwnFirstFrost, to.OwnLastFrost, to.ClimateFrom, to.ClimateTo) = (FirstFrost, LastFrost, OwnFirstFrost, OwnLastFrost, ClimateFrom, ClimateTo);
+        (to.Source, to.HouseWeather, to.HouseCredit, to.FillIn) = (Source, HouseWeather, HouseCredit, FillIn);
+        (to.RainSensor, to.WindSensor, to.GustSensor, to.TemperatureSensor, to.HumiditySensor) = (RainSensor, WindSensor, GustSensor, TemperatureSensor, HumiditySensor);
+    }
+}
+
+/// <summary>Where home is, for the weather: one row, and none until an adult says. Never finer than what's sent.</summary>
+public sealed class WeatherPlaceEntity : PlaceFacts
+{
+    public const short Only = 1;
+
+    public short Id { get; set; } = Only;
+    public Guid? SetBy { get; set; }
+    /// <summary>When this place was chosen. A fetch begun for another isn't kept.</summary>
+    public DateTimeOffset SetAt { get; set; }
+    public DateTimeOffset NextFetchAt { get; set; }
+    public DateTimeOffset? LastTriedAt { get; set; }
+    /// <summary>When the days were last given.</summary>
+    public DateTimeOffset? LastOkAt { get; set; }
+    /// <summary>When the hours were. Null: there are none to come.</summary>
+    public DateTimeOffset? HoursAt { get; set; }
+    public short Failures { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>What went wrong last, in words; empty when nothing did.</summary>
+    public string Trouble { get; set; } = "";
 }
 
 public sealed class WeatherHourEntity
@@ -93,7 +108,8 @@ public sealed class WeatherDayEntity
     public bool Forecast { get; set; }
 }
 
-public sealed class ClimateMonthEntity
+/// <summary>What a month is usually like somewhere.</summary>
+public abstract class MonthFacts
 {
     public short Month { get; set; }
     public decimal MeanMinC { get; set; }
@@ -102,3 +118,6 @@ public sealed class ClimateMonthEntity
     public decimal MeanEt0Mm { get; set; }
     public decimal FrostNights { get; set; }
 }
+
+/// <summary>A usual month where home is.</summary>
+public sealed class ClimateMonthEntity : MonthFacts;

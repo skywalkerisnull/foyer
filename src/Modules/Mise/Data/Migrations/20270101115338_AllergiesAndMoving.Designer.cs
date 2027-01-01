@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101193915_FavouriteMade")]
-partial class _20270101193915_FavouriteMade
+[Migration("20270101115338_AllergiesAndMoving")]
+partial class _20270101115338_AllergiesAndMoving
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -41,6 +41,43 @@ partial class _20270101193915_FavouriteMade
                 b.HasIndex("Since");
 
                 b.ToTable("files_to_remove");
+            });
+
+        modelBuilder.Entity("Foyer.MovedEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("MoveId");
+
+                b.ToTable("moved");
+            });
+
+        modelBuilder.Entity("Foyer.MovingAnswerEntity", b =>
+            {
+                b.Property<Guid>("MoveId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("move_id");
+
+                b.Property<Guid>("ThingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("thing_id");
+
+                b.Property<short>("Way")
+                    .HasColumnType("smallint")
+                    .HasColumnName("way");
+
+                b.HasKey("MoveId", "ThingId");
+
+                b.ToTable("moving_answers", t =>
+                    {
+                        t.HasCheckConstraint("ck_moving_answers_way", "way BETWEEN 1 AND 3");
+                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
@@ -1320,6 +1357,12 @@ partial class _20270101193915_FavouriteMade
                     .HasColumnType("text[]")
                     .HasColumnName("allergies");
 
+                b.Property<bool>("AllergiesSaid")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("allergies_said");
+
                 b.Property<short>("AvatarColour")
                     .HasColumnType("smallint")
                     .HasColumnName("avatar_colour");
@@ -1464,35 +1507,6 @@ partial class _20270101193915_FavouriteMade
                     {
                         t.HasCheckConstraint("ck_pizzas", "NOT (entry_id IS NOT NULL AND session_id IS NOT NULL) AND count BETWEEN 1 AND 40 AND (written_mm = 0 OR written_mm BETWEEN 100 AND 600)");
                     });
-            });
-
-        modelBuilder.Entity("Mise.Server.Data.PizzaMadeEntity", b =>
-            {
-                b.Property<Guid>("PizzaId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("pizza_id");
-
-                b.Property<Guid>("RecipeId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("recipe_id");
-
-                b.Property<short?>("Doneness")
-                    .HasColumnType("smallint")
-                    .HasColumnName("doneness");
-
-                b.PrimitiveCollection<string[]>("PickGroups")
-                    .HasColumnType("text[]")
-                    .HasColumnName("pick_groups");
-
-                b.PrimitiveCollection<string[]>("Picks")
-                    .HasColumnType("text[]")
-                    .HasColumnName("picks");
-
-                b.HasKey("PizzaId", "RecipeId");
-
-                b.HasIndex("RecipeId");
-
-                b.ToTable("pizza_made");
             });
 
         modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>
@@ -2893,6 +2907,10 @@ partial class _20270101193915_FavouriteMade
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<Guid?>("LeftWith")
+                    .HasColumnType("uuid")
+                    .HasColumnName("left_with");
+
                 b.Property<string>("MenuUrl")
                     .IsRequired()
                     .HasMaxLength(500)
@@ -2924,7 +2942,8 @@ partial class _20270101193915_FavouriteMade
                 b.HasKey("Id");
 
                 b.HasIndex("NameKey")
-                    .IsUnique();
+                    .IsUnique()
+                    .HasFilter("left_with IS NULL");
 
                 b.ToTable("takeaway_places");
             });
@@ -3340,21 +3359,6 @@ partial class _20270101193915_FavouriteMade
                     .WithMany("Pizzas")
                     .HasForeignKey("SessionId")
                     .OnDelete(DeleteBehavior.Cascade);
-            });
-
-        modelBuilder.Entity("Mise.Server.Data.PizzaMadeEntity", b =>
-            {
-                b.HasOne("Mise.Server.Data.PizzaEntity", null)
-                    .WithMany()
-                    .HasForeignKey("PizzaId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Mise.Server.Data.RecipeEntity", null)
-                    .WithMany()
-                    .HasForeignKey("RecipeId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>

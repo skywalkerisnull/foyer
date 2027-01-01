@@ -486,7 +486,7 @@ public partial class MapJourneyTests(Services services, Browser browser)
         async Task ChooseAsync(string id, Func<ILocator, Task> choose)
         {
             await page.GotoAsync(settings);
-            await page.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+            await page.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
             var row = page.Locator($"form[id='potager.{id}']");
             await choose(row);
             await row.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save ") }).ClickAsync();
@@ -516,7 +516,7 @@ public partial class MapJourneyTests(Services services, Browser browser)
             var look = await context.NewPageAsync();
             await look.GotoAsync(settings);
             await look.ScreenshotAsync(new() { Path = Path.Combine(folder, $"settings-closed-{width}-{scheme}.png") });
-            await look.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+            await look.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
             Assert.True(await look.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"Settings runs off the side at {width}");
             await look.SetViewportSizeAsync(width, await look.EvaluateAsync<int>("(() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; })()"));
             await look.ScreenshotAsync(new() { Path = Path.Combine(folder, $"settings-{width}-{scheme}.png"), FullPage = true });

@@ -23,7 +23,7 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
     public static readonly IReadOnlySet<MessageDescriptor> AboutNoChild = new HashSet<MessageDescriptor>
     {
         ListBabiesRequest.Descriptor, CreateBabyRequest.Descriptor, DeleteBabyRequest.Descriptor, RestoreBabyRequest.Descriptor,
-        ListFoodKindsRequest.Descriptor, DeleteFoodRequest.Descriptor, DeleteMealRequest.Descriptor, DeleteMedicineRequest.Descriptor,
+        ListFoodKindsRequest.Descriptor, ListFirstFoodsRequest.Descriptor, AddFirstFoodsRequest.Descriptor, DeleteFoodRequest.Descriptor, DeleteMealRequest.Descriptor, DeleteMedicineRequest.Descriptor,
         GetRecordsKeptRequest.Descriptor, ClearDeletedRequest.Descriptor, GetRoomRequest.Descriptor, ListRoomTemperaturesRequest.Descriptor, GetLumenRequest.Descriptor,
     };
 

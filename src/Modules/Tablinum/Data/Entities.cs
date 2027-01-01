@@ -2,9 +2,25 @@ using Tablinum.Upkeep;
 
 namespace Tablinum.Data;
 
-public sealed class ThingEntity
+/// <summary>What stays with a house when the household moves (Foyer's ADR-0027). It's hidden from everything that doesn't ask for it, and isn't deleted.</summary>
+public interface IMayBeLeft
+{
+    /// <summary>The move it was left at, in <c>home.moves</c>. Null for what they have now.</summary>
+    Guid? LeftWith { get; set; }
+}
+
+/// <summary>A round that went on without the thing it was first for, at a move, to put back if that's taken back.</summary>
+public sealed class RoundBeforeMoveEntity
+{
+    public Guid MoveId { get; set; }
+    public Guid JobId { get; set; }
+    public Guid ThingId { get; set; }
+}
+
+public sealed class ThingEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public string Name { get; set; } = "";
     public string Place { get; set; } = "";
     /// <summary>As ThingKind in the API.</summary>
@@ -25,9 +41,10 @@ public sealed class ThingEntity
     public List<RoomEntity> Rooms { get; } = [];
 }
 
-public sealed class PaperEntity
+public sealed class PaperEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     /// <summary>Null for one about work that was done to no thing.</summary>
     public Guid? ThingId { get; set; }
     public ThingEntity? Thing { get; set; }
@@ -50,9 +67,10 @@ public sealed class PaperFileEntity
     public byte[] Content { get; set; } = [];
 }
 
-public sealed class JobEntity
+public sealed class JobEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     /// <summary>Null for a place, or for the whole house when there's no place either.</summary>
     public Guid? ThingId { get; set; }
     public ThingEntity? Thing { get; set; }
@@ -145,9 +163,10 @@ public sealed class JobThingEntity
 }
 
 /// <summary>One of several alike: where it is, and its battery.</summary>
-public sealed class RoomEntity
+public sealed class RoomEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public Guid ThingId { get; set; }
     public ThingEntity Thing { get; set; } = null!;
     public string Name { get; set; } = "";
@@ -226,9 +245,10 @@ public sealed class PurchaseEntity
     public DateTimeOffset At { get; set; }
 }
 
-public sealed class WorkEntity
+public sealed class WorkEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     /// <summary>Null when it wasn't to a thing.</summary>
     public Guid? ThingId { get; set; }
     public ThingEntity? Thing { get; set; }
@@ -266,9 +286,10 @@ public sealed class WorkUseEntity
     public int Amount { get; set; }
 }
 
-public sealed class TradeEntity
+public sealed class TradeEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
+    public Guid? LeftWith { get; set; }
     public string Name { get; set; } = "";
     public string Does { get; set; } = "";
     public string Phone { get; set; } = "";

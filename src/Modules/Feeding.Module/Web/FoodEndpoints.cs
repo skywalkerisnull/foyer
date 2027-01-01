@@ -22,6 +22,19 @@ internal static class FoodEndpoints
 
     public static void MapFoods(this IEndpointRouteBuilder routes)
     {
+        routes.MapPost("/foods/first/add", async ([FromForm] IFormCollection form, FeedingClient api, Rights rights, CancellationToken ct) =>
+        {
+            rights.Need("food");
+            var setup = form["setup"] == "true" ? "&setup=true" : "";
+            try
+            {
+                return Results.LocalRedirect(await api.ToAsync($"/feeding/foods/first?added={(await api.AddFirstFoodsAsync(form["names"].OfType<string>(), ct)).Count}{setup}"));
+            }
+            catch (ApiValidationException)
+            {
+                return Results.LocalRedirect(await api.ToAsync("/feeding/foods/first?problem=true" + setup));
+            }
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/foods/log", async ([FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, Ways ways, HttpRequest request, CancellationToken ct) =>
         {
             rights.Need("solids");

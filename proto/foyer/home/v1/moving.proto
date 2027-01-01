@@ -1,0 +1,411 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "foyer/home/v1/weather.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Moving home (ADR-0027): saying where to and when, seeing what will change, changing it all over on the day, and taking that back for a while. Adults only,
+// and not by an assistant. Nothing is deleted. It's the same household in another place: nobody gains or loses what they may see.
+//
+// For now it's within one time zone. A place whose clocks aren't the same as here is refused, and nothing here ever changes the home's time zone.
+service MovingService {
+  // The move that's coming or was last made, and where the household has lived.
+  rpc GetMoving(GetMovingRequest) returns (GetMovingResponse) {
+    option (google.api.http) = {get: "/v1/moving"};
+  }
+
+  // Says where they're moving to and when, or changes it. Nothing else changes until the day.
+  rpc PlanMove(PlanMoveRequest) returns (PlanMoveResponse) {
+    option (google.api.http) = {
+      put: "/v1/moving/plan"
+      body: "*"
+    };
+  }
+
+  // Not moving after all: what was said of it goes.
+  rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse) {
+    option (google.api.http) = {delete: "/v1/moving/plan"};
+  }
+
+  // Everything that would change if it were changed over now. Nothing does by asking.
+  rpc PreviewMove(PreviewMoveRequest) returns (PreviewMoveResponse) {
+    option (google.api.http) = {get: "/v1/moving/preview"};
+  }
+
+  // What the apps would have said of: things, beds, and people and places they use. Each app answers for its own, as the person may see it.
+  rpc ListMovingThings(ListMovingThingsRequest) returns (ListMovingThingsResponse) {
+    option (google.api.http) = {get: "/v1/moving/things"};
+  }
+
+  // Says what's coming, before the day. What isn't sent stays as it was said.
+  rpc SayMovingThings(SayMovingThingsRequest) returns (SayMovingThingsResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/things"
+      body: "*"
+    };
+  }
+
+  // What there is to do for the move, and some to start with. One that came from an app's records, such as who sends the bills, is shown only to those who may open that app.
+  rpc ListMovingJobs(ListMovingJobsRequest) returns (ListMovingJobsResponse) {
+    option (google.api.http) = {get: "/v1/moving/jobs"};
+  }
+
+  // Adds some of those to start with. Nobody is written to, whatever is added.
+  rpc AddMovingStarters(AddMovingStartersRequest) returns (AddMovingStartersResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs:start"
+      body: "*"
+    };
+  }
+
+  // Adds one of their own.
+  rpc CreateMovingJob(CreateMovingJobRequest) returns (CreateMovingJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Changes its name, note, day or whose it is, and whether it's done.
+  rpc UpdateMovingJob(UpdateMovingJobRequest) returns (UpdateMovingJobResponse) {
+    option (google.api.http) = {
+      put: "/v1/moving/jobs/{job.id}"
+      body: "job"
+      response_body: "job"
+    };
+  }
+
+  // Ticks it, or takes the tick back.
+  rpc FinishMovingJob(FinishMovingJobRequest) returns (FinishMovingJobResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/jobs/{id}:finish"
+      body: "*"
+    };
+  }
+
+  rpc DeleteMovingJob(DeleteMovingJobRequest) returns (DeleteMovingJobResponse) {
+    option (google.api.http) = {delete: "/v1/moving/jobs/{id}"};
+  }
+
+  // They've moved: changes it all over, as of this moment.
+  rpc SwitchMove(SwitchMoveRequest) returns (SwitchMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving:switch"
+      body: "*"
+    };
+  }
+
+  // Takes back the last one, by any adult, while there's still time. What's been added since stays.
+  rpc TakeBackMove(TakeBackMoveRequest) returns (TakeBackMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving:takeBack"
+      body: "*"
+    };
+  }
+
+  // A home they've lived in.
+  rpc GetHomeLivedIn(GetHomeLivedInRequest) returns (GetHomeLivedInResponse) {
+    option (google.api.http) = {
+      get: "/v1/moving/homes/{id}"
+    };
+  }
+}
+
+// A home the household is in, has lived in or is moving to.
+message LivedIn {
+  string id = 1;
+  // What they call it.
+  string name = 2;
+  // "Mallee Hollow, New South Wales". Empty when nobody ever said where it was.
+  string town = 3;
+  // YYYY-MM-DD at home. Empty for the first, and for one they haven't moved to.
+  string from = 4;
+  // YYYY-MM-DD. Empty for the one they're in, and for one they haven't moved to.
+  string until = 5;
+  // IANA. The clock it went by.
+  string time_zone = 6;
+  Climate climate = 7;
+  // MM-DD. Empty when there's no usual frost, or it isn't known.
+  string first_frost = 8;
+  string last_frost = 9;
+}
+
+// The move there is: one that's coming, or the last one made.
+message Move {
+  string id = 1;
+  LivedIn from = 2;
+  LivedIn to = 3;
+  // YYYY-MM-DD: the day they mean to.
+  string day = 4;
+  string planned_by = 5;
+  // Unset while it's to come.
+  google.protobuf.Timestamp switched_at = 6;
+  string switched_by = 7;
+  // YYYY-MM-DD: the last day it can be taken back. Empty while it's to come, and when that's over.
+  string take_back_until = 8;
+  // To a tenth of a degree, as it's kept. Where they're moving to.
+  double latitude = 9;
+  double longitude = 10;
+}
+
+// One thing that changes, as it is now and as it will be.
+message MoveChange {
+  // "Weather".
+  string what = 1;
+  string now = 2;
+  string after = 3;
+  // Why, or what it means. Empty for most.
+  string note = 4;
+}
+
+// What changes in one place: where they are, or one app.
+message MoveGroup {
+  // The part's id. Empty for Foyer's own.
+  string part = 1;
+  string title = 2;
+  repeated MoveChange changes = 3;
+}
+
+// What becomes of a thing at the move.
+enum MovingWay {
+  // Nobody has said. On the day it counts as coming, unless there's a guess.
+  MOVING_WAY_UNSPECIFIED = 0;
+  MOVING_WAY_COMES = 1;
+  MOVING_WAY_STAYS = 2;
+  // Sold, given away or thrown out.
+  MOVING_WAY_GONE = 3;
+}
+
+message MovingThing {
+  // The part it's from, and its id there.
+  string part = 1;
+  string id = 2;
+  string name = 3;
+  // What goes with it: "3 papers, 2 jobs". Often empty.
+  string about = 4;
+  // As somebody typed it. Empty when nobody did.
+  string room = 5;
+  MovingWay said = 6;
+  // What it counts as until somebody says.
+  MovingWay guess = 7;
+  // Something they go on using or don't, such as a plumber: it comes or stays, and is never sold.
+  bool kept = 8;
+}
+
+// Something the new home still needs.
+message MovingNeed {
+  string part = 1;
+  string title = 2;
+  string detail = 3;
+  // The part's own page for it.
+  string path = 4;
+  // It's there now, as far as the part can see.
+  bool done = 5;
+}
+
+message LeftThing {
+  string name = 1;
+  string about = 2;
+  // The part's own page. Empty for most.
+  string path = 3;
+}
+
+// What was left with an old home, of one kind and from one app.
+message LeftBehind {
+  string part = 1;
+  string title = 2;
+  repeated LeftThing things = 3;
+}
+
+message ListMovingThingsRequest {}
+
+message ListMovingThingsResponse {
+  repeated MovingThing things = 1;
+  // The names of the apps that didn't answer, whose things aren't here.
+  repeated string not_answering = 2;
+}
+
+message SaidOfThing {
+  string part = 1;
+  string id = 2;
+  // Unspecified takes back what was said.
+  MovingWay way = 3;
+}
+
+message SayMovingThingsRequest {
+  // Up to 1,000 at once.
+  repeated SaidOfThing said = 1;
+}
+
+message SayMovingThingsResponse {}
+message GetMovingRequest {}
+
+message GetMovingResponse {
+  // Unset when they aren't moving and haven't.
+  Move move = 1;
+  // The one they're in first, then back through the years. Empty until a move is planned.
+  repeated LivedIn homes = 2;
+  // How many days there are to take one back (home.move_take_back).
+  int32 take_back_days = 3;
+  // Whether what's said of the new place would be sent to Open-Meteo to learn its climate.
+  bool asks_open_meteo = 4;
+  // What the new home still needs, once they've moved.
+  repeated MovingNeed needs = 5;
+  // The names of the apps that haven't changed over yet, or been put back. Each does by itself within a minute of running.
+  repeated string still_changing = 6;
+}
+
+message PlanMoveRequest {
+  // What they'll call it. Empty: the town's name.
+  string name = 1;
+  // What they call the one they're in. Empty leaves it as it was: the town's name, to begin with.
+  string now_name = 2;
+  // One of WeatherService.FindTowns'.
+  string town_id = 3;
+  // Somewhere that isn't in the list, in place of town_id. All of these are required then, but the height.
+  string town = 4;
+  double latitude = 5;
+  double longitude = 6;
+  optional int32 elevation_m = 7;
+  // IANA.
+  string time_zone = 8;
+  // YYYY-MM-DD, today or later. Required.
+  string day = 9;
+}
+
+message PlanMoveResponse {
+  Move move = 1;
+}
+
+message CancelMoveRequest {}
+message CancelMoveResponse {}
+message PreviewMoveRequest {}
+
+message PreviewMoveResponse {
+  Move move = 1;
+  repeated MoveGroup groups = 2;
+  // What stays just as it is, in words.
+  repeated string same = 3;
+  // The names of the apps that didn't answer, so what would change there isn't here. They change over all the same.
+  repeated string not_answering = 4;
+}
+
+message SwitchMoveRequest {
+  // The move they were shown. Another adult's change since is refused.
+  string id = 1;
+  // The home they were shown they'd be moving to.
+  string to = 2;
+}
+
+message SwitchMoveResponse {
+  Move move = 1;
+}
+
+message TakeBackMoveRequest {
+  string id = 1;
+}
+
+message TakeBackMoveResponse {
+  Move move = 1;
+}
+
+message GetHomeLivedInRequest {
+  string id = 1;
+}
+
+message GetHomeLivedInResponse {
+  LivedIn home = 1;
+  // What was left there, as much of it as the one asking may see.
+  repeated LeftBehind left = 2;
+}
+
+enum MovingJobKind {
+  MOVING_JOB_KIND_UNSPECIFIED = 0;
+  // Something to do.
+  MOVING_JOB_KIND_DO = 1;
+  // Someone to tell the new address.
+  MOVING_JOB_KIND_TELL = 2;
+}
+
+message MovingJob {
+  string id = 1;
+  MovingJobKind kind = 2;
+  // 1 to 120 characters.
+  string name = 3;
+  // Up to 300.
+  string note = 4;
+  // YYYY-MM-DD, or empty. One to start with moves with the day they're moving until somebody gives it a day.
+  string day = 5;
+  // Whose it is: a grown-up of the household's, or empty for anyone.
+  string person_id = 6;
+  // Output only.
+  string person_name = 7;
+  // Output only. The app it came from, whose people alone see it. Empty for most.
+  string part = 8;
+  // Output only.
+  bool done = 9;
+  string done_by = 10;
+}
+
+// One to start with. It's added by its key.
+message MovingStarter {
+  string key = 1;
+  MovingJobKind kind = 2;
+  string name = 3;
+  string note = 4;
+  string day = 5;
+  // The app whose records it's from, such as a bill. Empty for Foyer's own.
+  string part = 6;
+  // It suits nearly everyone, so a form can tick it.
+  bool usual = 7;
+}
+
+message ListMovingJobsRequest {}
+
+message ListMovingJobsResponse {
+  // By day, those with none last.
+  repeated MovingJob jobs = 1;
+  // Those not added yet.
+  repeated MovingStarter starters = 2;
+}
+
+message AddMovingStartersRequest {
+  // Up to 200. One that's there already, or isn't offered to this person, is passed over.
+  repeated string keys = 1;
+}
+
+message AddMovingStartersResponse {}
+
+message CreateMovingJobRequest {
+  MovingJob job = 1;
+}
+
+message CreateMovingJobResponse {
+  MovingJob job = 1;
+}
+
+message UpdateMovingJobRequest {
+  MovingJob job = 1;
+}
+
+message UpdateMovingJobResponse {
+  MovingJob job = 1;
+}
+
+message FinishMovingJobRequest {
+  string id = 1;
+  bool done = 2;
+}
+
+message FinishMovingJobResponse {}
+
+message DeleteMovingJobRequest {
+  string id = 1;
+}
+
+message DeleteMovingJobResponse {}

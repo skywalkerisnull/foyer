@@ -35,7 +35,7 @@ header{display:contents}header>.menu,header>a.sw{grid-area:1/1;justify-self:star
 .find{display:none}
 /* What a part puts round its own pages: a row above, and on a wide screen a side with the open tab's pages. */
 .above{display:flex;align-items:center;gap:6px 10px;min-height:52px;padding:4px 12px;overflow-x:auto;border-bottom:1px solid var(--line)}.above>*{flex:none}.above a{min-height:44px}.beside{display:none}
-nav.tabs{display:flex;background:var(--surface);border-top:1px solid var(--line);padding:6px 4px}
+nav.tabs{display:flex;background:var(--surface);border-top:1px solid var(--line);padding:6px 4px;z-index:3}/* over the page, which the raised tile reaches into */
 nav.tabs:empty{display:none}
 .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:14px;font-weight:560;color:var(--soft);min-height:52px;justify-content:center}.tab{position:relative}.tab span{padding:3px 16px;border-radius:10px;display:grid}.tab em{display:contents;font-style:normal}.tab b{position:absolute;top:0;left:calc(50% + 15px);min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--ink);color:var(--on-ink);font-size:13px;line-height:20px;text-align:center;box-shadow:0 0 0 2px var(--surface)}.tab b.now{background:var(--bad)}.tab b .unseen{padding:0}
 .tab[aria-current]{color:var(--ink);font-weight:720}.tab[aria-current] span{background:var(--k);color:var(--on-tile)}
@@ -73,7 +73,7 @@ a{color:var(--ink);font-weight:640;text-decoration:underline;text-underline-offs
 /* links that are controls, not words in a sentence */
 .sw,.row,.ib,.tab,.btn,.link,a.li{text-decoration:none;font-weight:inherit}.sw{font-weight:720}.btn{font-weight:680}.tab{font-weight:560}
 summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}.menu[open]>.sw{background:var(--sunken)}
-.menu .pop.l{top:64px;left:12px}.menu .pop.r{top:64px;right:12px}a.row:hover,button.row:hover{background:var(--sunken)}.row.quiet{color:var(--soft)}.row.quiet .tile{filter:grayscale(1);opacity:.55}
+.menu .pop{max-height:calc(100dvh - 76px);overflow-y:auto;overscroll-behavior:contain}.menu .pop.l{top:64px;left:12px}.menu .pop.r{top:64px;right:12px}a.row:hover,button.row:hover{background:var(--sunken)}.row.quiet{color:var(--soft)}.row.quiet .tile{filter:grayscale(1);opacity:.55}
 .install-steps{margin:0 10px 10px;padding-left:44px;list-style:decimal}.install-steps li{padding:3px 0}.who{padding:8px 10px 6px;font-weight:720;font-size:18px}.themes{display:flex;gap:4px;padding:6px;margin:4px 0;background:var(--sunken);border-radius:13px}.themes button{flex:1;min-height:44px;text-align:center;border-radius:10px}.themes button[aria-pressed=true]{background:var(--raised);font-weight:680}
 .link{color:inherit}.head{grid-column:1/-1}.narrow{max-width:640px}.gone svg{width:18px;height:18px}
 .box{width:100%;min-height:48px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);padding:0 14px;font-size:16px;color:var(--ink)}.box[aria-invalid]{border-color:var(--bad)}
@@ -97,6 +97,12 @@ nav.tabs{grid-area:1/1/2/2;align-self:center;margin-left:var(--after-switcher,23
 .tab.plus{gap:6px;background:var(--k);color:var(--on-tile);font-weight:680}.tab.plus>span{display:grid;width:auto;height:auto;margin:0;box-shadow:none;background:none}
  main{padding:12px 24px 48px}.two{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}.two>.col{display:grid;gap:16px}section{padding:24px}.head{padding:20px 6px 6px}h1{font-size:34px}
 }
+/* The longest part's name beside four tools, on a phone: closer together, then closer still, and on the smallest the part's tile says which it is. The name is still there to be read out. */
+@container app (max-width:411px){.sw{gap:6px}.tools{gap:4px}}
+@container app (max-width:389px){header>.menu,header>a.sw{margin-left:8px}.sw{padding-right:8px}.tools{gap:0;padding-right:6px}}
+@container app (max-width:359px){.tools{gap:8px}header .sw{position:relative}header .sw>span:not(.tile){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}}
+/* Five tabs with a count on one, and four tools, only just fit beside the switcher. The longest part's name ends at 206px. */
+@container app (min-width:800px) and (max-width:959px){nav.tabs{--after-switcher:212px;gap:2px}.tab{padding:0 8px}.tools{gap:8px;padding-right:16px}}
 @container app (max-width:799px){.col{display:grid;gap:16px}
 nav.tabs:has(>:nth-child(6)) .gives-way{display:none}}
 @container app (min-width:800px){.stands-in{display:none}.above{padding-inline:24px}}
@@ -154,6 +160,30 @@ dialog#lumen-over::backdrop{background:rgb(0 0 0/.45)}
 .how{margin:0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px;overflow-wrap:anywhere}.copyable{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0}.copyable code{flex:1 1 220px;min-width:0;user-select:all;overflow-wrap:anywhere;border:1px solid var(--line);border-radius:10px;padding:10px 12px}.copyable .btn{display:none}
 /* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
 .part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
+}
+/* Setting Foyer up, and the card on Home that leads to it. */
+@scope (main:not([data-own]) .setup){
+.backto{display:inline-flex;align-items:center;min-height:44px;font-size:15px}p{text-wrap:pretty}.brief{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 14px;font-size:15px}.brief a{display:inline-flex;align-items:center;min-height:44px}
+.far{display:flex;align-items:center;gap:14px;max-width:420px;margin-top:14px;font-size:15px;font-weight:640}.far .bar{flex:1;max-width:340px;margin:0}.far span{white-space:nowrap}
+.state{display:inline-flex;align-items:center;gap:4px;flex:none;font-size:15px;font-weight:680;white-space:nowrap}.state.ok{color:var(--good);font-weight:640}.state .i{width:18px;height:18px}
+.its{font-weight:400;color:var(--soft)}.must{color:var(--warn);font-weight:640}.next small{font-size:15px}.next h2{font-size:26px;margin:2px 0 6px}.next p{max-width:62ch}
+fieldset{border:0;padding:0;margin:0}.choose{cursor:pointer;align-items:flex-start}.choose small{display:block;font-size:15px}.choose input[type=checkbox]{flex:none;width:26px;height:26px;margin:6px 0 0;accent-color:var(--ink)}
+.end{margin:0 6px}.ask{display:grid;gap:16px}.use{margin:12px 0 0;color:var(--soft);font-size:15px}.use b{font-weight:640;color:var(--ink)}.n{margin-top:10px}select.box{margin-top:12px}
+.instead{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin-top:12px}.goes{display:inline-flex;align-items:center}.li>.i{flex:none}.how{margin:12px 0 0;padding-left:22px;list-style:decimal}.how li{margin:0 0 12px}.kinds{list-style:disc}.address{overflow-wrap:anywhere;user-select:all}section>p,section form+p,section>div>p{margin-top:8px}.elsewhere{display:none}@media(hover:hover) and (pointer:fine){.elsewhere{display:block}}legend h2{margin-bottom:6px}[data-push-status]+p{margin-top:8px}
+/* Moving home: as it is, and as it will be. */
+.col>.note{margin-inline:6px}form.find{padding:0}.none{margin:0 0 6px;font-weight:600}.of{display:flex;align-items:center;gap:12px;margin-bottom:12px}.ch{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:2px 8px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.ch.hd{display:none}.ch strong,.ch small{grid-column:1/-1}.ch small{font-size:15px;color:var(--soft)}.ch .i{width:18px;height:18px}.ch span{overflow-wrap:anywhere}.was{color:var(--soft)}.aft{font-weight:640}
+@container app (min-width:520px){.ch{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px minmax(0,1.2fr)}.ch.hd{display:grid;border:0;padding:0 0 4px;color:var(--soft);font-size:15px}.ch strong{grid-column:auto}}
+.same{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px}.same li{display:flex;gap:10px}.same .i{flex:none;color:var(--good)}.pick small{display:block;color:var(--soft);font-size:15px}.pick:has(:disabled){color:var(--soft)}.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:8px 0 0}.facts dt{color:var(--soft)}.facts dd{margin:0}
+/* What's coming: each thing, and what becomes of it. */
+.goes-where{display:grid;gap:8px 16px;padding:14px 0;border-top:1px solid var(--line)}.step-top+.goes-where{border:0}.goes-where legend{float:left;padding:0;overflow-wrap:anywhere}.goes-where legend small{display:block;font-weight:400;color:var(--soft);font-size:15px}
+.ways{display:flex;gap:4px;padding:4px;background:var(--sunken);border-radius:14px}.ways label{flex:1 1 auto;position:relative;display:grid;cursor:pointer}.ways input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ways span{display:grid;place-items:center;min-height:44px;padding:0 6px;border-radius:10px;font-size:15px;font-weight:600;text-align:center}.ways :checked+span{background:var(--ink);color:var(--on-ink)}.ways :focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+@container app (min-width:1000px){.goes-where{grid-template-columns:minmax(0,1fr) 380px;align-items:center}}
+.job{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px;padding:8px 0;border-top:1px solid var(--line)}h3+.job,h2+.job{border:0}.field select{margin-top:0}.pick input{flex:none}.pick+fieldset{margin-top:22px}.pick+fieldset .n{margin:0 0 6px}.ask .btn,.btns .btn{height:auto;min-height:46px;padding-block:8px}section>h3{margin:18px 0 0;font-size:17px;font-weight:700}h2+h3,.step-top+h3{margin-top:8px}
+.tick{display:grid;place-items:center;width:44px;height:44px;padding:0;border:0;background:none;color:var(--on-ink);cursor:pointer}.tick::before{content:"";grid-area:1/1;width:26px;height:26px;border:2px solid var(--strong);border-radius:6px}.tick .i{grid-area:1/1;width:20px;height:20px;z-index:1;visibility:hidden}.tick[aria-pressed=true]::before{background:var(--ink);border-color:var(--ink)}.tick[aria-pressed=true] .i{visibility:visible}
+.job summary{display:flex;align-items:center;gap:10px;min-height:44px}.job summary strong{display:block;overflow-wrap:anywhere}.job summary small{display:block;color:var(--soft);font-size:15px}.job.done strong{text-decoration:line-through;color:var(--soft)}.job summary::after{content:"Change";flex:none;font-size:15px;font-weight:600;text-decoration:underline;text-underline-offset:4px}.job details[open] summary::after{content:"Close"}.job details form{padding:4px 0 10px}
+.left{list-style:none;margin:6px 0 0;padding:0}.left li{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.left li:first-child{border:0}.left small{display:block;color:var(--soft);font-size:15px}.left a{display:inline-flex;align-items:center;min-height:44px}
+.btns form{display:contents}.step-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 }
 /* About Foyer */
 @scope (main:not([data-own]) .about){

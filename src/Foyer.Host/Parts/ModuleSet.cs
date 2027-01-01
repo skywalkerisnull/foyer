@@ -92,7 +92,7 @@ public sealed class ModuleSet
         var features = Known.SelectMany(m => (m.Switches ?? []).Select(f => (Part: m.Id, Feature: f))).ToList();
         if (features.FirstOrDefault(f => !f.Feature.Id.StartsWith(f.Part + ".", StringComparison.Ordinal) || f.Feature.Id.Length > 80 || !f.Feature.Id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_')) is { Feature: { } odd }) throw new InvalidOperationException($"A feature can't be called '{odd.Id}': it starts with its part's id and a dot, in lower case.");
         Settings = [.. Settings, .. features.Select(f => (f.Part, (Setting)Foyer.Host.Home.HouseholdFeatures.SettingOf(f.Feature))),
-            .. Known.Where(m => m.Calendar is not null).Select(m => (m.Id, (Setting)Calendar.CalendarShown.SettingOf(m))),
+            .. Known.Where(m => m.Calendar is not null).Select(m => (m.Id, (Setting)Calendar.CalendarShown.SettingOf(m))).Append((Home, Calendar.CalendarShown.MovingSetting)),
             .. Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: Home, Kind: Assistants.AssistantStore.Asking)).Append((Part: Home, Kind: Notifications.PagesSent.Kind)).SelectMany(k => Notifications.NotificationSettings.Of(Notifications.Notifier.Key(k.Part, k.Kind), k.Kind).Select(s => (k.Part, s)))];
         if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.Where(s => s.Setting.Key is not null).CountBy(s => s.Setting.Key!.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
 

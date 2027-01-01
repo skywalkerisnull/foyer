@@ -6,7 +6,7 @@ namespace Mise.UnitTests.Web;
 public class PeopleTextTests
 {
     internal static Person P(string name, HouseholdRole role, double portion, int age = 0) =>
-        new() { Id = name.ToLowerInvariant(), Name = name, Role = role, Portion = portion, Age = age };
+        new() { Id = name.ToLowerInvariant(), Name = name, Role = role, Portion = portion, Age = age, AllergiesSaid = true };
 
     /// <summary>The sample household (SCREENS-SPEC): 3¼ portions, so recipes cook for 4.</summary>
     internal static Person[] Household() =>
@@ -34,6 +34,7 @@ public class PeopleTextTests
         Assert.Equal("Child, 9, ¾ portion", PeopleText.RowSub(P("Ella", HouseholdRole.Child, 0.75, 9)));
         Assert.Equal("Parent, 1½ portions", PeopleText.RowSub(P("Dad", HouseholdRole.Parent, 1.5)));
         Assert.Equal("Child, ½ portion", PeopleText.RowSub(P("Sam", HouseholdRole.Child, 0.5)));
+        Assert.Equal("Child, ½ portion, allergies not said yet", PeopleText.RowSub(new Person { Name = "Juno", Role = HouseholdRole.Child, Portion = 0.5 }));
     }
 
     [Fact]

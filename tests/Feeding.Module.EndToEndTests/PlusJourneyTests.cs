@@ -128,6 +128,40 @@ public class PlusJourneyTests(Containers containers, Browsers browsers) : Journe
         }
     }
 
+    [Theory, InlineData(390, true), InlineData(390, false), InlineData(320, true), InlineData(1024, true), InlineData(1024, false)]
+    public async Task Log_stands_out_from_the_other_tabs(int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
+        var page = visit.Page;
+        // What's filled: a tile over its name on a phone, and all of it where the tabs are at the top.
+        const string Look = """
+            () => {
+              const wide = innerWidth >= 800, of = t => { const s = getComputedStyle(wide ? t : t.querySelector('span')), r = (wide ? t : t.querySelector('span')).getBoundingClientRect(); return { on: s.backgroundColor, ring: s.boxShadow, width: r.width, height: r.height, top: r.top }; };
+              const log = document.querySelector('nav.tabs .plus'), rest = [...document.querySelectorAll('nav.tabs .tab:not(.plus)')].filter(t => t.offsetWidth);
+              const mine = of(log), bar = document.querySelector('nav.tabs').getBoundingClientRect();
+              return [log.innerText.trim(), mine.on, rest.every(t => of(t).on === 'rgba(0, 0, 0, 0)'), Math.min(mine.width, mine.height) >= 44, mine.top < bar.top, mine.ring, [3, 23, 43].every(y => log.contains(document.elementFromPoint(log.getBoundingClientRect().left + log.offsetWidth / 2, mine.top + Math.min(y, mine.height - 2))))].join('|');
+            }
+            """;
+        foreach (var child in (int[])[1, 2])
+        {
+            await page.GotoAsync($"{app.Address}feeding/charts?baby={child}");
+            var look = (await page.EvaluateAsync<string>(Look)).Split('|');
+            Assert.Equal(("Log", dark ? "rgb(255, 157, 125)" : "rgb(142, 46, 46)", "true", "true", width < 800 ? "true" : "false"), (look[0], look[1], look[2], look[3], look[4]));
+            // None of it is under the page.
+            Assert.Equal("true", look[6]);
+            await visit.LooksRightAsync($"log-tab-{child}-{width}-{(dark ? "dark" : "light")}");
+            // On its own page it's still that, and told from when it isn't.
+            await page.GotoAsync($"{app.Address}feeding/log?baby={child}");
+            var open = (await page.EvaluateAsync<string>(Look)).Split('|');
+            Assert.Equal(look[..5], open[..5]);
+            Assert.NotEqual(look[5], open[5]);
+            await visit.LooksRightAsync($"log-tab-open-{child}-{width}-{(dark ? "dark" : "light")}");
+        }
+    }
+
     /// <summary>With a tab too many for a phone, the charts are under More there.</summary>
     [Theory, InlineData(true), InlineData(false)]
     public async Task The_plus_is_in_the_middle_of_a_phone(bool camera)

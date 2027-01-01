@@ -51,6 +51,16 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     [Description("The kinds a food can be, and how often each is meant to be given.")]
     public async Task<string> Kinds(CancellationToken ct) => tell.List("kinds", await api.FoodKindsAsync(ct));
 
+    [Rpc("ListFirstFoods")]
+    [McpServerTool(Name = "list_first_foods", Title = "Foods to start with", ReadOnly = true, OpenWorld = false)]
+    [Description("Plain foods and common allergens a new list can start with. here is what one is called in the list already. reacted has something a child has reacted to in its name, and isn't added from here. deleted was taken off the list: restore_food brings it back. Not advice on what to give a baby, or when.")]
+    public async Task<string> First(CancellationToken ct) => tell.List("foods", await api.FirstFoodsAsync(ct));
+
+    [Rpc("AddFirstFoods")]
+    [McpServerTool(Name = "add_first_foods", Title = "Add foods to start with", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Adds foods from list_first_foods. Those already there are left as they are, and so are those that were deleted or are marked reacted. Answers with what was added.")]
+    public async Task<string> AddFirst([Description("Names from list_first_foods.")] string[] names, CancellationToken ct) => tell.Say((await api.AddFirstFoodsAsync(names, ct)) is { Count: > 0 } added ? $"Added {string.Join(", ", added)}." : "None were added: they're there already, were deleted, or need adding one at a time.");
+
     [Rpc("ListAllergens", "ListBabies")]
     [McpServerTool(Name = "list_allergens", Title = "Allergens", ReadOnly = true, OpenWorld = false)]
     [Description("Each allergen, when it or anything made from it was last given, and when it's due again. FOOD_STATE_REACTED is one suspected of a reaction, or made from one, " + Unsure + " Never suggest any of them.")]

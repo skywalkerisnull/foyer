@@ -66,13 +66,15 @@ public interface IModule
 /// <param name="Ongoing">Addresses a page keeps asking for as long as it's open, so that whoever watches isn't cut off: they aren't counted in how fast someone's requests may come.</param>
 /// <param name="OnADay">What can be added to it from a day in the calendar.</param>
 /// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
+/// <param name="Plain">What it is to someone who has never heard its name, for setting Foyer up. Without it, its name and <paramref name="About"/> do.</param>
 /// <param name="Calendar">What it puts on the calendar with <see cref="IDates"/>, so that each person can leave it out of theirs.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
     IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
-    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null, OnCalendar? Calendar = null);
+    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null, OnCalendar? Calendar = null,
+    PlainWords? Plain = null);
 
 /// <param name="Name">"Shopping".</param>
 public sealed record Shortcut(string Name, string Path);

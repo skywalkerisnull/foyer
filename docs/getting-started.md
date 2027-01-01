@@ -222,7 +222,7 @@ Open `/srv/foyer/.env`. It says what each line is. For this guide:
 | `FOYER_FIRST_IN` | The name you sign in with, such as `alex@home.example`. You need it to open Prospera |
 | `FOYER_RUN_BY` | The same, if you want to change the server's own limits from its pages |
 
-Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
+Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed with you. Another household's name isn't yours to use, so nothing here gives you one. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
 
 Photos go in a Docker volume unless you say otherwise: [where files go](#where-files-go) has the other ways. It's easiest to choose now.
 
@@ -270,15 +270,15 @@ Port 5620 opens on the server itself alone. If your proxy is on another computer
 
 Open `https://foyer.home.example` and sign in. Foyer makes you one of the household, from the first name your provider gave.
 
-1. **Settings, Shared:** say where home is, for the weather, and check the time zone, which starts as Brisbane's. The emergency number and the currency sign are there too.
-2. **People:** add the others, or let each sign in. Someone who signs in takes the place of a person already there with the same first name. Somebody who never signs in, such as a baby, is added here.
+1. Home offers to **set up Foyer**, and it's always in an adult's menu, under your initial. It asks which apps you'd like, who else uses it, and where home is: its town for the weather, its time, and which number to ring in an emergency. Then it helps you put Foyer on your phone. Whoever runs Foyer is asked about backups too, and again in a year. Stop and come back whenever you like.
+2. **Who else uses it:** add the others, or let each sign in. Someone who signs in takes the place of a person already there with the same first name. Somebody who never signs in, such as a baby, is added here. Foyer can't send an invitation: you give each their account at your sign-in provider, and Foyer's address.
 3. Everybody opens **Notifications** on their own phone.
 
 Whether someone is an adult or a child comes from the sign-in provider, never from Foyer's pages.
 
 ## Turn on the parts you want
 
-All five parts are on, except that Prospera is closed until someone is let in.
+Setup asks which you'd like, and turns the others off. Until you've said, all five are on, except that Prospera is closed until someone is let in.
 
 - **For the whole home:** Settings, Apps, then the part's switch. Turned off, it's hidden, and nothing is deleted. Smaller pieces can be turned off the same way, such as the seed bank or medicines.
 - **Left out of the server:** `FOYER_MODULES` in `.env`.

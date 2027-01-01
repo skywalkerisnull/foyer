@@ -61,7 +61,7 @@ Sending a product back is slow on a phone, so "Find on Coles" lists products in 
 
 Everything a search finds is kept in Postgres (`ProductCache`: `shop_products`, `product_searches`, `product_search_results`), and the same words are answered from it for 30 days, a day when nothing was found. Old prices are fine here. If the search stops answering, what was kept still does, whatever its age. The token isn't kept.
 
-It isn't all of Coles' range, its prices are for a general store, and it doesn't say what's in stock, so D8 stays for the rest. Not chosen: Coles' own search from the server (it would mean passing for a browser to get by its bot check), an iframe (Coles forbids it) and a browser extension (no use on phones). Revisit if the search stops answering: Mise says so and D8 still works.
+It isn't all of Coles' range, its prices are for the store the home chooses (`mise.coles_store`; none to begin with, and nothing is looked up until there's one), and it doesn't say what's in stock, so D8 stays for the rest. Not chosen: Coles' own search from the server (it would mean passing for a browser to get by its bot check), an iframe (Coles forbids it) and a browser extension (no use on phones). Revisit if the search stops answering: Mise says so and D8 still works.
 
 ## Why the deviation from ARCH-070
 

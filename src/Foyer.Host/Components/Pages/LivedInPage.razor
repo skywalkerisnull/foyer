@@ -1,0 +1,55 @@
+@page "/moving/lived/{Id}"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using System.Globalization
+@using Foyer.Host.Moving
+@using Foyer.Host.Weather
+@inject HomeClient Api
+@inject ModuleSet Modules
+@if (home is not null)
+{
+    <PageTitle>@home.Name</PageTitle>
+    <div class="wrap narrow setup moving">
+        <div class="head"><a class="backto" href="/moving">Moving home</a><h1>@home.Name</h1><p class="lead">A place you lived. @Dates(home).</p></div>
+        <section>
+            <h2>Where it was</h2>
+            <dl class="facts">
+                <dt>Town</dt><dd>@(home.Town.Length > 0 ? home.Town : "Nobody said")</dd>
+                @if (home.Climate != Contracts.Home.V1.Climate.Unspecified) { <dt>Climate</dt><dd>@ClimateRules.Name((Foyer.Climate)home.Climate)</dd> }
+                @if (home.FirstFrost.Length > 0) { <dt>Usual frost</dt><dd>@MonthDay(home.FirstFrost) to @MonthDay(home.LastFrost)</dd> }
+                <dt>Clock</dt><dd>@Zones.Place(home.TimeZone) time</dd>
+            </dl>
+            @if (home.Town.Length > 0) { <p class="n">The weather written down while you were there is kept, and shows on those days.</p> }
+        </section>
+        @foreach (var of in left)
+        {
+            <section>
+                <div class="of"><AreaTile Of="Modules.Known.First(m => m.Id == of.Part)" Small="true" /><h2>@of.Title</h2></div>
+                <ul class="left">
+                    @foreach (var t in of.Things)
+                    {
+                        <li>@if (t.Path.Length > 0) { <a href="@t.Path">@t.Name</a> } else { <strong>@t.Name</strong> }@if (t.About.Length > 0) { <small>@t.About</small> }</li>
+                    }
+                </ul>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private LivedIn? home;
+    private IReadOnlyList<Contracts.Home.V1.LeftBehind> left = [];
+
+    private static string Day(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
+    private static string MonthDay(string day) => DateOnly.ParseExact("2000-" + day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMMM", CultureInfo.InvariantCulture);
+
+    /// <summary>"Until 20 February 2027", or "20 February 2027 to 3 May 2031".</summary>
+    internal static string Dates(LivedIn home) => home.From.Length > 0 ? $"{Day(home.From)} to {Day(home.Until)}" : $"Until {Day(home.Until)}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var answer = await Api.HomeLivedInAsync(Id, Context.RequestAborted);
+        (left, home) = (answer.Left, answer.Home);
+    }
+}

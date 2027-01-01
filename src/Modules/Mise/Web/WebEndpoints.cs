@@ -78,11 +78,11 @@ internal static class WebEndpoints
             });
         }).RequireAuthorization(MisePolicies.Recipes);
 
-        app.MapPost("/recipes/starters", async ([FromForm] string[]? starter, [FromForm] string? products, MiseApiClient api, CancellationToken ct) =>
+        app.MapPost("/recipes/starters", async ([FromForm] string[]? starter, [FromForm] string? products, [FromForm] bool? setup, MiseApiClient api, CancellationToken ct) =>
         {
-            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/recipes/starters");
+            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/recipes/starters" + (setup == true ? "?setup=true" : ""));
             await api.AddStarterRecipesAsync(new AddStarterRecipesRequest { StarterIds = { starter }, WithoutProducts = products is null }, ct);
-            return Results.Redirect("/mise/recipes");
+            return Results.Redirect(setup == true ? KitchenSetup.Page : "/mise/recipes");
         }).RequireAuthorization(MisePolicies.Recipes);
 
         app.MapPost("/recipes/{id}/delete", async (string id, [FromForm] string? confirm, MiseApiClient api, CancellationToken ct) =>
@@ -851,11 +851,11 @@ internal static class WebEndpoints
             return Results.Redirect((meal.Id.Length == 0 ? "/mise/meals/new" : $"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit") + "?" + string.Join('&', query));
         }).RequireAuthorization(MisePolicies.Plan);
 
-        app.MapPost("/meals/starters", async Task<IResult> ([FromForm] string[]? starter, MiseApiClient api, CancellationToken ct) =>
+        app.MapPost("/meals/starters", async Task<IResult> ([FromForm] string[]? starter, [FromForm] bool? setup, MiseApiClient api, CancellationToken ct) =>
         {
-            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/meals/starters");
+            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/meals/starters" + (setup == true ? "?setup=true" : ""));
             var error = await TryAsync(() => api.AddStarterMealsAsync(starter, ct));
-            return Results.Redirect("/mise/meals" + (error is null ? "" : ErrorQuery(error)));
+            return Results.Redirect((setup == true ? KitchenSetup.Page : "/mise/meals") + (error is null ? "" : ErrorQuery(error)));
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/meals/join", async Task<IResult> ([FromForm] string[]? id, [FromForm] string? name, MiseApiClient api, CancellationToken ct) =>
@@ -996,6 +996,7 @@ internal static class WebEndpoints
         {
             var person = new Person { Id = form.Id ?? "" };
             PersonFormValues.Apply(person, form.Name ?? "", form.Role ?? "", form.Portion ?? "", form.Age ?? "", form.Allergies ?? "", form.Dislikes ?? "");
+            if (form.AllergiesAsked) person.AllergiesSaid = form.AllergiesNone;
             var toSave = person.Clone();
             if (toSave.Portion == 0 && toSave.Role != HouseholdRole.Unspecified)
             {
@@ -1629,6 +1630,9 @@ internal static class WebEndpoints
         public string? Portion { get; set; }
         public string? Age { get; set; }
         public string? Allergies { get; set; }
+        /// <summary>The form had "They have none" on it: unticked isn't sent, and one from before it knew says nothing.</summary>
+        public bool AllergiesAsked { get; set; }
+        public bool AllergiesNone { get; set; }
         public string? Dislikes { get; set; }
     }
 

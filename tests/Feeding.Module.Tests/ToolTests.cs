@@ -292,7 +292,7 @@ public class ToolTests(Containers containers)
         await ChildrenTests.PutAwayAsync(api, home.Robin);
         async Task<int> KeptAsync() => (await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Kinds.Sum(k => k.Kept);
         var before = await KeptAsync();
-        var ours = OurTools().Where(t => !t.Name.Contains("Lumen", StringComparison.Ordinal)).Select(NameOf).Except(Shared).Except(["list_food_kinds", "get_room", "get_room_temperatures", "get_records_kept", "list_children", "add_child", "delete_child", "restore_child"]).ToHashSet();
+        var ours = OurTools().Where(t => !t.Name.Contains("Lumen", StringComparison.Ordinal)).Select(NameOf).Except(Shared).Except(["list_first_foods", "add_first_foods", "list_food_kinds", "get_room", "get_room_temperatures", "get_records_kept", "list_children", "add_child", "delete_child", "restore_child"]).ToHashSet();
         Assert.True(ours.Count > 40);
         foreach (var tool in (await helper.Client.ListToolsAsync(cancellationToken: Ct)).Where(t => ours.Contains(t.Name)))
         {

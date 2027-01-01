@@ -3,7 +3,7 @@ using Tablinum.Bins;
 
 namespace Tablinum.Data;
 
-public sealed class BinEntity
+public sealed class BinEntity : IMayBeLeft
 {
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
@@ -28,6 +28,9 @@ public sealed class BinEntity
     public DateOnly? PausedUntil { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public int Revision { get; set; }
+    public Guid? LeftWith { get; set; }
+    /// <summary>The home's usual day when it was left, as the next home's may be another.</summary>
+    public short? LeftDay { get; set; }
 
     public BinTimes Times
     {

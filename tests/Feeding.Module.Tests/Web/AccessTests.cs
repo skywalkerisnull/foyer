@@ -44,7 +44,7 @@ public class AccessTests(Containers containers)
             else
             {
                 var what = name.EndsWith("Medicine", StringComparison.Ordinal) || name.EndsWith("FormulaSettings", StringComparison.Ordinal) ? "feeding.medicines" : name.EndsWith("Baby", StringComparison.Ordinal) ? "feeding.baby" : name is "ClearDeleted" ? "feeding.clear"
-                    : name.EndsWith("Food", StringComparison.Ordinal) || name.EndsWith("Meal", StringComparison.Ordinal) ? "feeding.food"
+                    : name is "AddFirstFoods" || name.EndsWith("Food", StringComparison.Ordinal) || name.EndsWith("Meal", StringComparison.Ordinal) ? "feeding.food"
                     : name.EndsWith("Conversation", StringComparison.Ordinal) || name is "Ask" or "ConfirmDraft" ? "feeding.lumen" : "feeding.log";
                 Assert.True(policies is [var only] && only == what, $"{name}: {string.Join(",", policies)}");
             }

@@ -22,7 +22,7 @@ public static class PeopleText
     public static string RowSub(Person person)
     {
         var portion = person.Portion == 1 ? "full portion" : Portions(person.Portion);
-        return $"{RoleText(person)}, {portion}";
+        return $"{RoleText(person)}, {portion}{(person.AllergiesSaid || person.Allergies.Count > 0 ? "" : ", allergies not said yet")}";
     }
 
     /// <summary>The role, with the age when given: "Parent", "Child, 9".</summary>

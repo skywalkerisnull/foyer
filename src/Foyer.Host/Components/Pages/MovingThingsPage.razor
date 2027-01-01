@@ -1,0 +1,108 @@
+@page "/moving/things"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using Foyer.Host.Moving
+@using Way = Foyer.Contracts.Home.V1.MovingWay
+@inject HomeClient Api
+@inject NavigationManager Nav
+<PageTitle>What’s coming with you?</PageTitle>
+@if (rooms is not null)
+{
+    <div class="wrap two setup moving">
+        <div class="head">
+            <a class="backto" href="/moving">Moving home</a><h1>What’s coming with you?</h1><p class="lead">One room at a time. Change your mind until moving day.</p>
+            @if (all > 0)
+            {
+                <div class="far"><div class="bar" aria-hidden="true"><i style="width:@(100 * (all - left) / all)%"></i></div><span>@(all - left) of @all sorted</span></div>
+                <p class="n">“Stays” is left with the house. For that and “Sold or gone”, jobs stop on moving day. Papers and history are always kept.</p>
+            }
+        </div>
+        <div class="col">
+            @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            else if (Said is not null) { <p class="note" role="status">@(left == 0 ? "Saved. That’s everything sorted." : "Saved.")</p> }
+            @if (silent.Count > 0) { <p class="note">@MoveRules.List(silent) @(silent.Count == 1 ? "isn’t" : "aren’t") answering, so what’s there isn’t here. Look again in a moment.</p> }
+            @if (room is null) { <section><h2>Nothing to sort</h2><p>None of your apps has things, beds or people to ask about. Everything you have comes with you.</p></section> }
+            else
+            {
+                <form class="ask" method="post" action="/moving/things">
+                    <AntiforgeryToken /><input type="hidden" name="room" value="@room.Name" /><input type="hidden" name="next" value="@next" />
+                    <section>
+                        <div class="step-top"><h2>@room.Name</h2><small>@Left(room)</small></div>
+                        @foreach (var t in room.Things)
+                        {
+                            var key = $"{t.Part}/{t.Id}";
+                            var is_ = t.Said != Way.Unspecified ? t.Said : t.Guess;
+                            <fieldset class="goes-where">
+                                <legend><strong>@t.Name</strong>@if (t.About.Length > 0) { <small>@t.About</small> }</legend>
+                                <input type="hidden" name="thing" value="@key" />
+                                <div class="ways">
+                                    @foreach (var (way, words) in t.Kept ? TwoWays : ThreeWays)
+                                    {
+                                        <label><input type="radio" name="way/@key" value="@way" checked="@(is_ == way)" /><span>@words</span></label>
+                                    }
+                                </div>
+                            </fieldset>
+                        }
+                    </section>
+                    <div class="btns end">
+                        <button class="btn p">@(next.Length > 0 && next != room.Name ? $"Save, then {next}" : "Save")</button>
+                        @if (room.Left > 0) { <button class="btn" name="rest" value="1">@(room.Kept ? "Save, and keep the rest" : "Save, and the rest come with us")</button> }
+                    </div>
+                </form>
+            }
+        </div>
+        @if (rooms.Count > 0)
+        {
+            <div class="col">
+                <section>
+                    <h2>Rooms</h2>
+                    <nav aria-label="Rooms">
+                        @foreach (var r in rooms)
+                        {
+                            <a class="li" href="/moving/things?room=@Uri.EscapeDataString(r.Name)" aria-current="@(r == room ? "true" : null)"><span class="grow"><strong>@r.Name</strong></span>@if (r.Left == 0) { <span class="state ok"><Icon Name="check" />Done</span> } else { <span class="state">@Left(r)</span> }<Icon Name="right" /></a>
+                        }
+                    </nav>
+                </section>
+                <p class="n end">What you don’t say comes with you, as that changes nothing. What’s already chosen for you is a guess, such as gutters staying, and counts unless you change it.</p>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    private static readonly (Way, string)[] ThreeWays = [(Way.Comes, "Comes with us"), (Way.Stays, "Stays"), (Way.Gone, "Sold or gone")];
+    private static readonly (Way, string)[] TwoWays = [(Way.Comes, "Still use"), (Way.Stays, "Not any more")];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "room")] private string? Asked { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
+    [SupplyParameterFromQuery(Name = "said")] private string? Said { get; set; }
+    private IReadOnlyList<MovingRoom>? rooms;
+    private MovingRoom? room;
+    private IReadOnlyList<string> silent = [];
+    private int all, left;
+    /// <summary>The next with something left to say, after this one.</summary>
+    private string next = "";
+
+    private static string Left(MovingRoom r) => r.Left == 0 ? "" : $"{r.Left} left";
+
+    protected override async Task OnInitializedAsync()
+    {
+        ListMovingThingsResponse answer;
+        try
+        {
+            answer = await Api.MovingThingsAsync(Context.RequestAborted);
+        }
+        catch (ApiValidationException)
+        {
+            // Moved already, or not moving.
+            Nav.NavigateTo("/moving");
+            return;
+        }
+
+        var found = MoveRules.Rooms(answer.Things);
+        (silent, all, left) = (answer.NotAnswering, answer.Things.Count, found.Sum(r => r.Left));
+        room = found.FirstOrDefault(r => string.Equals(r.Name, Asked, StringComparison.OrdinalIgnoreCase)) ?? found.FirstOrDefault(r => r.Left > 0) ?? found.FirstOrDefault();
+        if (room is not null) next = (found.SkipWhile(r => r != room).Skip(1).Concat(found.TakeWhile(r => r != room)).FirstOrDefault(r => r.Left > 0) ?? room).Name;
+        rooms = found;
+    }
+}

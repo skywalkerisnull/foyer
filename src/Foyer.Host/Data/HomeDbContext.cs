@@ -36,6 +36,9 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
+    public DbSet<SetupStepEntity> SetupSteps => Set<SetupStepEntity>();
+    public DbSet<SetupOwnStepEntity> SetupOwnSteps => Set<SetupOwnStepEntity>();
+
     public DbSet<FileEntity> Files => Set<FileEntity>();
     public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
     public DbSet<FilesMarkEntity> FilesMark => Set<FilesMarkEntity>();
@@ -44,12 +47,53 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<WeatherHourEntity> WeatherHours => Set<WeatherHourEntity>();
     public DbSet<WeatherDayEntity> WeatherDays => Set<WeatherDayEntity>();
     public DbSet<ClimateMonthEntity> ClimateMonths => Set<ClimateMonthEntity>();
+    public DbSet<HomeEntity> Homes => Set<HomeEntity>();
+    public DbSet<HomeMonthEntity> HomeMonths => Set<HomeMonthEntity>();
+    public DbSet<MoveEntity> Moves => Set<MoveEntity>();
+    public DbSet<MovingJobEntity> MovingJobs => Set<MovingJobEntity>();
 
     /// <summary>PostgreSQL's own, for a query: what's long is compared without being sent.</summary>
     public static string Md5(string said) => throw new NotSupportedException("Only in a query.");
 
     // Npgsql's own wraps a database that's away in an InvalidOperationException, which nothing that makes do without it would know.
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(n => n.ExecutionStrategy(d => new NonRetryingExecutionStrategy(d)));
+
+    private static void Place<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e) where T : PlaceFacts
+    {
+        e.Property(p => p.Town).HasColumnName("town").HasMaxLength(80);
+        e.Property(p => p.LatitudeTenths).HasColumnName("latitude_tenths");
+        e.Property(p => p.LongitudeTenths).HasColumnName("longitude_tenths");
+        e.Property(p => p.ElevationM).HasColumnName("elevation_m");
+        e.Property(p => p.Climate).HasColumnName("climate");
+        e.Property(p => p.SuggestedClimate).HasColumnName("suggested_climate");
+        e.Property(p => p.FirstFrost).HasColumnName("first_frost");
+        e.Property(p => p.LastFrost).HasColumnName("last_frost");
+        e.Property(p => p.OwnFirstFrost).HasColumnName("own_first_frost");
+        e.Property(p => p.OwnLastFrost).HasColumnName("own_last_frost");
+        e.Property(p => p.Source).HasColumnName("source");
+        e.Property(p => p.HouseWeather).HasColumnName("house_weather").HasMaxLength(255);
+        e.Property(p => p.RainSensor).HasColumnName("rain_sensor").HasMaxLength(255);
+        e.Property(p => p.WindSensor).HasColumnName("wind_sensor").HasMaxLength(255);
+        e.Property(p => p.GustSensor).HasColumnName("gust_sensor").HasMaxLength(255);
+        e.Property(p => p.TemperatureSensor).HasColumnName("temperature_sensor").HasMaxLength(255);
+        e.Property(p => p.HumiditySensor).HasColumnName("humidity_sensor").HasMaxLength(255);
+        e.Property(p => p.FillIn).HasColumnName("fill_in");
+        e.Property(p => p.HouseCredit).HasColumnName("house_credit").HasMaxLength(200);
+        e.Ignore(p => p.AsksOpenMeteo);
+        e.Ignore(p => p.UsualFirstFrost);
+        e.Ignore(p => p.UsualLastFrost);
+        e.Property(p => p.ClimateFrom).HasColumnName("climate_from");
+        e.Property(p => p.ClimateTo).HasColumnName("climate_to");
+    }
+
+    private static void Figures<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> e) where T : MonthFacts
+    {
+        e.Property(m => m.MeanMinC).HasColumnName("mean_min_c").HasPrecision(4, 1);
+        e.Property(m => m.MeanMaxC).HasColumnName("mean_max_c").HasPrecision(4, 1);
+        e.Property(m => m.MeanRainMm).HasColumnName("mean_rain_mm").HasPrecision(6, 1);
+        e.Property(m => m.MeanEt0Mm).HasColumnName("mean_et0_mm").HasPrecision(5, 2);
+        e.Property(m => m.FrostNights).HasColumnName("frost_nights").HasPrecision(4, 1);
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -214,31 +258,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             });
             e.HasKey(p => p.Id);
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
-            e.Property(p => p.Town).HasColumnName("town").HasMaxLength(80);
-            e.Property(p => p.LatitudeTenths).HasColumnName("latitude_tenths");
-            e.Property(p => p.LongitudeTenths).HasColumnName("longitude_tenths");
-            e.Property(p => p.ElevationM).HasColumnName("elevation_m");
-            e.Property(p => p.Climate).HasColumnName("climate");
-            e.Property(p => p.SuggestedClimate).HasColumnName("suggested_climate");
-            e.Property(p => p.FirstFrost).HasColumnName("first_frost");
-            e.Property(p => p.LastFrost).HasColumnName("last_frost");
-            e.Property(p => p.OwnFirstFrost).HasColumnName("own_first_frost");
-            e.Property(p => p.OwnLastFrost).HasColumnName("own_last_frost");
-            e.Property(p => p.Source).HasColumnName("source");
-            e.Property(p => p.HouseWeather).HasColumnName("house_weather").HasMaxLength(255);
-            e.Property(p => p.RainSensor).HasColumnName("rain_sensor").HasMaxLength(255);
-            e.Property(p => p.WindSensor).HasColumnName("wind_sensor").HasMaxLength(255);
-            e.Property(p => p.GustSensor).HasColumnName("gust_sensor").HasMaxLength(255);
-            e.Property(p => p.TemperatureSensor).HasColumnName("temperature_sensor").HasMaxLength(255);
-            e.Property(p => p.HumiditySensor).HasColumnName("humidity_sensor").HasMaxLength(255);
-            e.Property(p => p.FillIn).HasColumnName("fill_in");
-            e.Property(p => p.HouseCredit).HasColumnName("house_credit").HasMaxLength(200);
+            Place(e);
             e.Property(p => p.Trouble).HasColumnName("trouble").HasMaxLength(300);
-            e.Ignore(p => p.AsksOpenMeteo);
-            e.Ignore(p => p.UsualFirstFrost);
-            e.Ignore(p => p.UsualLastFrost);
-            e.Property(p => p.ClimateFrom).HasColumnName("climate_from");
-            e.Property(p => p.ClimateTo).HasColumnName("climate_to");
             e.Property(p => p.SetBy).HasColumnName("set_by");
             e.Property(p => p.SetAt).HasColumnName("set_at");
             e.Property(p => p.NextFetchAt).HasColumnName("next_fetch_at");
@@ -287,11 +308,74 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.ToTable("climate_months", t => t.HasCheckConstraint("ck_climate_months_month", "month BETWEEN 1 AND 12"));
             e.HasKey(m => m.Month);
             e.Property(m => m.Month).HasColumnName("month").ValueGeneratedNever();
-            e.Property(m => m.MeanMinC).HasColumnName("mean_min_c").HasPrecision(4, 1);
-            e.Property(m => m.MeanMaxC).HasColumnName("mean_max_c").HasPrecision(4, 1);
-            e.Property(m => m.MeanRainMm).HasColumnName("mean_rain_mm").HasPrecision(6, 1);
-            e.Property(m => m.MeanEt0Mm).HasColumnName("mean_et0_mm").HasPrecision(5, 2);
-            e.Property(m => m.FrostNights).HasColumnName("frost_nights").HasPrecision(4, 1);
+            Figures(e);
+        });
+        model.Entity<HomeEntity>(e =>
+        {
+            e.ToTable("homes", t =>
+            {
+                t.HasCheckConstraint("ck_homes_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
+                t.HasCheckConstraint("ck_homes_dates", "until_at IS NULL OR from_at IS NULL OR from_at < until_at");
+            });
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(h => h.Name).HasColumnName("name").HasMaxLength(80);
+            Place(e);
+            e.Property(h => h.Zone).HasColumnName("zone").HasMaxLength(64);
+            e.Property(h => h.FromAt).HasColumnName("from_at");
+            e.Property(h => h.UntilAt).HasColumnName("until_at");
+            e.Property(h => h.LookAt).HasColumnName("look_at");
+            e.Ignore(h => h.HasPlace);
+        });
+        model.Entity<HomeMonthEntity>(e =>
+        {
+            e.ToTable("home_months", t => t.HasCheckConstraint("ck_home_months_month", "month BETWEEN 1 AND 12"));
+            e.HasKey(m => new { m.HomeId, m.Month });
+            e.Property(m => m.HomeId).HasColumnName("home_id");
+            e.Property(m => m.Month).HasColumnName("month").ValueGeneratedNever();
+            Figures(e);
+            e.HasOne<HomeEntity>().WithMany().HasForeignKey(m => m.HomeId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<MoveEntity>(e =>
+        {
+            e.ToTable("moves");
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.FromHome).HasColumnName("from_home");
+            e.Property(m => m.ToHome).HasColumnName("to_home");
+            e.Property(m => m.Day).HasColumnName("day");
+            e.Property(m => m.PlannedBy).HasColumnName("planned_by");
+            e.Property(m => m.PlannedAt).HasColumnName("planned_at");
+            e.Property(m => m.SwitchedAt).HasColumnName("switched_at");
+            e.Property(m => m.SwitchedBy).HasColumnName("switched_by");
+            e.Property(m => m.TakenBackAt).HasColumnName("taken_back_at");
+            e.Property(m => m.TakenBackBy).HasColumnName("taken_back_by");
+            e.HasIndex(m => m.ToHome).IsUnique();
+            e.HasOne<HomeEntity>().WithMany().HasForeignKey(m => m.FromHome).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<HomeEntity>().WithMany().HasForeignKey(m => m.ToHome).OnDelete(DeleteBehavior.Restrict);
+            foreach (var who in (string[])[nameof(MoveEntity.PlannedBy), nameof(MoveEntity.SwitchedBy), nameof(MoveEntity.TakenBackBy)]) e.HasOne<PersonEntity>().WithMany().HasForeignKey(who).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<MovingJobEntity>(e =>
+        {
+            e.ToTable("moving_jobs", t => t.HasCheckConstraint("ck_moving_jobs_kind", "kind BETWEEN 1 AND 2"));
+            e.HasKey(j => j.Id);
+            e.Property(j => j.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(j => j.MoveId).HasColumnName("move_id");
+            e.Property(j => j.Kind).HasColumnName("kind");
+            e.Property(j => j.Name).HasColumnName("name").HasMaxLength(120);
+            e.Property(j => j.Note).HasColumnName("note").HasMaxLength(300);
+            e.Property(j => j.Key).HasColumnName("key").HasMaxLength(100);
+            e.Property(j => j.DaysFrom).HasColumnName("days_from");
+            e.Property(j => j.Day).HasColumnName("day");
+            e.Property(j => j.PersonId).HasColumnName("person_id");
+            e.Property(j => j.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(j => j.AddedBy).HasColumnName("added_by");
+            e.Property(j => j.AddedAt).HasColumnName("added_at");
+            e.Property(j => j.DoneAt).HasColumnName("done_at");
+            e.Property(j => j.DoneBy).HasColumnName("done_by");
+            e.HasIndex(j => new { j.MoveId, j.Key }).IsUnique();
+            e.HasOne<MoveEntity>().WithMany().HasForeignKey(j => j.MoveId).OnDelete(DeleteBehavior.Cascade);
+            foreach (var who in (string[])[nameof(MovingJobEntity.PersonId), nameof(MovingJobEntity.AddedBy), nameof(MovingJobEntity.DoneBy)]) e.HasOne<PersonEntity>().WithMany().HasForeignKey(who).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SettingEntity>(e =>
         {
@@ -543,6 +627,25 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
             e.Property(c => c.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SetupStepEntity>(e =>
+        {
+            e.ToTable("setup_steps", t => t.HasCheckConstraint("ck_setup_steps_state", "state IN (1, 2)"));
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.State).HasColumnName("state");
+            e.Property(s => s.PersonId).HasColumnName("person_id");
+            e.Property(s => s.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<SetupOwnStepEntity>(e =>
+        {
+            e.ToTable("setup_own_steps");
+            e.HasKey(s => new { s.PersonId, s.Id });
+            e.Property(s => s.PersonId).HasColumnName("person_id");
+            e.Property(s => s.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(s => s.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<NoticeEntity>(e =>
         {

@@ -419,12 +419,12 @@ public class StartCookingJourneyTests(E2eFixture fixture)
         }
 
         Assert.Empty(covered);
-        var last = Sheet(page).Locator("#prep-preview .cook-timeline li").Last;
-        await last.HoverAsync();
+        // Side by side, either half may be the longer: who eats here is one of them, and other tests add people.
+        await Sheet(page).Locator("#prep-preview .cook-timeline li").Last.HoverAsync();
         await page.Mouse.WheelAsync(0, 9000);
-        await Expect(last).ToBeInViewportAsync();
-        var end = (await last.BoundingBoxAsync())!;
-        Assert.True(end.Y + end.Height <= (await bar.BoundingBoxAsync())!.Y + 1, "The bar covers the end of the timeline.");
+        float End(LocatorBoundingBoxResult of) => of.Y + of.Height;
+        for (var i = 0; i < 50 && End((await Sheet(page).Locator(".start-sheet__body").BoundingBoxAsync())!) > (await bar.BoundingBoxAsync())!.Y + 1; i++) await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.InRange(End((await Sheet(page).Locator(".start-sheet__body").BoundingBoxAsync())!), 1, (await bar.BoundingBoxAsync())!.Y + 1);
         await Expect(start).ToBeInViewportAsync(new() { Ratio = 1 });
         await PictureAsync(page, $"bar-{width}-{(javaScript ? "js" : "nojs")}-end");
         if (javaScript) return;
