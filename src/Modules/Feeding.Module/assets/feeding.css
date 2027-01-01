@@ -283,25 +283,34 @@
 .app:has(>header>.kid-who[data-colour]) .fd{--amber:light-dark(#744000,#ffb770);--k-dose:light-dark(#744000,#ffb770)}
 .app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
 .app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
-/* The name stands where the part's did; its picture still opens the other parts. */
-.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>svg,.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
-.app:has(>header>.kid-who) header .sw{padding-right:6px}
-header>.kid-who{grid-area:1/1;justify-self:start;align-self:center;margin-left:66px;max-width:calc(100% - 66px);z-index:4;display:flex}
+/* The name stands where the part's did. Its picture and arrow still open the other parts; a line keeps them apart from the child's own. */
+.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
+.app:has(>header>.kid-who) header .sw{gap:2px;padding:5px 2px 5px 6px}
+header>.kid-who{--from:91px;grid-area:1/1;position:relative;justify-self:start;align-self:center;margin-left:calc(var(--from) - var(--no-arrow,0px));max-width:calc(100% - var(--from) + var(--no-arrow,0px));z-index:4;display:flex}
+/* With no other part there's nothing to open, and no arrow. */
+.app:has(>header>a.sw){--no-arrow:24px}
+header>.kid-who:has(>*)::before{content:"";position:absolute;left:-5px;top:50%;width:1px;height:26px;margin-top:-13px;background:color-mix(in srgb,var(--ink) 35%,transparent)}
 header>.kid-who .kid-menu{position:static;min-width:0;margin:0}
-.kid-now{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;min-height:48px;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
-.kid-now>svg.i{flex:none;width:18px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
+/* What gives way when it's short of room: the child's picture, which goes to a second line that isn't shown, then the age, then the end of the name. Never an arrow. */
+.kid-now{display:flex;flex-wrap:wrap-reverse;align-content:flex-end;column-gap:8px;min-width:0;max-width:100%;height:48px;overflow:hidden;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
+.kid-now>.kid-av{margin-block:7px}.kid-words{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:44px}
+.kid-words>svg.i{flex:none;width:16px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
 .kid-av{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink));font-weight:750;font-size:15px}
 .kid-menu .row strong{overflow-wrap:anywhere}
-@container app (max-width:379px){header>.kid-who .kid-now>.kid-av{display:none}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}header>.kid-who{margin-left:62px;max-width:calc(100% - 62px)}}
+@container app (max-width:389px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:6px}header>.kid-who{--from:85px}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}}
+@container app (max-width:359px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:4px}.app:has(>header>.kid-who) header .sw{gap:0;padding-inline:4px 0}.app:has(>header>.kid-who) header .sw>svg.i{width:18px}header>.kid-who{--from:73px}.kid-said small{display:none}}
+/* A name about to be cut has no age under it: RoundWho says how long it is. The arrow beside one of several takes some of its room. */
+@container app (max-width:389px){header>.kid-who:is([data-long="2"],[data-long]:has(.kid-menu)) .kid-said small{display:none}}
+@container app (max-width:411px){header>.kid-who[data-long="2"]:has(.kid-menu) .kid-said small{display:none}}
 /* A phone with Ask Lumen in the bar has four tools there: they close up, or a name of four letters is cut. */
-@container app (max-width:439px){.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) .tools{gap:0;padding-right:4px}.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) header .tools>*{min-width:44px;width:44px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now{gap:4px;padding:2px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now>svg.i{width:14px}}
+@container app (max-width:439px){.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) .tools{gap:0;padding-right:4px}.app:has(>header .tools a[data-lumen]):has(>header>.kid-who .kid-now) header .tools>*{min-width:44px;width:44px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-now{padding:2px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-words{gap:3px}.app:has(>header .tools a[data-lumen])>header>.kid-who .kid-words>svg.i{width:14px}}
 /* Every child a tab: two from a small tablet, three from a larger one, four or more stay a list. Names are cut at about eight letters; all of one is still there to be read out. */
 .kid-tabs{display:none;gap:4px}.kid-tabs a{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px 0 6px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
 .kid-tabs .kid-av{width:28px;height:28px}.kid-tabs b{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
 @container app (min-width:768px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}}
 /* Where the pages' links share the top bar: they, and the tools, close up. What still doesn't fit is under More, which lists it: the camera first, then the charts.
    The widths are by the letters' own, at the sizes here (two tabs of the longest names and six links need 931). */
-@container app (min-width:800px){header>.kid-who{margin-left:74px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
+@container app (min-width:800px){.app:has(>header>.kid-who) :is(header>.menu,header>a.sw){margin-left:14px}header>.kid-who{--from:93px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
 @container app (min-width:800px) and (max-width:839px){.app:has(>header>.kid-who .kid-now) nav.tabs .tab[href="/feeding/camera"]{display:none}}
 @container app (min-width:800px) and (max-width:859px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .gives-way{display:none}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .stands-in{display:flex}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
 @container app (min-width:860px) and (max-width:939px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
