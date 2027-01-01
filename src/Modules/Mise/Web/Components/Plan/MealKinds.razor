@@ -2,7 +2,7 @@
    pick in one press where the meal is planned. *@
 <section class="list meal-kinds" id="kinds" aria-labelledby="kinds-title">
     <h2 class="t-h2" id="kinds-title">@KindText.Title(Meal)</h2>
-    <p class="muted">@(Meal.Several is null ? "A favourite way of having it, to pick in one press when you plan it." : "What's on each one. They're there to pick in one press when you plan it.")</p>
+    <p class="muted">@(Meal.Several is null ? "How you like to have it, to pick in one press when you plan it." : "What's on each one. They're there to pick in one press when you plan it.")</p>
     @if (Meal.Kinds.Count > 0)
     {
         <ul class="list" aria-label="@KindText.Title(Meal)">

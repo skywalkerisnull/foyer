@@ -161,6 +161,50 @@ public sealed class RoastChoicesJourneyTests(E2eFixture fixture) : IAsyncDisposa
         await ShotsAsync(page, "7-start-no-weight");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_favourite_is_kept_where_its_chosen_picked_in_one_press_and_changed(bool script)
+    {
+        var (meal, _) = await RoastAsync();
+        var page = await fixture.SignInAsync("aubrey", javaScript: script, width: 390, height: 844);
+        var plan = Url($"/plan/{PlanUi.WeekOf(D(Monday))}/meal/{meal}?slot=3&date={D(Monday)}");
+        ILocator Chip(string text) => page.Locator("label.chip", new() { HasText = text });
+        await page.GotoAsync(plan);
+        await Chip($"Pepper sauce {tag}").ClickAsync();
+        await page.Locator("#meal-keep > summary").ClickAsync();
+        await page.Locator("#meal-keep-all").ClickAsync();
+        await Expect(page.Locator("#meal-form")).ToContainTextAsync("Say what to call it.");
+        await page.FillAsync("#meal-keep-name", "With pepper sauce");
+        await page.Locator("#meal-keep-all").ClickAsync();
+        var ready = page.Locator(".meal-ways button", new() { HasText = "With pepper sauce" });
+        await Expect(ready).ToHaveAttributeAsync("aria-pressed", "true");
+        await FitsAsync(page);
+        if (script) await ShotsAsync(page, "20-favourite");
+
+        // The next time it's as usual until the favourite is pressed.
+        await page.GotoAsync(plan);
+        await Expect(Chip($"Pepper sauce {tag}").Locator("input")).Not.ToBeCheckedAsync();
+        await Expect(ready).ToHaveAttributeAsync("aria-pressed", "false");
+        await ready.ClickAsync();
+        await Expect(Chip($"Pepper sauce {tag}").Locator("input")).ToBeCheckedAsync();
+        await Expect(Chip($"Beef roast {tag}").Locator("input")).ToBeCheckedAsync();
+
+        // On the meal's page it's changed and taken off.
+        await page.GotoAsync(Url($"/meals/{meal}/parts"));
+        await Expect(page.Locator("#kinds-title")).ToHaveTextAsync("Favourites");
+        if (script) await ShotsAsync(page, "21-meal");
+        await page.Locator("#kinds").GetByRole(AriaRole.Link, new() { Name = "With pepper sauce" }).ClickAsync();
+        await page.FillAsync("#kind-name", "With mash");
+        await Chip($"Mash {tag}").ClickAsync();
+        if (script) await ShotsAsync(page, "22-edit");
+        await page.Locator("#kind-form .form-actions").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("#kinds li")).ToContainTextAsync($"Mash {tag}");
+        await page.Locator("#kinds").GetByRole(AriaRole.Link, new() { Name = "With mash" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove With mash" }).ClickAsync();
+        await Expect(page.Locator("#kinds li")).ToHaveCountAsync(0);
+    }
+
     [Fact]
     public async Task A_roast_chosen_with_its_sides_is_cooked_ahead()
     {

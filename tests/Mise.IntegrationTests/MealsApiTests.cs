@@ -337,6 +337,24 @@ public class MealsApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task A_meal_thats_the_same_for_everyone_keeps_favourites_too()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (meal, roast, vegetables, mash) = await RoastAsync(parent);
+        object Kind(string name, params object[] toppings) => new { name, savedMealId = Str(meal, "id"), toppings };
+        var kept = await MadeAsync(parent, "/mise/v1/saved-pizzas", Kind("With mash", Recipe("Roast", "MAIN", roast), Recipe("Vegetables", "SIDE", vegetables), Recipe("Mash", "SIDE", mash)));
+        await RefusedAsync(await parent.PostAsJsonAsync("/mise/v1/saved-pizzas", Kind("with MASH", Recipe("Roast", "MAIN", roast)), Ct), "You already have one called");
+
+        async Task<JsonNode> Now() => List(await ReadAsync(await parent.GetAsync(Saved, Ct)), "savedMeals").First(m => Str(m, "id") == Str(meal, "id"));
+        var kind = Assert.Single(List(await Now(), "kinds"));
+        Assert.Equal(("With mash", 3, mash), (Str(kind, "name"), List(kind, "toppings").Count, Str(List(kind, "toppings")[2]["meal"]!, "recipeId")));
+        // It's this meal's alone: no pizza.
+        Assert.DoesNotContain(List(await ReadAsync(await parent.GetAsync("/mise/v1/saved-pizzas", Ct)), "savedPizzas"), p => Str(p, "id") == Str(kept, "id"));
+        Assert.True((await parent.DeleteAsync($"/mise/v1/saved-pizzas/{Str(kept, "id")}", Ct)).IsSuccessStatusCode);
+        Assert.Empty(List(await Now(), "kinds"));
+    }
+
+    [Fact]
     public async Task Last_times_choices_come_with_what_was_picked()
     {
         var parent = await fixture.ApiClientAsync("parent");

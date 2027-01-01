@@ -346,9 +346,23 @@ public sealed class PizzaPageTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_roasts_favourite_says_what_every_part_of_it_is()
+    {
+        api.Meals.Add(Meal("m2", "Roast", null, Part(MealPartKind.Main, true, "1 kg beef"), Part(MealPartKind.Sauce, false, "gravy", "horseradish")));
+        const string Add = "/mise/meals/m2/kinds/new";
+        var page = await OpenAsync(Add);
+        Assert.Equal("Add a favourite", Text(page.QuerySelector("h1")));
+        Assert.DoesNotContain("pizza", page.Body!.TextContent, StringComparison.OrdinalIgnoreCase);
+        Tick(page, "horseradish");
+        using var saved = await PressAsync(page, Add, "Save", ("Form.Kinds[0].Name", "With horseradish"));
+        var kept = api.Saved[^1];
+        Assert.Equal(("With horseradish", "m2", "beef, horseradish"), (kept.Name, kept.SavedMealId, string.Join(", ", kept.Toppings.Select(t => t.Name))));
+    }
+
+    [Fact]
     public async Task A_kind_that_has_gone_says_so()
     {
-        api.Meals.Add(Meal("m2", "Burgers", new MealSeveral { Count = 4 }, Part(MealPartKind.Main, true, "beef", "lamb")));
+        api.Meals.Add(Meal("m2", "Roast", null, Part(MealPartKind.Main, true, "1 kg beef", "1 kg lamb")));
         Assert.Contains("That isn't saved any more", (await OpenAsync("/mise/meals/m2/kinds/gone")).Body!.TextContent, StringComparison.Ordinal);
         Assert.Contains("That meal isn't there any more", (await OpenAsync("/mise/meals/nope/kinds/new")).Body!.TextContent, StringComparison.Ordinal);
     }
