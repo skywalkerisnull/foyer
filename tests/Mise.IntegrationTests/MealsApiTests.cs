@@ -354,6 +354,87 @@ public class MealsApiTests(MiseFixture fixture)
         Assert.Empty(List(await Now(), "kinds"));
     }
 
+    private async Task<JsonNode> KindAsync(HttpClient who, JsonNode meal, string id) =>
+        List(List(await ReadAsync(await who.GetAsync(Saved, Ct)), "savedMeals").First(m => Str(m, "id") == Str(meal, "id")), "kinds").Single(k => Str(k, "id") == id);
+
+    private static JsonNode MadeOf(JsonNode kind, string recipe) => List(kind, "made").Single(m => Str(m, "recipeId") == recipe);
+
+    [Fact]
+    public async Task A_favourite_keeps_whats_picked_and_how_the_roast_is_done()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (meal, roast, vegetables, mash) = await RoastAsync(parent);
+        object[] both = [Recipe("Roast", "MAIN", roast), Recipe("Vegetables", "SIDE", vegetables)];
+        object Kind(object[] toppings, params object[] made) => new { name = "Our way", savedMealId = Str(meal, "id"), toppings, made };
+        object Beetroot() => new { recipeId = vegetables, picks = new { names = new[] { "beetroot" + tag, "peanut" + tag } } };
+        var id = Str(await MadeAsync(parent, "/mise/v1/saved-pizzas", Kind(both, Beetroot(), new { recipeId = roast, doneness = "DONENESS_MEDIUM" })), "id");
+        var kind = await KindAsync(parent, meal, id);
+        Assert.Equal(["beetroot" + tag, "peanut" + tag], Picks(MadeOf(kind, vegetables)));
+        Assert.Equal("DONENESS_MEDIUM", Str(MadeOf(kind, roast), "doneness"));
+
+        async Task Put(object body) => await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/saved-pizzas/{id}", body, Ct));
+        // None of the vegetables is a choice too, and what's left unsaid is as usual.
+        await Put(Kind(both, new { recipeId = vegetables, picks = new { names = Array.Empty<string>() } }));
+        kind = await KindAsync(parent, meal, id);
+        Assert.Equal(["olive" + tag], Picks(Assert.Single(List(kind, "made"))));
+        await Put(Kind(both));
+        Assert.Empty(List(await KindAsync(parent, meal, id), "made"));
+
+        foreach (var (made, says) in new (object, string)[]
+        {
+            (new { recipeId = mash, picks = new { names = new[] { "x" } } }, "isn't made in it"), (new { recipeId = "nonsense" }, "isn't made in it"),
+            (new { recipeId = vegetables, doneness = "DONENESS_MEDIUM" }, "roast guide"), (new { recipeId = roast, doneness = 99 }, "nknown doneness"),
+        })
+            await RefusedAsync(await parent.PutAsJsonAsync($"/mise/v1/saved-pizzas/{id}", Kind(both, made), Ct), says);
+        await RefusedAsync(await parent.PutAsJsonAsync($"/mise/v1/saved-pizzas/{id}", Kind(both, Beetroot(), Beetroot()), Ct), "once");
+        // A pizza is one of several: nothing is said of its recipes.
+        await RefusedAsync(await parent.PostAsJsonAsync("/mise/v1/saved-pizzas", new { name = $"Green {tag}", toppings = both, made = new[] { Beetroot() } }, Ct), "same for everyone");
+    }
+
+    [Fact]
+    public async Task What_has_gone_from_a_recipe_is_as_usual_in_its_favourite()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (meal, roast, vegetables, _) = await RoastAsync(parent);
+        var id = Str(await MadeAsync(parent, "/mise/v1/saved-pizzas", new
+        {
+            name = "Our way", savedMealId = Str(meal, "id"), toppings = new[] { Recipe("Roast", "MAIN", roast), Recipe("Vegetables", "SIDE", vegetables) },
+            made = new object[] { new { recipeId = vegetables, picks = new { names = new[] { "beetroot" + tag, "peanut" + tag } } }, new { recipeId = roast, doneness = "DONENESS_MEDIUM" } },
+        }), "id");
+        async Task ChangeAsync(string recipe, Action<JsonNode> change)
+        {
+            var now = await ReadAsync(await parent.GetAsync($"/mise/v1/recipes/{recipe}", Ct));
+            change(now);
+            await ReadAsync(await parent.PutAsJsonAsync($"/mise/v1/recipes/{recipe}", now, Ct));
+        }
+
+        // The beetroot is turnips now, so the vegetables are the usual ones; the oil is as it was kept.
+        await ChangeAsync(vegetables, r => { foreach (var l in List(r, "ingredients").Where(l => Str(l, "name") == "beetroot" + tag)) l["name"] = "turnips" + tag; });
+        Assert.Equal(["pumpkin" + tag, "peanut" + tag], Picks(MadeOf(await KindAsync(parent, meal, id), vegetables)));
+        // No groups and no guide: nothing to say, and nothing goes wrong.
+        await ChangeAsync(vegetables, r => { foreach (var l in List(r, "ingredients")) (l["pickGroup"], l["pickOne"], l["pickedByDefault"]) = ("", false, false); });
+        await ChangeAsync(roast, r => r["roastProfileId"] = "");
+        Assert.Empty(List(await KindAsync(parent, meal, id), "made"));
+        // And a recipe that's gone takes what was said of it along.
+        Assert.True((await parent.DeleteAsync($"/mise/v1/recipes/{vegetables}", Ct)).IsSuccessStatusCode);
+        Assert.Empty(List(await KindAsync(parent, meal, id), "made"));
+    }
+
+    [Fact]
+    public async Task A_planned_roast_goes_back_to_as_usual()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (meal, roast, vegetables, _) = await RoastAsync(parent);
+        object[] both = [Recipe("", "MAIN", roast), Recipe("", "SIDE", vegetables)];
+        var id = Str(List(await ReadAsync(await PlanAsync(parent, meal, saturday, new { lines = both, made = new[] { new { recipeId = roast, doneness = "DONENESS_MEDIUM" } } })), "entries")[0], "id");
+        await ReadAsync(await PostAsync(parent, $"{Planned}/{id}:roast", new { weightGrams = 2500, weightOnly = true }));
+        async Task<HttpResponseMessage> Say(object made) => await PostAsync(parent, $"{Planned}/{id}:chosen", new { chosen = new { lines = both, made = new[] { made } } });
+        await RefusedAsync(await Say(new { recipeId = roast, doneness = "DONENESS_MEDIUM", usualDoneness = true }), "not both");
+        var now = List(await ReadAsync(await Say(new { recipeId = roast, usualDoneness = true })), "entries")[0];
+        Assert.Equal((2500, "DONENESS_UNSPECIFIED"), (Int(now, "weightGrams"), Str(now, "doneness")));
+    }
+
     [Fact]
     public async Task Last_times_choices_come_with_what_was_picked()
     {

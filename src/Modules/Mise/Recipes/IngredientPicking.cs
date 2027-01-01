@@ -53,6 +53,31 @@ public static class IngredientPicking
         lines.Where(l => l.PickGroup.Length > 0).GroupBy(l => l.PickGroup, StringComparer.OrdinalIgnoreCase)
             .Select(g => (g.First().PickGroup, (IReadOnlyList<Ingredient>)g.ToList())).ToList();
 
+    /// <summary>
+    /// What was picked and kept, for the recipe as it is now: a group it has got since, or whose picks have all gone from it, is as usual.
+    /// <paramref name="groups"/> are those it had then. Null when it has no groups now.
+    /// </summary>
+    public static IngredientPicks? Kept(IReadOnlyCollection<Ingredient> lines, IReadOnlyCollection<string> picked, IReadOnlyCollection<string> groups)
+    {
+        var picks = new IngredientPicks { Names = { picked } };
+        var gone = picked.Any(n => !lines.Any(l => l.PickGroup.Length > 0 && Same(l.Name, n)));
+        var kept = new IngredientPicks();
+        foreach (var (group, of) in Groups(lines))
+        {
+            var usual = !groups.Any(g => Same(g, group)) || (gone && !of.Any(l => Named(l, picks)));
+            kept.Names.AddRange(Used(of, usual ? null : picks).Select(l => l.Name));
+        }
+
+        return Resolve(lines, kept);
+    }
+
+    /// <summary>What's wrong with picks as they're sent; null for nothing.</summary>
+    public static string? Problem(IngredientPicks? picks) =>
+        picks is null ? null
+        : picks.Names.Count > MaxPicks ? $"That's a lot: keep it to {MaxPicks}."
+        : picks.Names.Any(n => n.Trim().Length > 200) ? "Each pick is a line's name, under 200 characters."
+        : null;
+
     /// <summary>Stored form: null for the defaults, else the names.</summary>
     public static string[]? Store(IngredientPicks? picks) => picks is null ? null : [.. picks.Names.Select(n => n.Trim()).Where(n => n.Length > 0).Take(MaxPicks)];
 

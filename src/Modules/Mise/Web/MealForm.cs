@@ -24,6 +24,16 @@ public sealed record MadeChoice(Recipe Recipe, RoastProfile? Guide, IngredientPi
     public bool Picked(Ingredient line) => IngredientPicking.Uses(line, Recipe.Ingredients, Picks);
     /// <summary>"{recipe id}:{what}", as its boxes post.</summary>
     public string Value(string what) => $"{Recipe.Id}:{what}";
+
+    /// <summary>What can be said of a choice: nothing when it isn't made, is from the freezer, or has nothing to pick and no guide.</summary>
+    /// <param name="recipes">Those there are to choose, by id, with their lines.</param>
+    public static MadeChoice? Of(Ingredient line, MealForm form, IReadOnlyDictionary<string, Recipe> recipes, IReadOnlyDictionary<string, RoastProfile> guides, Doneness liked)
+    {
+        if (!MealLines.IsMade(line) || !recipes.TryGetValue(line.Meal.RecipeId, out var recipe)) return null;
+        var guide = guides.GetValueOrDefault(recipe.RoastProfileId);
+        if (!IngredientPicking.HasGroups(recipe.Ingredients) && guide is not { Timings.Count: > 1 }) return null;
+        return new MadeChoice(recipe, guide, form.PicksOf(recipe.Id), form.DonenessOf(recipe.Id), liked);
+    }
 }
 
 /// <summary>A chosen line as a tick box posts it. Pure.</summary>
@@ -126,12 +136,29 @@ public sealed class MealForm : MakingForm
         }
     }
 
+    /// <summary>Begins with what a favourite says of its recipes, and nothing else: the rest are as usual.</summary>
+    public void SayOnly(SavedPizza kept)
+    {
+        (MadePosted, MadePick, MadeDone) = ([], [], []);
+        Say(kept.Made.Select(m => new MadeRecipe { RecipeId = m.RecipeId, Picks = m.Picks, Doneness = m.Doneness }));
+    }
+
+    /// <summary>Whether what's ticked, and said of what's made, is this favourite.</summary>
+    public bool Is(SavedPizza kept, IEnumerable<Recipe> recipes) => ChosenMeals.SameLines(kept.Toppings, Lines) && recipes.Where(r => Lines.Any(l => MealLines.IsMade(l) && l.Meal.RecipeId == r.Id)).All(r =>
+        kept.Made.FirstOrDefault(m => m.RecipeId == r.Id) is var said && IngredientPicking.Same(r.Ingredients, PicksOf(r.Id), said?.Picks) && DonenessOf(r.Id) == (said?.Doneness ?? Doneness.Unspecified));
+
+    /// <summary>What a favourite keeps of how <paramref name="lines"/> are made: only what isn't as usual.</summary>
+    public IEnumerable<FavouriteRecipe> ToKeep(IEnumerable<Ingredient> lines, IEnumerable<Recipe> recipes) =>
+        Made(lines, recipes, []).Select(m => new FavouriteRecipe { RecipeId = m.RecipeId, Picks = m.Picks, Doneness = m.Doneness });
+
     /// <summary>What to send of it: for each recipe that's made, only what isn't how it's written, or how it's planned already.</summary>
     /// <param name="recipes">The recipes, with their lines.</param>
     /// <param name="planned">The planned meal and its dishes, when that's what is being changed.</param>
-    public IReadOnlyList<MadeRecipe> Made(IEnumerable<Recipe> recipes, IReadOnlyList<MealEntry> planned)
+    public IReadOnlyList<MadeRecipe> Made(IEnumerable<Recipe> recipes, IReadOnlyList<MealEntry> planned) => Made(Lines, recipes, planned);
+
+    private IReadOnlyList<MadeRecipe> Made(IEnumerable<Ingredient> lines, IEnumerable<Recipe> recipes, IReadOnlyList<MealEntry> planned)
     {
-        var making = Lines.Where(MealLines.IsDish).Select(l => l.Meal.RecipeId).ToHashSet(StringComparer.Ordinal);
+        var making = lines.Where(MealLines.IsMade).Select(l => l.Meal.RecipeId).ToHashSet(StringComparer.Ordinal);
         List<MadeRecipe> made = [];
         foreach (var recipe in recipes.Where(r => making.Contains(r.Id) && MadePosted.Contains(r.Id, StringComparer.Ordinal)))
         {
@@ -139,8 +166,8 @@ public sealed class MealForm : MakingForm
             var (picks, done) = (PicksOf(recipe.Id), DonenessOf(recipe.Id));
             var one = new MadeRecipe { RecipeId = recipe.Id };
             if (!IngredientPicking.Same(recipe.Ingredients, picks, was?.Picks)) one.Picks = IngredientPicking.Resolve(recipe.Ingredients, picks);
-            if (done != (was?.Doneness ?? Doneness.Unspecified)) one.Doneness = done;
-            if (one.Picks is not null || one.Doneness != Doneness.Unspecified) made.Add(one);
+            if (done != (was?.Doneness ?? Doneness.Unspecified)) (one.Doneness, one.UsualDoneness) = (done, done == Doneness.Unspecified);
+            if (one.Picks is not null || one.Doneness != Doneness.Unspecified || one.UsualDoneness) made.Add(one);
         }
 
         return made;
@@ -238,7 +265,11 @@ public sealed class MealForm : MakingForm
         {
             if (meal.Kinds.FirstOrDefault(k => PizzaRules.Key(k.Name) == command[Ready.Length..]) is { } kind)
             {
-                if (meal.Several is null) Pick = [.. kind.Toppings.Select(l => MealPick.Pack(Placed(l, ForAll(meal))))];
+                if (meal.Several is null)
+                {
+                    Pick = [.. kind.Toppings.Select(l => MealPick.Pack(Placed(l, ForAll(meal))))];
+                    SayOnly(kind);
+                }
                 else Put(kind, meal);
             }
 

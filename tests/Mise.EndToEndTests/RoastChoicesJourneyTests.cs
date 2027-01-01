@@ -162,6 +162,78 @@ public sealed class RoastChoicesJourneyTests(E2eFixture fixture) : IAsyncDisposa
     }
 
     [Theory]
+    [InlineData(true, 390)]
+    [InlineData(false, 320)]
+    [InlineData(true, 1440)]
+    public async Task A_favourite_ticks_the_vegetables_and_how_its_done_and_that_goes_back_to_as_usual(bool script, int width)
+    {
+        var (meal, roast) = await RoastAsync();
+        var page = await fixture.SignInAsync("aubrey", javaScript: script, width: width, height: 844);
+        var plan = Url($"/plan/{PlanUi.WeekOf(D(Monday))}/meal/{meal}?slot=3&date={D(Monday)}");
+        ILocator Chip(string text) => page.Locator("label.chip", new() { HasText = text });
+        var done = page.Locator(".meal-made__done select");
+        var ready = page.Locator(".meal-ways button", new() { HasText = "With beetroot" });
+        await page.GotoAsync(plan);
+        await Chip("Beetroot").ClickAsync();
+        await Chip("Parsnips").ClickAsync();
+        await done.SelectOptionAsync(new SelectOptionValue { Label = "Medium" });
+        await page.Locator("#meal-keep > summary").ClickAsync();
+        await page.FillAsync("#meal-keep-name", "With beetroot");
+        await page.Locator("#meal-keep-all").ClickAsync();
+        await Expect(ready).ToHaveAttributeAsync("aria-pressed", "true");
+
+        // The next time one press ticks all of it.
+        await page.GotoAsync(plan);
+        await Expect(ready).ToHaveAttributeAsync("aria-pressed", "false");
+        await Expect(Chip("Parsnips").Locator("input")).ToBeCheckedAsync();
+        await ready.ClickAsync();
+        await Expect(ready).ToHaveAttributeAsync("aria-pressed", "true");
+        await Expect(Chip("Beetroot").Locator("input")).ToBeCheckedAsync();
+        await Expect(Chip("Pumpkin").Locator("input")).ToBeCheckedAsync();
+        await Expect(Chip("Parsnips").Locator("input")).Not.ToBeCheckedAsync();
+        await Expect(done).ToHaveValueAsync($"{roast}:Medium");
+        await FitsAsync(page);
+        await ShotsAsync(page, "30-pressed");
+        if (script)
+        {
+            // Something else picked, and it isn't the favourite any more.
+            await Chip("Parsnips").ClickAsync();
+            await Expect(ready).ToHaveAttributeAsync("aria-pressed", "false");
+            await Chip("Parsnips").ClickAsync();
+            await Expect(ready).ToHaveAttributeAsync("aria-pressed", "true");
+        }
+
+        await page.Locator("#meal-do").GetByRole(AriaRole.Button, new() { Name = $"Plan Sunday roast {tag}", Exact = true }).ClickAsync();
+        await page.WaitForURLAsync(u => !u.Contains("/meal/", StringComparison.Ordinal));
+        using var api = await fixture.ApiClientAsync("parent");
+        async Task<JsonNode> Entry() => JsonNode.Parse(await api.GetStringAsync($"mise/v1/weeks/{PlanUi.WeekOf(D(Monday))}", Ct))!["entries"]!.AsArray().First(e => e!["recipeId"]?.GetValue<string>() == roast)!;
+        var entry = await Entry();
+        made.Add($"meal-entries/{entry["id"]}");
+        Assert.Equal("DONENESS_MEDIUM", entry["doneness"]!.GetValue<string>());
+
+        // It was going to be medium: now it's as usual again.
+        await page.GotoAsync(Url($"/plan/{PlanUi.WeekOf(D(Monday))}/chosen/{entry["id"]}"));
+        await Expect(done).ToHaveValueAsync($"{roast}:Medium");
+        await done.SelectOptionAsync(new SelectOptionValue { Value = $"{roast}:" });
+        await page.Locator("#meal-do").GetByRole(AriaRole.Button, new() { Name = "Save changes" }).ClickAsync();
+        await page.WaitForURLAsync(u => !u.Contains("/chosen/", StringComparison.Ordinal));
+        Assert.Equal("DONENESS_UNSPECIFIED", (await Entry())["doneness"]?.GetValue<string>() ?? "DONENESS_UNSPECIFIED");
+
+        // The meal's page says what's in the favourite, and changing it there keeps the rest.
+        await page.GotoAsync(Url($"/meals/{meal}/parts"));
+        await Expect(page.Locator("#kinds li")).ToContainTextAsync("(pumpkin, beetroot)");
+        await Expect(page.Locator("#kinds li")).ToContainTextAsync("(medium)");
+        await page.Locator("#kinds").GetByRole(AriaRole.Link, new() { Name = "With beetroot" }).ClickAsync();
+        await Expect(Chip("Beetroot").Locator("input")).ToBeCheckedAsync();
+        await Chip("Pumpkin").ClickAsync();
+        await FitsAsync(page);
+        await ShotsAsync(page, "31-edit");
+        await page.Locator("#kind-form .form-actions").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(page.Locator("#kinds li")).ToContainTextAsync("(beetroot)");
+        await Expect(page.Locator("#kinds li")).ToContainTextAsync("(medium)");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task A_favourite_is_kept_where_its_chosen_picked_in_one_press_and_changed(bool script)

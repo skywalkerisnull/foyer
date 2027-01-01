@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101103957_CookAhead";
+    public override string LastMigrationId => "20270101193915_FavouriteMade";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1466,6 +1466,35 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_pizzas", "NOT (entry_id IS NOT NULL AND session_id IS NOT NULL) AND count BETWEEN 1 AND 40 AND (written_mm = 0 OR written_mm BETWEEN 100 AND 600)");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PizzaMadeEntity", b =>
+            {
+                b.Property<Guid>("PizzaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("pizza_id");
+
+                b.Property<Guid>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<short?>("Doneness")
+                    .HasColumnType("smallint")
+                    .HasColumnName("doneness");
+
+                b.PrimitiveCollection<string[]>("PickGroups")
+                    .HasColumnType("text[]")
+                    .HasColumnName("pick_groups");
+
+                b.PrimitiveCollection<string[]>("Picks")
+                    .HasColumnType("text[]")
+                    .HasColumnName("picks");
+
+                b.HasKey("PizzaId", "RecipeId");
+
+                b.HasIndex("RecipeId");
+
+                b.ToTable("pizza_made");
             });
 
         modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>
@@ -3313,6 +3342,21 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .WithMany("Pizzas")
                     .HasForeignKey("SessionId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PizzaMadeEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PizzaEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PizzaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.PizzaToppingEntity", b =>
