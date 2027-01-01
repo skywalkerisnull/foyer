@@ -130,7 +130,11 @@ public class ShoppingServingsTests(MiseFixture fixture)
         Assert.Equal($"/mise/shopping/{D(saturday)}", typed.Headers.Location?.OriginalString);
         var list = await ListAsync(api, saturday);
         Assert.Equal(900, Grams(list, mince));
-        Assert.True(Bool(Item(list, mince), "checked")); // the tick is kept
+        // What was ticked is got, and only the rest is still to buy.
+        Assert.False(Bool(Item(list, mince), "checked"));
+        double Sum(string of) => Item(list, mince)![of]!.AsArray().Sum(a => a!["quantity"]!.GetValue<double>());
+        Assert.True(Sum("got") > 0);
+        Assert.Equal(900, Sum("got") + Sum("toBuy"), 3);
 
         // Reset: back to following who's eating.
         var reset = await PostAsync(page, $"/mise/shopping/{D(saturday)}/meals/{entry}/reset", token, htmx: false);
