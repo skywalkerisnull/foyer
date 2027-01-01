@@ -115,6 +115,23 @@ public class PizzaApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task A_pizza_night_goes_with_its_spares()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (saturday, dough) = (FreshSaturday(), await DoughAsync(parent));
+        var id = Str(await NightAsync(parent, saturday, dough, new { pizzas = new[] { Kind("Ham", 6) } }), "id");
+        var tuesday = Str(await MadeAsync(parent, Planned, new { date = D(saturday.AddDays(3)), slot = "MEAL_SLOT_DINNER", leftoversOfEntryId = id, leftoverPizzas = new[] { new { name = "Ham", count = 2 } } }), "id");
+        await RefusedAsync(await parent.DeleteAsync($"{Planned}/{id}", Ct), "Tuesday's dinner is its leftovers.");
+
+        await ReadAsync(await parent.DeleteAsync($"{Planned}/{id}?withLeftovers=true", Ct));
+
+        var week = List(await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{D(saturday)}", Ct)), "entries").Select(e => Str(e, "id"));
+        Assert.DoesNotContain(week, e => e == id || e == tuesday);
+        // Nor is its dough waiting to be started three days before.
+        Assert.Empty(await ListAsync(parent, saturday.AddDays(-3)));
+    }
+
+    [Fact]
     public async Task Making_fewer_than_are_planned_says_how_many_short_and_never_goes_below_nothing()
     {
         var parent = await fixture.ApiClientAsync("parent");

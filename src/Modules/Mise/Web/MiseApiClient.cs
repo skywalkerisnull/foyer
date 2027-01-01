@@ -145,8 +145,8 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<Week>(HttpMethod.Get, $"mise/v1/weeks/{Uri.EscapeDataString(weekStart)}", null, ct);
 
     /// <summary>A meal and what's served with it.</summary>
-    public async Task<IReadOnlyList<MealEntry>> ListMealEntriesAsync(string id, CancellationToken ct = default) =>
-        (await SendAsync<ListMealEntriesResponse>(HttpMethod.Get, $"mise/v1/meal-entries?id={Uri.EscapeDataString(id)}", null, ct)).Entries;
+    public async Task<IReadOnlyList<MealEntry>> ListMealEntriesAsync(string id, CancellationToken ct = default, bool withLeftovers = false) =>
+        (await SendAsync<ListMealEntriesResponse>(HttpMethod.Get, $"mise/v1/meal-entries?id={Uri.EscapeDataString(id)}{(withLeftovers ? "&with_leftovers=true" : "")}", null, ct)).Entries;
 
     public async Task<IReadOnlyList<MealEntry>> ListMealEntriesOfRecipeAsync(string recipeId, CancellationToken ct = default) =>
         (await SendAsync<ListMealEntriesResponse>(HttpMethod.Get, $"mise/v1/meal-entries?recipe_id={Uri.EscapeDataString(recipeId)}", null, ct)).Entries;
@@ -158,11 +158,11 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<PlanMealAcrossDaysResponse> PlanMealAcrossDaysAsync(PlanMealAcrossDaysRequest request, CancellationToken ct = default) =>
         SendAsync<PlanMealAcrossDaysResponse>(HttpMethod.Post, "mise/v1/meal-entries:planAcross", request, ct);
 
-    public async Task DeleteMealEntryAsync(string id, CancellationToken ct = default)
+    public async Task DeleteMealEntryAsync(string id, CancellationToken ct = default, bool withLeftovers = false)
     {
         try
         {
-            await SendAsync<DeleteMealEntryResponse>(HttpMethod.Delete, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}", null, ct);
+            await SendAsync<DeleteMealEntryResponse>(HttpMethod.Delete, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}{(withLeftovers ? "?with_leftovers=true" : "")}", null, ct);
         }
         catch (ApiNotFoundException)
         {
@@ -183,8 +183,8 @@ public sealed class MiseApiClient(HttpClient http)
         return SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:cook", request, ct);
     }
 
-    public Task<MealEntry> SkipMealEntryAsync(string id, string reason, CancellationToken ct = default) =>
-        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:skip", new SkipMealEntryRequest { Reason = reason }, ct);
+    public Task<MealEntry> SkipMealEntryAsync(string id, string reason, CancellationToken ct = default, bool withLeftovers = false) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:skip", new SkipMealEntryRequest { Reason = reason, WithLeftovers = withLeftovers }, ct);
 
     public Task<MealEntry> MoveMealEntryAsync(string id, string date, MealSlot slot, bool swap, string reason, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:move",

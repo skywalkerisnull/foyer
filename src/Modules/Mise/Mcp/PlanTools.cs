@@ -185,16 +185,17 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
     [Rpc("DeleteMealEntry")]
     [AsksFirst(Says = nameof(SaysRemove))]
     [McpServerTool(Name = "remove_meal", Title = "Remove a meal", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Takes a meal or suggestion off the plan, with the dishes served with it. Freezer portions go back. For a meal that just didn't happen, use skip_meal.")]
-    public async Task<string> Remove([Description(MealId)] string mealId, CancellationToken ct)
+    [Description("Takes a meal or suggestion off the plan, with the dishes served with it. Freezer portions go back. Refused, saying which days, while leftovers still to be eaten come from it. For a meal that just didn't happen, use skip_meal.")]
+    public async Task<string> Remove([Description(MealId)] string mealId,
+        [Description("True takes the leftovers planned from it off the plan too, once the person has said they should go.")] bool? withLeftovers = null, CancellationToken ct = default)
     {
-        await api.DeleteMealEntryAsync(mealId, ct);
+        await api.DeleteMealEntryAsync(mealId, ct, withLeftovers == true);
         return "Removed.";
     }
 
     [Rpc("SkipMealEntry")]
     [McpServerTool(Name = "skip_meal", Title = "A meal didn't happen", Destructive = false, OpenWorld = false)]
-    [Description("Marks a planned meal as not having happened, e.g. because everyone ate out. It stays on the plan as skipped.")]
+    [Description("Marks a planned meal as not having happened, e.g. because everyone ate out. It stays on the plan as skipped. Refused while leftovers still to be eaten come from it: remove those first, with remove_meal.")]
     public async Task<string> Skip([Description(MealId)] string mealId, string? reason = null, CancellationToken ct = default) =>
         McpJson.Of(await api.SkipMealEntryAsync(mealId, reason ?? "", ct));
 
@@ -321,11 +322,16 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
     [Rpc("ListMealEntries")]
     private async Task<string?> SaysRemove(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
-        var (it, others) = await MealAsync(call, ct);
-        // It would be refused after the yes. Leftovers that are part of the meal go with it.
-        var left = others.Prepend(it).SelectMany(m => m.Leftovers).Where(l => others.All(o => o.Id != l.EntryId)).MinBy(l => l.Date, StringComparer.Ordinal);
-        if (left is not null && Weeks.TryParse(left.Date, out var day)) throw new McpException(LeftoversRules.InUseMessage(day));
-        return others.Count == 0 ? null : $"Remove {Named(it)} and what's served with it: {string.Join(", ", others.Select(Named))}.";
+        var (it, all) = await MealAsync(call, ct, withLeftovers: true);
+        var others = all.Where(m => m.WithEntryId == it.Id).ToList();
+        var left = all.Except(others).ToList();
+        // It would be refused after the yes.
+        if (left.Count > 0 && !(call.TryGetValue("withLeftovers", out var with) && with.ValueKind == JsonValueKind.True))
+            throw new McpException(RemoveModel.Build("", it.Id, [it, .. all])!.Why + " They go together if withLeftovers is true: ask first.");
+        if (others.Count + left.Count == 0) return null;
+        var served = others.Count == 0 ? "" : $" and what's served with it: {string.Join(", ", others.Select(Named))}";
+        return left.Count == 0 ? $"Remove {Named(it)}{served}."
+            : $"Remove {Named(it)}{served}{(served.Length > 0 ? ";" : "")} and its leftovers: {string.Join(", ", left.Select(m => $"{Named(m)} on {m.Date}"))}.";
     }
 
     [Rpc("ListMealEntries", "GetWeek")]
@@ -336,9 +342,9 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
         return dropped.Count == 0 ? null : $"Plan {Named(it)} and drop the other suggestions: {string.Join(", ", dropped)}.";
     }
 
-    private async Task<(MealEntry It, IReadOnlyList<MealEntry> Others)> MealAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    private async Task<(MealEntry It, IReadOnlyList<MealEntry> Others)> MealAsync(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct, bool withLeftovers = false)
     {
-        var all = await api.ListMealEntriesAsync(call.TryGetValue("mealId", out var id) ? id.ToString() : "", ct);
+        var all = await api.ListMealEntriesAsync(call.TryGetValue("mealId", out var id) ? id.ToString() : "", ct, withLeftovers);
         var it = McpJson.Held(call, "mealId", all, m => m.Id);
         return (it, [.. all.Where(m => m != it)]);
     }

@@ -56,6 +56,11 @@ public class LeftoversRulesTests
     }
 
     [Fact]
-    public void InUse_names_the_day() =>
-        Assert.Equal("Monday's leftovers come from this meal: remove them first.", LeftoversRules.InUseMessage(new DateOnly(2026, 12, 21)));
+    public void InUse_names_every_day()
+    {
+        var monday = new DateOnly(2026, 12, 21);
+        Assert.Equal("Monday's dinner is its leftovers. Remove them together, or the leftovers first.", LeftoversRules.InUseMessage([(monday, MealSlot.Dinner, false)]));
+        Assert.Equal("Part of Monday's dinner and Tuesday's lunch are its leftovers. Remove them together, or the leftovers first.",
+            LeftoversRules.InUseMessage([(monday, MealSlot.Dinner, true), (monday.AddDays(1), MealSlot.Lunch, false)]));
+    }
 }

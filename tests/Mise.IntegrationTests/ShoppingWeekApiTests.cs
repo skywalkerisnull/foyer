@@ -137,7 +137,7 @@ public class ShoppingWeekApiTests(MiseFixture fixture)
 
         var text = await MessageAsync(await SkipAsync(parent, Text(roast, "id")), HttpStatusCode.BadRequest);
 
-        Assert.Contains("leftovers come from this meal", text);
+        Assert.Contains("Monday's dinner is its leftovers.", text);
         var inWeek = (await WeekAsync(parent, saturday))["entries"]!.AsArray().Single(e => Text(e!, "id") == Text(roast, "id"))!;
         Assert.Equal("MEAL_ENTRY_STATUS_PLANNED", Text(inWeek, "status"));
     }
