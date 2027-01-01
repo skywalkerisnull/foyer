@@ -27,7 +27,7 @@ public static class MealRoasts
     {
         var t = (text ?? "").Trim();
         var kilos = t.EndsWith("kg", StringComparison.OrdinalIgnoreCase);
-        var inGrams = !kilos && t.EndsWith('g');
+        var inGrams = !kilos && t.EndsWith("g", StringComparison.OrdinalIgnoreCase);
         if (kilos) t = t[..^2].TrimEnd();
         else if (inGrams) t = t[..^1].TrimEnd();
         // In grams a comma is between the thousands.

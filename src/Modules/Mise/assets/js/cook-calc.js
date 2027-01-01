@@ -946,7 +946,7 @@
 
   // As MealRoasts.ParseKg: "2.6", "2,6 kg", "2600 g", "2600" → 2600; null outside 100 g to 15 kg.
   function grams(typed) {
-    var t = typed.trim(), kilos = /kg$/i.test(t), inGrams = !kilos && /g$/.test(t);
+    var t = typed.trim(), kilos = /kg$/i.test(t), inGrams = !kilos && /g$/i.test(t);
     t = t.replace(/k?g$/i, '').trim();
     if (inGrams) t = t.replace(/,(\d{3})$/, '$1');
     t = t.replace(',', '.');

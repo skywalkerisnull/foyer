@@ -43,6 +43,7 @@ public class MealRoastTests
     [InlineData("1,85 kg", 1850)]
     [InlineData("1850 g", 1850)]
     [InlineData("1,850g", 1850)]
+    [InlineData("1850 G", 1850)]
     [InlineData("1850", 1850)]
     [InlineData("450 g", 450)]
     public void A_typed_weight_reads_as_grams(string typed, int grams) => Assert.Equal(grams, MealRoasts.ParseKg(typed));
