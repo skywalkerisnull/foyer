@@ -178,7 +178,7 @@ public class GardenApiTests(Services services)
     [Fact]
     public void Everything_the_api_does_has_a_tool()
     {
-        var rpcs = new[] { BedsReflection.Descriptor, SupportsReflection.Descriptor, SprayReflection.Descriptor, GardenReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor, SeedsReflection.Descriptor, WickingReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
+        var rpcs = new[] { BedsReflection.Descriptor, SupportsReflection.Descriptor, SprayReflection.Descriptor, GardenReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor, SeedsReflection.Descriptor, WickingReflection.Descriptor, GroundsReflection.Descriptor, ChoresReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
         var covered = typeof(PotagerModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
         Assert.Equal(["PutHarvestInPantry"], rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));

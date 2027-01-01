@@ -4,7 +4,7 @@ namespace Potager.Rules;
 public static class GardenSettings
 {
     private const string Section = "Potager:", Group = "When to plant", Supports = "Supports and shade", Spraying = "Spraying", Telling = "Being told when to spray", Water = "Wicking boxes", Jobs = "Jobs and harvests",
-        OnMap = "The map", Running = "Running";
+        Chores = "Your own chores", OnMap = "The map", Running = "Running";
 
     public static readonly Setting<int> SowSoon = Setting.Number("potager.sow_soon", Section + nameof(SowSoon), "How far ahead to look for what to sow",
         "What can be sown within this is shown as coming up, and its seeds are on the list to buy.", 42, 7, 90) with { Measure = "days", Group = Group, Needs = PotagerPolicies.Plan };
@@ -112,8 +112,18 @@ public static class GardenSettings
 
     public static readonly Setting<TimeOnly> SprayTellTo = Tells(Setting.TimeOfDay("potager.spray_tell_to", Section + nameof(SprayTellTo), "Latest to be told of a good time to spray", "Nobody's told from then until the morning, so nobody's woken for it.", SprayTelling.Usual.To, new(20, 0), new(23, 0)));
 
+    /// <summary>Ours, all three: what's dry enough to mow depends on the lawn.</summary>
+    public static readonly Setting<int> ChoreDry = Homes(Setting.Number("potager.chore_dry", Section + nameof(ChoreDry), "A day isn't dry with rain of",
+        "By the forecast, for a chore that asks for a dry day. This is Foyer's own number.", 1, 1, 10)) with { Measure = "mm", Group = Chores };
+
+    public static readonly Setting<int> ChoreRain = Homes(Setting.Number("potager.chore_rain", Section + nameof(ChoreRain), "Rain counts from",
+        "For a chore to be done just before or after rain. This is Foyer's own number.", 5, 1, 30)) with { Measure = "mm", Group = Chores };
+
+    public static readonly Setting<int> ChoreWind = Homes(Setting.Number("potager.chore_wind", Section + nameof(ChoreWind), "A day is windy with gusts of",
+        "By the forecast, for a chore that asks for a still day. Spraying has its own, in its own hours. This is Foyer's own number.", 35, 15, 80)) with { Measure = "km/h", Group = Chores };
+
     public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree, SprayAgain, SprayWaits, SprayTellBefore, SprayTellFrom, SprayTellEvening, SprayTellTo,
-        LastWeeks, UseThisSeason, LowMark, FillSooner, HotDay, LookAgain, NearlyReady, ToPantryWithin, ListsShow, ListsPast, MapSteps, MapTurn, CopyGap, MapUndo, MapUndoFor, ForecastDays, PantryWait, NoticesLook];
+        LastWeeks, UseThisSeason, LowMark, FillSooner, HotDay, ChoreDry, ChoreRain, ChoreWind, LookAgain, NearlyReady, ToPantryWithin, ListsShow, ListsPast, MapSteps, MapTurn, CopyGap, MapUndo, MapUndoFor, ForecastDays, PantryWait, NoticesLook];
 
     internal static JobTimes Times(this ISettings settings) => new(settings.Get(LookAgain), settings.Get(NearlyReady), settings.Get(LastWeeks));
     internal static WaterWhen Filling(this ISettings settings) => new(settings.Get(LowMark) / 100.0, settings.Get(FillSooner), settings.Get(HotDay));

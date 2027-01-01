@@ -184,6 +184,8 @@
     if (!map.edit || event.button > 0) return;
     const press = target.closest('form[data-place] button, form[data-add] button');
     if (press && STEPS[press.value]) { stop(); step(...STEPS[press.value]); return; }
+    // Saved while the last is on its way, it's sent after that: the form would be gone by then.
+    if (sending && target.closest('#save')) { stop(); clearTimeout(timer); timer = 0; again = true; return; }
     // Anything else waits for what's still being sent, so it isn't lost and Undo is of that.
     const other = target.closest('#garden-edit a[href], header a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button, form[data-add] button');
     if (other && (timer || sending)) {
@@ -387,6 +389,12 @@
     const said = $('[data-no-line]');
     if (said) said.style.visibility = 'hidden';
     // As Web/Parts/GardenMap.Drawn has it.
+    if (its.dataset.drawn === 'box') {
+      const box = $('.shape', its), [wide, high] = [Math.abs(x2 - x1), Math.abs(y2 - y1)], round = Boolean(line()['Form.Round']?.checked);
+      for (const [name, value] of Object.entries({ x: Math.min(x1, x2), y: Math.min(y1, y2), width: wide, height: high, rx: round ? wide / 2 : 0, ry: round ? high / 2 : 0 })) box.setAttribute(name, value);
+      its.querySelectorAll('.end').forEach((el, i) => { el.style.transform = i === 0 ? scaled(x1, y1) : scaled(x2, y2); });
+      return;
+    }
     const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
     first.setAttribute('class', tent ? 'tent' : '');
     first.style.transform = tent ? scaled(x1, y1) : '';
@@ -520,19 +528,20 @@
   document.addEventListener('htmx:afterRequest', event => {
     if (!ours(event)) return;
     sending = false;
-    if (!event.detail.successful) putBack();
+    if (!event.detail.successful) { putBack(); retype(); }
     else if (resend) { resend = false; setTimeout(send); }
   });
-  // What was ticked or typed about a new one while its form was being drawn again goes in the one that came.
+  // What was ticked or typed while the form was being drawn again goes in the one that came, or in the same one when none did.
   const typed = new Map();
   function retype() {
     if (sending || !typed.size) return;
     for (const [name, now] of typed) {
-      const its = adding()?.elements[name];
+      const its = sheet()?.elements[name];
       if (its) its[typeof now === 'boolean' ? 'checked' : 'value'] = now;
     }
     typed.clear();
     guess();
+    if (form()) draw(place()); else if (adding()) drawNew();
   }
   document.addEventListener('htmx:afterSettle', () => { retype(); setup(); go(); });
   // What was tapped while something was still being sent.
@@ -555,7 +564,7 @@
     if (/\.(Wide|Long)$/.test(event.target.name)) guess();
     if (event.target.form?.matches('[data-line]')) lined();
     if (!map?.edit) return;
-    if (sending && event.target.form === adding()) typed.set(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
+    if (sending && event.target.form === sheet()) typed.set(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
     if (event.target.form === form()) draw(place()); else if (event.target.form === adding()) drawNew();
   });
   addEventListener('submit', event => {

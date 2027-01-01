@@ -197,8 +197,11 @@ public class OfflineGardenTests(Services services, Browser browser)
     }
 
     /// <summary>What was sprayed was put away meanwhile. Nothing else would say that it was sprayed at all, so it stays until it's put right.</summary>
-    [Fact]
-    public async Task A_spray_refused_when_its_sent_stays_and_is_put_right()
+    /// <param name="gone">The connection has gone again, or is so slow that the saved form is shown: it's filled in all the same.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_spray_refused_when_its_sent_stays_and_is_put_right(bool gone)
     {
         var (foyer, api, page, _) = await StartAsync();
         await using var _1 = foyer;
@@ -221,6 +224,7 @@ public class OfflineGardenTests(Services services, Browser browser)
 
         await GoAsync(foyer, page, "spray");
         await Expect(page.Locator("main")).ToContainTextAsync("Not saved yet: Sprayed: Copper, Back fence. It's been removed. Choose another.");
+        if (gone) await page.Context.SetOfflineAsync(true);
         await page.GetByRole(AriaRole.Link, new() { Name = "Put it right" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Back fence" })).ToBeCheckedAsync();
         await Expect(page.GetByLabel("Note")).ToHaveValueAsync("Both sides");
