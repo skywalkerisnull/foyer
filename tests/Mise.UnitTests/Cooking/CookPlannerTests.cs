@@ -353,6 +353,43 @@ public class CookPlannerTests
         Assert.Equal(["17:00 Oven 0->180 Bake", "18:00 Oven 180->0 Bake"], plan.Heat.Select(Said));
     }
 
+    [Theory]
+    [InlineData(0, 20, 60)] // straight in: the oven goes on now and the bake waits for it
+    [InlineData(5, 20, 60)] // what comes first is done while it heats
+    [InlineData(30, 30, 70)] // time to heat it on the way: nothing waits
+    public void Started_now_nothing_is_timed_before_now(int chopping, int bakes, int eaten)
+    {
+        var bake = new Recipe { Id = "bake", Title = "Bake", Servings = 4 };
+        bake.Method.Add(Step("Get everything out."));
+        if (chopping > 0) bake.Method.Add(Step("Chop.", StepTimingKind.Fixed, chopping));
+        bake.Method.Add(Heat(Step("Bake.", StepTimingKind.Fixed, 40), Appliance.Oven, 180));
+        bake.Method.Add(Step("Serve."));
+        var salad = new Recipe { Id = "salad", Title = "Salad", Servings = 4 };
+        salad.Method.Add(Step("Toss.", StepTimingKind.Fixed, 10));
+        var now = At(17, 0);
+
+        foreach (var plan in new[] { CookPlanner.Plan(Input(bake, start: now)), CookPlanner.Together(Input(bake, start: now), [Input(salad)]), CookPlanner.Together(Input(salad, start: now), [Input(bake)]) })
+        {
+            double After(Google.Protobuf.WellKnownTypes.Timestamp at) => (at.ToDateTimeOffset() - now).TotalMinutes;
+            Assert.Equal((0, eaten, eaten), (After(plan.StartTime), After(plan.ServeTime), plan.TotalMinutes));
+            Assert.Equal(0, After(plan.Steps[0].StartTime));
+            if (chopping > 0) Assert.Equal(0, After(plan.Steps.Single(s => s.Text == "Chop.").StartTime));
+            Assert.Equal(bakes, After(plan.Steps.Single(s => s.Text == "Bake.").StartTime));
+            Assert.Equal(bakes - 20, After(plan.Heat[0].Time));
+            Assert.Equal(eaten - 10, plan.Steps.Where(s => s.Text == "Toss.").Select(s => After(s.StartTime)).DefaultIfEmpty(eaten - 10).Single());
+        }
+    }
+
+    [Fact]
+    public void Started_now_what_waits_longest_for_its_heat_decides()
+    {
+        var r = new Recipe { Id = "r", Title = "Dinner", Servings = 4 };
+        r.Method.Add(Heat(Step("Air fry.", StepTimingKind.Fixed, 5), Appliance.AirFryer, 200));
+        r.Method.Add(Heat(Step("Bake.", StepTimingKind.Fixed, 40), Appliance.Oven, 180));
+        var plan = CookPlanner.Plan(Input(r, start: At(17, 0)));
+        Assert.Equal(["17:00 Oven 0->180 Dinner", "17:12 AirFryer 0->200 Dinner"], plan.Heat.Take(2).Select(Said));
+    }
+
     [Fact]
     public void Only_the_picked_lines_of_a_pick_group_are_cooked_and_steps_name_only_those()
     {
