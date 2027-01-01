@@ -66,7 +66,7 @@ else if (Coles.Value.CanSearch)
         }
     </div>
 }
-<p>Can't see it?</p>
+<p>@(Coles.Value.CanSearch && !HasStore ? "Or find it yourself" : "Can't see it?")</p>
 <div class="form-stack">
     <Button Href="@ProductText.Find(Ingredient, Recipe, Week)" Variant="ButtonVariant.Secondary" Icon="IconName.Search" target="_blank" rel="noopener"
             data-then="@ProductText.New(Ingredient, Recipe, Week)">Search Coles' website</Button>
