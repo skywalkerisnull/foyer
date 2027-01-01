@@ -61,10 +61,10 @@ public class NappyLoggingJourneyTests(Containers containers, Browsers browsers) 
         await app.SetAsync("feeding.nappy_logging", "basic");
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
         var page = visit.Page;
-        // Asked again and again: WaitForFunction takes a promise for a yes.
-        for (var tries = 0; !await page.EvaluateAsync<bool>("() => caches.open('foyer-pages-v1').then(c => c.keys()).then(k => k.some(r => r.url.endsWith('/feeding/log/nappy')))"); tries++)
+        // Today too, which is where saving goes. Asked again and again: WaitForFunction takes a promise for a yes.
+        for (var tries = 0; !await page.EvaluateAsync<bool>("() => caches.open('foyer-pages-v1').then(c => c.keys()).then(k => ['today', 'log/nappy'].every(p => k.some(r => r.url.endsWith('/feeding/' + p))))"); tries++)
         {
-            Assert.True(tries < 225, "The page was never kept.");
+            Assert.True(tries < 225, "The pages were never kept.");
             await Task.Delay(200, TestContext.Current.CancellationToken);
         }
         visit.Away = true;

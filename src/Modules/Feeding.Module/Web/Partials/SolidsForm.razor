@@ -53,6 +53,11 @@
         @* A feed at the same time, saved with the food or by itself. *@
         <MilkPicks Legend="Milk" Starts="false" />
         <MilkAmounts />
+        if (Of.Everyone is not null)
+        {
+            @* Others may be ticked for the food. The milk is never theirs too. *@
+            <p class="n">Only @Of.For!.Name has the milk.</p>
+        }
         @if (Of.On[Switches.VitaminD])
         {
             <p class="n"><a href="@Api.To("/feeding/log/feed")">Vitamin D with it? Log that milk here instead.</a></p>

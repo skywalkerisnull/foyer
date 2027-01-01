@@ -32,11 +32,13 @@
     [Parameter] public string Says { get; set; } = "";
     private IReadOnlyList<(int Id, string Name)> others = [];
 
-    protected override async Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync() => others = await OthersAsync(Api, Uses);
+
+    /// <summary>Who a form offers to save for as well. One that doesn't say whose it is can't say who else's.</summary>
+    public static async Task<IReadOnlyList<(int Id, string Name)>> OthersAsync(FeedingClient api, Uses uses)
     {
-        var (all, whose) = (await Api.BabiesAsync(), await Api.WhoseAsync());
-        // A form that doesn't say whose it is can't say who else's.
-        if (whose is not null) others = [.. all.Where(b => !b.PutAway && b.Id != whose && Uses.Of(b)[Switches.Solids]).Select(b => (b.Id, Words.Name(all, b)))];
+        var (all, whose) = (await api.BabiesAsync(), await api.WhoseAsync());
+        return whose is null ? [] : [.. all.Where(b => !b.PutAway && b.Id != whose && uses.Of(b)[Switches.Solids]).Select(b => (b.Id, Words.Name(all, b)))];
     }
 
     public static string[] Yes(Posted p) => p[Sure].Split(',', StringSplitOptions.RemoveEmptyEntries);
