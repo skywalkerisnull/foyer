@@ -30,7 +30,8 @@ of its meals, and an amount that grew after the tick stayed hidden.
 - **D6: "Done shopping" asks when something isn't ticked.** "Got everything" ticks the rest by its row, so "Not done yet" takes exactly those off again. What's still asked about under "Check you have these" is never counted as got.
 - **D7: a send to Coles says which meals it was for** (`shopping_sends`, `shopping_send_shares`). Within a shop the packs are worked out for everything sent and still to send together, eaten
   meals too, and only the difference goes. After a fresh shop, what was sent still counts for its own meals, but spare in those packs is never relied on. What was sent and isn't ticked stays on the list, said to be sent. Only "Send it all again" sends it twice.
-- **D8: old records are read, never rewritten.** `shopping_checks`, `shopped_weeks` and `coles_sends` have no amounts. A tick, a mark or a send from before covers the whole amount, for the meals of its week that were planned before it. Nothing writes them now but a change of the day weeks start on, which still renames them.
+- **D8: old records are read, never rewritten.** `shopping_checks`, `shopped_weeks` and `coles_sends` have no amounts. The list is the same the minute after this goes live as the minute before. So a tick from before covers the whole amount for every meal
+  planned by the time these records began (`shopping_began`, written by the migration), and packs sent before count against all their week needs, as they did: when it needs more than was sent, the difference is offered. A week marked shopped covers the meals planned before the mark. Nothing writes them now but a change of the day weeks start on, which still renames them.
 - **D9: two settings** (Foyer's ADR-0019): `mise.shop_ahead`, how far "Shop today" looks (7 days), and `mise.fresh_shop_keeps_home`, whether a fresh shop remembers the cupboard (on).
 
 ## Consequences

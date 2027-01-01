@@ -18,7 +18,7 @@ public enum HomeAnswer : short
 public sealed record SaidAtHome(string Ingredient, DateOnly From, DateOnly Until, HomeAnswer Answer, DateTimeOffset At);
 
 /// <summary>A tick from before what's got was kept by meal: it has no amount.</summary>
-/// <param name="Covers">The meal was planned when it was made.</param>
+/// <param name="Covers">The meal was planned when it was made, or before what's got was kept by meal: until then a tick held for whatever came to its item.</param>
 public sealed record OldTick(bool Checked, DateTimeOffset At, bool Covers);
 
 /// <summary>What the old records say of a need, if anything; none for one somebody has unticked since.</summary>

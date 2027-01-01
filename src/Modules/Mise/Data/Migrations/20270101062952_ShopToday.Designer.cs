@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270101055459_ShopToday")]
-partial class _20270101055459_ShopToday
+[Migration("20270101062952_ShopToday")]
+partial class _20270101062952_ShopToday
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2524,6 +2524,23 @@ partial class _20270101055459_ShopToday
                     {
                         t.HasCheckConstraint("ck_shopped_weeks_via", "via BETWEEN 1 AND 2");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingBeganEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at")
+                    .HasDefaultValueSql("now()");
+
+                b.HasKey("Id");
+
+                b.ToTable("shopping_began");
             });
 
         modelBuilder.Entity("Mise.Server.Data.ShoppingCheckEntity", b =>

@@ -16,6 +16,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<ColesSendEntity> ColesSends => Set<ColesSendEntity>();
     public DbSet<ShoppingGotEntity> ShoppingGot => Set<ShoppingGotEntity>();
     public DbSet<ShoppingHomeEntity> ShoppingHome => Set<ShoppingHomeEntity>();
+    public DbSet<ShoppingBeganEntity> ShoppingBegan => Set<ShoppingBeganEntity>();
     public DbSet<ShoppingStartEntity> ShoppingStarts => Set<ShoppingStartEntity>();
     public DbSet<ShoppingSendEntity> ShoppingSends => Set<ShoppingSendEntity>();
     public DbSet<ShoppingSendShareEntity> ShoppingSendShares => Set<ShoppingSendShareEntity>();
@@ -598,6 +599,14 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.Store).HasColumnName("store");
             e.Property(r => r.Stockcode).HasColumnName("stockcode").HasMaxLength(20);
             e.HasOne(r => r.Product).WithMany().HasForeignKey(r => new { r.Store, r.Stockcode }).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ShoppingBeganEntity>(e =>
+        {
+            e.ToTable("shopping_began");
+            e.HasKey(b => b.Id);
+            e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(b => b.At).HasColumnName("at").HasDefaultValueSql("now()");
         });
 
         model.Entity<ShoppingStartEntity>(e =>

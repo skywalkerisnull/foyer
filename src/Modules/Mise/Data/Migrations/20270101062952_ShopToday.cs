@@ -7,11 +7,26 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270101055459_ShopToday : Migration
+public partial class _20270101062952_ShopToday : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.CreateTable(
+            name: "shopping_began",
+            columns: table => new
+            {
+                id = table.Column<int>(type: "integer", nullable: false),
+                at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false, defaultValueSql: "now()")
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("PK_shopping_began", x => x.id);
+            });
+
+        // What was ticked until now goes on holding for what's planned now.
+        migrationBuilder.InsertData(table: "shopping_began", column: "id", value: 1);
+
         migrationBuilder.CreateTable(
             name: "shopping_got",
             columns: table => new
@@ -155,6 +170,9 @@ public partial class _20270101055459_ShopToday : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(
+            name: "shopping_began");
+
         migrationBuilder.DropTable(
             name: "shopping_got");
 

@@ -270,13 +270,6 @@ public class ShoppingCoverTests
         Assert.Equal(("Coles passata", 2, Shop), (trolley.Sent[0].Name, trolley.Sent[0].Quantity, trolley.Sent[0].SentTime.ToDateTimeOffset()));
     }
 
-    [Fact]
-    public void An_old_send_covers_what_was_planned_when_it_was_sent()
-    {
-        var trolley = ColesTrolleyLink.Build([One(Sauce(0, 800, 300))], [], 99, null, (_, n) => n.Entry == Thursday ? Shop : null);
-        Assert.Equal(1, Assert.Single(trolley.Lines).Quantity);
-    }
-
     // ---- Which days ----
 
     [Theory]

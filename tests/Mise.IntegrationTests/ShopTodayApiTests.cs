@@ -68,25 +68,25 @@ public class ShopTodayApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var (tag, saturday) = (Tag(), FreshSaturday());
-        var (onions, flour, leek) = ($"onions {tag}", $"flour {tag}", $"leek {tag}");
+        var (onions, yoghurt, leek) = ($"onions {tag}", $"yoghurt {tag}", $"leek {tag}");
         await PlanAsync(parent, saturday.AddDays(1), (onions, 1, ""));
-        await PlanAsync(parent, saturday.AddDays(5), (onions, 2, ""), (flour, 400, "g"));
+        await PlanAsync(parent, saturday.AddDays(5), (onions, 2, ""), (yoghurt, 400, "g"));
         await TickAsync(parent, saturday, onions);
-        await TickAsync(parent, saturday, flour);
+        await TickAsync(parent, saturday, yoghurt);
 
-        // A meal planned since, in the next week: only its flour is still to buy.
-        await PlanAsync(parent, saturday.AddDays(8), (flour, 200, "g"), (leek, 1, ""));
+        // A meal planned since, in the next week: only its yoghurt is still to buy.
+        await PlanAsync(parent, saturday.AddDays(8), (yoghurt, 200, "g"), (leek, 1, ""));
         var (wednesday, tuesday) = (saturday.AddDays(4), saturday.AddDays(10));
         var list = await DaysAsync(parent, wednesday, tuesday);
 
         Assert.Equal((D(wednesday), D(tuesday)), (Text(list, "fromDate"), Text(list, "untilDate")));
         Assert.Equal((true, "2"), (Is(Item(list, onions), "checked"), Amounts(Item(list, onions), "got")));
-        Assert.Equal((false, "600 g", "200 g", "400 g"), (Is(Item(list, flour), "checked"), Amounts(Item(list, flour), "amounts"), Amounts(Item(list, flour), "toBuy"), Amounts(Item(list, flour), "got")));
+        Assert.Equal((false, "600 g", "200 g", "400 g"), (Is(Item(list, yoghurt), "checked"), Amounts(Item(list, yoghurt), "amounts"), Amounts(Item(list, yoghurt), "toBuy"), Amounts(Item(list, yoghurt), "got")));
         Assert.Equal("1", Amounts(Item(list, leek), "toBuy"));
 
         // Ticked here, it's got on the next week's own list too.
-        await PostAsync(parent, "shopping-days:check", new { days = Days(wednesday, tuesday), keys = new[] { Text(Item(list, flour), "key") }, @checked = true, seen = new[] { Text(Item(list, flour), "seen") } });
-        Assert.True(Is(Item(await WeekAsync(parent, saturday.AddDays(7)), flour), "checked"));
+        await PostAsync(parent, "shopping-days:check", new { days = Days(wednesday, tuesday), keys = new[] { Text(Item(list, yoghurt), "key") }, @checked = true, seen = new[] { Text(Item(list, yoghurt), "seen") } });
+        Assert.True(Is(Item(await WeekAsync(parent, saturday.AddDays(7)), yoghurt), "checked"));
     }
 
     [Fact]
@@ -95,9 +95,9 @@ public class ShopTodayApiTests(MiseFixture fixture)
         var parent = await fixture.ApiClientAsync("parent");
         var child = await fixture.ApiClientAsync("child");
         var (tag, saturday) = (Tag(), FreshSaturday());
-        var (rice, beans, corn) = ($"rice {tag}", $"beans {tag}", $"corn {tag}");
-        await PlanAsync(parent, saturday.AddDays(2), (rice, 300, "g"), (beans, 2, "can"), (corn, 1, "can"));
-        await TickAsync(parent, saturday, rice);
+        var (pears, beans, corn) = ($"pears {tag}", $"beans {tag}", $"corn {tag}");
+        await PlanAsync(parent, saturday.AddDays(2), (pears, 300, "g"), (beans, 2, "can"), (corn, 1, "can"));
+        await TickAsync(parent, saturday, pears);
         var before = await WeekAsync(parent, saturday);
 
         Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync("/mise/v1/shopping-starts", new { weekStart = D(saturday), kind = "SHOPPING_START_KIND_FRESH" }, Ct)).StatusCode);
@@ -105,15 +105,15 @@ public class ShopTodayApiTests(MiseFixture fixture)
         Assert.Equal(1, start["count"]!.GetValue<int>());
 
         var fresh = await WeekAsync(parent, saturday);
-        Assert.True(Is(Item(fresh, rice), "leftOff"));
-        Assert.Equal("", Amounts(Item(fresh, rice), "toBuy"));
+        Assert.True(Is(Item(fresh, pears), "leftOff"));
+        Assert.Equal("", Amounts(Item(fresh, pears), "toBuy"));
 
         // Somebody ticks something in between: it stays, and the rest is as it was.
         await TickAsync(child, saturday, beans);
         Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync($"/mise/v1/shopping-starts/{start["number"]}:undo", new { }, Ct)).StatusCode);
         await PostAsync(parent, $"shopping-starts/{start["number"]}:undo", new { });
         var after = await WeekAsync(parent, saturday);
-        Assert.Equal(Item(before, rice)!.ToJsonString(), Item(after, rice)!.ToJsonString());
+        Assert.Equal(Item(before, pears)!.ToJsonString(), Item(after, pears)!.ToJsonString());
         Assert.Equal(Item(before, corn)!.ToJsonString(), Item(after, corn)!.ToJsonString());
         Assert.Equal((true, false), (Is(Item(after, beans), "checked"), Is(Item(after, beans), "leftOff")));
     }
@@ -123,9 +123,9 @@ public class ShopTodayApiTests(MiseFixture fixture)
     {
         var parent = await fixture.ApiClientAsync("parent");
         var (tag, saturday) = (Tag(), FreshSaturday());
-        var (rice, beans, corn) = ($"rice {tag}", $"beans {tag}", $"corn {tag}");
-        await PlanAsync(parent, saturday.AddDays(2), (rice, 300, "g"), (beans, 2, "can"), (corn, 1, "can"));
-        await TickAsync(parent, saturday, rice);
+        var (pears, beans, corn) = ($"pears {tag}", $"beans {tag}", $"corn {tag}");
+        await PlanAsync(parent, saturday.AddDays(2), (pears, 300, "g"), (beans, 2, "can"), (corn, 1, "can"));
+        await TickAsync(parent, saturday, pears);
         await PostAsync(parent, "shopping-starts", new { weekStart = D(saturday), kind = "SHOPPING_START_KIND_FRESH" });
         await TickAsync(parent, saturday, beans);
         var before = await WeekAsync(parent, saturday);
@@ -133,7 +133,7 @@ public class ShopTodayApiTests(MiseFixture fixture)
         var start = (await PostAsync(parent, "shopping-starts", new { weekStart = D(saturday), kind = "SHOPPING_START_KIND_UNTICKED" }))["start"]!;
 
         var list = await WeekAsync(parent, saturday);
-        Assert.Equal((true, false), (Is(Item(list, rice), "leftOff"), Is(Item(list, beans), "checked")));
+        Assert.Equal((true, false), (Is(Item(list, pears), "leftOff"), Is(Item(list, beans), "checked")));
 
         // A tick made before it on a phone with no signal, and sent after: it was there to be unticked.
         await TickAsync(parent, saturday, corn, made: DateTimeOffset.UtcNow.AddHours(-1));
@@ -203,9 +203,10 @@ public class ShopTodayApiTests(MiseFixture fixture)
 
         // Unticked with the rest, and put back with them; the old records are as they were.
         var start = (await PostAsync(parent, "shopping-starts", new { weekStart = D(saturday), kind = "SHOPPING_START_KIND_UNTICKED" }))["start"]!;
-        Assert.Equal("3", Amounts(Item(await WeekAsync(parent, saturday), leek), "toBuy"));
+        Assert.False(Is(Item(await WeekAsync(parent, saturday), salt), "checked"));
         await PostAsync(parent, $"shopping-starts/{start["number"]}:undo", new { });
-        Assert.Equal("2", Amounts(Item(await WeekAsync(parent, saturday), leek), "toBuy"));
+        var back = await WeekAsync(parent, saturday);
+        Assert.Equal((true, "2"), (Is(Item(back, salt), "checked"), Amounts(Item(back, leek), "toBuy")));
         await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
         await using var count = data.CreateCommand($"SELECT count(*) FROM {schema}.shopping_checks WHERE week_start = $1 AND item_key LIKE $2");
         count.Parameters.Add(new Npgsql.NpgsqlParameter { Value = saturday });

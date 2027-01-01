@@ -8,7 +8,11 @@ namespace Mise.Server.Coles;
 
 /// <summary>Packs of a product sent to the trolley at one time, and what they were for.</summary>
 /// <param name="For">How much each need was then, for the meals still on the plan (eaten ones too): what was for one taken off it is spare.</param>
-public sealed record SentPacks(string Stockcode, string Name, int Quantity, DateTimeOffset At, IReadOnlyDictionary<NeedKey, decimal> For);
+/// <param name="ByWeek">From a record with no amounts, only packs for a week's list: the packs always count against what the week needs, as they did then.</param>
+public sealed record SentPacks(string Stockcode, string Name, int Quantity, DateTimeOffset At, IReadOnlyDictionary<NeedKey, decimal> For, bool ByWeek = false)
+{
+    public bool Before(DateTimeOffset? fresh) => !ByWeek && At < fresh;
+}
 
 /// <summary>
 /// What a list would put in the Coles trolley, and the link that does it (ADR-0001 D7). Coles fills the trolley in the
@@ -22,8 +26,7 @@ public static class ColesTrolleyLink
     /// </summary>
     /// <param name="sent">Sends that were for any of the list's meals.</param>
     /// <param name="fresh">When the last fresh shop began: what was sent before it counts for its own meals, but not what may be spare in its packs.</param>
-    /// <param name="oldSent">When a product was sent for a need, by a record with no amounts.</param>
-    public static ColesTrolley Build(IEnumerable<CoveredItem> items, IReadOnlyCollection<SentPacks> sent, int most, DateTimeOffset? fresh = null, Func<string, ShoppingNeed, DateTimeOffset?>? oldSent = null)
+    public static ColesTrolley Build(IEnumerable<CoveredItem> items, IReadOnlyCollection<SentPacks> sent, int most, DateTimeOffset? fresh = null)
     {
         var trolley = new ColesTrolley();
         trolley.Sent.AddRange(sent.GroupBy(s => s.Stockcode).Select(g => new ColesTrolleyLine
@@ -47,14 +50,13 @@ public static class ColesTrolleyLink
             }
 
             var mine = sent.Where(s => s.Stockcode == code).ToList();
-            var (before, now) = (mine.Where(s => s.At < fresh).ToList(), mine.Where(s => !(s.At < fresh)).ToList());
+            var (before, now) = (mine.Where(s => s.Before(fresh)).ToList(), mine.Where(s => !s.Before(fresh)).ToList());
             var left = covered.Left.ToList();
-            var when = left.Select(n => oldSent?.Invoke(code, n.Need)).ToList();
-            if (when.Concat(mine.Where(s => left.Exists(n => s.For.ContainsKey(n.Need.Key))).Select(s => (DateTimeOffset?)s.At)).Max() is { } last) item.SentTime = Timestamp.FromDateTimeOffset(last);
+            if (mine.Where(s => left.Exists(n => s.For.ContainsKey(n.Need.Key))).Max(s => (DateTimeOffset?)s.At) is { } last) item.SentTime = Timestamp.FromDateTimeOffset(last);
 
             // What these packs are for: what's left to buy, with what was sent this shop counted whole, as its packs are.
             var amounts = new List<(string Unit, decimal Quantity)>();
-            foreach (var n in left.Where((_, i) => when[i] is null))
+            foreach (var n in left)
             {
                 var key = n.Need.Key;
                 var already = Most(before, key);
@@ -75,7 +77,7 @@ public static class ColesTrolleyLink
             line.QuantityUnknown |= packs <= 0;
         }
 
-        foreach (var packs in sent.Where(s => !(s.At < fresh)))
+        foreach (var packs in sent.Where(s => !s.Before(fresh)))
         {
             if (lines.TryGetValue(packs.Stockcode, out var line)) line.Quantity -= packs.Quantity;
         }

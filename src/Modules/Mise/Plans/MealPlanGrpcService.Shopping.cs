@@ -178,7 +178,10 @@ public sealed partial class MealPlanGrpcService
     // ---- What's been got of it ----
 
     private sealed record Read(Loaded List, IReadOnlyList<CoveredItem> Items, IReadOnlyList<ShoppingStartEntity> Starts, DateTimeOffset? Fresh, IReadOnlyList<ShoppingGotEntity> Got,
-        Func<BuiltItem, ShoppingNeed, bool> HasOld, Func<string, ShoppingNeed, DateTimeOffset?> OldSent, IReadOnlyList<ColesSendEntity> OldSends, IReadOnlyList<SentPacks> Sent);
+        Func<BuiltItem, ShoppingNeed, bool> HasOld, IReadOnlyList<SentPacks> Sent);
+
+    /// <summary>Moving a meal isn't planning it.</summary>
+    private static DateTimeOffset PlannedAt(MealEntryEntity m) => m.MovedFrom is null ? m.PlacedAt : m.CreatedAt;
 
     private async Task<Read> ReadListAsync(ShoppingScope scope, CancellationToken ct)
     {
@@ -201,20 +204,21 @@ public sealed partial class MealPlanGrpcService
         var weeks = weekOf.Values.Concat(list.Meals.Select(m => m.ShoppingWeek)).Distinct().ToList();
         var ticks = (await db.ShoppingChecks.AsNoTracking().Where(c => weeks.Contains(c.WeekStart)).ToListAsync(ct)).ToDictionary(c => (c.WeekStart, c.ItemKey));
         var marks = (await ShoppedMarks.ReadAsync(db, weeks, ct)).Where(m => m.Value.Number is null).ToDictionary(m => m.Key, m => m.Value.At);
-        var plannedAt = list.Meals.ToDictionary(m => m.Id.ToString(), m => m.MovedFrom is null ? m.PlacedAt : m.CreatedAt);
+        var plannedAt = list.Meals.ToDictionary(m => m.Id.ToString(), PlannedAt);
+        var began = ticks.Count == 0 ? default : await db.ShoppingBegan.Select(b => b.At).SingleAsync(ct);
         var unticked = got.Where(g => g.Needed).Select(g => (g.EntryId.ToString(), g.Ingredient, g.Early)).ToHashSet();
         bool Since(ShoppingNeed n) => unticked.Contains((n.Entry, n.Ingredient, n.Early));
         var keys = new Dictionary<NeedKey, string>();
+        var oldSends = await db.ColesSends.AsNoTracking().Where(s => weeks.Contains(s.WeekStart)).ToListAsync(ct);
+        // What a week's list had on it, whichever days this one is for.
+        var whole = new Dictionary<DateOnly, Loaded>();
+        foreach (var week in ticks.Keys.Select(k => k.WeekStart).Concat(oldSends.Select(s => s.WeekStart)).Distinct())
+            whole[week] = scope.IsWeek && week == scope.From ? list : await LoadListAsync(ShoppingScope.Week(week), ct);
         if (!scope.IsWeek)
-        {
-            // An item's key goes by what shares its week's list.
-            foreach (var week in ticks.Keys.Select(k => k.WeekStart).Distinct().ToList())
-                foreach (var item in (await LoadListAsync(ShoppingScope.Week(week), ct)).Items)
-                    foreach (var need in item.Needs) keys[need.Key] = item.Item.Key;
-        }
+            foreach (var need in ticks.Keys.Select(k => k.WeekStart).Distinct().SelectMany(w => whole[w].Items).SelectMany(i => i.Needs, (i, n) => (i.Item.Key, Need: n.Key))) keys[need.Need] = need.Key;
 
         OldTick? Tick(BuiltItem item, ShoppingNeed n) => !Since(n) && ticks.GetValueOrDefault((weekOf[n.Key], scope.IsWeek ? item.Item.Key : keys.GetValueOrDefault(n.Key, item.Item.Key))) is { } tick
-            ? new OldTick(tick.Checked, tick.CheckedAt, plannedAt[n.Entry] <= tick.CheckedAt) : null;
+            ? new OldTick(tick.Checked, tick.CheckedAt, plannedAt[n.Entry] <= (tick.CheckedAt > began ? tick.CheckedAt : began)) : null;
         DateTimeOffset? Shopped(ShoppingNeed n) => !Since(n) && marks.TryGetValue(weekOf[n.Key], out var at) && plannedAt[n.Entry] <= at ? at : null;
 
         var pantry = await db.PantryItems.AsNoTracking().OrderBy(p => p.Location).ToListAsync(ct);
@@ -241,7 +245,6 @@ public sealed partial class MealPlanGrpcService
         List<SentPacks> sent = [.. sends.Where(s => !forgotten.Contains(s.Press) && s.Shares.Exists(x => onList.Contains(x.EntryId))).Select(s => new SentPacks(s.Stockcode, s.Name, s.Quantity, s.At,
             s.Shares.Where(x => there.Contains(x.EntryId)).ToDictionary(x => new NeedKey(x.EntryId.ToString(), x.Ingredient, x.Early, x.Unit), x => x.Quantity)))];
 
-        var oldSends = await db.ColesSends.AsNoTracking().Where(s => weeks.Contains(s.WeekStart)).ToListAsync(ct);
         if (oldSends.Count > 0)
         {
             var since = (await db.ShoppingSends.Where(s => s.Again).SelectMany(s => s.Shares, (s, x) => new { s.At, x.EntryId }).Join(db.MealEntries.Where(m => weeks.Contains(m.ShoppingWeek)), x => x.EntryId, m => m.Id, (x, m) => new { x.At, m.ShoppingWeek })
@@ -249,9 +252,16 @@ public sealed partial class MealPlanGrpcService
             oldSends.RemoveAll(s => since.TryGetValue(s.WeekStart, out var at) && at > s.SentAt);
         }
 
-        DateTimeOffset? OldSent(string code, ShoppingNeed n) => oldSends.Find(s => s.Stockcode == code && s.WeekStart == weekOf[n.Key]) is { } s && plannedAt[n.Entry] <= s.SentAt ? s.SentAt : null;
+        // They say how many packs went for the week, so what they were for is worked out: all of it there was by then, as much as it is now.
+        sent.AddRange(oldSends.Select(s =>
+        {
+            var then = whole[s.WeekStart];
+            var placed = then.Meals.ToDictionary(m => m.Id.ToString(), PlannedAt);
+            return new SentPacks(s.Stockcode, s.Name, s.Quantity, s.SentAt, then.Items.Where(i => ColesTrolleyLink.CodeOf(i.Item) == s.Stockcode).SelectMany(i => i.Needs)
+                .Where(n => placed[n.Entry] <= s.SentAt).DistinctBy(n => n.Key).ToDictionary(n => n.Key, n => n.Quantity), ByWeek: true);
+        }));
 
-        return new Read(list, covered, starts, fresh, got, (item, n) => Tick(item, n) is { Checked: true, Covers: true } || Shopped(n) is not null, OldSent, oldSends, sent);
+        return new Read(list, covered, starts, fresh, got, (item, n) => Tick(item, n) is { Checked: true, Covers: true } || Shopped(n) is not null, sent);
     }
 
     /// <summary>A list as it's read, by anyone.</summary>
@@ -291,9 +301,7 @@ public sealed partial class MealPlanGrpcService
     {
         var most = settings.Get(MiseSettings.MostPacks, Whom.Platform);
         if (again) return ColesTrolleyLink.Build(read.Items, [], most);
-        var trolley = ColesTrolleyLink.Build(read.Items, read.Sent, most, read.Fresh, read.OldSent);
-        trolley.Sent.AddRange(read.OldSends.OrderBy(s => s.Name, StringComparer.Ordinal).ThenBy(s => s.Stockcode, StringComparer.Ordinal).Select(s => new ColesTrolleyLine { Stockcode = s.Stockcode, Name = s.Name, Quantity = s.Quantity, SentTime = Timestamp.FromDateTimeOffset(s.SentAt) }));
-        return trolley;
+        return ColesTrolleyLink.Build(read.Items, read.Sent, most, read.Fresh);
     }
 
     internal static ShoppingStart ToContract(ShoppingStartEntity start) => new() { Number = start.Number, Kind = (ShoppingStartKind)start.Kind, Time = Timestamp.FromDateTimeOffset(start.At), Count = start.Count };

@@ -54,4 +54,18 @@ public class ColesTrolleyLinkTests
         Assert.StartsWith("https://coles.com.au/ext-cart?cid=a%26b%3Dc:referral", ColesTrolleyLink.Url([], "a&b=c"));
         Assert.Equal(["odd"], ColesTrolleyLink.Build([Item("odd", "1_9,2", 1)], [], 99).LeftOut);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_was_sent_for_a_week_comes_off_what_it_needs_now(bool freshSince)
+    {
+        var mince = Item("mince", "7", 3);
+        var at = new DateTimeOffset(2031, 3, 1, 0, 0, 0, TimeSpan.Zero);
+        var sent = new SentPacks("7", "Coles mince", 1, at, mince.Built.Needs.ToDictionary(n => n.Key, n => n.Quantity), ByWeek: true);
+
+        // More people since: the rest is offered, and a fresh shop doesn't lose it.
+        Assert.Equal(2, Assert.Single(ColesTrolleyLink.Build([mince], [sent], 99, freshSince ? at.AddDays(1) : null).Lines).Quantity);
+        Assert.Empty(ColesTrolleyLink.Build([mince], [sent with { Quantity = 3 }], 99, freshSince ? at.AddDays(1) : null).Lines);
+    }
 }

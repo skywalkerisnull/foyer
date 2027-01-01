@@ -40,6 +40,13 @@ public sealed class ShoppingHomeEntity
     public int? ClearedBy { get; set; }
 }
 
+/// <summary>When these records began: one row, written as their tables were made. The ticks there were then held for every meal planned by then.</summary>
+public sealed class ShoppingBeganEntity
+{
+    public int Id { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
 /// <summary>One time a list was started again or finished.</summary>
 public sealed class ShoppingStartEntity
 {

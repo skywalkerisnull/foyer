@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101055459_ShopToday";
+    public override string LastMigrationId => "20270101062952_ShopToday";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2526,6 +2526,23 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_shopped_weeks_via", "via BETWEEN 1 AND 2");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ShoppingBeganEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at")
+                    .HasDefaultValueSql("now()");
+
+                b.HasKey("Id");
+
+                b.ToTable("shopping_began");
             });
 
         modelBuilder.Entity("Mise.Server.Data.ShoppingCheckEntity", b =>
