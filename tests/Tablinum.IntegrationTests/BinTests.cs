@@ -71,7 +71,7 @@ public class BinTests(Services services)
     {
         await using var foyer = await StartAsync(services, false);
         using var adult = await foyer.ApiAsync("parent");
-        var wrong = await adult.PostItAsync("bins", new { name = "", lid = "red", count = 0 }, 400);
+        var wrong = await adult.PostItAsync("bins", new { name = "", lid = "red", count = 10 }, 400);
         Assert.All(["name", "lid", "count"], f => Assert.NotEqual("", wrong.Wrong(f)));
         Assert.NotEqual("", (await adult.PostItAsync("bins", new { name = "Red", lid = "#d5224f", count = 1, schedule = new { every = new { weeks = 2 } } }, 400)).Wrong("known"));
         // Looked at, nothing is kept.
