@@ -16,20 +16,13 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (plannedTonight.Count == 0) return;
-        var page = await fixture.SignInAsync("aubrey", javaScript: false);
-        foreach (var title in plannedTonight)
+        using var api = await fixture.ApiClientAsync("parent");
+        var week = System.Text.Json.Nodes.JsonNode.Parse(await api.GetStringAsync("mise/v1/weeks/" + PlanUi.Today()))!;
+        foreach (var entry in week["entries"]?.AsArray() ?? [])
         {
-            var day = $"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(PlanUi.Today())}/day/{PlanUi.Today()}";
-            var entries = PlanUi.DayPanel(page).Locator(".entry", new() { HasText = title });
-            await page.GotoAsync(day);
-            while (await entries.CountAsync() > 0)
-            {
-                await entries.First.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
-                await page.GotoAsync(day);
-            }
+            if (plannedTonight.Any(title => entry!["recipeTitle"]?.GetValue<string>().Contains(title) == true))
+                await api.DeleteAsync($"mise/v1/meal-entries/{entry!["id"]}?withLeftovers=true");
         }
-
-        await page.Context.CloseAsync();
     }
 
     private static string Tag() => Guid.NewGuid().ToString("N")[..6];
@@ -808,6 +801,42 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await BackOnlineAsync(page);
 
         await Expect(page.Locator("#sync-bar [role=alert]")).ToContainTextAsync("Couldn't save “" + title + ": had it”. That's no longer there");
+        await page.Context.CloseAsync();
+    }
+
+    [Fact]
+    public async Task A_removal_kept_offline_and_refused_says_why_and_what_can_be_done()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var page = await SignInAsync();
+        var (title, _, _) = await PlanTonightAsync(page);
+        var (today, tomorrow) = (PlanUi.Today(), DateOnly.Parse(PlanUi.Today()).AddDays(1));
+        var day = $"/mise/plan/{PlanUi.WeekOf(today)}/day/{today}";
+        await SavedAsync(page, day, title);
+        await AwayAsync(page);
+        await page.GotoAsync(fixture.BaseUrl + day);
+        await PlanUi.DayPanel(page).Locator(".entry", new() { HasText = title }).GetByRole(AriaRole.Button, new() { Name = "Remove", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#sync-bar summary")).ToHaveTextAsync("1 change to send");
+
+        // Someone at home plans its leftovers first.
+        using var api = await fixture.ApiClientAsync("parent");
+        var week = System.Text.Json.Nodes.JsonNode.Parse(await api.GetStringAsync("mise/v1/weeks/" + today, ct))!;
+        var id = week["entries"]!.AsArray().Single(e => e!["recipeTitle"]!.GetValue<string>() == title)!["id"]!.GetValue<string>();
+        (await api.PostAsJsonAsync("mise/v1/meal-entries", new { date = tomorrow.ToString("yyyy-MM-dd"), slot = "MEAL_SLOT_SUPPER", leftoversOfEntryId = id, servings = 1 }, ct)).EnsureSuccessStatusCode();
+        await HomeAsync(page);
+        await BackOnlineAsync(page);
+
+        var said = page.Locator("#sync-bar [role=alert]");
+        await Expect(said).ToContainTextAsync($"Couldn't save “Remove {title}”. {tomorrow.DayOfWeek}'s supper is its leftovers.");
+        // Over nothing, and read out.
+        await Expect(said).ToBeFocusedAsync();
+        await Expect(said).ToBeInViewportAsync(new() { Ratio = 1 });
+        await ShotAsync(page, "refused");
+        await said.GetByRole(AriaRole.Link, new() { Name = "See what you can do" }).ClickAsync();
+        await page.Locator("dialog[open]#remove-panel").GetByRole(AriaRole.Button, new() { Name = "Remove both" }).ClickAsync();
+        await Expect(page.Locator("dialog[open]#remove-panel")).ToHaveCountAsync(0);
+        Assert.DoesNotContain(title, await api.GetStringAsync("mise/v1/weeks/" + tomorrow.ToString("yyyy-MM-dd"), ct));
+        plannedTonight.Clear();
         await page.Context.CloseAsync();
     }
 

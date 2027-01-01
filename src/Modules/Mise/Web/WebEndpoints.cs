@@ -325,7 +325,17 @@ internal static class WebEndpoints
 
         app.MapPost("/plan/entries/{id}/delete", async (string id, [FromForm] DayForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            return await PlanActionAsync(http, api, form.Date, () => api.DeleteMealEntryAsync(id, ct), ct);
+            if (form.Also is { Length: > 0 } said)
+            {
+                // Its leftovers too, if they're the ones the person was shown.
+                var now = await RemoveModel.LoadAsync(api, id, WeekOf(http, form.Date), ct);
+                return now?.Said(said) == false ? AskToRemove(http, now with { Changed = true }, "More leftovers were planned from it since.")
+                    : await PlanActionAsync(http, api, form.Date, () => api.DeleteMealEntryAsync(id, ct, withLeftovers: true), ct);
+            }
+
+            var error = await TryAsync(() => api.DeleteMealEntryAsync(id, ct));
+            return error is not null && await RemoveModel.LoadAsync(api, id, WeekOf(http, form.Date), ct) is { Leftovers.Count: > 0 } model
+                ? AskToRemove(http, model, error) : await PlanAnswerAsync(http, api, form.Date, error, ct);
         }).RequireAuthorization(MisePolicies.Plan);
 
         app.MapPost("/plan/entries/{id}/choose", async (string id, [FromForm] DayForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -407,7 +417,9 @@ internal static class WebEndpoints
 
         app.MapPost("/plan/entries/{id}/skip", async (string id, [FromForm] MoveForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            return await PlanActionAsync(http, api, form.Week ?? form.Date, () => api.SkipMealEntryAsync(id, (form.Reason ?? "").Trim(), ct), ct);
+            // Its leftovers go too if they're the ones the panel said. Otherwise it's refused, saying which days they are.
+            var also = form.Also is { Length: > 0 } said && (await RemoveModel.LoadAsync(api, id, WeekOf(http, form.Date), ct))?.Said(said) == true;
+            return await PlanActionAsync(http, api, form.Week ?? form.Date, () => api.SkipMealEntryAsync(id, (form.Reason ?? "").Trim(), ct, also), ct);
         }).RequireAuthorization(MisePolicies.Plan);
 
         // Cooked but not eaten: mark it had (unless it already is), then plan its leftovers on the chosen night.
@@ -572,8 +584,8 @@ internal static class WebEndpoints
         {
             return await FreezerActionAsync(http, api, async () =>
             {
-                var batch = (await api.ListFreezerBatchesAsync(true, ct)).FirstOrDefault(b => b.Id == id);
-                if (batch is null) return;
+                var batch = (await api.ListFreezerBatchesAsync(true, ct)).FirstOrDefault(b => b.Id == id)
+                    ?? throw new ApiNotFoundException();
                 batch.Portions = Math.Clamp(batch.Portions + Math.Clamp(form.Delta, -100, 100), 0, 100);
                 await api.UpdateFreezerBatchAsync(batch, ct);
             }, ct);
@@ -697,9 +709,9 @@ internal static class WebEndpoints
         {
             if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
             var weekStart = Weeks.ToText(date);
-            await api.SetShoppingItemsCheckedAsync(weekStart, [form.Key ?? "", .. form.Keys ?? []], form.Checked, ct);
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}");
-            return await ShoppingListAsync(http, api, weekStart, ct);
+            var error = await TryAsync(() => api.SetShoppingItemsCheckedAsync(weekStart, [form.Key ?? "", .. form.Keys ?? []], form.Checked, ct));
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
+            return await ShoppingListAsync(http, api, weekStart, ct, error);
         });
 
         // "All items" / "By meal" under htmx: the list in the view asked for (the switch's hx-select takes #shopping-items),
@@ -731,9 +743,9 @@ internal static class WebEndpoints
         {
             if (!Weeks.TryParse(week, out var date)) return Results.NotFound();
             var weekStart = Weeks.ToText(date);
-            await api.SetShoppingListShoppedAsync(weekStart, form.Shopped, ct);
-            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}");
-            return await ShoppingListAsync(http, api, weekStart, ct);
+            var error = await TryAsync(() => api.SetShoppingListShoppedAsync(weekStart, form.Shopped, ct));
+            if (!IsHtmx(http)) return Results.Redirect($"/mise/shopping/{FirstOf(http, date)}" + ErrorQuery(error));
+            return await ShoppingListAsync(http, api, weekStart, ct, error);
         }).RequireAuthorization(MisePolicies.Shopping);
 
         // "Send to Coles" opens in a tab of its own: a page that goes on to coles.com.au, which adds the products to the trolley there. Nothing
@@ -1192,13 +1204,36 @@ internal static class WebEndpoints
     /// reason for a refusal (not enough left in the freezer, already chosen, gone) in ?error=. Under htmx the week's
     /// <see cref="PlanBody"/> comes back, carrying that reason.
     /// </summary>
-    private static async Task<IResult> PlanActionAsync(HttpContext http, MiseApiClient api, string? dateText, Func<Task> action, CancellationToken ct)
+    private static async Task<IResult> PlanActionAsync(HttpContext http, MiseApiClient api, string? dateText, Func<Task> action, CancellationToken ct) =>
+        await PlanAnswerAsync(http, api, dateText, await TryAsync(action), ct);
+
+    private static async Task<IResult> PlanAnswerAsync(HttpContext http, MiseApiClient api, string? dateText, string? error, CancellationToken ct)
     {
-        var error = await TryAsync(action);
         if (!Weeks.TryParse(dateText, out var date)) return Results.Redirect("/mise/plan" + ErrorQuery(error));
         if (!IsHtmx(http)) return Results.Redirect($"/mise/plan/{FirstOf(http, date)}{ErrorQuery(error)}");
         return await PlanBodyAsync(http, api, Weeks.ToText(date), error, ct);
     }
+
+    /// <summary>
+    /// A removal refused for its leftovers: asks whether they go too. A plain post goes to the page that asks, with error= so that a change
+    /// kept offline is told it wasn't done (js/offline.js), and to= where it can be.
+    /// </summary>
+    private static IResult AskToRemove(HttpContext http, RemoveModel model, string error)
+    {
+        if (IsHtmx(http))
+        {
+            // Into the panel, not the plan.
+            http.Response.Headers["HX-Retarget"] = "#panel-host";
+            http.Response.Headers["HX-Reswap"] = "innerHTML";
+            return new RazorComponentResult<RemovePanel>(new { Model = model, Open = false });
+        }
+
+        return Results.Redirect(model.PageUrl + (model.Changed ? "&changed=true" : "")
+            + $"&error={Uri.EscapeDataString(error)}&to={Uri.EscapeDataString(model.PageUrl)}");
+    }
+
+    private static DateOnly WeekOf(HttpContext http, string? dateText) =>
+        Weeks.StartOf(Weeks.TryParse(dateText, out var date) ? date : Today(http), http.RequestServices.GetRequiredService<WeekRule>().Starts);
 
     private static async Task<IResult> PlanBodyAsync(HttpContext http, MiseApiClient api, string weekText, string? error, CancellationToken ct)
     {
@@ -1609,6 +1644,8 @@ internal static class WebEndpoints
     {
         public int? Extra { get; set; }
         public string? Date { get; set; }
+        /// <summary>The leftovers the person was shown, which go too.</summary>
+        public string[]? Also { get; set; }
     }
 
     internal sealed class CookOnceForm
@@ -1629,6 +1666,8 @@ internal static class WebEndpoints
         public bool Swap { get; set; }
         public string? Reason { get; set; }
         public int? Servings { get; set; }
+        /// <summary>For a skip, the leftovers the panel said go too.</summary>
+        public string[]? Also { get; set; }
     }
 
     internal sealed class ShoppedForm

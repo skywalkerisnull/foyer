@@ -38,6 +38,10 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   **Cook once** (ADR-0013, `cook_once.proto`, `/mise/v1/cook-once`): the same recipe planned again within `mise.leftovers_latest` is offered as one cook, by the pure `CookOnce`; accepting makes
   the later entry LEFTOVERS of the first, `:undo` puts it back, and only what was said is stored (`cook_once`). Never on the offline pages (`html[data-saved]` hides it).
   Leftovers past `mise.fridge_days` are frozen at plating up: marking their meal cooked makes them FREEZER meals of its new batch (`MealCooking`). No reminder to freeze: `CookSession.freeze_now` says it on the last step and the finish page.
+  A meal (or dish) that leftovers still to be eaten come from isn't removed or skipped by itself: the refusal names their days, and `with_leftovers` takes them too, with what's served with them and any made
+  from those (`LeftoversOfAsync`, one transaction; `ListMealEntries` takes it as well, to say what would go). Eaten or skipped leftovers stay, still called "Leftovers: …", no longer saying which day they're from.
+  On the page Remove then asks (`RemoveModel`, `RemovePanel`, `/mise/plan/entries/{id}/remove`), and its form names the leftovers shown (`also`), so none planned since goes unsaid.
+  A refused htmx change answers with the list or panel and why in an error `Alert`; `panel.js` brings the person to it. A queued change's refusal needs `error=` in the address it goes back to, and may give `to=`, the page where something can be done.
   Slots are breakfast, lunch, snacks, dinner, supper (`MealSlots`; snacks and supper show only when used). A pick-and-mix meal is a
   main entry plus **dishes**: entries with `with_entry_id` and a `course`. A dish takes its meal's day, slot, eaters and servings, is on the
   shopping list, and is moved, skipped, cooked and removed with it; it never takes anyone from the meal. Kind NOTE is something simple with

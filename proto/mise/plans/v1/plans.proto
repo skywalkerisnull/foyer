@@ -27,7 +27,8 @@ service MealPlanService {
   }
 
   // A planned meal or option with the dishes served with it, by its id; or every entry of any date planned from a
-  // recipe. Deleting either takes them all along. One that isn't there gives none.
+  // recipe. Deleting either takes them all along. One that isn't there gives none. With with_leftovers, the leftovers
+  // planned from it too: all that DeleteMealEntry takes with its own with_leftovers.
   rpc ListMealEntries(ListMealEntriesRequest) returns (ListMealEntriesResponse) {
     option (google.api.http) = {get: "/v1/meal-entries"};
   }
@@ -76,8 +77,9 @@ service MealPlanService {
   }
 
   // Removes a planned meal or a candidate, with its votes. A planned freezer meal's
-  // portions go back into its batch. Refused while leftovers come from it
-  // (FAILED_PRECONDITION): remove the leftovers first.
+  // portions go back into its batch. Refused while leftovers still to be eaten come from it or its dishes
+  // (FAILED_PRECONDITION, naming their days): remove them together using with_leftovers, or the leftovers first.
+  // Leftovers already eaten, or skipped, stay as they are, no longer saying which day they're from.
   rpc DeleteMealEntry(DeleteMealEntryRequest) returns (DeleteMealEntryResponse) {
     option (google.api.http) = {delete: "/v1/meal-entries/{id}"};
   }
@@ -140,7 +142,7 @@ service MealPlanService {
   // Marks a planned meal as skipped: it didn't happen and won't be moved. It stays in the
   // week for history but is no longer bought for. A planned freezer meal that wasn't had
   // puts its portions back. Only planned meals can be skipped (FAILED_PRECONDITION), and
-  // not while leftovers come from it.
+  // not while leftovers still to be eaten come from it, unless with_leftovers takes them off the plan.
   rpc SkipMealEntry(SkipMealEntryRequest) returns (SkipMealEntryResponse) {
     option (google.api.http) = {
       post: "/v1/meal-entries/{id}:skip"
@@ -743,6 +745,8 @@ message ListMealEntriesRequest {
   // An entry's id. Give this or recipe_id.
   string id = 1;
   string recipe_id = 2;
+  // With id: also the leftovers still to be eaten that come from it or its dishes, what's served with those, and so on.
+  bool with_leftovers = 3;
 }
 
 message ListMealEntriesResponse {
@@ -765,6 +769,9 @@ message CreateMealEntryResponse {
 message DeleteMealEntryRequest {
   // The entry's id.
   string id = 1;
+  // Whether the leftovers still to be eaten that come from it or its dishes go too, with what's served with them: all
+  // of it or none.
+  bool with_leftovers = 2;
 }
 
 message DeleteMealEntryResponse {}
@@ -830,6 +837,8 @@ message SkipMealEntryRequest {
   string id = 1;
   // Why it was skipped, e.g. "Ate out". Optional, at most 200 characters.
   string reason = 2;
+  // Whether the leftovers still to be eaten that come from it or its dishes are removed: a meal that didn't happen leaves none.
+  bool with_leftovers = 3;
 }
 
 message SkipMealEntryResponse {
