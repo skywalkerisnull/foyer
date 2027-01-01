@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "nobody had hidden a category from their calendar in a copy from before, and with no rows every one shows")]
-public partial class _20270101074853_CalendarCategories : Migration
+public partial class _20270101083847_CalendarCategories : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

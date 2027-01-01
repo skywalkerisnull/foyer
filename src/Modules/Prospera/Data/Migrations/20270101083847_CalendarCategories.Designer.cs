@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20270101074853_CalendarCategories")]
-partial class _20270101074853_CalendarCategories
+[Migration("20270101083847_CalendarCategories")]
+partial class _20270101083847_CalendarCategories
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
