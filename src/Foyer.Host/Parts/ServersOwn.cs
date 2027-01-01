@@ -45,8 +45,7 @@ internal static class ServersOwn
         ("Foyer:RunBy", "Who runs Foyer", true), ("Foyer:Fixed", "Settings no page may change", true), (Home.SettingsReader.IgnoreKey, "Start without what's chosen on the pages", true),
         ("Home:FirstIn", "Who may let themselves into a closed part", true), ("Modules", "The parts this container was given", true), ("Remote", "Parts in containers of their own", false),
         ("ConnectionStrings", "The database", false), ("Auth", "Signing in", false), ("DataProtection", "Where sign-in keys are kept", false), ("Files", "Where photos and other files are kept", false), ("ForwardedHeaders", "The proxy in front", false), ("Push", "Notifications to phones", false),
-        ("Microsoft365", "Microsoft 365", false), ("Weather", "The weather", false), (Lumen.LumenOptions.Section, "Lumen", false), (Models.ModelList.Section, "AI models", false), ("Camera", "The camera", false),
-        ("Ecowitt", "The weather station", false), ("Coles", "Coles", false), ("OTEL_EXPORTER_OTLP_ENDPOINT", "Where traces go", false),
+        ("Microsoft365", "Microsoft 365", false), ("Weather", "The weather", false), ("Camera:Gateway", "The camera's own server", false), ("OTEL_EXPORTER_OTLP_ENDPOINT", "Where traces go", false),
     ];
 
     public static IEnumerable<(string Key, string Title, string Says)> InFiles(IConfiguration configuration) => Told.Select(t => (t.Key, t.Title,

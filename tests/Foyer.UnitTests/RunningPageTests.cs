@@ -299,10 +299,10 @@ public sealed partial class SettingsPageTests
     {
         var files = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["ConnectionStrings:foyer"] = "Host=secret-host;Password=hush", ["Foyer:RunBy"] = "alex", ["Remote:mise"] = "http://secret-host/", ["Camera:Password"] = "hush", ["Coles:Enabled"] = "",
+            ["ConnectionStrings:foyer"] = "Host=secret-host;Password=hush", ["Foyer:RunBy"] = "alex", ["Remote:mise"] = "http://secret-host/", ["Camera:Gateway"] = "http://secret-host/",
         }).Build();
         var told = ServersOwn.InFiles(files).ToDictionary(f => f.Key, f => f.Says);
-        Assert.Equal(("alex", "set", "set", "set", "", ""), (told["Foyer:RunBy"], told["ConnectionStrings"], told["Remote"], told["Camera"], told["Coles"], told["Foyer:Fixed"]));
+        Assert.Equal(("alex", "set", "set", "set", ""), (told["Foyer:RunBy"], told["ConnectionStrings"], told["Remote"], told["Camera:Gateway"], told["Foyer:Fixed"]));
         Assert.DoesNotContain(told.Values, v => v.Contains("hush", StringComparison.Ordinal) || v.Contains("secret", StringComparison.Ordinal));
     }
 }

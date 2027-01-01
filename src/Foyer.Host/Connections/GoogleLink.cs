@@ -2,15 +2,16 @@ using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Foyer.Host.Data;
+using Foyer.Host.Services;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Foyer.Host.Connections;
 
 /// <summary>
-/// One person's Google Calendar, read as them. Whoever runs Foyer gives it a client ID and secret of their own at Google (<see cref="GoogleClients"/>). The calendars' ids are their
+/// One person's Google Calendar, read as them. Whoever runs Foyer gives it a client ID and secret of their own at Google (<see cref="ServiceStore"/>). The calendars' ids are their
 /// owners' addresses, so what's asked is never traced.
 /// </summary>
-internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore store, AccessTokens tokens, GoogleClients ours, IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock, ILogger<GoogleLink> log)
+internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore store, AccessTokens tokens, ServiceStore services, IConfiguration configuration, IDataProtectionProvider keys, TimeProvider clock, ILogger<GoogleLink> log)
     : CalendarLink(clients, store, tokens, keys, clock)
 {
     public const string Client = "google-calendar";
@@ -30,9 +31,10 @@ internal sealed class GoogleLink(IHttpClientFactory clients, ConnectionStore sto
     protected override Uri Api => new("https://www.googleapis.com/calendar/v3/");
     protected override string Try => "users/me/calendarList?maxResults=1&fields=items(id)";
 
-    public override async Task<bool> IsOfferedAsync(CancellationToken ct) => await ours.CurrentAsync(ct) is not null;
+    public override async Task<bool> IsOfferedAsync(CancellationToken ct) => ServiceKind.Google.IsSet(await services.CurrentAsync(ServiceKind.Google, ct));
 
-    private async Task<GoogleCredentials> ClientAsync(CancellationToken ct) => await ours.CurrentAsync(ct) ?? throw new ConnectionException("Foyer isn't set up for Google at the moment.");
+    private async Task<(string Id, string Secret)> ClientAsync(CancellationToken ct) => await services.CurrentAsync(ServiceKind.Google, ct) is var ours && ServiceKind.Google.IsSet(ours)
+        ? (ours["client_id"], ours["client_secret"]) : throw new ConnectionException("Foyer isn't set up for Google at the moment.");
 
     /// <summary>Where they're sent to agree. Given otherwise only by a test, whose browser is to reach a stand-in.</summary>
     private static string Authorize(IConfiguration configuration) => configuration["Google:Authorize"] ?? "https://accounts.google.com/o/oauth2/v2/auth";
