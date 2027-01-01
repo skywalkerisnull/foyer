@@ -1,3 +1,4 @@
+using System.Globalization;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
@@ -53,6 +54,8 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var who = await WhoAsync(context);
         // Whether it's theirs to change is said first, and by what changes it.
         if (SettingRules.MaySet(setting, From.Household, who) && await DeletesAsync(setting, value, ct) is var goes && goes > request.Deletes) throw RpcErrors.FailedPrecondition(LumenKeeping.Warns(goes));
+        var crossed = SettingRules.MaySet(setting, From.Household, who) ? Crossed(setting, value, request.HasSubject ? request.Subject : null) : null;
+        if (crossed is not null) throw RpcErrors.Invalid("value", crossed);
         return new() { Setting = await ChangeAsync(found.Part, setting, ct => request.HasSubject ? settings.ChooseAsync(setting, request.Subject, value, who, ct) : settings.ChooseAsync(setting, value, who, ct), who, context) };
     }
 
@@ -74,6 +77,29 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         };
     }
 
+    /// <summary>What's wrong with a change, or a putting back (null), that would leave a figure no more than the one it's to be more than (Setting.MoreThan).</summary>
+    private string? Crossed(Foyer.Setting setting, string? value, string? subject)
+    {
+        var all = modules.Settings.Select(s => s.Setting).ToList();
+        var upper = setting.MoreThan is null ? all.FirstOrDefault(s => s.MoreThan == setting.Id) : setting;
+        if (upper is null) return null;
+        var lower = all.First(s => s.Id == upper.MoreThan);
+        var other = setting == upper ? lower : upper;
+        var then = reader.Change(setting, value, subject).Then;
+
+        // The home's change is also in force for whoever has their own of the other one and not of this.
+        IEnumerable<string?> For() => subject is not null ? [subject] : reader.Kept.Rows.Where(r => r.Setting == other.Id && r.At == From.Subject && r.Says.Value is not null && reader.Kept.Says(setting.Id, From.Subject, null, r.Subject)?.Value is null).Select(r => (string?)r.Subject).Prepend(null);
+        foreach (var one in For())
+        {
+            var others = reader.Work(other, one is null ? Whom.Home : Whom.For(one)).Value;
+            var (more, less) = setting == upper ? (then, others) : (others, then);
+            if (int.Parse(more, CultureInfo.InvariantCulture) > int.Parse(less, CultureInfo.InvariantCulture)) continue;
+            return $"{upper.Title} has to be more than {lower.Title.ToLowerInvariant()}: {SettingWords.Of(upper, more)} isn't more than {SettingWords.Of(lower, less)}{(one is not null && subject is null ? ", which one of them has as their own" : "")}. Nothing was changed.";
+        }
+
+        return null;
+    }
+
     private Task<int> DeletesAsync(Foyer.Setting setting, string value, CancellationToken ct) =>
         setting.Id == LumenSettings.TalksKept.Id ? LumenKeeping.WouldGoAsync(db, reader, value, clock.GetUtcNow(), ct) : Task.FromResult(0);
 
@@ -83,6 +109,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
         features.Check(setting, request.HasSubject ? request.Subject : null);
         var who = await WhoAsync(context);
+        if (SettingRules.MaySet(setting, From.Household, who) && Crossed(setting, null, request.HasSubject ? request.Subject : null) is { } crossed) throw RpcErrors.Invalid("value", crossed);
         return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.PutBackAsync(OrderSeen.Of(setting, closed), request.HasChosen ? request.Chosen : null, who, ct, request.HasSubject ? request.Subject : null), who, context) };
     }
 
@@ -185,7 +212,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var (worked, next) = (reader.Work(setting, Whom.Home), reader.WorkNext(setting).Value);
         var contract = new Contract
         {
-            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
+            Id = setting.Id, Part = part, Title = setting.Title, Description = SettingWords.About(setting, reader), Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
             Value = Seen(worked.Value), UsualValue = Seen(reader.Work(setting, Whom.Platform).Value), Least = worked.Bounds.Least, Most = worked.Bounds.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
             Source = (SettingSource)((int)worked.Of + 1), Fixed = worked.Locked is < From.Household, Everyday = setting.Everyday, Group = setting.Group, ForEachPerson = setting.Lowest >= SettingLevel.Person,
             Feature = modules.Features.ContainsKey(setting.Id), ForEachSubject = setting.Lowest == SettingLevel.Subject, OnlyOff = reader.Ignoring, Measure = setting.Measure,
