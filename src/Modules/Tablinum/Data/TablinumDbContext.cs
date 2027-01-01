@@ -157,6 +157,7 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.Property(t => t.Phone).HasMaxLength(30);
             e.Property(t => t.Note).HasMaxLength(1000);
         });
+        AddBins(model);
         foreach (var property in model.Model.GetEntityTypes().SelectMany(e => e.GetProperties())) property.SetColumnName(Humps().Replace(property.Name, "$1_$2").ToLowerInvariant());
     }
 

@@ -1,0 +1,63 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "foyer/home/v1/calendar.proto";
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Work about the home from every part the caller can open, in one list: bins, jobs about the house, visits that are booked, chores in the garden.
+service AroundService {
+  // Lists it by day, by the household's clock: what's late first, then from today on.
+  rpc ListAroundHouse(ListAroundHouseRequest) returns (ListAroundHouseResponse) {
+    option (google.api.http) = {get: "/v1/around"};
+  }
+}
+
+enum AroundHouseKind {
+  AROUND_HOUSE_KIND_UNSPECIFIED = 0;
+  AROUND_HOUSE_KIND_BINS = 1;
+  AROUND_HOUSE_KIND_JOB = 2;
+  AROUND_HOUSE_KIND_GARDEN = 3;
+}
+
+message AroundHouseEntry {
+  // YYYY-MM-DD.
+  string day = 1;
+  // As HH:mm. Empty when it has no time.
+  string start = 2;
+  string end = 3;
+  string title = 4;
+  string detail = 5;
+  AroundHouseKind kind = 6;
+  // The part it's from, and its page's address on the web.
+  string part = 7;
+  string path = 8;
+  // Whose it is. Empty for anyone.
+  string person_id = 9;
+  string person_name = 10;
+  bool is_mine = 11;
+  // Somebody is coming that day, rather than it only being due.
+  bool booked = 12;
+  // Its day has gone and it isn't done.
+  bool late = 13;
+  repeated CalendarBin bins = 14;
+  // For what makes garden waste: the day that bin next goes, as YYYY-MM-DD. Empty when none does soon.
+  string garden_waste_on = 15;
+}
+
+message ListAroundHouseRequest {
+  // How many days from today: 1 to 14. None is 7.
+  int32 days = 1;
+  // Only the caller's own. What's anyone's is left out too.
+  bool mine = 2;
+}
+
+message ListAroundHouseResponse {
+  repeated AroundHouseEntry entries = 1;
+  // Today, as YYYY-MM-DD.
+  string today = 2;
+  // The ids of parts that didn't answer.
+  repeated string unavailable_parts = 3;
+}

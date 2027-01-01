@@ -22,6 +22,12 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     /// <summary>Days that may have more on than was read: a part didn't answer, or a calendar's copy doesn't reach them.</summary>
     public IReadOnlySet<DateOnly> Unsure { get; init; } = new HashSet<DateOnly>();
 
+    /// <summary>The bins, a day's apart from what's on: they're drawn beside the date and take no line from it.</summary>
+    public IReadOnlyList<Shown> Bins { get; init; } = [];
+    public IReadOnlyList<Shown> BinsOn(DateOnly day) => [.. Bins.Where(s => s.At.First == day)];
+    /// <summary>"Bins collected: red and green, out Sunday night".</summary>
+    public static string SayBins(Shown one) => one.Entry.Detail.Length > 0 ? $"{one.Entry.Title}: {one.Entry.Detail}" : one.Entry.Title;
+
     /// <summary>What whoever is looking can add on a day (<see cref="ModuleInfo.OnADay"/>).</summary>
     public IReadOnlyList<DayAdd> Adds { get; init; } = [];
 
@@ -96,8 +102,8 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public string Sums(DateOnly day, int count)
     {
         var read = CalendarReader.Covers(day, Today);
-        var on = count switch { 0 => !read ? "" : Unsure.Contains(day) ? "nothing on that could be read" : "nothing on", 1 => "1 thing on", _ => $"{count} things on" };
-        return string.Join(", ", new[] { Say(day), on, read ? "" : "appointments not read" }.Where(s => s.Length > 0));
+        var on = count switch { 0 => !read || BinsOn(day).Count > 0 ? "" : Unsure.Contains(day) ? "nothing on that could be read" : "nothing on", 1 => "1 thing on", _ => $"{count} things on" };
+        return string.Join(", ", new[] { Say(day), on, string.Join(", ", BinsOn(day).Select(SayBins)), read ? "" : "appointments not read" }.Where(s => s.Length > 0));
     }
 
     /// <summary>What a day with nothing on says. It's only free when everything was read.</summary>

@@ -1,0 +1,358 @@
+syntax = "proto3";
+
+package tablinum.bins.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Tablinum.Contracts.Bins.V1";
+
+// The household's bins, the days each is collected, and whether they've been put out. Days are YYYY-MM-DD by the household's clock.
+// Anyone who can open Tablinum can read them; setting them up needs the permission tablinum.upkeep, and saying they're out tablinum.done.
+service BinService {
+  // Lists the bins, in the order they were added.
+  rpc ListBins(ListBinsRequest) returns (ListBinsResponse) {
+    option (google.api.http) = {get: "/v1/bins"};
+  }
+
+  // Adds one.
+  rpc CreateBin(CreateBinRequest) returns (CreateBinResponse) {
+    option (google.api.http) = {
+      post: "/v1/bins"
+      body: "bin"
+      response_body: "bin"
+    };
+  }
+
+  // Replaces what's said of one.
+  rpc UpdateBin(UpdateBinRequest) returns (UpdateBinResponse) {
+    option (google.api.http) = {
+      put: "/v1/bins/{bin.id}"
+      body: "bin"
+      response_body: "bin"
+    };
+  }
+
+  // Removes one, with the changes made to its days.
+  rpc DeleteBin(DeleteBinRequest) returns (DeleteBinResponse) {
+    option (google.api.http) = {delete: "/v1/bins/{id}"};
+  }
+
+  // Says when bins would be collected, before any of it is saved: changed days and public holidays already known count.
+  rpc PreviewBins(PreviewBinsRequest) returns (PreviewBinsResponse) {
+    option (google.api.http) = {
+      post: "/v1/bins:preview"
+      body: "*"
+    };
+  }
+
+  // Lists the days bins are collected on, and which.
+  rpc ListBinDays(ListBinDaysRequest) returns (ListBinDaysResponse) {
+    option (google.api.http) = {get: "/v1/bin-days"};
+  }
+
+  // Moves what's collected on a day to another, or says it isn't collected at all: a public holiday, a strike. It replaces an earlier change.
+  rpc MoveBinDay(MoveBinDayRequest) returns (MoveBinDayResponse) {
+    option (google.api.http) = {
+      post: "/v1/bin-days/{day}:move"
+      body: "*"
+    };
+  }
+
+  // Puts a day back as its bins' schedules have it.
+  rpc RestoreBinDay(RestoreBinDayRequest) returns (RestoreBinDayResponse) {
+    option (google.api.http) = {
+      post: "/v1/bin-days/{day}:restore"
+      body: "*"
+    };
+  }
+
+  // Says that a day is a public holiday, or isn't after all. What that does to collections is the setting tablinum.bins_holidays.
+  rpc SetBinHoliday(SetBinHolidayRequest) returns (SetBinHolidayResponse) {
+    option (google.api.http) = {
+      post: "/v1/bin-days/{day}:holiday"
+      body: "*"
+    };
+  }
+
+  // Stops collections for a while: nothing is shown or said of them from the first day to the last.
+  rpc PauseBins(PauseBinsRequest) returns (PauseBinsResponse) {
+    option (google.api.http) = {
+      post: "/v1/bins:pause"
+      body: "*"
+    };
+  }
+
+  // Ends a pause, whether or not it has begun.
+  rpc ResumeBins(ResumeBinsRequest) returns (ResumeBinsResponse) {
+    option (google.api.http) = {
+      post: "/v1/bins:resume"
+      body: "*"
+    };
+  }
+
+  // Says the bins for a day are out, for everybody: nobody is reminded after that. Or that they aren't after all.
+  rpc PutBinsOut(PutBinsOutRequest) returns (PutBinsOutResponse) {
+    option (google.api.http) = {
+      post: "/v1/bin-days/{day}:out"
+      body: "*"
+    };
+  }
+
+  // Says the bins of a day are back in, for everybody. Or that they aren't after all.
+  rpc BringBinsIn(BringBinsInRequest) returns (BringBinsInResponse) {
+    option (google.api.http) = {
+      post: "/v1/bin-days/{day}:in"
+      body: "*"
+    };
+  }
+
+  // Says whose turn it is to put them out.
+  rpc GetBinTurns(GetBinTurnsRequest) returns (GetBinTurnsResponse) {
+    option (google.api.http) = {
+      get: "/v1/bin-turns"
+      response_body: "turns"
+    };
+  }
+
+  // Replaces who puts them out.
+  rpc UpdateBinTurns(UpdateBinTurnsRequest) returns (UpdateBinTurnsResponse) {
+    option (google.api.http) = {
+      put: "/v1/bin-turns"
+      body: "turns"
+      response_body: "turns"
+    };
+  }
+}
+
+message Bin {
+  // The client's own on a new one, if it likes: the same one again is refused, so a form sent twice is saved once. Otherwise the server's.
+  string id = 1;
+  // What it's called, 1 to 40 characters: "Red".
+  string name = 2;
+  // What's collected in it, up to 60 characters: "General waste".
+  string holds = 3;
+  // The colour of its lid, as "#d5224f".
+  string lid = 4;
+  // The colour of the rest of it, the same way. Empty for the usual green.
+  string body = 5;
+  // How many there are, 1 to 9. None is 1.
+  int32 count = 6;
+  // What goes in it and what doesn't, a few words each: 12 of each at most, 60 characters.
+  repeated string yes = 7;
+  repeated string no = 8;
+  // It takes what's cut and weeded in the garden.
+  bool garden_waste = 9;
+  // It only needs to go out when it's full.
+  bool only_if_full = 10;
+  BinSchedule schedule = 11;
+  // The first and last day of a pause. Without a last day it's until somebody ends it. Changed by PauseBins and ResumeBins alone.
+  string paused_from = 12;
+  string paused_until = 13;
+  // The next day it's collected, today included. Empty when there's none in the next half year. Set by the server.
+  string next_on = 14;
+  // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if it's been
+  // changed since. Empty on an update means whatever is there.
+  string revision = 15;
+}
+
+// When one is collected.
+message BinSchedule {
+  oneof when {
+    EveryWeeks every = 1;
+    OnWeekdays weekdays = 2;
+    OnDates dates = 3;
+  }
+}
+
+message EveryWeeks {
+  // 1 to 12: 2 is every second week.
+  int32 weeks = 1;
+  // Any day of a week it was or will be collected in: which weeks are counted from it. Weeks go from Monday to Sunday. Needed unless it's every week.
+  string known = 2;
+  // The day of the week it's collected. Left out for the household's usual day, and then it follows that setting.
+  BinWeekday day = 3;
+}
+
+// Each of these days, every week.
+message OnWeekdays {
+  repeated BinWeekday days = 1;
+}
+
+// These days and no others: 60 at most.
+message OnDates {
+  repeated string days = 1;
+}
+
+enum BinWeekday {
+  BIN_WEEKDAY_UNSPECIFIED = 0;
+  BIN_WEEKDAY_MONDAY = 1;
+  BIN_WEEKDAY_TUESDAY = 2;
+  BIN_WEEKDAY_WEDNESDAY = 3;
+  BIN_WEEKDAY_THURSDAY = 4;
+  BIN_WEEKDAY_FRIDAY = 5;
+  BIN_WEEKDAY_SATURDAY = 6;
+  BIN_WEEKDAY_SUNDAY = 7;
+}
+
+// A day bins are collected.
+message BinDay {
+  string day = 1;
+  repeated BinOnDay bins = 2;
+  // The evening they go out: the day before.
+  string out_on = 3;
+  // "Red and 2 green", without those that only go when they're full. Empty when those are all there are.
+  string names = 4;
+  // "Yellow", of those that only go when they're full.
+  string if_full = 5;
+  // Whose turn it is to put them out. Empty for anyone.
+  string person_id = 6;
+  string person_name = 7;
+  bool is_mine = 8;
+  // Somebody has put them out, and who.
+  bool out = 9;
+  string out_by = 10;
+  // And brought them in.
+  bool in = 11;
+}
+
+message BinOnDay {
+  string bin_id = 1;
+  string name = 2;
+  string holds = 3;
+  string lid = 4;
+  string body = 5;
+  int32 count = 6;
+  bool only_if_full = 7;
+  bool garden_waste = 8;
+  // The day it would be by its schedule, when it has been moved. Empty when it hasn't.
+  string moved_from = 9;
+}
+
+// A day bins would be collected by their schedules and aren't.
+message BinDayOff {
+  string day = 1;
+  // "Red and green".
+  string names = 2;
+  // Somebody has to say which day instead: it's a day there's no collection, and nobody has said.
+  bool asks = 3;
+  // Somebody said so, rather than it being a day the household's settings leave out.
+  bool by_hand = 4;
+}
+
+message BinTurns {
+  // Who puts them out, in turn, a week each: the first this week. One is always them; none is anyone.
+  repeated string person_ids = 1;
+  // Their names, in the same order. Set by the server.
+  repeated string names = 2;
+}
+
+message ListBinsRequest {}
+message ListBinsResponse {
+  repeated Bin bins = 1;
+}
+message CreateBinRequest {
+  Bin bin = 1;
+}
+message CreateBinResponse {
+  Bin bin = 1;
+}
+message UpdateBinRequest {
+  Bin bin = 1;
+}
+message UpdateBinResponse {
+  Bin bin = 1;
+}
+message DeleteBinRequest {
+  string id = 1;
+}
+message DeleteBinResponse {}
+
+message PreviewBinsRequest {
+  // As they'd be saved. One with the id of a bin that's there has that one's changed days.
+  repeated Bin bins = 1;
+  // How many weeks, from this one: 1 to 12. None is 6.
+  int32 weeks = 2;
+}
+message PreviewBinsResponse {
+  repeated BinDay days = 1;
+  repeated BinDayOff off = 2;
+  // The first day looked at, and the last.
+  string first_day = 3;
+  string last_day = 4;
+}
+
+message ListBinDaysRequest {
+  // The first day and the last: 100 days at most. Left out, they're today and three weeks on.
+  string first_day = 1;
+  string last_day = 2;
+}
+message ListBinDaysResponse {
+  repeated BinDay days = 1;
+  repeated BinDayOff off = 2;
+  // Today, by the household's clock.
+  string today = 3;
+  // What the home's settings say that no day could be made of, among the days there's never a collection.
+  repeated string not_days = 4;
+}
+
+message MoveBinDayRequest {
+  // The day they'd be collected as things are.
+  string day = 1;
+  // The day they're collected instead, at most 14 days either way. Empty when they aren't collected at all.
+  string to_day = 2;
+  // Only this one. Empty for every bin of the day.
+  string bin_id = 3;
+  // The rest of that week's collections move by as many days too.
+  bool rest_of_week = 4;
+}
+message MoveBinDayResponse {}
+message RestoreBinDayRequest {
+  // The day by the schedule, or the one they were moved to.
+  string day = 1;
+}
+message RestoreBinDayResponse {}
+message SetBinHolidayRequest {
+  string day = 1;
+  // It isn't one after all.
+  bool undo = 2;
+}
+message SetBinHolidayResponse {}
+
+message PauseBinsRequest {
+  // Which. Empty for all of them.
+  string bin_id = 1;
+  // The first day. Empty is today.
+  string from_day = 2;
+  // The last. Empty is until somebody ends it.
+  string until_day = 3;
+}
+message PauseBinsResponse {}
+message ResumeBinsRequest {
+  // Which. Empty for all of them.
+  string bin_id = 1;
+}
+message ResumeBinsResponse {}
+
+message PutBinsOutRequest {
+  string day = 1;
+  // They aren't out after all.
+  bool undo = 2;
+}
+message PutBinsOutResponse {}
+message BringBinsInRequest {
+  string day = 1;
+  // They aren't in after all.
+  bool undo = 2;
+}
+message BringBinsInResponse {}
+
+message GetBinTurnsRequest {}
+message GetBinTurnsResponse {
+  BinTurns turns = 1;
+}
+message UpdateBinTurnsRequest {
+  BinTurns turns = 1;
+}
+message UpdateBinTurnsResponse {
+  BinTurns turns = 1;
+}
