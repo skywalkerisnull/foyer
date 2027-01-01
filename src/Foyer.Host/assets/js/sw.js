@@ -91,17 +91,33 @@ self.addEventListener('push', (event) => {
 
 // Tapped: to Foyer's open window, taken to the notification's page, else a new one. Foyer is told besides, so it goes from the list; with no connection the page still opens,
 // and it stays there until its time is up.
+// The page is asked to go there itself (foyer.open), so what's half typed or a cook under way isn't lost: it says whether it has. One that says nothing in a moment (an older build, a phone still waking it,
+// a page that isn't Foyer's) is taken there. Whatever fails ends in a new window: an iPhone can refuse to focus or to move one it has put to sleep.
+const ANSWERS = 1500;
+const asksPage = (client, url) => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = (event) => resolve(event.data);
+  setTimeout(resolve, ANSWERS, null);
+  client.postMessage({ open: url }, [port2]);
+});
+async function openAt(url) {
+  const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((client) => new URL(client.url).origin === self.location.origin);
+  if (!open) return self.clients.openWindow(url);
+  try {
+    const client = await open.focus() || open;
+    if (client.url === url) return client;
+    const said = await asksPage(client, url);
+    return said && said !== 'no' ? client : await client.navigate(url);
+  } catch {
+    return self.clients.openWindow(url);
+  }
+}
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
   const key = event.notification.data?.key;
   if (key) event.waitUntil(fetch('/attention/opened', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }).catch(() => {}));
-  event.waitUntil((async () => {
-    const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).find((client) => new URL(client.url).origin === self.location.origin);
-    if (!open) return self.clients.openWindow(url);
-    const focused = await open.focus();
-    return focused && focused.url !== url && 'navigate' in focused ? focused.navigate(url).catch(() => self.clients.openWindow(url)) : focused;
-  })());
+  event.waitUntil(openAt(url));
 });
 
 self.addEventListener('message', (event) => { if (event.data === 'save') event.waitUntil(saveAll().then((all) => { if (!all) event.source?.postMessage({ unsaved: true }); })); });

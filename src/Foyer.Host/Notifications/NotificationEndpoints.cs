@@ -40,9 +40,28 @@ internal static class NotificationEndpoints
             var problem = await ProblemAsync(async () => sent = await api.TestAsync(ct));
             return problem is null ? Results.Redirect($"{Page}?done=test&sent={sent!.Delivered}&failed={sent.Failed}") : Back(null, problem);
         });
+
+        // "Send to my phone", and to someone else's. A refusal is error=, which a phone sending it later understands (SentChanges).
+        app.MapPost("/send", async ([FromForm] string? page, [FromForm] string[]? device, [FromForm] bool? choosing, [FromForm] string? person, HomeClient api, CancellationToken ct) =>
+        {
+            var back = "/send?page=" + Uri.EscapeDataString(page ?? "");
+            SendPageResponse? sent = null;
+            string? problem;
+            try
+            {
+                problem = choosing == true && device is not { Length: > 0 } ? "Choose which to send it to." : await ProblemAsync(async () => sent = await api.SendPageAsync(page ?? "", device ?? [], person, ct), person is null ? "That device isn't there any more." : "They can't be sent that page.");
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+            {
+                problem = "That's a lot of pages sent in a short time. Wait a while, then try again.";
+            }
+
+            if (problem is null && person is null && sent!.Delivered == 0) problem = "It didn't reach your phone. It's under the bell there. If this goes on, turn notifications on again on the phone.";
+            return Results.Redirect(back + (problem is null ? "&done=" + Uri.EscapeDataString(person ?? "you") : "&error=" + Uri.EscapeDataString(problem)));
+        }).RequireAuthorization(Policies.Member);
     }
 
-    private static async Task<string?> ProblemAsync(Func<Task> action)
+    private static async Task<string?> ProblemAsync(Func<Task> action, string gone = "That device isn't there any more.")
     {
         try
         {
@@ -55,7 +74,7 @@ internal static class NotificationEndpoints
         }
         catch (ApiNotFoundException)
         {
-            return "That device isn't there any more.";
+            return gone;
         }
     }
 

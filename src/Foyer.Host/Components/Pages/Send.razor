@@ -1,0 +1,97 @@
+@page "/send"
+@using Foyer.Host.Notifications
+@inject HomeClient Api
+@* From everyone's menu, on any page with an address of its own. An iPhone never opens a link in Foyer on the Home Screen; a tapped notification does. *@
+<PageTitle>Send to my phone</PageTitle>
+<div class="wrap narrow" id="send-page">
+    <div class="head"><h1>Send to my phone</h1></div>
+    @if (path is null)
+    {
+        <p class="note wrong" role="alert">That page can't be sent.</p>
+        <p><a href="/" data-back>Back to Home</a></p>
+    }
+    else
+    {
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
+        else if (Said is { } said)
+        {
+            <p class="note" role="status">@said</p>
+        }
+        <p class="note" role="status" data-send-waits hidden>You're offline. It goes as soon as Foyer answers.</p>
+        <section>
+            @if (devices.Count == 0)
+            {
+                <p><strong>None of your phones gets notifications yet.</strong> Open Foyer on your phone, tap your initial at the top, then Notifications, then &ldquo;Turn on notifications on this phone&rdquo;. An iPhone or iPad needs Foyer on its Home Screen first.</p>
+                <div class="btns"><a class="btn" href="/notifications">Notifications</a></div>
+            }
+            else
+            {
+                <p>A notification that opens the page you were on. It says &ldquo;@title&rdquo; and no more, in case someone else sees the phone.</p>
+                <form method="post" action="/send" data-label="Send a page to your phone">
+                    <AntiforgeryToken /><input type="hidden" name="page" value="@path" /><input type="hidden" name="choosing" value="true" />
+                    @foreach (var d in devices)
+                    {
+                        var name = d.Label.Length > 0 ? d.Label : "A device";
+                        @if (devices.Count == 1)
+                        {
+                            <p class="push-device" data-endpoint="@d.Endpoint"><input type="hidden" name="device" value="@d.Id" />To: <strong>@name</strong><span data-this-device hidden> (this one). To send to another, turn on notifications there.</span></p>
+                        }
+                        else
+                        {
+                            @* js/notifications.js takes the tick off the one this is pressed on. *@
+                            <label class="li push-device" data-endpoint="@d.Endpoint"><span class="grow"><strong>@name</strong><span data-this-device hidden> (this one)</span></span><input class="sw2" type="checkbox" role="switch" name="device" value="@d.Id" checked /></label>
+                        }
+                    }
+                    <div class="btns"><button class="btn p">Send to my phone</button></div>
+                </form>
+            }
+        </section>
+        @if (others.Count > 0)
+        {
+            <section>
+                <h2>Send to someone else</h2>
+                <p class="n">It's under their bell, and on their phone if they have that on.</p>
+                @foreach (var one in others)
+                {
+                    <form class="li" method="post" action="/send" data-label="Send a page to @one.Name">
+                        <AntiforgeryToken /><input type="hidden" name="page" value="@path" /><input type="hidden" name="person" value="@one.PersonId" />
+                        <span class="grow"><strong>@one.Name</strong></span><button class="btn" aria-label="Send to @one.Name">Send</button>
+                    </form>
+                }
+            </section>
+        }
+        <p><a href="@path" data-back>Back to the page</a></p>
+    }
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Page { get; set; }
+    /// <summary>"you", or the id of whoever it was sent to.</summary>
+    [SupplyParameterFromQuery] public string? Done { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private string? path;
+    private string title = "";
+    private IReadOnlyList<PushDevice> devices = [];
+    private IReadOnlyList<PageRecipient> others = [];
+
+    private string? Said => Done == "you" ? "Sent. It should show on your phone in a moment." : others.FirstOrDefault(o => o.PersonId == Done) is { } one ? $"Sent to {one.Name}." : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (PageAddress.Of(Page) is not { } asked) return;
+        try
+        {
+            var (who, mine) = (Api.PageRecipientsAsync(asked, Context.RequestAborted), Api.DevicesAsync(Context.RequestAborted));
+            await Task.WhenAll(who, mine);
+            (path, title, others, devices) = (asked, (await who).Title, (await who).Recipients, [.. (await mine).Where(d => d.Enabled)]);
+        }
+        catch (ApiValidationException)
+        {
+            // In a part that isn't theirs: said as any other that can't be sent.
+        }
+    }
+}
