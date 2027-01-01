@@ -40,12 +40,14 @@ internal static class OfflineEndpoints
             var profiles = await api.ListRoastProfilesAsync(ct);
             var recipes = (await api.ListRecipesAsync(null, ct)).Recipes;
             var freezer = await api.ListFreezerBatchesAsync(false, ct);
+            var meals = await api.ListSavedMealsAsync(ct);
             var sessions = (await api.ListCookSessionsAsync(ct)).Where(s => s.State == CookSessionState.Active).ToList();
 
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
                 // What time it is, and which day, is where home is: a home that moves has what's saved made again.
                 + Weeks.ToText(today) + zones.Home.Id + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
+                + string.Join("|", meals.Select(m => m.Name + MealChoiceText.Line(m) + string.Join(",", m.Parts.SelectMany(p => p.Choices).Select(c => c.Line.Meal?.RecipeId + c.Line.Name))))
                 + PlanRanges.Name(PlanRanges.For(http)) + plans + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
@@ -73,6 +75,7 @@ internal static class OfflineEndpoints
 
             Save("/mise/recipes", Stamp(build, household, string.Concat(recipeStamp.Values)));
             Save("/mise/freezer", Stamp(build, household, string.Join("|", freezer.Select(b => b.ToString())), string.Concat(recipeStamp.Values)));
+            Save("/mise/meals", Stamp(build, household));
             Save("/mise/pantry", Stamp(build, household, string.Join("|", (await api.ListPantryItemsAsync(ct)).Select(i => i.ToString()))));
             Save("/mise/takeaway", Stamp(build, household, string.Join("|", (await api.ListTakeawayPlacesAsync(ct)).Select(i => i.ToString()))));
             Save("/mise/people", Stamp(build, household));
@@ -93,6 +96,8 @@ internal static class OfflineEndpoints
                 ["sessions"] = Array(sessions),
                 ["freezer"] = Array(freezer),
                 ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings })]),
+                // Planned with their usual things; those are changed once Mise answers.
+                ["meals"] = new JsonArray([.. meals.Select(m => new JsonObject { ["id"] = m.Id, ["name"] = m.Name, ["what"] = m.HasChoices ? "With its usual things, to change later" : MealChoiceText.Line(m) })]),
                 ["ways"] = ways,
                 // A shopping list changes with every tick, so they're asked for each time and have no stamp.
                 ["always"] = new JsonArray([.. starts.Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Select(u => JsonValue.Create(u))]),

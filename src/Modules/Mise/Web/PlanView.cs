@@ -153,6 +153,12 @@ public sealed record AddChoice(string Pick, string Title, string Sub, string? No
     /// <summary>For recipes: the main photo, when there is one.</summary>
     public Contracts.Recipes.V1.RecipePhoto? Photo { get; init; }
 
+    /// <summary>Where the row goes instead of being ticked: a meal with parts opens them.</summary>
+    public string? Opens { get; init; }
+
+    /// <summary>How well the words typed match it, 0 best, to put meals among recipes.</summary>
+    public int Rank { get; init; }
+
     /// <summary>A saved meal (<c>s:{id}</c>): several dishes planned in one go.</summary>
     public bool IsSaved => Pick.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal);
 
@@ -281,12 +287,24 @@ public static class AddMealChoices
 
     public const string SavedPrefix = "s:";
 
-    /// <summary>Saved meals by name, found by their own name or a dish's: "Roast beef with Pepper sauce and Mash".</summary>
-    public static IReadOnlyList<AddChoice> Saved(IEnumerable<SavedMeal> meals, string? query, IReadOnlyCollection<string> picks) =>
-        meals.Where(m => m.Dishes.Count > 0 && (query is null || picks.Contains(SavedPrefix + m.Id) || m.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || m.Dishes.Any(d => d.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase))))
-            .Select(m => new AddChoice(SavedPrefix + m.Id, m.Name, SavedMealForm.Line(m)) { RecipeIds = [.. m.Dishes.Select(d => d.RecipeId).Where(id => id.Length > 0)] })
-            .ToList();
+    /// <summary>
+    /// Meals, best match first (<see cref="MealSearch"/>): one of fixed dishes is ticked, "Roast beef with Pepper sauce and Mash"; one with parts opens them
+    /// at <paramref name="opens"/>.
+    /// </summary>
+    public static IReadOnlyList<AddChoice> Saved(IEnumerable<SavedMeal> meals, string? query, IReadOnlyCollection<string> picks, Func<SavedMeal, string>? opens = null)
+    {
+        var all = meals.Where(m => m.HasChoices ? opens is not null : m.Dishes.Count > 0).ToList();
+        var found = MealSearch.Find(all, query);
+        return [.. all.Where(m => picks.Contains(SavedPrefix + m.Id) && !found.Contains(m)).Concat(found).Select(m => new AddChoice(SavedPrefix + m.Id, m.Name, MealChoiceText.Line(m))
+        {
+            // What's in one with parts is asked about on its own page, for what's chosen.
+            RecipeIds = m.HasChoices ? [] : [.. m.Dishes.Select(d => d.RecipeId).Where(id => id.Length > 0)],
+            Opens = m.HasChoices ? opens!(m) : null, Rank = query is null ? 0 : MealSearch.Rank(m, query) ?? 9,
+        })];
+    }
+
+    /// <summary>A pizza night for a home that has a dough but no meal for it: the page there always was.</summary>
+    public static AddChoice PizzaNight(string url) => new(SavedPrefix + "pizza", PizzaRules.Title, "Your dough, and the pizzas you make of it") { Opens = url };
 
     /// <summary>Batches with portions left, oldest first: "4 portions left · Frozen 3 October" (the frozen part first, if it isn't all of the meal), stale ones flagged with their age.</summary>
     public static IReadOnlyList<AddChoice> Freezer(IEnumerable<FreezerBatch> batches, DateOnly today) =>
@@ -317,7 +335,7 @@ public static class AddMealChoices
             var days = date.DayNumber - d.DayNumber;
             var when = $"{MealText.DayAndDate(d)} · ";
             var ago = days == 1 ? "1 day earlier" : $"{days} days earlier";
-            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare)} left over" : "";
+            var spare = entry.Pizza is { } pizza ? $" · {PizzaRules.Pizzas(pizza.Spare, pizza.Each)} left over" : "";
             switch (entry.Kind)
             {
                 case MealKind.Recipe when entry.Pizza is { Spare: 0 }:
@@ -397,8 +415,18 @@ public sealed record AddMealModel(
     string? Note,
     string? Error)
 {
-    /// <summary>Whether a recipe says what pizza bases it makes, so pizza can be planned.</summary>
-    public bool HasDough { get; init; }
+    /// <summary>Whether meals go above recipes when something is searched for, or among them (<c>mise.meals_first</c>).</summary>
+    public bool MealsFirst { get; init; } = true;
+
+    /// <summary>The recipes that are only part of a meal here, said so in their row.</summary>
+    public IReadOnlyDictionary<string, string> PartOf { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Meals among recipes, whatever matches best first; a meal before a recipe that's as good.</summary>
+    public IReadOnlyList<AddChoice> Mixed(IReadOnlyList<AddChoice> meals, IReadOnlyList<AddChoice> recipes) =>
+        [.. meals.Select(m => (Choice: m, m.Rank)).Concat(recipes.Select(r => (Choice: r, Rank: MealSearch.Rank(r.Title, Query ?? "") ?? 9))).OrderBy(x => x.Rank).Select(x => x.Choice)];
+
+    /// <summary>No meal is kept yet, so the ones that come with Mise are offered.</summary>
+    public bool OffersStarters { get; init; }
 
     /// <summary>Whether to offer adding a takeaway place.</summary>
     public bool CanAddPlaces { get; init; } = true;
@@ -567,12 +595,12 @@ public sealed record AddMealModel(
     /// </summary>
     public int? TypedServings(int? posted) => posted is { } n && n != PlaceholderServings ? n : null;
 
-    /// <summary>"Leave blank for 4: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4."</summary>
+    /// <summary>"4 unless you change it: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4."</summary>
     public string? ServingsHint(string? otherwise)
     {
         if (!ShowsEaters) return otherwise;
         var eating = Eating;
-        return eating.Count == 0 ? "Tick who's eating." : $"Leave blank for {HomeText.Serves(eating)}: {HomeText.PortionsLine(eating)}";
+        return eating.Count == 0 ? "Tick who's eating." : $"{HomeText.Serves(eating)} unless you change it: {HomeText.PortionsLine(eating)}";
     }
 
     /// <summary>
@@ -647,6 +675,8 @@ public sealed record AddMealModel(
             absences = await absent;
         }
 
+        IReadOnlyDictionary<string, string> partOf = new Dictionary<string, string>();
+        var starters = false;
         switch (kind)
         {
             case MealKind.Freezer:
@@ -673,7 +703,13 @@ public sealed record AddMealModel(
                 IEnumerable<Contracts.Recipes.V1.Recipe> kept = missing.Count == 0 ? [] : (await api.ListRecipesAsync(null, ct)).Recipes.Where(r => missing.Contains("r:" + r.Id));
                 var frozen = AddMealChoices.Freezer((await inFreezer).Where(b => query is null || picks.Contains("f:" + b.Id)
                     || b.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) || b.Part.Contains(query, StringComparison.CurrentCultureIgnoreCase)), today);
-                var saved = with is null ? AddMealChoices.Saved(await api.ListSavedMealsAsync(ct), query, picks) : [];
+                IReadOnlyList<SavedMeal> meals = with is null ? await api.ListSavedMealsAsync(ct) : [];
+                var saved = AddMealChoices.Saved(meals, query, picks, m => MealChoiceText.PlanUrl(Weeks.ToText(start), m.Id, date, slot));
+                // A dough with no meal to go in: its page, so that nothing that could be planned can't be.
+                if (with is null && !meals.Any(m => m.Several is { Sized: true }) && (query is null || MealSearch.Rank(PizzaRules.Title, query) is not null) && (await api.ListDoughsAsync(ct)).Count > 0)
+                    saved = [.. saved, AddMealChoices.PizzaNight(PizzaText.NewUrl(Weeks.ToText(start), date, slot))];
+                partOf = MealChoiceText.PartOf(meals);
+                starters = with is null && meals.Count == 0;
                 choices = [.. saved, .. frozen, .. AddMealChoices.Recipes(kept), .. AddMealChoices.Recipes(found)];
                 break;
         }
@@ -683,7 +719,9 @@ public sealed record AddMealModel(
         {
             Ways = ways,
             With = with,
-            HasDough = with is null && (await api.ListDoughsAsync(ct)).Count > 0,
+            MealsFirst = ways.MealsFirst,
+            PartOf = partOf,
+            OffersStarters = starters,
             Course = request.Course,
             Separate = request.Separate,
             Picks = picks,

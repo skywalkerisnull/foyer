@@ -73,7 +73,7 @@ internal sealed class YourSettingsGrpcService(HouseholdSettings house, SettingsR
         var worked = reader.Work(setting, me);
         var contract = new Contract
         {
-            Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Value = Seen(worked.Value), Household = Seen(reader.Work(setting, Whom.Home).Value),
+            Id = setting.Id, Part = part, Title = setting.Title, Description = SettingWords.About(setting, reader), Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Value = Seen(worked.Value), Household = Seen(reader.Work(setting, Whom.Home).Value),
             Least = worked.Bounds.Least, Most = worked.Bounds.Most, Locked = worked.Locked is { } level && level < From.Person, Group = setting.Group,
         };
         if (reader.Kept.Says(setting.Id, From.Person, me)?.Value is { } chosen) contract.Chosen = Seen(chosen);

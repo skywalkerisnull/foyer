@@ -106,16 +106,13 @@ public class PizzaComponentTests
         Assert.Contains("none left over that aren't planned", Assert.Single(unusable).Sub, StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task Pizza_is_beside_the_other_kinds_once_a_recipe_is_a_dough(bool dough)
+    /// <summary>Pizza is found by searching (ADR-0017), so it has no tile of its own.</summary>
+    [Fact]
+    public async Task Pizza_isnt_among_the_kinds()
     {
-        var model = new AddMealModel("2026-12-19", Saturday, MealSlot.Dinner, MealKind.Recipe, null, null, [], [], null, null, null, null) { HasDough = dough };
+        var model = new AddMealModel("2026-12-19", Saturday, MealSlot.Dinner, MealKind.Recipe, null, null, [], [], null, null, null, null);
         var picker = await UiRenderer.RenderAsync<KindPicker>(new Dictionary<string, object?> { ["Model"] = model });
-        var link = picker.QuerySelector("a[href*='/pizza?']");
-        Assert.Equal(dough ? "/mise/plan/2026-12-19/pizza?slot=3&date=2026-12-19" : null, link?.GetAttribute("href"));
-        Assert.Equal(!dough, Text(picker).Contains("under Advanced, say how many bases it makes", StringComparison.Ordinal));
+        Assert.Equal(["Cook", "Freezer", "Leftovers", "Takeaway", "Quick"], picker.QuerySelectorAll("a").Select(Text));
     }
 
     [Fact]

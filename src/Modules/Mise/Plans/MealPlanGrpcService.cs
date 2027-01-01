@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Mise.Contracts.Plans.V1;
+using Mise.Contracts.Recipes.V1;
 using Mise.Server.Auth;
 using Mise.Server.Coles;
 using Mise.Server.Cooking;
@@ -17,7 +18,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
+public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
     Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners, MealParts parts, CookSessionStore cooks, CookSessionNotifier cookNews) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
@@ -48,7 +49,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var me = Caller(context).Subject;
         var entries = await db.MealEntries.AsNoTracking()
             .Include(m => m.Recipe).ThenInclude(r => r!.Photos)
-            .Include(m => m.Pizzas).ThenInclude(p => p.Toppings)
+            .Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines)
             .Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe)
             .Include(m => m.TakeawayPlace)
             .Include(m => m.LeftoversOf)
@@ -61,12 +62,13 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .AsSplitQuery()
             .ToListAsync(context.CancellationToken);
 
-        var leftovers = await LeftoversFromAsync(entries.Where(e => e.Kind == RecipeKind).Select(e => e.Id).ToList(), context.CancellationToken);
+        var leftovers = await LeftoversFromAsync(entries.Where(e => e.Kind == RecipeKind || e.PizzaMm is not null).Select(e => e.Id).ToList(), context.CancellationToken);
         var eating = await servings.ResolveAsync(entries, context.CancellationToken);
         var warnings = await servings.WarningsAsync(entries, eating, context.CancellationToken);
         var liked = await LikedAsync(entries, context.CancellationToken);
         var early = await parts.ForAsync(entries, context.CancellationToken);
-        return [.. entries.Select(e => WithParts(ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id], liked(e)), early.GetValueOrDefault(e.Id)))];
+        var cookFrom = await CookFromAsync(entries, context.CancellationToken);
+        return [.. entries.Select(e => WithParts(ToContract(e, me, leftovers, eating[e.Id], warnings[e.Id], liked(e), cookFrom.GetValueOrDefault(e.Id)), early.GetValueOrDefault(e.Id)))];
     }
 
     public override async Task<ListMealEntriesResponse> ListMealEntries(ListMealEntriesRequest request, ServerCallContext context)
@@ -137,6 +139,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             else if (entry.FreezerCook) errors.TryAdd("pizza", "To cook dough just for the freezer, plan its recipe by itself.");
             else if (entry.ExtraToFreeze > 0) errors.TryAdd("extra_to_freeze", "Make more pizzas instead, and plan them for a later day.");
             else if (PizzaRules.Problem(pizza) is { } pizzaProblem) errors.TryAdd("pizza", pizzaProblem);
+            else if (pizza.Each.Length > 0 || pizza.Pizzas.SelectMany(p => p.Toppings).Any(MealLines.IsDish)) errors.TryAdd("pizza", "Plan that from a saved meal, with :planSaved.");
         }
 
         if (entry.LeftoverPizzas.Count > 0 && kind != MealKind.Leftovers) errors.TryAdd("leftover_pizzas", "Only leftovers of a pizza meal are so many pizzas.");
@@ -201,7 +204,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         {
             // Locked so the meal can't be removed while its leftovers are being added.
             var source = await LockAsync(sourceId, ct) ?? throw RpcErrors.Invalid("leftovers_of_entry_id", NoSuchMeal);
-            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, date, settings.Get(MiseSettings.LeftoversLatest)) is { } problem)
+            if (LeftoversRules.CheckSource(LeftoversRules.KindOf(source), (MealEntryStatus)source.Status, source.Date, date, settings.Get(MiseSettings.LeftoversLatest)) is { } problem)
             {
                 throw RpcErrors.Invalid("leftovers_of_entry_id", problem);
             }
@@ -212,11 +215,11 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             if (source.PizzaMm is not null)
             {
                 if (PizzaRules.LeftoversProblem(entry.LeftoverPizzas, ofPizza = await PizzasLeftAsync(source.Id, ct)) is { } none) throw RpcErrors.Invalid("leftover_pizzas", none);
-                if (entry.LeftoverPizzas.Count == 0 && entry.Servings > ofPizza.Spare) throw RpcErrors.Invalid("servings", $"Only {PizzaRules.Pizzas(ofPizza.Spare)} left over.");
+                if (entry.LeftoverPizzas.Count == 0 && entry.Servings > ofPizza.Spare) throw RpcErrors.Invalid("servings", $"Only {PizzaRules.Pizzas(ofPizza.Spare, ofPizza.Each)} left over.");
             }
             else if (entry.LeftoverPizzas.Count > 0) throw RpcErrors.Invalid("leftover_pizzas", "That meal isn't pizza.");
 
-            entity.LeftoversOfEntryId = source.Id;
+            (entity.LeftoversOfEntryId, entity.Each) = (source.Id, source.Each);
             entity.Title = LeftoversRules.Title(sourceTitle);
         }
         else if (kind == MealKind.Takeaway)
@@ -439,6 +442,11 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             ? await db.SavedMeals.AsNoTracking().Include(m => m.Dishes).ThenInclude(d => d.Recipe).FirstOrDefaultAsync(m => m.Id == savedId, ct) : null;
         if (saved is null) errors["saved_meal_id"] = "That saved meal doesn't exist.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
+        Guid? asked = null;
+        if (request.EntryId.Length > 0) asked = Guid.TryParse(request.EntryId, out var own) && own != Guid.Empty ? own : throw RpcErrors.Invalid("entry_id", "That isn't an id.");
+        if (await db.SavedMealParts.AnyAsync(p => p.SavedMealId == savedId, ct)) return await PlanChosenAsync(request, saved!, asked, date, eaterIds, context);
+        if (request.Preview) return new PlanSavedMealResponse();
+        if (request.Chosen is not null) throw RpcErrors.Invalid("chosen", $"{saved!.Name} has nothing to choose.");
 
         static Contracts.Recipes.V1.Course CourseOf(SavedMealDishEntity d) => (Contracts.Recipes.V1.Course)(d.Course != 0 ? d.Course : d.Recipe?.Course ?? 0);
         var dishes = SavedMealRules.MainFirst([.. saved!.Dishes.OrderBy(d => d.Position)], CourseOf);
@@ -448,13 +456,14 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await AlreadyAsync(asked, request, date, subject, ct) is { } already) return already;
         var starts = await weekRule.HoldAsync(db, ct);
         var entities = dishes.Select((d, i) => new MealEntryEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = i == 0 && asked is { } first ? first : Guid.CreateVersion7(),
             Date = date,
             Slot = (short)request.Slot,
-            Status = Planned,
+            Status = request.AsOption ? Candidate : Planned,
             ShoppingWeek = Weeks.StartOf(date, starts),
             Kind = d.RecipeId is null ? (short)MealKind.Note : RecipeKind,
             RecipeId = d.RecipeId,
@@ -476,6 +485,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         // Named eaters leave the other meals in the slot; a freezer meal there gives back what they'd have had.
         await servings.ReconcileFreezerAsync([(entities[0].Date, entities[0].Slot)], ct);
         await tx.CommitAsync(ct);
+        if (request.AsOption) Notify(Notifications.PlanActivityKind.Suggested, entities[0].Id, context);
 
         var response = new PlanSavedMealResponse();
         foreach (var entity in entities) response.Entries.Add(await ContractAsync(await LoadAsync(entity.Id, ct), subject, ct));
@@ -509,7 +519,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         // Find (or link) the voter's person first: claiming may reset the change tracker.
         var person = await people.EnsureCallerAsync(context.GetHttpContext().User, context.CancellationToken);
         var entry = await LoadAsync(ParseId(request.Id), context.CancellationToken);
-        if (entry.Status != Candidate) throw RpcErrors.FailedPrecondition("Only options up for a vote can be voted on.");
+        if (entry.Status != Candidate || entry.WithEntryId is not null) throw RpcErrors.FailedPrecondition("Only options up for a vote can be voted on.");
 
         var existing = entry.Votes.FirstOrDefault(v => v.VoterSubject == caller.Subject);
         if (existing is not null)
@@ -538,6 +548,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     {
         var entry = await LoadAsync(ParseId(request.Id), context.CancellationToken);
         if (entry.Status != Candidate) throw RpcErrors.FailedPrecondition("That meal is already planned.");
+        if (entry.WithEntryId is not null) throw RpcErrors.FailedPrecondition("It's part of a meal: choose that instead.");
 
         await using var tx = await db.Database.BeginTransactionAsync(context.CancellationToken);
         var starts = await weekRule.HoldAsync(db, context.CancellationToken);
@@ -547,14 +558,14 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             var source = entry.LeftoversOfEntryId is { } sourceId ? await LockAsync(sourceId, context.CancellationToken) : null;
             var problem = source is null
                 ? "The meal these leftovers came from isn't on the plan any more."
-                : LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, source.Date, entry.Date, settings.Get(MiseSettings.LeftoversLatest));
+                : LeftoversRules.CheckSource(LeftoversRules.KindOf(source), (MealEntryStatus)source.Status, source.Date, entry.Date, settings.Get(MiseSettings.LeftoversLatest));
             if (problem is not null) throw RpcErrors.FailedPrecondition(problem);
             // An option takes nothing: the pizzas may be planned for another day by now.
             if (source!.PizzaMm is not null && PizzaRules.LeftoversProblem([.. PizzaRules.Leftovers(entry)], await PizzasLeftAsync(source.Id, context.CancellationToken)) is { } gone) throw RpcErrors.FailedPrecondition(gone);
         }
 
         await db.MealEntries
-            .Where(m => m.Id != entry.Id && m.Date == entry.Date && m.Slot == entry.Slot && m.Status == Candidate)
+            .Where(m => m.Id != entry.Id && m.WithEntryId != entry.Id && m.Date == entry.Date && m.Slot == entry.Slot && m.Status == Candidate)
             .ExecuteDeleteAsync(context.CancellationToken);
         entry.Status = Planned;
         // Chosen, it joins the end of the slot's planned meals.
@@ -563,18 +574,22 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         entry.ShoppingWeek = Weeks.StartOf(entry.Date, starts);
         entry.Votes.Clear();
         await db.SaveChangesAsync(context.CancellationToken);
-        if (entry.FreezerBatchId is { } batchId)
+        // What's served with it is planned with it.
+        foreach (var dish in await DishesAsync(entry.Id, context.CancellationToken)) (dish.Status, dish.PlacedAt, dish.ShoppingWeek) = (Planned, entry.PlacedAt, entry.ShoppingWeek);
+        await db.SaveChangesAsync(context.CancellationToken);
+        foreach (var frozen in (await DishesAsync(entry.Id, context.CancellationToken)).Prepend(entry).Where(m => m.FreezerBatchId is not null))
         {
             // Planned now, so it takes what who's eating needs: typed servings in full, else as far as the batch goes.
+            var batchId = frozen.FreezerBatchId!.Value;
             var batch = await db.FreezerBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, context.CancellationToken);
-            var target = await TargetAsync(entry, context.CancellationToken);
-            if (batch is null || batch.Portions == 0 || entry.ServingsOverride > batch.Portions)
+            var target = await TargetAsync(frozen, context.CancellationToken);
+            if (batch is null || batch.Portions == 0 || frozen.ServingsOverride > batch.Portions)
             {
-                throw batch is null ? RpcErrors.FailedPrecondition($"{entry.Title} is no longer in the freezer.") : ShortOf(batch, failedPrecondition: true);
+                throw batch is null ? RpcErrors.FailedPrecondition($"{frozen.Title} is no longer in the freezer.") : ShortOf(batch, failedPrecondition: true);
             }
 
-            entry.PortionsTaken = Math.Min(target, batch.Portions);
-            await TakeFromFreezerAsync(batchId, entry.PortionsTaken, context.CancellationToken, entry.Title);
+            frozen.PortionsTaken = Math.Min(target, batch.Portions);
+            await TakeFromFreezerAsync(batchId, frozen.PortionsTaken, context.CancellationToken, frozen.Title);
             await db.SaveChangesAsync(context.CancellationToken);
         }
 
@@ -597,8 +612,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         {
             if (request.ExtraToFreeze is < 0 or > 100) throw RpcErrors.Invalid("extra_to_freeze", "Extra to freeze must be between 0 and 100.");
             if (entry.PizzaMm is not null && request.ExtraToFreeze > 0 && (await PizzasLeftAsync(entry.Id, ct)).Spare is var spare && request.ExtraToFreeze > spare)
-                throw RpcErrors.Invalid("extra_to_freeze", spare == 0 ? "There's no pizza left over to freeze." : $"Only {PizzaRules.Pizzas(spare)} left over.");
-            if (entry.Kind == (short)MealKind.Recipe) entry.ExtraToFreeze = request.ExtraToFreeze;
+                throw RpcErrors.Invalid("extra_to_freeze", spare == 0 ? $"There's no {PizzaRules.One(entry.Each)} left over to freeze." : $"Only {PizzaRules.Pizzas(spare, entry.Each)} left over.");
+            if (entry.Kind == (short)MealKind.Recipe || entry.PizzaMm is not null) entry.ExtraToFreeze = request.ExtraToFreeze;
         }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -654,7 +669,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .Where(m => m.Status == Planned && (m.ShoppingWeek == start || (m.ShoppingWeek > start && m.Date <= ahead
                 && db.Recipes.Any(r => (r.Id == m.RecipeId || r.Id == m.FreezerBatch!.FinishRecipeId) && r.Steps.Any(s => s.TimingKind == (short)Contracts.Recipes.V1.StepTimingKind.LongWait)))))
             .Include(m => m.Recipe!).ThenInclude(r => r.Ingredients)
-            .Include(m => m.Pizzas).ThenInclude(p => p.Toppings)
+            .Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines)
             // A freezer meal's finishing recipe is bought for.
             .Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).ThenInclude(r => r!.Ingredients)
             .Include(m => m.TakeawayPlace)
@@ -670,7 +685,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         DateOnly WeekFor(MealEntryEntity m, int line) =>
             neededOn.GetValueOrDefault(m.Id)?.TryGetValue(line, out var day) == true && Weeks.StartOf(day, starts) is var week && week < m.ShoppingWeek ? week : m.ShoppingWeek;
         meals.RemoveAll(m => m.ShoppingWeek != start && !(neededOn.TryGetValue(m.Id, out var on) && on.Keys.Any(line => WeekFor(m, line) == start)));
-        var planned = meals.Where(m => m.Kind == RecipeKind && (m.RecipeId != null || m.PizzaMm != null)).ToList();
+        var planned = meals.Where(m => BuysItsOwn(m) || (m.Kind == RecipeKind && m.RecipeId != null)).ToList();
         var plannedIds = planned.Select(m => m.Id).ToList();
         // A freezer meal buys only what finishes it, for its servings; never leftovers.
         var finishing = meals.Where(m => m.Kind == FreezerKind && m.FreezerBatch?.FinishRecipe is not null).ToList();
@@ -680,10 +695,12 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .ToListAsync(ct);
         var eating = await servings.ResolveAsync([.. meals, .. leftovers.Where(l => meals.All(m => m.Id != l.Id))], ct);
         var servingsToBuy = ShoppingSources.ServingsToBuy(start, planned.Concat(finishing).Concat(leftovers).Select(m => new ShoppingCandidate(
-            m.Id, (MealKind)m.Kind, (MealEntryStatus)m.Status, m.Kind == LeftoversKind ? m.ShoppingWeek : start, m.LeftoversOfEntryId, m.Kind == FreezerKind ? MealServings.FinishServings(m, eating[m.Id]) : eating[m.Id].Servings,
-            m.ExtraToFreeze, Finished: m.FreezerBatch?.FinishRecipe is not null, Pizza: m.PizzaMm is not null)));
+            m.Id, BuysItsOwn(m) ? MealKind.Recipe : (MealKind)m.Kind, (MealEntryStatus)m.Status, m.Kind == LeftoversKind ? m.ShoppingWeek : start, m.LeftoversOfEntryId, m.Kind == FreezerKind ? MealServings.FinishServings(m, eating[m.Id]) : eating[m.Id].Servings,
+            m.ExtraToFreeze, Finished: m.Kind == FreezerKind && m.FreezerBatch?.FinishRecipe is not null, Pizza: m.PizzaMm is not null)));
         var leftoversOf = leftovers.ToLookup(r => r.LeftoversOfEntryId!.Value,
             r => new LeftoversUse { EntryId = r.Id.ToString(), Date = Weeks.ToText(r.Date), Servings = eating[r.Id].Servings, Pizzas = { PizzaRules.Leftovers(r) } });
+        // What's for everyone goes by who's eating it, that day and later: not by the extra of the main that's frozen, nor by the rest of a batch. So one from the freezer has it bought too.
+        var linesFor = meals.Where(m => m.Kind != LeftoversKind && m.Lines.Count > 0).ToDictionary(m => m.Id, m => m.PizzaMm is null ? MealServings.LinesFor(m, eating[m.Id]) + leftoversOf[m.Id].Sum(l => l.Servings) : Math.Max(1, m.Pizzas.Sum(p => p.Count)));
         var warnings = await servings.WarningsAsync(meals, eating, ct);
         var ticks = await db.ShoppingChecks.AsNoTracking()
             .Where(c => c.WeekStart == start)
@@ -698,34 +715,41 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var links = await db.ProductLinks.AsNoTracking().ToListAsync(ct);
         var products = new Products.ProductChooser(links);
 
+        // A meal with lines of its own, or that makes several, is bought for whatever its kind: sandwiches have no recipe.
+        static bool BuysItsOwn(MealEntryEntity m) => m.PizzaMm is not null || (m.Kind != LeftoversKind && m.Kind != FreezerKind && m.Lines.Count > 0);
+
         IEnumerable<ShoppingListBuilder.PlannedRecipe> ToBuy(MealEntryEntity m)
         {
-            if ((m.Recipe ?? m.FreezerBatch?.FinishRecipe) is { } source)
+            if (servingsToBuy.GetValueOrDefault(m.Id) > 0 && (m.Recipe ?? m.FreezerBatch?.FinishRecipe) is { } source)
             {
                 var recipe = source.ToContract();
                 yield return new ShoppingListBuilder.PlannedRecipe(recipe.Title, recipe.Servings, servingsToBuy[m.Id], recipe.Ingredients, m.Id.ToString(), source.Id,
                     m.Recipe is null ? null : IngredientPicking.Load(m.Picks))
                 {
                     Buys = neededOn.ContainsKey(m.Id) ? line => WeekFor(m, line) == start : null, On = m.Date, EarlierOn = neededOn.GetValueOrDefault(m.Id),
-                    Scale = m.PizzaMm is { } mm ? (decimal)PizzaAmounts.DoughScale(m.Pizzas.Sum(p => p.Count), mm, source.Bases, source.BaseMm) : null,
+                    Scale = m.PizzaMm is { } mm ? (decimal)PizzaAmounts.DoughScale(m.Pizzas.Sum(p => p.Count), mm, source.Bases, source.BaseMm, source.Servings) : null,
                 };
             }
 
+            // What's for everyone that isn't a recipe: for each person, or for each of the several made.
+            if (m.ShoppingWeek == start && linesFor.GetValueOrDefault(m.Id) is > 0 and var many && m.Lines.Where(l => !l.Make && l.FreezerBatchId is null).OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)).ToList() is { Count: > 0 } lines)
+                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, many, lines, m.Id.ToString()) { On = m.Date };
+
             // Toppings are for the day itself, whenever the dough is made.
             if (m.PizzaMm is { } size && m.ShoppingWeek == start)
-                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.Title, 1, 1,
-                    [.. m.Pizzas.OrderBy(p => p.Position).SelectMany(p => PizzaAmounts.Toppings(PizzaRules.ToToppings(p), p.WrittenMm, size, p.Count))], m.Id.ToString()) { On = m.Date };
+                yield return new ShoppingListBuilder.PlannedRecipe(PizzaRules.TitleOf(m), 1, 1,
+                    [.. m.Pizzas.OrderBy(p => p.Position).SelectMany(p => PizzaAmounts.Toppings(PizzaRules.ToToppings(p).Where(t => !MealLines.IsDish(t)), p.WrittenMm, size, p.Count))], m.Id.ToString()) { On = m.Date };
         }
 
         // A meal nobody is home for buys nothing.
-        var items = ShoppingListBuilder.Build(meals.Where(m => servingsToBuy.GetValueOrDefault(m.Id) > 0).SelectMany(ToBuy), products, Products.ProductPacks.Tablespoon(settings.Get(MiseSettings.Measures)));
+        var items = ShoppingListBuilder.Build(meals.Where(m => servingsToBuy.GetValueOrDefault(m.Id) > 0 || linesFor.GetValueOrDefault(m.Id) > 0).SelectMany(ToBuy), products, Products.ProductPacks.Tablespoon(settings.Get(MiseSettings.Measures)));
 
         var list = new ShoppingList { WeekStart = Weeks.ToText(start) };
         var me = Caller(context).Subject;
         var liked = await LikedAsync(meals, context.CancellationToken);
         list.Meals.AddRange(meals.Select(m => new ShoppingMeal
         {
-            Entry = ToContract(m, me, m.Kind == RecipeKind ? leftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
+            Entry = ToContract(m, me, m.Kind == RecipeKind || m.PizzaMm is not null ? leftoversOf : null, eating[m.Id], warnings[m.Id], liked(m)),
             ServingsToBuy = servingsToBuy.GetValueOrDefault(m.Id),
             EarlyPartOnly = m.ShoppingWeek != start,
         }));
@@ -837,7 +861,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             .ToListAsync(ct);
         // The planner moves whole meals; their dishes go along after.
         var dishes = rows.Where(r => r.WithEntryId is not null).ToLookup(r => r.WithEntryId!.Value);
-        var items = rows.Where(r => r.WithEntryId is null).Select(r => new PlanItem(r.Id, r.Date, (MealSlot)r.Slot, (MealKind)r.Kind, (MealEntryStatus)r.Status, r.LeftoversOfEntryId)).ToList();
+        var items = rows.Where(r => r.WithEntryId is null).Select(r => new PlanItem(r.Id, r.Date, (MealSlot)r.Slot, LeftoversRules.KindOf(r), (MealEntryStatus)r.Status, r.LeftoversOfEntryId)).ToList();
 
         MovePlan plan;
         try
@@ -897,7 +921,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             entry.Reason = reason;
             // A planned meal landing on an open vote settles it, as choosing would.
             var closed = plan.ClosedCandidates.ToList();
-            if (closed.Count > 0) await db.MealEntries.Where(m => closed.Contains(m.Id)).ExecuteDeleteAsync(ct);
+            if (closed.Count > 0) await db.MealEntries.Where(m => closed.Contains(m.Id) || (m.WithEntryId != null && closed.Contains(m.WithEntryId.Value))).ExecuteDeleteAsync(ct);
             await db.SaveChangesAsync(ct);
             await servings.ReconcileFreezerAsync(touched, ct);
             following = await cooks.FollowAsync(rows.Where(r => moving.Contains(r.Id) && r.WithEntryId is null).ToDictionary(r => r.Id, Served), ct);
@@ -925,7 +949,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             if (row.LeftoversOfEntryId is not { } sourceId || !byId.TryGetValue(sourceId, out var source)) continue;
             if (row.WithEntryId is null && source.WithEntryId is null) continue; // the planner's to check
             if (!moved.ContainsKey(row.Id) && !moved.ContainsKey(sourceId)) continue;
-            if (LeftoversRules.CheckSource((MealKind)source.Kind, (MealEntryStatus)source.Status, moved.GetValueOrDefault(sourceId, source.Date),
+            if (LeftoversRules.CheckSource(LeftoversRules.KindOf(source), (MealEntryStatus)source.Status, moved.GetValueOrDefault(sourceId, source.Date),
                     moved.GetValueOrDefault(row.Id, row.Date), LeftoversRules.OrAsFar(latest, source.Date, row.Date)) is not null)
             {
                 var why = LeftoversRules.Window(latest);
@@ -987,9 +1011,11 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     }
 
     /// <summary>Takes these off the plan. Planned freezer meals that weren't eaten go back in the freezer.</summary>
-    private async Task RemoveAsync(IReadOnlyList<MealEntryEntity> going, CancellationToken ct)
+    /// <param name="chosenOff">They go because something else was chosen, which says itself what is bought instead.</param>
+    private async Task RemoveAsync(IReadOnlyList<MealEntryEntity> going, CancellationToken ct, bool chosenOff = false)
     {
         List<Guid> ids = [.. going.Select(m => m.Id)];
+        if (!chosenOff) await DropChoicesAsync([.. going.Where(m => m.WithEntryId is { } with && !ids.Contains(with))], ct);
         // The dishes first: they point at the meals.
         await db.MealEntries.Where(m => m.WithEntryId != null && ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
         await db.MealEntries.Where(m => ids.Contains(m.Id)).ExecuteDeleteAsync(ct);
@@ -1087,49 +1113,38 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         if (request.Pizza is not { } pizza) throw RpcErrors.Invalid("pizza", "Say which pizzas.");
         if (PizzaRules.Problem(pizza) is { } problem) throw RpcErrors.Invalid("pizza", problem);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        _ = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
-        var entry = await LoadAsync(id, ct);
-        if (entry.PizzaMm is null) throw RpcErrors.Invalid("pizza", "That meal isn't pizza.");
-        if (entry.Status == Skipped) throw RpcErrors.FailedPrecondition("That meal was skipped.");
-        if (entry.Cooked) throw RpcErrors.FailedPrecondition("That meal is already cooked.");
-
-        var newDough = false;
-        if (request.RecipeId.Length > 0 && request.RecipeId != entry.RecipeId?.ToString())
+        // Only its pizzas and its dough are said: the rest of what's in it stays, and what's made for it follows. Its parts' rules are for who was shown them.
+        await ChangeChosenAsync(id, checkParts: false, async entry =>
         {
-            var dough = Guid.TryParse(request.RecipeId, out var doughId) ? await db.Recipes.FirstOrDefaultAsync(r => r.Id == doughId, ct) : null;
-            if (dough is null) throw RpcErrors.Invalid("recipe_id", "That recipe doesn't exist.");
-            if (dough.Bases == 0) throw RpcErrors.Invalid("recipe_id", PizzaRules.NotADough);
-            if (await db.CookSessions.AnyAsync(s => s.MealEntryId == id && s.State == CookSessionEntity.Active, ct) || await db.MealEntryParts.AnyAsync(p => p.EntryId == id && p.DoneAt != null, ct))
-                throw RpcErrors.FailedPrecondition("The dough is made or being made already, so it can't be another one.");
-            // Where its early parts were moved to, and what was picked, were the old one's.
-            await db.MealEntryParts.Where(p => p.EntryId == id).ExecuteDeleteAsync(ct);
-            (entry.RecipeId, entry.Recipe, entry.Picks, entry.WeightGrams, entry.Doneness) = (dough.Id, dough, null, null, null);
-            newDough = true;
-        }
+            if (entry.PizzaMm is null or 0) throw RpcErrors.Invalid("pizza", "That meal isn't pizza.");
+            var chosen = ChosenOf(entry, frozen: true);
+            chosen.Several = pizza.Clone();
+            if (request.RecipeId.Length > 0 && request.RecipeId != entry.RecipeId?.ToString())
+            {
+                var dough = Guid.TryParse(request.RecipeId, out var doughId) ? await db.Recipes.AsNoTracking().FirstOrDefaultAsync(r => r.Id == doughId, ct) : null;
+                if (dough is null) throw RpcErrors.Invalid("recipe_id", "That recipe doesn't exist.");
+                if (dough.Bases == 0) throw RpcErrors.Invalid("recipe_id", PizzaRules.NotADough);
+                var line = chosen.Lines.FirstOrDefault(l => l.Meal is { Make: true } of && of.RecipeId == entry.RecipeId?.ToString());
+                if (line is null) chosen.Lines.Insert(0, line = new Ingredient());
+                (line.Name, line.Meal) = (dough.Title, new MealLine { Part = MealPartKind.Base, Word = line.Meal?.Word ?? "", RecipeId = dough.Id.ToString(), Make = true });
+            }
 
-        db.Pizzas.RemoveRange(entry.Pizzas);
-        entry.Pizzas.Clear();
-        await db.SaveChangesAsync(ct);
-        SetPizzas(entry, pizza);
-        db.Pizzas.AddRange(entry.Pizzas);
-        await db.SaveChangesAsync(ct);
-        var cooking = await cooks.PizzasChangedAsync(entry, ct);
-        await tx.CommitAsync(ct);
-        await TellCooksAsync(cooking);
-        if (newDough) await listeners.WithdrawAsync(Notifications.MealNotices.Part(id));
-        return new SetMealEntryPizzaResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
+            return chosen;
+        }, ct);
+        return new SetMealEntryPizzaResponse { Entry = await ContractAsync(await LoadAsync(id, ct), Caller(context).Subject, ct) };
     }
 
     /// <summary>Puts checked pizzas on a meal that has none.</summary>
     private void SetPizzas(MealEntryEntity entry, MealPizza pizza)
     {
         var usual = settings.Get(MiseSettings.PizzaSize);
-        entry.PizzaMm = pizza.SizeMm == 0 ? usual : pizza.SizeMm;
+        // Burgers have no size: their lines are for one each.
+        if (entry.Each.Length > 0) usual = 0;
+        entry.PizzaMm = entry.Each.Length > 0 ? 0 : pizza.SizeMm == 0 ? usual : pizza.SizeMm;
         entry.PizzasTonight = pizza.HasTonight ? pizza.Tonight : null;
         foreach (var (kind, n) in pizza.Pizzas.Select((p, n) => (p, n)))
         {
-            var row = PizzaRules.ToEntity(kind.Name, kind.Count, kind.Toppings, kind.WrittenMm, usual, n, clock.GetUtcNow());
+            var row = PizzaRules.ToEntity(kind.Name, kind.Count, kind.Toppings, entry.Each.Length > 0 ? 0 : kind.WrittenMm, usual, n, clock.GetUtcNow());
             row.EntryId = entry.Id;
             entry.Pizzas.Add(row);
         }
@@ -1215,12 +1230,13 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var at = request.DoneTime?.ToDateTimeOffset() ?? now;
         if (request.Done && (at > now.AddMinutes(1) || at < now.AddDays(-2 * LongWait.DaysAhead))) throw RpcErrors.Invalid("done_time", "Say when it was done: not later than now.");
 
+        // Before the meal is held: somebody new here is added in a transaction of their own.
+        var me = await people.EnsureCallerAsync(context.GetHttpContext().User, ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var (entry, meal) = await PartAsync(request.Id, request.Number, ct);
         var main = entry.WithEntryId ?? entry.Id;
         if (await db.CookSessions.AnyAsync(s => s.MealEntryId == main && s.State == CookSessionEntity.Active, ct))
             throw RpcErrors.FailedPrecondition("It's being cooked in Mise: tick the steps off there.");
-        var me = await people.EnsureCallerAsync(context.GetHttpContext().User, ct);
         await parts.SetDoneAsync(meal, request.Number, request.Done ? at : null, me.Id, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -1465,7 +1481,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     private const string NoSuchMeal = "That meal doesn't exist.";
 
     private async Task<MealEntryEntity> LoadAsync(Guid id, CancellationToken ct) =>
-        await db.MealEntries.Include(m => m.Recipe).ThenInclude(r => r!.Photos).Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).Include(m => m.With).ThenInclude(w => w!.Cooks)
+        await db.MealEntries.Include(m => m.Recipe).ThenInclude(r => r!.Photos).Include(m => m.Pizzas).ThenInclude(p => p.Toppings).Include(m => m.Lines).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Include(m => m.Votes).ThenInclude(v => v.Person)
             .Include(m => m.Eaters).Include(m => m.Cooks)
             .AsSplitQuery()
@@ -1488,9 +1504,13 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     {
         var eating = await servings.ResolveAsync([e], ct);
         var warnings = await servings.WarningsAsync([e], eating, ct);
-        return WithParts(ToContract(e, me, e.Kind == RecipeKind ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id], (await LikedAsync([e], ct))(e)),
+        return WithParts(ToContract(e, me, e.Kind == RecipeKind || e.PizzaMm is not null ? await LeftoversFromAsync([e.Id], ct) : null, eating[e.Id], warnings[e.Id], (await LikedAsync([e], ct))(e), (await CookFromAsync([e], ct)).GetValueOrDefault(e.Id)),
             (await parts.ForAsync([e], ct)).GetValueOrDefault(e.Id));
     }
+
+    /// <summary>For each meal that's only a name, the recipe it's cooked from: the first of its dishes' (<see cref="MealCooking.CookFromAsync"/>).</summary>
+    private Task<IReadOnlyDictionary<Guid, Guid?>> CookFromAsync(IEnumerable<MealEntryEntity> entries, CancellationToken ct) =>
+        cooking.CookFromAsync([.. entries.Where(e => e.Kind == (short)MealKind.Note && e.WithEntryId is null).Select(e => e.Id)], ct);
 
     private MealEntry WithParts(MealEntry entry, PartsOfMeal? early)
     {
@@ -1508,7 +1528,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         return e => RoastsLiked.By(settings, MealParts.CooksOf(e) is [var one] ? subjects.GetValueOrDefault(one.PersonId) : null);
     }
 
-    private MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked)
+    private MealEntry ToContract(MealEntryEntity e, string me, ILookup<Guid, LeftoversUse>? leftovers, Eating eating, IReadOnlyList<FoodWarning> warnings, Contracts.Cooking.V1.Doneness liked, Guid? cookFrom = null)
     {
         var entry = new MealEntry
         {
@@ -1568,6 +1588,9 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         if (leftovers is not null) entry.Leftovers.AddRange(leftovers[e.Id]);
         entry.Pizza = PizzaRules.ToContract(e, eating.Servings, entry.Leftovers, settings.Get(MiseSettings.PizzaSize), settings.Inches());
         entry.LeftoverPizzas.AddRange(PizzaRules.Leftovers(e));
+        (entry.SavedMealId, entry.MealName, entry.ForChoice) = (e.SavedMealId?.ToString() ?? "", e.MealName, e.ForChoice);
+        entry.CookRecipeId = cookFrom?.ToString() ?? "";
+        entry.Lines.AddRange(e.Lines.OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)));
         return entry;
     }
 

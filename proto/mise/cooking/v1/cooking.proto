@@ -366,6 +366,11 @@ message CookPlan {
   int32 pizza_mm = 21;
   // That size as the home says it, with the other measure beside it: 30 cm (12").
   string pizza_size = 22;
+  // For a meal planned with choices that isn't pizza: what those made are called ("burgers", or "burger" for one). Empty for pizzas.
+  string pizza_word = 23;
+  // A meal's own lines that are for everyone, not in any recipe: they're ingredients from meal_lines_first (0-based), this many.
+  int32 meal_lines_first = 24;
+  int32 meal_lines_count = 25;
 }
 
 // One kind of pizza in a plan.
@@ -379,6 +384,10 @@ message CookPlanPizza {
   int32 ingredient_count = 4;
   // What goes on one, at the size being made.
   repeated mise.recipes.v1.Ingredient each = 5;
+  // Of its lines, how many at the end go on once it's cooked: the garnish.
+  int32 garnish_count = 6;
+  // What of those goes on one. each has the rest.
+  repeated mise.recipes.v1.Ingredient garnish = 7;
 }
 
 // Something a cook leaves over, counted at the amounts being cooked.
@@ -515,4 +524,8 @@ enum PizzaStep {
   PIZZA_STEP_GET_READY = 1;
   // The pizzas are topped in it, so each one's own list is wanted there.
   PIZZA_STEP_TOP = 2;
+  // Each one's garnish goes on: the step Mise adds after the last bake, when any has one. Its ingredients are all of theirs.
+  PIZZA_STEP_GARNISH = 3;
+  // Something everyone helps themselves to, or a meal's own lines that are for all: the step Mise adds to set it out.
+  PIZZA_STEP_SET_OUT = 4;
 }

@@ -34,6 +34,8 @@
                 <Field Id="picking" Label="Days before picking" Hint="Its withholding period. 0 if the label says there's none, and empty if it doesn't say: then you're reminded to check it." Error="@Error("withholding_days")"><input class="box" id="picking" name="Form.Picking" value="@Form.Picking" inputmode="numeric" autocomplete="off" aria-describedby="picking-hint picking-error" /></Field>
                 <Field Id="again" Label="Days before spraying again" Hint="Leave it empty if the label doesn't say, and nothing reminds you." Error="@Error("reapply_days")"><input class="box" id="again" name="Form.Again" value="@Form.Again" inputmode="numeric" autocomplete="off" aria-describedby="again-hint again-error" /></Field>
                 <Field Id="hot" Label="Not above, in degrees" Hint="Leave it empty if the label doesn't say." Error="@Error("max_c")"><input class="box" id="hot" name="Form.Hot" value="@Form.Hot" inputmode="numeric" autocomplete="off" aria-describedby="hot-hint hot-error" /></Field>
+                <Field Id="off" Label="Hours to keep children and pets off" Hint="Leave it empty if the label doesn't say. After a lawn or hedge is sprayed it says until when." Error="@Error("keep_off_hours")"><input class="box" id="off" name="Form.Off" value="@Form.Off" inputmode="numeric" autocomplete="off" aria-describedby="off-hint off-error" /></Field>
+                <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.OffDry" value="true" checked="@Form.OffDry" />The label says to keep them off until it's dry</label></div>
                 <div style="margin-bottom:18px">
                     <label class="pick"><input type="checkbox" name="Form.Bees" value="true" checked="@Form.Bees" aria-describedby="bees-hint" />The label warns about bees</label>
                     <p class="n" id="bees-hint">A label without a warning doesn't mean it's safe for them.</p>
@@ -72,6 +74,8 @@
         public string? Picking { get; set; }
         public string? Again { get; set; }
         public bool Bees { get; set; }
+        public string? Off { get; set; }
+        public bool OffDry { get; set; }
         public string? Note { get; set; }
     }
 
@@ -106,7 +110,7 @@
         var its = await SpraysAsync(p.Id);
         (asked, others) = ([.. its.Where(s => s.HasAskedDays || s.AskedToCheck)], [.. its.Where(s => !s.HasAskedDays && !s.AskedToCheck && s.HasWithholdingDays && s.WithholdingDays != now)]);
 
-        return new() { Revision = p.Revision, Name = p.Name, UsedFor = p.UsedFor, Rain = p.RainFreeHours > 0 ? p.RainFreeHours.ToString() : "", Hot = p.MaxC > 0 ? p.MaxC.ToString() : "", Picking = p.HasWithholdingDays ? p.WithholdingDays.ToString() : "", Again = p.ReapplyDays > 0 ? p.ReapplyDays.ToString() : "", Bees = p.BeeWarning, Note = p.Note };
+        return new() { Revision = p.Revision, Name = p.Name, UsedFor = p.UsedFor, Off = p.KeepOffHours > 0 ? p.KeepOffHours.ToString() : "", OffDry = p.KeepOffUntilDry, Rain = p.RainFreeHours > 0 ? p.RainFreeHours.ToString() : "", Hot = p.MaxC > 0 ? p.MaxC.ToString() : "", Picking = p.HasWithholdingDays ? p.WithholdingDays.ToString() : "", Again = p.ReapplyDays > 0 ? p.ReapplyDays.ToString() : "", Bees = p.BeeWarning, Note = p.Note };
     }
 
     /// <summary>Empty is "doesn't say", and what isn't a number, or is none, is refused.</summary>
@@ -119,7 +123,7 @@
         var ask = false;
         try
         {
-            var said = new SprayProduct { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", UsedFor = Form.UsedFor ?? "", RainFreeHours = Number(Form.Rain), MaxC = Number(Form.Hot), BeeWarning = Form.Bees, ReapplyDays = Number(Form.Again), Note = Form.Note ?? "" };
+            var said = new SprayProduct { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", UsedFor = Form.UsedFor ?? "", RainFreeHours = Number(Form.Rain), MaxC = Number(Form.Hot), BeeWarning = Form.Bees, KeepOffHours = Number(Form.Off), KeepOffUntilDry = Form.OffDry, ReapplyDays = Number(Form.Again), Note = Form.Note ?? "" };
             // Here none is an answer, and empty is another.
             if (!string.IsNullOrWhiteSpace(Form.Picking)) said.WithholdingDays = int.TryParse(Form.Picking.Trim(), out var days) ? days : -1;
             var saved = Id is null ? await Api.AddSprayProductAsync(said, Context.RequestAborted) : await Api.SaveSprayProductAsync(said, Context.RequestAborted);

@@ -4,7 +4,7 @@ using Potager.Contracts.Garden.V1;
 namespace Potager.Rules;
 
 /// <summary>Kept in the database: only ever added to.</summary>
-public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5, FirstFill = 6, SprayAgain = 7 }
+public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5, FirstFill = 6, SprayAgain = 7, Chore = 8, WaterIn = 9 }
 
 /// <summary>The same job has the same key each time it comes round: "water-018f…".</summary>
 public readonly record struct JobKey(JobSort Sort, Guid About)

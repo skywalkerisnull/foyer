@@ -29,11 +29,11 @@ public sealed class MealCooking(MiseDbContext db, TimeProvider clock, MealServin
         }
 
         // Any planned meal can be had; only cooking a recipe with extra makes a freezer batch.
-        if (entry.Kind != (short)MealKind.Recipe) return null;
+        if (entry.Kind != (short)MealKind.Recipe && entry.PizzaMm is null) return null;
         // Worked out before anything is changed: it reads what's saved.
         var later = freezeLater ? (await servings.LaterAsync([entry.Id], ct))[entry.Id].Where(m => m is { PastFridge: true, Had: false, Portions: > 0 }).ToList() : [];
         if (freezePortions <= 0 && later.Count == 0) return null;
-        var batch = await FreezeAsync(PizzaRules.TitleOf(entry), entry.RecipeId, Math.Max(freezePortions, 0), frozenOn, ct);
+        var batch = await FreezeAsync(entry.PizzaMm is null && entry.Recipe is not null ? entry.Recipe.Title : PizzaRules.TitleOf(entry), entry.RecipeId, Math.Max(freezePortions, 0), frozenOn, ct);
         foreach (var meal in later)
         {
             var frozen = await db.MealEntries.FirstAsync(m => m.Id == meal.EntryId, ct);
@@ -69,6 +69,12 @@ public sealed class MealCooking(MiseDbContext db, TimeProvider clock, MealServin
         (short)MealKind.Freezer => entry.FreezerBatch?.FinishRecipeId,
         _ => null,
     };
+
+    /// <summary>For meals that are only a name ("Burgers"), the recipe each is cooked from: its first dish still to cook, the others with it. None for one with nothing to cook.</summary>
+    public async Task<IReadOnlyDictionary<Guid, Guid?>> CookFromAsync(IReadOnlyCollection<Guid> meals, CancellationToken ct) => meals.Count == 0 ? new Dictionary<Guid, Guid?>()
+        : (await db.MealEntries.AsNoTracking().Where(m => m.WithEntryId != null && meals.Contains(m.WithEntryId.Value) && m.Kind == (short)MealKind.Recipe && m.RecipeId != null && !m.Cooked && m.Status != (short)MealEntryStatus.Skipped)
+            .OrderBy(m => m.Course == (short)Contracts.Recipes.V1.Course.Main ? 0 : 1).ThenBy(m => m.PlacedAt).ThenBy(m => m.Id).Select(m => new { Meal = m.WithEntryId!.Value, m.RecipeId }).ToListAsync(ct))
+            .GroupBy(m => m.Meal).ToDictionary(g => g.Key, g => g.First().RecipeId);
 
     /// <summary>Adds a new freezer batch (tracked, not saved).</summary>
     public Task<FreezerBatchEntity> FreezeAsync(string name, Guid? recipeId, int portions, DateOnly frozenOn, CancellationToken ct)

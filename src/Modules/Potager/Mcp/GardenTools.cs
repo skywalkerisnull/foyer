@@ -50,7 +50,7 @@ internal sealed class GardenTools(PotagerClient api, IFeatures features)
     public const string Guide =
         """
         Potager is a family's vegetable garden in Australia, where summer is December to February: its beds, pots and trees, the plants they grow, what's planted where, the small jobs and what's been picked.
-        Dates are YYYY-MM-DD at home. Jobs aren't written by anyone: they follow from the garden, and come back by themselves. When a plant's months, days or spacing aren't known, leave them out
+        Dates are YYYY-MM-DD at home. Jobs follow from the garden and come back by themselves; the family's own chores (mowing, trimming, feeding the lawn) are beside them, and are added with add_garden_chore. When a plant's months, days or spacing aren't known, leave them out
         rather than guess, and say where a figure came from in source. What's left in a wicking box is an estimate: say so. Recording a harvest doesn't tell the kitchen: to do that too, use Mise's add_pantry_item with place Garden, if you've been let.
         Never suggest anything to spray, or an amount, a rate or a mix, and never call spraying or eating safe: say what the family's own label says and what spray_outlook says of the weather, always with its label line and, when there is one, its line on bees.
         """;

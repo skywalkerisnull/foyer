@@ -288,7 +288,7 @@ What each needs to begin:
 
 | Part | First |
 |---|---|
-| Mise | Add a recipe, or paste a recipe's address. Then plan a dinner |
+| Mise | Add a recipe, or paste a recipe's address. Or start with our Pizza: Recipes, Meals, "Meals to start with". Then plan a dinner |
 | Prospera | Whoever is in `FOYER_FIRST_IN` lets themselves in on their own page under People, then lets in the other adults. Each opens Prospera and says who they are there. Then import a bank file |
 | Feeding | The baby's name and birthday. Foyer starts with no foods and no medicines: add them as you need them |
 | Potager | Your climate, where home is, and a bed or two |

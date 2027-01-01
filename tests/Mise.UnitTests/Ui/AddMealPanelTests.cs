@@ -207,7 +207,7 @@ public class AddMealPanelTests
         var servings = root.QuerySelector("input#add-servings")!;
         Assert.Equal("4", servings.GetAttribute("placeholder"));
         Assert.Null(servings.GetAttribute("value"));
-        Assert.Equal("Leave blank for 4: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4.",
+        Assert.Equal("4 unless you change it: Mum, Dad, Ella and Sam: 3¼ portions, rounded up to 4.",
             root.QuerySelector("#add-servings")!.Closest(".field")!.QuerySelector(".field__hint")!.TextContent);
     }
 

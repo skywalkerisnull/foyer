@@ -4,15 +4,17 @@ package mise.plans.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "mise/plans/v1/pizza.proto";
 import "mise/recipes/v1/recipes.proto";
 
 option csharp_namespace = "Mise.Contracts.Plans.V1";
 
-// Pick-and-mix meals kept to plan again in one go, e.g. "Sunday roast": beef, pepper sauce, mash and greens.
+// Meals kept to plan again: "Sunday roast", always beef, pepper sauce, mash and greens, or "Pizza", whose sauce and toppings are
+// chosen each time. A meal is made of parts; one with a single fixed thing in each is planned in one go (ADR-0017).
 // Anyone in the household can read them; only parents add, change or remove them. Planning one is
 // MealPlanService.PlanSavedMeal.
 service SavedMealService {
-  // Lists the saved meals by name.
+  // Lists the saved meals by name, or with a query those it finds, best first.
   rpc ListSavedMeals(ListSavedMealsRequest) returns (ListSavedMealsResponse) {
     option (google.api.http) = {get: "/v1/saved-meals"};
   }
@@ -26,7 +28,8 @@ service SavedMealService {
     };
   }
 
-  // Replaces a saved meal's name and dishes. Meals already planned from it don't change.
+  // Replaces a saved meal: its name, and its parts or dishes. Meals already planned from it don't change. One that has choices
+  // and is sent without its parts keeps them: only its name changes, and different dishes are refused.
   rpc UpdateSavedMeal(UpdateSavedMealRequest) returns (UpdateSavedMealResponse) {
     option (google.api.http) = {
       put: "/v1/saved-meals/{saved_meal.id}"
@@ -39,18 +42,129 @@ service SavedMealService {
   rpc DeleteSavedMeal(DeleteSavedMealRequest) returns (DeleteSavedMealResponse) {
     option (google.api.http) = {delete: "/v1/saved-meals/{id}"};
   }
+
+  // Keeps one more choice in a part of a meal, or changes the one of that name there. A meal that hasn't such a part gets it.
+  rpc AddSavedMealChoice(AddSavedMealChoiceRequest) returns (AddSavedMealChoiceResponse) {
+    option (google.api.http) = {
+      post: "/v1/saved-meals/{id}:addChoice"
+      body: "*"
+      response_body: "saved_meal"
+    };
+  }
+
+  // Makes one meal of several that are nearly the same: what they share stays as it is, and where they differ becomes a choice.
+  // With preview it only says what that would be. Meals already planned from them stay.
+  rpc JoinSavedMeals(JoinSavedMealsRequest) returns (JoinSavedMealsResponse) {
+    option (google.api.http) = {
+      post: "/v1/saved-meals:join"
+      body: "*"
+      response_body: "saved_meal"
+    };
+  }
+
+  // The meals that come with Mise. They aren't the household's until they're added.
+  rpc ListStarterMeals(ListStarterMealsRequest) returns (ListStarterMealsResponse) {
+    option (google.api.http) = {get: "/v1/starter-meals"};
+  }
+
+  // Copies starter meals into the household's own, to change like any other. One whose name the household already has is left
+  // alone. A recipe a meal needs is added with it only when the caller may add recipes; without it, that choice is left out.
+  rpc AddStarterMeals(AddStarterMealsRequest) returns (AddStarterMealsResponse) {
+    option (google.api.http) = {
+      post: "/v1/starter-meals:add"
+      body: "*"
+    };
+  }
 }
 
-// A meal of one or more dishes, kept to plan again.
+// A meal kept to plan again: fixed dishes, or parts to choose from.
 message SavedMeal {
   // Server-assigned identifier (UUID). Empty on create.
   string id = 1;
   // What it's called, e.g. "Sunday roast". Required, at most 80 characters, unique ignoring case.
   string name = 2;
   // What's in it, 1 to 12 dishes. The first that's a main is the meal and the rest are served with it; with no main, the first dish is.
+  // With parts it's output only: the recipes that are its usual choices, or its name when none is a recipe.
   repeated SavedDish dishes = 3;
   // When it was saved. Output only.
   google.protobuf.Timestamp create_time = 4;
+  // What it's made of, at most 12 parts. Left out on input, each dish is a part of its own with one thing in it.
+  repeated SavedMealPart parts = 5;
+  // What else it's called, to find it by: "pizza night". At most 8, each at most 80 characters.
+  repeated string other_names = 6;
+  // For one that makes several, each with its own: pizzas, burgers, loaded potatoes. Unset for a meal that's the same for everyone.
+  MealSeveral several = 7;
+  // Whether there's anything to choose. Without, planning it is one press. Output only.
+  bool has_choices = 8;
+  // Ready-made kinds of it ("Margherita"), for one that makes several: its own, and for one with a size every saved pizza too. Output only.
+  repeated SavedPizza kinds = 9;
+  // Which state of it this is. Sent back in an update, a change somebody else made in between is refused instead of undone;
+  // left out, the update is taken as it is.
+  string revision = 10;
+}
+
+// How a meal makes several, each with its own toppings or fillings.
+message MealSeveral {
+  // How many are usually made, 1 to 40. 0 is as many as who's eating comes to, and for one with a size the home's usual
+  // (mise.pizza_count).
+  int32 count = 1;
+  // Round, and of a size: its base is a recipe that says what bases it makes (Recipe.bases), and everything goes by area.
+  bool sized = 2;
+  // How big, in millimetres, 100 to 600. 0 is the home's usual (mise.pizza_size). Only with sized.
+  int32 size_mm = 3;
+  // What one is called, "burger", at most 30 characters. Empty is "pizza" with a size, and otherwise "one".
+  string each = 4;
+  // The size the choices' amounts are written for, in millimetres. 0 on input is size_mm, else the home's usual. Only with sized.
+  int32 written_mm = 5;
+  // The word for more than one: "burgers". Output only.
+  string each_many = 6;
+}
+
+// One part of a meal, and what it can be.
+message SavedMealPart {
+  // What it's for. Required.
+  mise.recipes.v1.MealPartKind kind = 1;
+  // The household's own word for it, at most 40 characters: "Gravy". Empty is the kind's usual word.
+  string word = 2;
+  // Whether several may be picked; otherwise one.
+  bool pick_many = 3;
+  // With pick_many, the fewest and the most, 0 to 30. 0 says nothing.
+  int32 at_least = 4;
+  int32 at_most = 5;
+  // Whether the meal can't be planned without one.
+  bool required = 6;
+  // Everyone makes their own: it's bought and got ready for everyone eating, and set out.
+  bool at_table = 7;
+  // For a meal that makes several: the same for all of them, like the dough. Otherwise it's chosen for each one.
+  bool shared = 8;
+  // What to choose from, 1 to 40, in the order they're shown.
+  repeated SavedMealChoice choices = 9;
+  // The word to show for it: word, else the household's for its kind, else the kind's own. Output only.
+  string shown_word = 10;
+}
+
+// One thing a part can be.
+message SavedMealChoice {
+  // What it is, and how much one has: one pizza at the meal's size, one burger, or one person's serving. No amount is allowed.
+  // With meal.recipe_id it's that recipe, and meal.make says whether it's usually made or bought. Its part is the part it's in.
+  // The name of a recipe is its title, unless one was written.
+  mise.recipes.v1.Ingredient line = 1;
+  // Ticked to begin with. Left out when adding one that's there already, it stays as it was.
+  optional bool usual = 2;
+  // For a recipe: whether the thing itself can be bought instead (pesto, mash, naan). Left out, as usual is.
+  optional bool can_buy = 3;
+  // The batches of its recipe in the freezer, oldest first. Output only.
+  repeated FrozenChoice frozen = 4;
+}
+
+// A batch in the freezer a choice could come from.
+message FrozenChoice {
+  // The batch's id.
+  string freezer_batch_id = 1;
+  // What it's called.
+  string name = 2;
+  // How many portions are left.
+  int32 portions = 3;
 }
 
 // One dish of a saved meal: a recipe, or something simple with no recipe.
@@ -63,7 +177,12 @@ message SavedDish {
   mise.recipes.v1.Course course = 3;
 }
 
-message ListSavedMealsRequest {}
+message ListSavedMealsRequest {
+  // Words to find: in a meal's name, its other names, and what its parts can be, in that order. Empty lists them all.
+  string query = 1;
+  // Only the meals this recipe is a part of.
+  string recipe_id = 2;
+}
 
 message ListSavedMealsResponse {
   // Saved meals, by name.
@@ -96,3 +215,66 @@ message DeleteSavedMealRequest {
 }
 
 message DeleteSavedMealResponse {}
+
+message AddSavedMealChoiceRequest {
+  // The saved meal's id.
+  string id = 1;
+  // The part it goes in: the first of this kind and word, and else of this kind.
+  mise.recipes.v1.MealPartKind kind = 2;
+  // That part's own word, when it has one.
+  string word = 3;
+  // The choice. One that's there already is changed, and what isn't said of it (usual, can_buy, its amount) stays.
+  SavedMealChoice choice = 4;
+}
+
+message AddSavedMealChoiceResponse {
+  // The meal as it is now.
+  SavedMeal saved_meal = 1;
+}
+
+message JoinSavedMealsRequest {
+  // The meals to join, 2 to 8.
+  repeated string ids = 1;
+  // What the one meal is called. Empty is the first one's name.
+  string name = 2;
+  // Only say what it would be.
+  bool preview = 3;
+}
+
+message JoinSavedMealsResponse {
+  // The one meal. With preview it has no id.
+  SavedMeal saved_meal = 1;
+}
+
+// A meal that comes with Mise.
+message StarterSavedMeal {
+  // What AddStarterMeals calls it: "pizza".
+  string starter_id = 1;
+  // What's good about it, in a line.
+  string shows = 2;
+  // The meal as it would be added. Its recipes have a title but no id yet.
+  SavedMeal meal = 3;
+  // Whether the household has a meal of this name.
+  bool added = 4;
+  // The titles of the starter recipes that come with it, those the household has already left out.
+  repeated string recipe_titles = 5;
+}
+
+message ListStarterMealsRequest {}
+
+message ListStarterMealsResponse {
+  // The starter meals, in the order they're best shown.
+  repeated StarterSavedMeal starters = 1;
+}
+
+message AddStarterMealsRequest {
+  // The starter meals to add, by starter_id. At least one.
+  repeated string starter_ids = 1;
+}
+
+message AddStarterMealsResponse {
+  // The household's new meals. Those it already had aren't here.
+  repeated SavedMeal saved_meals = 1;
+  // The titles of the recipes that came with them.
+  repeated string recipe_titles = 2;
+}
