@@ -162,6 +162,11 @@ public class JourneyTests(Services services, Browser browser)
         // Another lid, of no usual colour: picked from the picker or typed.
         await page.GotoAsync(new Uri(foyer.Address, "tablinum/bins/new").ToString());
         await main.GetByLabel("Name", new() { Exact = true }).FillAsync("Purple");
+        // The days are there once that way is the one chosen.
+        await Expect(main.GetByLabel("Monday", new() { Exact = true })).ToBeHiddenAsync();
+        await main.GetByLabel("On these days, every week").CheckAsync();
+        await main.GetByLabel("Monday", new() { Exact = true }).CheckAsync();
+        await Expect(main.GetByLabel("Days, one on each line")).ToBeHiddenAsync();
         if (javascript)
         {
             await main.GetByLabel("Pick it").First.EvaluateAsync("i => { i.value = '#7a3fa0'; i.dispatchEvent(new Event('input', { bubbles: true })); }");
