@@ -82,3 +82,26 @@ internal sealed class ShellSettings(ProsperaApiClient api) : IKeepsSettings
     public async Task<IReadOnlyList<KeptByPart>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => ShellAsker.MayBeTold(user) && await api.GetWeekStartAsync(ct) is var now
         ? [new(ProsperaSettings.WeekStarts.Id, now.Starts.ToDay().ToString(), BudgetForms.WeekStartsPage, now.ChangeTime?.ToDateTimeOffset())] : [];
 }
+
+/// <summary>What Prospera would like settled while Foyer is being set up (Foyer's ADR-0026). It counts what's there, and never says a name or an amount.</summary>
+internal sealed class ShellSetup(ProsperaApiClient api) : ISetup
+{
+    public string Module => ProsperaModule.Id;
+
+    public async Task<IReadOnlyList<SetupStep>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!ShellAsker.MayBeTold(user) || !user.May(ProsperaPolicies.Change)) return [];
+        // Nothing else can be read until then. It goes on to the accounts, by way of the page that asks.
+        if ((await api.GetMeAsync(ct)).Person is null) return [new("prospera.me", "Which one is you?", "So your accounts show as yours", "/prospera/accounts", Must: "Say which one is you, and the rest follows")];
+        var (accounts, feeds, budgets) = (api.ListAccountsAsync(ct: ct), api.ListBankFeedsAsync(ct), api.ListBudgetsAsync(ct));
+        return Steps((await accounts).Count, (await feeds).Count, (await api.ListEnvelopesOfEachAsync(await budgets, ct: ct)).Count);
+    }
+
+    /// <summary>The steps, from what's there. Pure.</summary>
+    public static IReadOnlyList<SetupStep> Steps(int accounts, int feeds, int envelopes) =>
+    [
+        new("prospera.accounts", "Your accounts", accounts == 0 ? "Start with the one you use every day" : accounts == 1 ? "1 is here" : $"{accounts} are here", "/prospera/accounts", accounts > 0),
+        new("prospera.payments", "How payments get in", feeds == 0 ? "From your bank once a day, or from files you download" : "From your bank once a day", "/prospera/bank-feeds", feeds > 0, IfYouLike: true),
+        new("prospera.week", "What a week has to spend", envelopes == 0 ? "Money set aside for food, bills and the rest, in envelopes" : envelopes == 1 ? "1 envelope" : $"{envelopes} envelopes", "/prospera/week", envelopes > 0),
+    ];
+}

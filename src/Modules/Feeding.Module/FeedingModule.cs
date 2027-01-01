@@ -117,6 +117,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddScoped<ChartMaker>();
         services.AddScoped<IAttention, FeedingAttention>();
         services.AddScoped<ISearch, FeedingSearch>();
+        services.AddScoped<ISetup, BabySetup>();
         services.AddScoped<IFeatureSubjects, FeedingChildren>();
     }
 

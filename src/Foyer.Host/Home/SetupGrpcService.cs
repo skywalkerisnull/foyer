@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Setting Foyer up (ADR-0026). It reads what's there and keeps only what an adult said of a step.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SetupGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, PartsGateway gateway, ModuleSet modules, ISettings settings, IZones zones, IConfiguration configuration, TimeProvider clock) : SetupService.SetupServiceBase
+internal sealed class SetupGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, PartsGateway gateway, ModuleSet modules, LettingIn letting, ISettings settings, IZones zones, IConfiguration configuration, TimeProvider clock) : SetupService.SetupServiceBase
 {
     public override async Task<GetSetupResponse> GetSetup(GetSetupRequest request, ServerCallContext context)
     {
@@ -33,7 +33,20 @@ internal sealed class SetupGrpcService(HomeDbContext db, PersonDirectory people,
         var look = $"{settings.Get(HouseSettings.Clock, whom)} hour clock, {settings.Get(HouseSettings.Theme, whom) switch { "light" => "light", "dark" => "dark", _ => "light or dark as your phone is" }}";
         var yours = new SetupMine(signedIn.Any(p => p.Mine && p.Told), [.. signedIn.Where(p => !p.Mine && !p.Told).Select(p => p.Name)], look, ServersOwn.Names(configuration, RunsFoyer.Key, user), clock.GetUtcNow(), TimeSpan.FromDays(settings.Get(HomeSettings.BackupsAsked)));
         var facts = new SetupFacts([.. modules.InOrder(modules.Known, m => m.Id, settings, Whom.Home).Where(m => on.GetValueOrDefault(m.Id) is { On: true }).Select(m => SetupRules.Plain(m).Name)], names, town ?? "", Zones.Place(zones.Home.Id));
-        return SetupRules.Of(facts, await asked, said, yours);
+        return SetupRules.Of(facts, await asked, said, yours, await ClosedAsync(on, user, signedIn.FirstOrDefault(p => p.Mine)?.Id, ct));
+    }
+
+    /// <summary>The parts that are on and aren't asked anything for this adult, as they haven't been let in.</summary>
+    private async Task<IReadOnlyList<SetupClosed>> ClosedAsync(IReadOnlyDictionary<string, PartStatus> on, System.Security.Claims.ClaimsPrincipal user, Guid? me, CancellationToken ct)
+    {
+        List<SetupClosed> closed = [];
+        foreach (var part in modules.InOrder(modules.Known, m => m.Id, settings, Whom.Home).Where(m => on.GetValueOrDefault(m.Id) is { On: true, LetInOnly: true }))
+        {
+            if (await parts.StateAsync(part.Id, user, ct: ct) != PartState.Hidden) continue;
+            closed.Add(new(part, (await letting.AdultsInAsync(part.Id, ct)).Count == 0, letting.MayEnter(user), me is { } id ? $"/people/{id}#access" : "/settings/apps"));
+        }
+
+        return closed;
     }
 
     public override async Task<UpdateSetupStepResponse> UpdateSetupStep(UpdateSetupStepRequest request, ServerCallContext context)

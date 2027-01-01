@@ -16,7 +16,13 @@ A new home met five apps with names that say nothing, and the questions that mat
 
 **A part speaks for itself.** It registers `ISetup`, which answers with its steps, whether each is settled, and its own page for it. It's asked as the gateway asks for attention: over HTTP, as the person, with a time limit. One that's off, closed to them or silent takes only its own steps away. Setup names no part.
 
-A part's page sends what Foyer keeps to `/setup/step`, with the setting the answer is about (`set:mise.eat_at`) and the page to go back to, which can only be that part's own `/{part}/setup`. The setting is saved first, by the same API as the settings pages.
+A part's page sends what Foyer keeps to `/setup/step`, with the setting the answer is about (`set:mise.eat_at`) and the page to go back to, which can only be that part's own `/{part}/setup` or Foyer's list of its steps. The setting is saved first, by the same API as the settings pages.
+
+**A part may ask on one page or on several.** When all its steps are on one page, as Mise's are, setup opens that. Otherwise `/setup/part/{part}` lists them, each with its link to the page the thing is always kept on. What a part's own pages ask already is linked to and never copied.
+
+**A part that's on and closed to someone is still shown to them,** with why. It's asked nothing, as it can't be opened. It counts as something to do only for one who may let themselves in (`Home:FirstIn`) while nobody is in.
+
+**First foods are offered, and medicines never are.** Feeding has a list of 67 plain foods and common allergens (`FirstFoods`). Nothing is added until somebody ticks and presses. A food that's there is known by its other names ("Eggs", "Courgette") and left just as it is. One that was deleted stays deleted, and one with something reacted to in its name is left for somebody to add, as that's where they're asked. It says nothing of when to give any. It takes the place of a seeder that nothing ran, which would have cleared how often foods already there are given, failed on two of a name, and added "Egg" beside "Eggs".
 
 **"None" isn't "nobody has said".** Mise keeps whether a person's allergies were ever asked about (`allergies_said`). Those who had none written down when this came are asked about, as nobody can tell which it was.
 

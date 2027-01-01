@@ -53,6 +53,20 @@ service FoodService {
     option (google.api.http) = {get: "/v1/food-kinds"};
   }
 
+  // Foods to start a list with, for a home to choose from: plain single foods and the common allergens. Each says whether it's here already.
+  rpc ListFirstFoods(ListFirstFoodsRequest) returns (ListFirstFoodsResponse) {
+    option (google.api.http) = {get: "/v1/first-foods"};
+  }
+
+  // Adds those of them that are named. A food that's here stays just as it is, one that was deleted stays deleted, and one whose name has in it something a child has
+  // reacted to is left for somebody to add themselves.
+  rpc AddFirstFoods(AddFirstFoodsRequest) returns (AddFirstFoodsResponse) {
+    option (google.api.http) = {
+      post: "/v1/first-foods:add"
+      body: "*"
+    };
+  }
+
   // Each allergen that isn't made from another, with everything made from it, and whether it's due.
   rpc ListAllergens(ListAllergensRequest) returns (ListAllergensResponse) {
     option (google.api.http) = {get: "/v1/allergens"};
@@ -169,6 +183,24 @@ message GetFoodRequest {
 }
 message ListFoodKindsRequest {}
 message ListFoodKindsResponse { repeated FoodKind kinds = 1; }
+message FirstFood {
+  string name = 1;
+  // "Grain".
+  string kind = 2;
+  bool allergen = 3;
+  // What it's called here already, which may be another way: "Eggs". Empty when it isn't here.
+  string here = 4;
+  // Its name has in it something a child has reacted to, so it isn't added from here.
+  bool reacted = 5;
+  // It was on the list and somebody deleted it, so it isn't added from here: RestoreFood brings it back.
+  bool deleted = 6;
+}
+message ListFirstFoodsRequest {}
+message ListFirstFoodsResponse { repeated FirstFood foods = 1; }
+// Names as they're offered.
+message AddFirstFoodsRequest { repeated string names = 1; }
+// The names that were added.
+message AddFirstFoodsResponse { repeated string added = 1; }
 message ListAllergensRequest { string time_zone = 1; int32 baby_id = 2; }
 message ListAllergensResponse { repeated Allergen allergens = 1; }
 message ListFoodsResponse { repeated Food foods = 1; }

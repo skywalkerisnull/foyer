@@ -1,0 +1,62 @@
+@page "/feeding/foods/first"
+@attribute [NeedsFeature(Switches.Solids)]
+@inject FeedingClient Api
+@inject Rights Rights
+<PageTitle>First foods</PageTitle>
+@if (foods is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><Up /><h1>First foods</h1></div>
+        <Lead Says="Plain foods and common allergens, to start your list with. Only the ones you tick are added, and nothing says when to give them." />
+        @if (Added is { } count)
+        {
+            <div class="done" role="status"><Icon Name="check" /><span>@(count == 0 ? "None were added. They’re on your list already." : $"{Words.Count(count, "food", "foods")} added")</span></div>
+        }
+        @if (Problem) { <p class="wrong" role="alert">Tick at least one.</p> }
+        @if (foods.Any(Open))
+        {
+            <form class="firsts" method="post" action="/feeding/foods/first/add">
+                <AntiforgeryToken /><input type="hidden" name="setup" value="@(Setup ? "true" : "false")" />
+                <section>
+                    <p>Whole nuts, and hard or round food, can choke a baby. Ask your child health nurse or doctor how to give a first food, above all an allergen.</p>
+                    @foreach (var kind in foods.Where(Open).GroupBy(f => f.Kind))
+                    {
+                        <fieldset><legend>@kind.Key</legend>
+                            <div class="picks">
+                                @foreach (var food in kind) { <label class="pick"><input type="checkbox" name="names" value="@food.Name" checked /><span class="grow">@food.Name@if (food.Allergen) { <small>Allergen</small> }</span></label> }
+                            </div>
+                        </fieldset>
+                    }
+                    <div class="btns"><button class="btn p">Add those ticked</button></div>
+                </section>
+            </form>
+        }
+        else { <section><p>There are none left to add.</p></section> }
+        @if (foods.Where(f => f.Here.Length > 0).ToList() is { Count: > 0 } here) { <section><h2>On your list already</h2><p>@string.Join(", ", here.Select(f => f.Here).Distinct())</p></section> }
+        @if (foods.Where(f => f.Deleted).ToList() is { Count: > 0 } gone)
+        {
+            <section><h2>You took these off</h2><p>@string.Join(", ", gone.Select(f => f.Name)). <a href="@Api.To("/feeding/foods?deleted=true")">See what’s been deleted</a> to bring one back.</p></section>
+        }
+        @if (foods.Where(f => f.Reacted).ToList() is { Count: > 0 } reacted)
+        {
+            <section><h2>Left out</h2><p>@string.Join(", ", reacted.Select(f => f.Name)): the name has something in it there’s been a reaction to. <a href="@Api.To("/feeding/foods/new")">Add one yourself</a>, and it’s asked about.</p></section>
+        }
+        <div class="btns"><a class="btn" href="@Api.To("/feeding/foods")">Foods and meals</a>@if (Setup && Context.User.IsAdult()) { <a class="btn @(Added is null ? null : "p")" href="/setup">All of setup</a> }</div>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] private bool Setup { get; set; }
+    [SupplyParameterFromQuery] private int? Added { get; set; }
+    [SupplyParameterFromQuery] private bool Problem { get; set; }
+    private IReadOnlyList<FirstFood>? foods;
+
+    private static bool Open(FirstFood food) => food.Here.Length == 0 && !food.Reacted && !food.Deleted;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Rights.Need("food");
+        foods = await Api.FirstFoodsAsync(Context.RequestAborted);
+    }
+}

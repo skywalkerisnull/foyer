@@ -27,7 +27,7 @@ public class SetupJourneyTests(Services services, Browser browser)
         return page;
     }
 
-    private static async Task ShotAsync(IPage page, string name)
+    internal static async Task ShotAsync(IPage page, string name)
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         await page.EvaluateAsync("() => document.fonts.ready");
@@ -39,7 +39,7 @@ public class SetupJourneyTests(Services services, Browser browser)
     }
 
     /// <summary>Nothing runs off the side, and everything to press is big enough.</summary>
-    private static async Task FitsAsync(IPage page)
+    internal static async Task FitsAsync(IPage page)
     {
         Assert.Equal(await page.EvaluateAsync<int>("() => document.documentElement.clientWidth"), await page.EvaluateAsync<int>("() => document.documentElement.scrollWidth"));
         Assert.Empty(await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('main :is(a, button, select, input[type=checkbox])')].filter(e => { const r = (e.closest('label') ?? e).getBoundingClientRect(); return r.width && r.height < 43.5; }).map(e => e.outerHTML.slice(0, 90))"));

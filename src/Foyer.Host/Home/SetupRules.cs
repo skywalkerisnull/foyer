@@ -24,6 +24,11 @@ internal sealed record SetupMine(bool HasPhone, IReadOnlyList<string> Without, s
 /// <summary>What an adult said of a step.</summary>
 internal sealed record SetupSaid(SetupState State, string By, DateTimeOffset At);
 
+/// <summary>A part that's on and isn't open to the one asking, as it opens only to those let in.</summary>
+/// <param name="MayEnter">They may let themselves in.</param>
+/// <param name="Path">Where that's done, or is said.</param>
+internal sealed record SetupClosed(ModuleInfo Part, bool NobodyIn, bool MayEnter, string Path);
+
 /// <summary>What's done in setup and what's next, worked out from what's there (ADR-0026).</summary>
 internal static class SetupRules
 {
@@ -45,7 +50,7 @@ internal static class SetupRules
     /// <summary>The part in plain words.</summary>
     public static PlainWords Plain(ModuleInfo part) => part.Plain ?? new(part.Name, part.About);
 
-    public static GetSetupResponse Of(SetupFacts home, IReadOnlyList<FromPart<List<Foyer.SetupStep>>> parts, IReadOnlyDictionary<string, SetupSaid> said, SetupMine? mine = null)
+    public static GetSetupResponse Of(SetupFacts home, IReadOnlyList<FromPart<List<Foyer.SetupStep>>> parts, IReadOnlyDictionary<string, SetupSaid> said, SetupMine? mine = null, IReadOnlyList<SetupClosed>? closed = null)
     {
         var answer = new GetSetupResponse { IsNew = said.Count == 0, UnavailableParts = { parts.Where(p => p.Answer is null).Select(p => p.Part.Id) } };
         answer.Areas.Add(Own(Apps, "What you’ll use", said.ContainsKey(Apps) ? home.Apps.Count == 0 ? "No apps are on" : Sentence(home.Apps) : "Choose what you’d like from Foyer", said));
@@ -60,9 +65,16 @@ internal static class SetupRules
             var first = left.FirstOrDefault(s => s.Must.Length > 0) ?? left.FirstOrDefault();
             answer.Areas.Add(new SetupArea
             {
-                Id = part.Id, Group = SetupGroup.Parts, Title = plain.Name, Name = part.Name, Path = (first ?? all[0]).Path, Steps = { all }, ToGo = left.Count,
+                Id = part.Id, Group = SetupGroup.Parts, Title = plain.Name, Name = part.Name, Path = steps.DistinctBy(s => s.Path).Count() == 1 ? all[0].Path : PartPage(part.Id), Steps = { all }, ToGo = left.Count,
                 About = first is null ? plain.What : first.Must.Length > 0 ? first.Must : first.Title,
             });
+        }
+
+        foreach (var (part, nobody, may, path) in closed ?? [])
+        {
+            var area = Area(SetupGroup.Parts, new(part.Id + ".closed", Plain(part).Name, nobody ? may ? "Nobody can open it yet. You can let yourself in" : "Nobody can open it yet. Whoever runs Foyer chooses who’s let in first" : "Ask someone who’s in to let you in", path, IfYouLike: !(nobody && may)), said);
+            (area.Id, area.Name) = (part.Id, part.Name);
+            answer.Areas.Add(area);
         }
 
         if (mine is not null)
@@ -87,8 +99,11 @@ internal static class SetupRules
         return answer;
     }
 
-    /// <summary>Where an answer goes back to: setup, or the setup page of the part whose step it is ("/mise/setup"), and nowhere else.</summary>
-    public static string BackTo(string? back, string step) => step.IndexOf('.') is var dot and > 0 && back == $"/{step[..dot]}{Page}" ? back : Page;
+    /// <summary>Foyer's own list of what a part asks, for one that asks on several of its pages.</summary>
+    public static string PartPage(string part) => $"{Page}/part/{part}";
+
+    /// <summary>Where an answer goes back to: setup, or the setup page of the part whose step it is (its own, "/mise/setup", or Foyer's list of its steps), and nowhere else.</summary>
+    public static string BackTo(string? back, string step) => step.IndexOf('.') is var dot and > 0 && step[..dot] is var part && (back == $"/{part}{Page}" || back == PartPage(part)) ? back : Page;
 
     /// <summary>Who people sign in with, as it's known: by name where Foyer knows the address, or the address.</summary>
     public static string ProviderName(string? authority) => !Uri.TryCreate(authority, UriKind.Absolute, out var at) ? "your sign-in provider"

@@ -48,7 +48,7 @@ public sealed class SetupRulesTests
     {
         var setup = Of(Basics(), Ask("dinner", done: true), Ask("shop"), Ask("recipes", offered: true));
         var meals = setup.Areas[^1];
-        Assert.Equal(("mise", "Meals", "Mise", 1, "shop", "/mise/shop"), (meals.Id, meals.Title, meals.Name, meals.ToGo, meals.About, meals.Path));
+        Assert.Equal(("mise", "Meals", "Mise", 1, "shop", "/setup/part/mise"), (meals.Id, meals.Title, meals.Name, meals.ToGo, meals.About, meals.Path));
         Assert.Equal(("mise", 3, 4), (setup.Next, setup.Done, setup.Total));
 
         var done = Of(Basics(), Ask("dinner", done: true), Ask("recipes", offered: true));
@@ -59,12 +59,34 @@ public sealed class SetupRulesTests
         Assert.Equal(3, Of(Basics()).Areas.Count);
     }
 
+    /// <summary>A part that asks everything on a page of its own is opened there, and one that leads to several of its pages is listed by Foyer.</summary>
+    [Fact]
+    public void A_part_opens_at_its_one_page_or_at_a_list()
+    {
+        var area = Of(Basics(), Ask("dinner") with { Path = "/mise/setup" }, Ask("shop") with { Path = "/mise/setup" }).Areas[^1];
+        Assert.Equal("/mise/setup", area.Path);
+        Assert.Equal("/mise/shop", Of(Basics(), Ask("shop")).Areas[^1].Path);
+    }
+
+    [Theory]
+    // Nobody is in, and the one asking may go first: it's theirs to do. Anyone else is only told.
+    [InlineData(true, true, 1, "Nobody can open it yet. You can let yourself in"), InlineData(true, false, 0, "Nobody can open it yet. Whoever runs Foyer chooses who’s let in first"), InlineData(false, true, 0, "Ask someone who’s in to let you in"), InlineData(false, false, 0, "Ask someone who’s in to let you in")]
+    public void A_part_thats_closed_to_them_says_so(bool nobodyIn, bool mayEnter, int toGo, string about)
+    {
+        var money = new ModuleInfo("prospera", "Prospera", "Money", "wallet", "green", [], [], Plain: new("Money", "Accounts."));
+        var setup = SetupRules.Of(Home, [], Basics(), closed: [new(money, nobodyIn, mayEnter, "/people/me#access")]);
+        var area = setup.Areas[^1];
+        Assert.Equal(("prospera", "Money", "Prospera", toGo, about, "/people/me#access"), (area.Id, area.Title, area.Name, area.ToGo, area.About, area.Path));
+        Assert.Equal(toGo == 1 ? "prospera" : "", setup.Next);
+        Assert.Equal(3 + toGo, setup.Total);
+    }
+
     [Fact]
     public void What_can_go_wrong_comes_first_and_cant_be_waved_away()
     {
         var setup = Of(Basics(("mise.allergies", SetupState.NotForUs)), Ask("shop"), Ask("allergies", must: "One allergy still to ask about"));
         var meals = setup.Areas[^1];
-        Assert.Equal(("One allergy still to ask about", "/mise/allergies", 2), (meals.About, meals.Path, meals.ToGo));
+        Assert.Equal(("One allergy still to ask about", "/setup/part/mise", 2), (meals.About, meals.Path, meals.ToGo));
         Assert.NotNull(SetupRules.Refuses(meals.Steps[1], SetupState.NotForUs));
         Assert.Null(SetupRules.Refuses(meals.Steps[0], SetupState.NotForUs));
     }
@@ -155,7 +177,7 @@ public sealed class SetupRulesTests
     public void Who_people_sign_in_with_has_its_name_where_its_known(string authority, string name) => Assert.Equal(name, SetupRules.ProviderName(authority));
 
     [Theory]
-    [InlineData("/mise/setup", "mise.dinner", "/mise/setup"), InlineData(null, "mise.dinner", "/setup"), InlineData("/potager/setup", "mise.dinner", "/setup"), InlineData("//elsewhere.example/setup", "mise.dinner", "/setup"), InlineData("/mise/setup?x", "mise.dinner", "/setup")]
+    [InlineData("/mise/setup", "mise.dinner", "/mise/setup"), InlineData(null, "mise.dinner", "/setup"), InlineData("/setup/part/mise", "mise.dinner", "/setup/part/mise"), InlineData("/setup/part/potager", "mise.dinner", "/setup"), InlineData("/potager/setup", "mise.dinner", "/setup"), InlineData("//elsewhere.example/setup", "mise.dinner", "/setup"), InlineData("/mise/setup?x", "mise.dinner", "/setup")]
     public void An_answer_goes_back_only_to_its_parts_own_page(string? back, string step, string page) => Assert.Equal(page, SetupRules.BackTo(back, step));
 
     /// <summary>Every app there is says what it is to someone who doesn't know its name.</summary>

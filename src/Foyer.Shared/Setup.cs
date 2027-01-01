@@ -9,7 +9,7 @@ public sealed record PlainWords(string Name, string What);
 /// <param name="Id">The part's id and a name that never changes: "mise.allergies". What the household says of it is kept by this.</param>
 /// <param name="Title">"Any allergies?"</param>
 /// <param name="Detail">What's known now, or why it's asked.</param>
-/// <param name="Path">The part's own page that settles it, starting with the part's id.</param>
+/// <param name="Path">The part's own page that settles it, starting with the part's id. When a part's steps are all on one page, setup opens it; else Foyer lists them.</param>
 /// <param name="Done">Whether it's settled, as far as the part can see from what's really there.</param>
 /// <param name="Must">What can go wrong until it's done, in a few words. Said in place of <paramref name="Detail"/>, and then "not for us" isn't offered.</param>
 /// <param name="IfYouLike">It's only offered: nothing waits for it, and it isn't counted.</param>
