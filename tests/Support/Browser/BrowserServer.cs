@@ -36,5 +36,6 @@ public sealed class BrowserServer : IAsyncDisposable
     {
         way?.Dispose();
         await container.DisposeAsync();
+        ToThisMachine.NothingOutside();   // the last test's, if it came too late for it
     }
 }
