@@ -72,7 +72,7 @@ public class ServicesOnPagesTests(Containers containers)
         var before = (await AskAsync(HttpMethod.Get, Station)).GetRawText();
         await AskAsync(HttpMethod.Post, "/v1/moving:switch", new { id = move.GetProperty("id").GetString(), to = move.GetProperty("to").GetProperty("id").GetString() });
         Assert.Equal(before, (await AskAsync(HttpMethod.Get, Station)).GetRawText());
-        async Task<string[]> NeedsAsync() => [.. (await AskAsync(HttpMethod.Get, "/v1/moving")).GetProperty("needs").EnumerateArray().Where(n => n.GetProperty("part").GetString() == "home").Select(n => $"{n.GetProperty("title")} {n.GetProperty("path")} {n.GetProperty("done")}")];
+        async Task<string[]> NeedsAsync() => [.. (await AskAsync(HttpMethod.Get, "/v1/moving")).GetProperty("needs").EnumerateArray().Select(n => $"{n.GetProperty("title")} {n.GetProperty("path")} {n.GetProperty("done")}")];
         Assert.Equal(["The weather station /running/services/station False"], await NeedsAsync());
         // Another adult can't open that page, so isn't sent there.
         Assert.DoesNotContain("The weather station", await (await app.SignInAsync("sam")).GetStringAsync("/moving", Ct));

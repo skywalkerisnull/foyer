@@ -200,7 +200,8 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "calendar/shows");
         await Expect(page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Moving home") })).ToBeCheckedAsync();
         await page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Jobs for the move") }).UncheckAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        // With a script it's saved as it's pressed.
+        if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.GetByText("Saved.")).ToBeVisibleAsync();
         await page.ReloadAsync();
         await Expect(page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Jobs for the move") })).Not.ToBeCheckedAsync();
@@ -259,8 +260,8 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await page.GetByText("Have the mail sent on").ClickAsync();
             await SeeAsync("jobs2");
             await page.GotoAsync(foyer.Address + "calendar/shows");
-            await Expect(page.GetByText("Moving home")).ToBeVisibleAsync();
-            await SeeAsync("shows");
+            await Expect(page.GetByRole(AriaRole.Switch, new() { NameRegex = new("^Moving home") })).ToBeVisibleAsync();
+            await SetupJourneyTests.ShotAsync(page, $"shows-moving-{width}-{(scheme == ColorScheme.Dark ? "dark" : "light")}");
             await page.GotoAsync(foyer.Address + "moving/things?room=Kitchen");
             await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Dishwasher") }).GetByLabel("Stays").CheckAsync();
             await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save, then") }).ClickAsync();
