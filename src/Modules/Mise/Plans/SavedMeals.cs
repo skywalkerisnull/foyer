@@ -84,8 +84,14 @@ public static class SavedMealRules
         Choices = { new SavedMealChoice { Usual = true, Line = new Ingredient { Name = d.Title, Meal = new MealLine { Part = PartKinds.Of(d.Course), RecipeId = d.RecipeId, Make = d.RecipeId.Length > 0 } } } },
     });
 
-    /// <summary>Whether there's anything to choose, or anything that isn't a dish: otherwise it's planned as its dishes always were.</summary>
-    public static bool HasChoices(SavedMeal meal) => meal.Several is not null || meal.Parts.Any(p => p.PickMany || p.Choices.Count > 1 || !p.Required || p.AtTable || p.Choices.Any(c => !c.Usual));
+    /// <summary>Whether there's anything to choose, or anything a dish can't say: otherwise it's kept and planned as its dishes always were.</summary>
+    public static bool HasChoices(SavedMeal meal) => meal.Several is not null || meal.Parts.Any(p => p.PickMany || p.Choices.Count > 1 || !p.Required || p.AtTable || p.Word.Trim().Length > 0 || p.Choices.Any(c => !c.Usual || !IsDish(c)));
+
+    // A recipe that's made, or only a name: an amount, a note or "buy it" is more than that.
+    private static bool IsDish(SavedMealChoice choice) => choice.Line is { } line && !line.HasQuantity && line.Note.Trim().Length == 0 && (line.Meal is not { RecipeId.Length: > 0 } || (!choice.CanBuy));
+
+    /// <summary>A meal's parts as dishes, when <see cref="HasChoices"/> finds nothing to choose.</summary>
+    public static IEnumerable<SavedDish> DishesOf(IEnumerable<SavedMealPart> parts) => parts.SelectMany(p => p.Choices.Select(c => new SavedDish { RecipeId = c.Line.Meal?.RecipeId ?? "", Title = c.Line.Name.Trim(), Course = PartKinds.Of(p.Kind).Course }));
 
     /// <summary>The dishes with the one the rest are served with first: the first main, else the first dish.</summary>
     public static IReadOnlyList<T> MainFirst<T>(IReadOnlyList<T> dishes, Func<T, Course> course)
@@ -104,6 +110,9 @@ public static class SavedMealRules
 [Authorize(Policy = MisePolicies.Member)]
 public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings, IAuthorizationService authorization) : SavedMealService.SavedMealServiceBase
 {
+    /// <summary>Changing one is done in turn.</summary>
+    private const string Turn = "mise.saved-meal";
+
     public override async Task<ListSavedMealsResponse> ListSavedMeals(ListSavedMealsRequest request, ServerCallContext context)
     {
         var meals = await SavedMealReader.ReadAsync(db, settings, context.CancellationToken);
@@ -122,8 +131,15 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
     [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<UpdateSavedMealResponse> UpdateSavedMeal(UpdateSavedMealRequest request, ServerCallContext context)
     {
-        var entity = await LoadAsync(request.SavedMeal?.Id, context.CancellationToken);
-        return new UpdateSavedMealResponse { SavedMeal = await ApplyAsync(entity, request.SavedMeal, context.CancellationToken) };
+        var ct = context.CancellationToken;
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.TakeTurnAsync(Turn, ct);
+        var entity = await LoadAsync(request.SavedMeal?.Id, ct);
+        if (request.SavedMeal!.Revision.Length > 0 && request.SavedMeal.Revision != SavedMealReader.Revision(entity.UpdatedAt))
+            throw RpcErrors.Invalid("revision", "Someone changed this while you had it open. Look at it as it is now, then save again if yours is still right.");
+        var saved = await ApplyAsync(entity, request.SavedMeal, ct);
+        await tx.CommitAsync(ct);
+        return new UpdateSavedMealResponse { SavedMeal = saved };
     }
 
     [Authorize(Policy = MisePolicies.Plan)]
@@ -142,7 +158,7 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
         if (request.Kind == MealPartKind.Unspecified || !System.Enum.IsDefined(request.Kind)) throw RpcErrors.Invalid("kind", "Say which part it's for.");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         // One at a time: two people adding to one meal both get theirs in.
-        await db.TakeTurnAsync("mise.saved-meal-choice", ct);
+        await db.TakeTurnAsync(Turn, ct);
         var entity = await LoadAsync(request.Id, ct);
         var meal = (await SavedMealReader.ReadAsync(db, settings, ct)).First(m => m.Id == entity.Id.ToString());
         var part = meal.Parts.FirstOrDefault(p => p.Kind == request.Kind && string.Equals(p.Word.Trim(), request.Word.Trim(), StringComparison.OrdinalIgnoreCase)) ?? meal.Parts.FirstOrDefault(p => p.Kind == request.Kind);
@@ -156,8 +172,22 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
         var recipe = line.Meal?.RecipeId ?? "";
         var there = part.Choices.FirstOrDefault(c => recipe.Length > 0 && recipe == c.Line.Meal?.RecipeId)
             ?? part.Choices.FirstOrDefault(c => (recipe.Length == 0 || c.Line.Meal is null or { RecipeId.Length: 0 }) && ShoppingListBuilder.Key(c.Line.Name) == ShoppingListBuilder.Key(line.Name));
-        if (there is not null) part.Choices[part.Choices.IndexOf(there)] = request.Choice;
-        else part.Choices.Add(request.Choice);
+        var choice = request.Choice.Clone();
+        if (there is not null)
+        {
+            // What isn't said of it stays as it was.
+            if (!choice.HasUsual) choice.Usual = there.Usual;
+            if (!choice.HasCanBuy) choice.CanBuy = there.CanBuy;
+            if (!choice.Line.HasQuantity && there.Line.HasQuantity)
+            {
+                (choice.Line.Quantity, choice.Line.Unit, choice.Line.SecondUnit, choice.Line.OriginalText) = (there.Line.Quantity, there.Line.Unit, there.Line.SecondUnit, "");
+                if (there.Line.HasSecondQuantity) choice.Line.SecondQuantity = there.Line.SecondQuantity;
+            }
+
+            if (choice.Line.Note.Length == 0) choice.Line.Note = there.Line.Note;
+            part.Choices[part.Choices.IndexOf(there)] = choice;
+        }
+        else part.Choices.Add(choice);
         var saved = await ApplyAsync(entity, meal, ct);
         await tx.CommitAsync(ct);
         return new AddSavedMealChoiceResponse { SavedMeal = saved };
@@ -214,6 +244,15 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
         }
 
         var errors = SavedMealRules.Validate(input);
+        // Nothing to choose: it's its dishes, and is changed and planned as those always were.
+        if (errors.Count == 0 && input.Parts.Count > 0 && !SavedMealRules.HasChoices(input))
+        {
+            List<SavedDish> only = [.. SavedMealRules.DishesOf(input.Parts)];
+            input.Parts.Clear();
+            input.Dishes.Clear();
+            input.Dishes.AddRange(only);
+        }
+
         var name = input.Name.Trim();
         var key = TakeawayRules.NameKey(name);
         if (!errors.ContainsKey("name") && await db.SavedMeals.AnyAsync(m => m.NameKey == key && m.Id != entity.Id, ct)) errors["name"] = Duplicate(name);
@@ -228,7 +267,8 @@ public sealed partial class SavedMealGrpcService(MiseDbContext db, TimeProvider 
 
         entity.Name = name;
         entity.NameKey = key;
-        entity.UpdatedAt = clock.GetUtcNow();
+        // Never the same twice: it says which state this is.
+        entity.UpdatedAt = clock.GetUtcNow() is var at && at.UtcTicks / TimeSpan.TicksPerMicrosecond > entity.UpdatedAt.UtcTicks / TimeSpan.TicksPerMicrosecond ? at : entity.UpdatedAt.AddMicroseconds(1);
         if (!keepsParts)
         {
             entity.OtherNames = [.. input.OtherNames.Select(n => n.Trim()).Where(n => n.Length > 0).DistinctBy(TakeawayRules.NameKey)];
@@ -300,7 +340,7 @@ public static class SavedMealReader
         var words = PartKinds.Words(settings.Get(MiseSettings.PartWords));
         return [.. rows.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Select(m =>
         {
-            var meal = new SavedMeal { Id = m.Id.ToString(), Name = m.Name, CreateTime = Timestamp.FromDateTimeOffset(m.CreatedAt), OtherNames = { m.OtherNames } };
+            var meal = new SavedMeal { Id = m.Id.ToString(), Name = m.Name, CreateTime = Timestamp.FromDateTimeOffset(m.CreatedAt), Revision = Revision(m.UpdatedAt), OtherNames = { m.OtherNames } };
             if (m.Several) meal.Several = new MealSeveral { Count = m.SeveralCount, Sized = m.Sized, SizeMm = m.SizeMm, WrittenMm = m.WrittenMm, Each = m.Each };
             meal.Dishes.AddRange(m.Dishes.OrderBy(d => d.Position).Select(d => new SavedDish
             {
@@ -312,7 +352,7 @@ public static class SavedMealReader
                 Choices = { p.Choices.OrderBy(c => c.Position).Select(c =>
                 {
                     var choice = new SavedMealChoice { Line = MealLines.ToLine(c), Usual = c.Usual, CanBuy = c.CanBuy && c.RecipeId is not null };
-                    if (c.RecipeId is { } recipe) choice.Frozen.AddRange(frozen[recipe]);
+                    if (c.RecipeId is { } recipe && !(m.Several && ChosenMeals.Carries((MealPartKind)p.Kind))) choice.Frozen.AddRange(frozen[recipe]);
                     return choice;
                 }) },
             }));
@@ -320,6 +360,9 @@ public static class SavedMealReader
             return Finish(meal, words);
         })];
     }
+
+    /// <summary>To the microsecond, as it's stored.</summary>
+    public static string Revision(DateTimeOffset at) => (at.UtcTicks / TimeSpan.TicksPerMicrosecond).ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Fills in what's only ever given out.</summary>
     public static SavedMeal Finish(SavedMeal meal, IReadOnlyDictionary<MealPartKind, string> words)

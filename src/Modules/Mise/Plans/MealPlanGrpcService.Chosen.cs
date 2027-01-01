@@ -14,7 +14,7 @@ namespace Mise.Server.Plans;
 public sealed partial class MealPlanGrpcService
 {
     /// <summary>Plans a saved meal that has parts, as <paramref name="request"/> chose or as it usually is.</summary>
-    private async Task<PlanSavedMealResponse> PlanChosenAsync(PlanSavedMealRequest request, SavedMealEntity saved, DateOnly date, IReadOnlyList<Guid> eaterIds, ServerCallContext context)
+    private async Task<PlanSavedMealResponse> PlanChosenAsync(PlanSavedMealRequest request, SavedMealEntity saved, Guid? asked, DateOnly date, IReadOnlyList<Guid> eaterIds, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var meal = (await SavedMealReader.ReadAsync(db, settings, ct, saved.Id)).Single();
@@ -35,11 +35,12 @@ public sealed partial class MealPlanGrpcService
 
         var subject = Caller(context).Subject;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await AlreadyAsync(asked, request, date, subject, ct) is { } already) return already;
         var starts = await weekRule.HoldAsync(db, ct);
         var now = clock.GetUtcNow();
         var entry = new MealEntryEntity
         {
-            Id = Guid.CreateVersion7(), Date = date, Slot = (short)request.Slot, Status = request.AsOption ? Candidate : Planned, ShoppingWeek = Weeks.StartOf(date, starts),
+            Id = asked ?? Guid.CreateVersion7(), Date = date, Slot = (short)request.Slot, Status = request.AsOption ? Candidate : Planned, ShoppingWeek = Weeks.StartOf(date, starts),
             SavedMealId = saved.Id, MealName = saved.Name, ExtraToFreeze = request.ExtraToFreeze, ServingsOverride = request.Servings > 0 ? request.Servings : null,
             Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })], CreatedBy = subject, CreatedAt = now, PlacedAt = now,
         };
@@ -58,13 +59,36 @@ public sealed partial class MealPlanGrpcService
         return response;
     }
 
+    /// <summary>What an earlier press of the same button planned, when there was one: two at once take turns, and the second finds the first's.</summary>
+    private async Task<PlanSavedMealResponse?> AlreadyAsync(Guid? asked, PlanSavedMealRequest request, DateOnly date, string subject, CancellationToken ct)
+    {
+        if (asked is not { } id) return null;
+        await db.TakeTurnAsync($"mise.plan.{id:N}", ct);
+        if (await db.MealEntries.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) is not { } there) return null;
+        if (there.Date != date || there.Slot != (short)request.Slot || there.WithEntryId is not null) throw RpcErrors.Invalid("entry_id", "That one's already planned. Plan it again to have it twice.");
+        var response = new PlanSavedMealResponse { Already = true };
+        foreach (var dish in (await DishesAsync(id, ct)).Select(d => d.Id).Prepend(id)) response.Entries.Add(await ContractAsync(await LoadAsync(dish, ct), subject, ct));
+        return response;
+    }
+
     [Authorize(Policy = MisePolicies.Plan)]
     public override async Task<SetMealEntryChosenResponse> SetMealEntryChosen(SetMealEntryChosenRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         var id = ParseId(request.Id);
-        if (request.Chosen?.Clone() is not { } chosen) throw RpcErrors.Invalid("chosen", "Say what's chosen.");
+        if (request.Chosen is not { } given) throw RpcErrors.Invalid("chosen", "Say what's chosen.");
+        await ChangeChosenAsync(id, checkParts: true, _ => Task.FromResult(given.Clone()), ct);
 
+        var subject = Caller(context).Subject;
+        var response = new SetMealEntryChosenResponse { Entries = { await ContractAsync(await LoadAsync(id, ct), subject, ct) } };
+        foreach (var dish in await DishesAsync(id, ct)) response.Entries.Add(await ContractAsync(await LoadAsync(dish.Id, ct), subject, ct));
+        return response;
+    }
+
+    /// <summary>Puts <paramref name="choose"/>'s answer, asked while the meal is held, on a planned meal: its recipe, its lines, its several, and the dishes made for them.</summary>
+    /// <param name="checkParts">Whether what its saved meal says of each part has to hold.</param>
+    private async Task ChangeChosenAsync(Guid id, bool checkParts, Func<MealEntryEntity, Task<MealChosen>> choose, CancellationToken ct)
+    {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         _ = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
         var entry = await LoadAsync(id, ct);
@@ -72,6 +96,7 @@ public sealed partial class MealPlanGrpcService
         if (entry.PizzaMm is null && entry.MealName.Length == 0) throw RpcErrors.Invalid("chosen", "That meal has nothing to choose.");
         if (entry.Status == Skipped) throw RpcErrors.FailedPrecondition("That meal was skipped.");
         if (entry.Cooked) throw RpcErrors.FailedPrecondition("That meal is already cooked.");
+        var chosen = await choose(entry);
         if (chosen.Several is null != entry.PizzaMm is null) throw RpcErrors.Invalid("chosen", entry.PizzaMm is null ? "That meal is the same for everyone." : $"Say what {PizzaRules.Many(PizzaRules.One(entry.Each))} to make.");
         if (chosen.Several is { } several)
         {
@@ -82,7 +107,7 @@ public sealed partial class MealPlanGrpcService
                 chosen.Lines.Insert(0, new Ingredient { Name = entry.Recipe!.Title, Meal = new MealLine { Part = MealPartKind.Base, RecipeId = dough.ToString(), Make = true } });
         }
 
-        var meal = entry.SavedMealId is { } of ? (await SavedMealReader.ReadAsync(db, settings, ct, of)).SingleOrDefault() : null;
+        var meal = checkParts && entry.SavedMealId is { } of ? (await SavedMealReader.ReadAsync(db, settings, ct, of)).SingleOrDefault() : null;
         var plan = await PlanOfAsync(chosen, meal, entry.RecipeId, ct);
         var newMain = (plan.Main?.Recipe?.Id, plan.Main?.Batch) != (entry.Kind == RecipeKind ? entry.RecipeId : null, entry.FreezerBatchId);
         if (newMain)
@@ -127,10 +152,6 @@ public sealed partial class MealPlanGrpcService
         if (going.Count > 0) await listeners.WithdrawMealsAsync(going.Select(d => d.Id));
 
         db.ChangeTracker.Clear();
-        var subject = Caller(context).Subject;
-        var response = new SetMealEntryChosenResponse { Entries = { await ContractAsync(await LoadAsync(id, ct), subject, ct) } };
-        foreach (var dish in await DishesAsync(id, ct)) response.Entries.Add(await ContractAsync(await LoadAsync(dish.Id, ct), subject, ct));
-        return response;
 
         static bool Is(MealEntryEntity dish, CookedChoice choice) => choice.Recipe is { } recipe ? dish.Kind == RecipeKind && dish.RecipeId == recipe.Id : dish.FreezerBatchId == choice.Batch;
     }
@@ -143,10 +164,11 @@ public sealed partial class MealPlanGrpcService
         return last is null ? null : ChosenOf(last);
     }
 
-    /// <summary>What a planned meal has chosen, as it would be sent. A batch from the freezer isn't there to have again.</summary>
-    private static MealChosen ChosenOf(MealEntryEntity entry)
+    /// <summary>What a planned meal has chosen, as it would be sent.</summary>
+    /// <param name="frozen">With what's from the freezer too: for the same meal, as the batch isn't there to have again at another.</param>
+    private static MealChosen ChosenOf(MealEntryEntity entry, bool frozen = false)
     {
-        var chosen = new MealChosen { Lines = { entry.Lines.Where(l => l.FreezerBatchId is null).OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)) } };
+        var chosen = new MealChosen { Lines = { entry.Lines.Where(l => frozen || l.FreezerBatchId is null).OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)) } };
         if (entry.PizzaMm is not { } size) return chosen;
         chosen.Several = new MealPizza { SizeMm = size, Each = entry.Each };
         chosen.Several.Pizzas.AddRange(entry.Pizzas.OrderBy(p => p.Position).Select(p => new Pizza { Name = p.Name, Count = p.Count, WrittenMm = p.WrittenMm, Toppings = { PizzaRules.ToToppings(p) } }));

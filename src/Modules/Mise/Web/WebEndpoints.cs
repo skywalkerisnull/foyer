@@ -792,6 +792,7 @@ internal static class WebEndpoints
         app.MapPost("/meals/save", async Task<IResult> ([FromForm] SavedMealPost form, MiseApiClient api, CancellationToken ct) =>
         {
             var meal = SavedMealForm.Read(form.Id, form.Name, form.Dish, form.Course, form.Remove, form.AddRecipe, form.AddNote, form.AddCourse);
+            meal.Revision = form.Revision ?? "";
             IReadOnlyDictionary<string, string> fields = new Dictionary<string, string>();
             string? error = null;
             if (form.Mode != "add")
@@ -805,7 +806,7 @@ internal static class WebEndpoints
                 catch (ApiValidationException e)
                 {
                     fields = e.Fields;
-                    if (!fields.Keys.Any(k => k is "name" or "dishes")) error = e.Message;
+                    if (!fields.Keys.Any(k => k is "name" or "dishes")) error = fields.GetValueOrDefault("revision") ?? e.Message;
                 }
                 catch (ApiNotFoundException)
                 {
@@ -814,6 +815,9 @@ internal static class WebEndpoints
             }
 
             var query = new List<string> { "name=" + Uri.EscapeDataString(meal.Name) };
+            // Refused for being changed meanwhile, it opens as what's there now, to look at and change again.
+            if (fields.ContainsKey("revision")) return Results.Redirect($"/mise/meals/{Uri.EscapeDataString(meal.Id)}/edit?error={Uri.EscapeDataString(error!)}");
+            if (meal.Revision.Length > 0) query.Add("revision=" + Uri.EscapeDataString(meal.Revision));
             query.AddRange(meal.Dishes.Select(d => "d=" + Uri.EscapeDataString(SavedMealForm.ToQuery(d))));
             if (fields.GetValueOrDefault("name") is { } nameError) query.Add("nameError=" + Uri.EscapeDataString(nameError));
             if (fields.GetValueOrDefault("dishes") is { } dishesError) query.Add("dishesError=" + Uri.EscapeDataString(dishesError));
@@ -1555,6 +1559,7 @@ internal static class WebEndpoints
         public string? Id { get; set; }
         public string? Name { get; set; }
         public string? Mode { get; set; }
+        public string? Revision { get; set; }
         public string[]? Dish { get; set; }
         public string[]? Course { get; set; }
         public string[]? Remove { get; set; }

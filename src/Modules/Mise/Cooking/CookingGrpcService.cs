@@ -92,8 +92,10 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, request.Servings, grams, doneness,
             request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks) { Heats = HeatingUp.Of(settings), Inches = settings.Inches() };
-        if (dish is not null && request.Servings is > 0 and <= 100) input = input with { Servings = await CookPlanSource.DishServingsAsync(servings, dish, request.Servings, ct) };
-        if (meal is not null && (entry is not null || MealCooking.RecipeToCook(meal) == recipeId)) input = PizzaCook.Of(input, MealToCook.Of(meal, request.Servings));
+        if (dish is not null && request.Servings is > 0 and <= 100) input = input with { Servings = await CookPlanSource.DishServingsAsync(servings, dish, request.DishServings is > 0 and <= 100 ? request.DishServings : request.Servings, ct) };
+        // Cooked alone it's only the recipe; a pizza meal's is still its pizzas.
+        if (meal is not null && (meal.PizzaMm is not null || !request.OnlyThisRecipe) && (entry is not null || MealCooking.RecipeToCook(meal) == recipeId))
+            input = PizzaCook.Of(input, MealToCook.Of(meal, meal.Lines.Count > 0 && request.DishServings is > 0 and <= 100 ? await CookPlanSource.LinesForAsync(servings, meal, recipe, request.DishServings, ct) : request.Servings));
         input = input with { Days = MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, entryId == Guid.Empty ? null : entryId, PersonDirectory.SubjectOf(context.GetHttpContext().User), ct)) };
         var errors = CookPlanner.Validate(input);
         if (CookPlanSource.DishPicksProblem(request.DishPicks) is { } dishPicksProblem) errors["dish_picks"] = dishPicksProblem;

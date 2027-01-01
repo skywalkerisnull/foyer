@@ -89,7 +89,11 @@ public static class CookPlanSource
 
     /// <summary>What a dish cooked as the main is cooked for, with <paramref name="eating"/> at the meal: what it was planned for, its extra to freeze and its later leftovers.</summary>
     public static async Task<int> DishServingsAsync(MealServings servings, MealEntryEntity dish, int eating, CancellationToken ct) =>
-        Math.Clamp((dish.ServingsOverride ?? eating) + dish.ExtraToFreeze + (await servings.LaterAsync([dish.Id], ct))[dish.Id].Sum(m => m.Servings), 1, 100);
+        CookedFor.Dish(dish.ServingsOverride, eating, dish.ExtraToFreeze, (await servings.LaterAsync([dish.Id], ct))[dish.Id].Sum(m => m.Servings));
+
+    /// <summary>How many what's for everyone at a meal is for, with <paramref name="asked"/> servings said (0 goes by the plan).</summary>
+    public static async Task<int> LinesForAsync(MealServings servings, MealEntryEntity meal, Recipe recipe, int asked, CancellationToken ct) =>
+        CookedFor.Lines(asked, Batches.Only(recipe), MealServings.LinesFor(meal, (await servings.ResolveAsync([meal], ct))[meal.Id]), (await servings.LaterAsync([meal.Id], ct))[meal.Id].Sum(m => m.Servings));
 
     /// <summary>A dish's input to <see cref="CookPlanner.Together"/>: the main's clock, its own recipe, servings (else
     /// <paramref name="each"/>), picks, and (a roast dish) its own guide, weight and doneness.</summary>

@@ -27,6 +27,7 @@ else
     <PageHeader Title="@Heading" BackHref="@Back" BackLabel="Back to the plan" />
     <EditForm Model="Form" FormName="meal" OnSubmit="SubmitAsync" id="meal-form" class="form-stack pizza-form meal-form" Enhance="false">
         <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">@SaveText</button>
+        <input type="hidden" name="Form.PlanId" value="@Form.PlanId" />
         @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
         @if (kept is not null) { <Alert Tone="AlertTone.Success">@kept</Alert> }
         @if (entry?.Pizza is { } now && PizzaText.Short(now) is { } tooFew && error is null) { <Alert Tone="AlertTone.Warn">@tooFew</Alert> }
@@ -278,6 +279,7 @@ else
         {
             var chosen = entry is not null ? ChosenOf(entry) : (await Api.PlanSavedMealAsync(new PlanSavedMealRequest { SavedMealId = meal.Id, Date = Weeks.TryParse(Date, out var on) ? Date : Weeks.ToText(Today), Slot = MealSlots.Parse(Slot) ?? ways.NewMeal, Preview = true })).Chosen;
             Form = MealForm.From(chosen ?? new(), meal, PizzaSize.Number(chosen?.Several is { SizeMm: > 0 } s ? s.SizeMm : usualMm, inches), entry?.Date ?? (Weeks.TryParse(Date, out _) ? Date : Weeks.ToText(Today)), entry?.Slot ?? MealSlots.Parse(Slot) ?? ways.NewMeal);
+            Form.PlanId = Guid.NewGuid().ToString();
             await WhoAsync();
             Form.Eaters = [.. home];
         }
@@ -384,6 +386,7 @@ else
 
         var chosen = form.ToChosen(meal, SizeMm ?? 0);
         MealEntry? planned = null;
+        var already = false;
         error = await TryAsync(async () =>
         {
             if (entry is not null)
@@ -392,14 +395,26 @@ else
                 return;
             }
 
-            var request = new PlanSavedMealRequest { SavedMealId = meal.Id, Date = form.Date, Slot = MealSlots.Parse(form.Slot) ?? ways.NewMeal, Chosen = chosen, AsOption = vote };
+            var request = new PlanSavedMealRequest { SavedMealId = meal.Id, Date = form.Date, Slot = MealSlots.Parse(form.Slot) ?? ways.NewMeal, Chosen = chosen, AsOption = vote, EntryId = form.PlanId ?? "" };
             if (meal.Several is null)
             {
                 (request.Servings, request.ExtraToFreeze) = (form.Servings ?? 0, form.Extra ?? 0);
                 request.EaterIds.AddRange(Eaters.ToSend(form.Eaters, form.EatersDefault));
             }
 
-            planned = (await Api.PlanSavedMealAsync(request)).Entries[0];
+            PlanSavedMealResponse answer;
+            try
+            {
+                answer = await Api.PlanSavedMealAsync(request);
+            }
+            catch (ApiValidationException e) when (e.Fields.ContainsKey("entry_id"))
+            {
+                // Gone back to, and planned for another day: that's another one.
+                request.EntryId = "";
+                answer = await Api.PlanSavedMealAsync(request);
+            }
+
+            (planned, already) = (answer.Entries[0], answer.Already);
         });
         if (planned is null)
         {
@@ -407,7 +422,8 @@ else
             return;
         }
 
-        foreach (var later in vote ? [] : form.LaterMeals(planned.Id))
+        // Pressed twice, the first press plans the leftovers too.
+        foreach (var later in vote || already ? [] : form.LaterMeals(planned.Id))
         {
             // The meal is planned by now, so a day that can't be is said on its own page, not by planning it twice.
             if (await TryAsync(() => Api.CreateMealEntryAsync(later)) is not { } problem) continue;

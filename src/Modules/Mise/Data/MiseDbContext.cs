@@ -631,6 +631,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.MealName).HasColumnName("meal_name").HasMaxLength(80).IsRequired().HasDefaultValue("");
             e.Property(s => s.Each).HasColumnName("each").HasMaxLength(30).IsRequired().HasDefaultValue("");
             e.Property(s => s.RecipeServings).HasColumnName("recipe_servings");
+            e.Property(s => s.LinesFor).HasColumnName("lines_for").HasDefaultValue((short)0);
             e.HasMany(s => s.Lines).WithOne().HasForeignKey(l => l.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.StartPart).HasColumnName("start_part").HasDefaultValue((short)1);
             e.Property(s => s.PartStartedAt).HasColumnName("part_started_at");

@@ -22,10 +22,20 @@ public sealed record MealToCook(int? SizeMm, IReadOnlyList<PizzaKind> Kinds, IRe
     public static MealToCook Of(Data.MealEntryEntity entry, int eating = 0) => new(entry.PizzaMm, KindsOf(entry.Pizzas), LinesOf(entry.Lines), PizzaRules.TitleOf(entry), entry.Each, entry.RecipeId is not null, eating);
 
     public static MealToCook Of(Data.CookSessionEntity cook) => new(cook.PizzaMm, KindsOf(cook.Pizzas), LinesOf(cook.Lines), cook.MealName.Length > 0 ? cook.MealName : PizzaRules.Title, cook.Each,
-        cook.RecipeServings is null, cook.Servings + cook.ExtraToFreeze + cook.LaterServings);
+        cook.RecipeServings is null, cook.LinesFor > 0 ? cook.LinesFor : cook.Servings + cook.LaterServings);
 
     private static List<PizzaKind> KindsOf(IEnumerable<Data.PizzaEntity> pizzas) => [.. pizzas.OrderBy(p => p.Position).Select(p => new PizzaKind(p.Name, p.Count, p.WrittenMm, [.. PizzaRules.ToToppings(p)]))];
     private static List<Ingredient> LinesOf(IEnumerable<Data.MealLineEntity> lines) => [.. lines.OrderBy(l => l.Position).Select(l => MealLines.ToLine(l)).Where(l => !MealLines.IsDish(l))];
+}
+
+/// <summary>How many a planned meal is cooked for. Pure; <c>cookedFor</c> in <c>js/cook-calc.js</c> has a copy: change both together.</summary>
+public static class CookedFor
+{
+    /// <summary>A dish cooked as the main of a meal that's only a name: its own servings, else the meal's, its own extra to freeze and its own leftovers.</summary>
+    public static int Dish(int? own, int eating, int extra, int later) => Math.Clamp((own ?? eating) + extra + later, 1, 100);
+
+    /// <summary>What's for everyone: the servings asked for, or who's eating when the recipe is only made in whole batches, and the meal's leftovers. Not what's frozen.</summary>
+    public static int Lines(int asked, bool byBatch, int eaters, int later) => Math.Clamp((asked > 0 && !byBatch ? asked : eaters) + later, 1, 100);
 }
 
 /// <summary>
@@ -95,12 +105,15 @@ public sealed partial record PizzaCook(MealToCook Meal, IReadOnlyList<int> Added
         var first = 0;
         for (var i = 0; i < method.Count; i++) if (LongWait.Of(method[i].Timing) is not null) first = i + 1;
         var bake = -1;
-        for (var i = first; i < method.Count; i++) if (method[i].Appliance != Appliance.Unspecified) bake = i;
+        for (var i = first; i < method.Count; i++) if (method[i].Appliance != Appliance.Unspecified || (bake >= 0 && BakesNow(method[i]))) bake = i;
         for (var i = method.Count - 1; bake < 0 && i >= first; i--) if (Bakes().IsMatch(method[i].Text)) bake = i;
         if (bake < 0) bake = Math.Max(first, method.Count - 1);
         for (var i = Math.Min(bake, method.Count - 1); i >= first; i--) if (Tops().IsMatch(method[i].Text)) return (i, bake);
         return (bake, bake);
     }
+
+    // After a step that names the oven (often only to heat it), one that bakes without naming it. What's done once they're out, or to what's cooked, doesn't.
+    private static bool BakesNow(RecipeStep step) => step.Timing is { Kind: StepTimingKind.RoastGuide, RoastStage: RoastStage.Oven } || BakeIt().IsMatch(step.Text) || (step.Timing is { Minutes: > 0 } && InTheOven().IsMatch(step.Text));
 
     /// <summary>
     /// Puts the toppings after the recipe's ingredients, a line for each on each kind, and what's for everyone after those. One that's a dish of its own is said in
@@ -145,6 +158,12 @@ public sealed partial record PizzaCook(MealToCook Meal, IReadOnlyList<int> Added
 
     [GeneratedRegex(@"\b(?:bake|baked|baking|cook|cooked|grill|oven|barbecue)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Bakes();
+
+    [GeneratedRegex(@"\b(?:bake|grill|barbecue|cook)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BakeIt();
+
+    [GeneratedRegex(@"\b(?:in|into|to) (?:the|a|your) (?:\w+ )?oven\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex InTheOven();
 
     [GeneratedRegex(@"\b(?:toppings?|topped|top (?:it|them|each|the|with|your|and))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Tops();

@@ -350,6 +350,7 @@
 
   var READY = 'Get the toppings ready.', GARNISH = 'Out of the oven, put on what goes on last.', REST = 'Get the rest ready.', FINISH = 'Finish it with what goes on last.',
     SET_OUT = 'Put everything on the table, and everyone makes their own.', BAKES = /\b(?:bake|baked|baking|cook|cooked|grill|oven|barbecue)\b/i,
+    BAKE_IT = /\b(?:bake|grill|barbecue|cook)\b/i, IN_THE_OVEN = /\b(?:in|into|to) (?:the|a|your) (?:\w+ )?oven\b/i,
     TOPS = /\b(?:toppings?|topped|top (?:it|them|each|the|with|your|and))\b/i;
   function doughScale(made, sizeMm, bases, baseMm, servings) {
     if (sizeMm === 0 && made > 0 && (bases > 0 ? bases : servings) > 0) return made / (bases > 0 ? bases : servings);
@@ -368,11 +369,22 @@
     var first = 0, bake = -1, i;
     method.forEach(function (s, n) { if (waitOf(s.timing)) first = n + 1; });
     var says = function (s) { return s.written || s.text; };
-    for (i = first; i < method.length; i++) if (method[i].appliance && method[i].appliance !== 'APPLIANCE_UNSPECIFIED') bake = i;
+    for (i = first; i < method.length; i++) if (method[i].appliance && method[i].appliance !== 'APPLIANCE_UNSPECIFIED' || (bake >= 0 && bakesNow(method[i]))) bake = i;
     for (i = method.length - 1; bake < 0 && i >= first; i--) if (BAKES.test(says(method[i]))) bake = i;
     if (bake < 0) bake = Math.max(first, method.length - 1);
     for (i = Math.min(bake, method.length - 1); i >= first; i--) if (TOPS.test(says(method[i]))) return { top: i, bake: bake };
     return { top: bake, bake: bake };
+  }
+  // As PizzaCook.BakesNow: a bake that doesn't name the oven a step before it heated.
+  function bakesNow(s) {
+    var t = s.timing || {}, says = s.written || s.text;
+    return (t.kind === 'STEP_TIMING_KIND_ROAST_GUIDE' && t.roastStage === 'ROAST_STAGE_OVEN') || BAKE_IT.test(says) || (t.minutes > 0 && IN_THE_OVEN.test(says));
+  }
+  // As CookedFor: what a meal is cooked for. asked: the servings said; own: the dish it's cooked from, when the meal is only a name ({ servings, null for the meal's; extra, later });
+  // byBatch: made only in whole batches; eaters: who the meal feeds; later: its leftovers.
+  function cookedFor(m) {
+    function within(n) { return Math.min(100, Math.max(1, n)); }
+    return { servings: m.own ? within((m.own.servings === null ? m.asked : m.own.servings) + m.own.extra + m.own.later) : m.asked + m.extra + m.later, lines: within((m.asked > 0 && !m.byBatch ? m.asked : m.eaters) + m.later) };
   }
   function part(line) { return line.meal || {}; }
   function isDish(line) { var m = part(line); return !!m.freezerBatchId || !!(m.make && m.recipeId); }
@@ -953,7 +965,7 @@
   }
 
   window.miseCalc = {
-    plan: plan, pizza: pizzaCook, mealOf: mealOf, many: many, onText: onText, isMealLine: isMealLine, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
+    plan: plan, pizza: pizzaCook, mealOf: mealOf, cookedFor: cookedFor, many: many, onText: onText, isMealLine: isMealLine, doughScale: doughScale, toppingScale: toppingScale, sizeText: sizeText, sizeBoth: sizeBoth, madeText: madeText, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, byBatch: byBatch, batches: batches, batchServings: batchServings, wholeBatches: wholeBatches, quantity: quantity, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },

@@ -54,6 +54,8 @@ public static class MealPick
 /// </summary>
 public sealed class MealForm : MakingForm
 {
+    /// <summary>What it'll be called on the plan, so that pressing Plan twice plans it once.</summary>
+    public string? PlanId { get; set; }
     /// <summary>What's ticked for everyone.</summary>
     public string[] Pick { get; set => field = value ?? []; } = [];
     /// <summary>Something else, typed, and the part it's for.</summary>

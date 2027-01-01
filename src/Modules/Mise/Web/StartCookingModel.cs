@@ -811,8 +811,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             {
                 // Extra to freeze scales the whole recipe (the plan is for servings + extra), and so do its leftovers on later days.
                 Task<CookPlan> PlanAsync(int part) => api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra + r.Later, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
-                    choices.OnlyThis && entry?.Pizza is null ? null : choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
-                    [.. with.Select(d => d.Request())], part, choices.OnlyThis && entry?.Pizza is not null);
+                    choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
+                    [.. with.Select(d => d.Request())], part, choices.OnlyThis);
                 plan = await PlanAsync(choices.Part);
                 // Tapped on the plan: its own number there is its place among this recipe's parts in the whole meal's.
                 if (choices.Part == 0 && int.TryParse(q.Early, NumberStyles.None, CultureInfo.InvariantCulture, out var early) && early > 0

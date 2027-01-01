@@ -179,9 +179,9 @@
       var recipe = saved[0], dishes = saved[1];
       var entry = data.entries.find(function (e) { return e.id === query('entry') && toCook(e) && cookRecipeId(e) === id; }) || null;
       // As StartCookingModel: a meal that's only a name is cooked from one of its dishes.
-      var from = entry && entry.kind === 'MEAL_KIND_NOTE' ? dishes.findIndex(function (d) { return d.recipe.id === recipe.id; }) : -1;
+      var from = entry && entry.kind === 'MEAL_KIND_NOTE' ? dishes.findIndex(function (d) { return d.recipe.id === recipe.id; }) : -1, own = null;
       if (from >= 0) {
-        var own = dishes.splice(from, 1)[0].entry;
+        own = dishes.splice(from, 1)[0].entry;
         entry = Object.assign({}, entry, { picks: own.picks, weightGrams: own.weightGrams, doneness: own.doneness });
       }
       var profile = profileOf(recipe), local = calc.local(Date.now());
@@ -195,7 +195,7 @@
       var keptGrams = entry && calc.needsWeight(recipe) && entry.weightGrams > 0 ? entry.weightGrams : 0;
       if (!(profile && profile.timings.some(function (t) { return t.doneness === wanted; })) && entry && entry.weightGrams > 0) wanted = entry.doneness;
       sheet = {
-        recipe: recipe, profile: profile, entry: entry, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
+        recipe: recipe, profile: profile, entry: entry, own: own, pizza: entry && entry.pizza ? entry.pizza : null, title: entry && (entry.pizza || entry.mealName) ? entry.recipeTitle : recipe.title,
         dishes: entry ? dishes.filter(function (d) { return !calc.needsWeight(d.recipe) || kept(d.entry); }) : [], leftOut: entry ? dishes.filter(function (d) { return calc.needsWeight(d.recipe) && !kept(d.entry); }) : [],
         whole: !query('dishes_posted') || query('dishes') === '1',
         part: Number(query('part')) || 0, early: Number(query('early')) || 0, on: query('on') || (entry && entry.date >= local.date ? entry.date : local.date), long: calc.splits(recipe) || dishes.some(function (d) { return calc.splits(d.recipe); }),
@@ -270,10 +270,24 @@
     }).join('') + '</ul></div></div>';
   }
 
+  // What the main recipe is cooked for, and what's for everyone, as CookingGrpcService.GetCookPlan. A dish it's cooked from keeps its own servings, extra and leftovers.
+  function cookedFor() {
+    var s = sheet, asked = s.servings || ownServings(), e = s.entry;
+    return calc.cookedFor({
+      asked: asked, extra: s.extra, later: laterOf(e, asked + s.extra), byBatch: calc.byBatch(s.recipe),
+      eaters: !e ? asked : e.kind === 'MEAL_KIND_FREEZER' ? e.servingsNeeded : e.servingsFixed ? e.servings : e.servingsNeeded || e.servings,
+      own: s.own && { servings: typedFor(s.own, e), extra: s.own.extraToFreeze || 0, later: laterOf(s.own, 0) },
+    });
+  }
+  // A dish's own servings; null when it's for whoever the meal is.
+  function typedFor(dish, meal) { return dish.servingsFixed && dish.servings !== meal.servings ? dish.servings : null; }
+  // Cooked alone, a meal that's only a name is called by its recipe.
+  function cookTitle() { return sheet.entry && !sheet.pizza && !sheet.whole ? sheet.recipe.title : sheet.title; }
+
   // What the sheet comes to: { plan } or { error } or neither yet (a weight to type).
   function work(now) {
-    var s = sheet, own = (s.servings || ownServings()) + s.extra, input = { recipe: s.recipe, profile: s.profile, servings: own + laterOf(s.entry, own), doneness: s.doneness, picks: s.picks };
-    if (s.entry && (s.pizza || (s.whole && (s.entry.lines || []).length))) input = calc.pizza(input, calc.mealOf(s.entry, input.servings));
+    var s = sheet, many = cookedFor(), input = { recipe: s.recipe, profile: s.profile, servings: many.servings, doneness: s.doneness, picks: s.picks };
+    if (s.entry && (s.pizza || (s.whole && (s.entry.lines || []).length))) input = calc.pizza(input, calc.mealOf(s.entry, many.lines));
     if (calc.needsWeight(s.recipe)) {
       if (!s.kg.trim()) return {};
       input.grams = calc.grams(s.kg);
@@ -295,7 +309,7 @@
     input.known = known(meal);
     var others = s.whole ? s.dishes.map(function (d) {
         // A dish with servings of its own keeps them; the rest feed whoever the meal does.
-        var roast = dishRoast(d), eats = d.entry.servingsFixed && d.entry.servings !== meal.servings ? d.entry.servings : calc.wholeBatches(d.recipe, each), extra = d.entry.extraToFreeze || 0;
+        var roast = dishRoast(d), eats = typedFor(d.entry, meal) || calc.wholeBatches(d.recipe, each), extra = d.entry.extraToFreeze || 0;
         return { recipe: d.recipe, profile: roast.profile, grams: roast.grams, doneness: roast.doneness, servings: Math.min(100, eats + extra + laterOf(d.entry, eats + extra)), serve: input.serve, start: input.start, now: now, known: known(d.entry), picks: d.picks || null };
       }) : [];
     if (!overDays()) return { plan: calc.together(input, others) };
@@ -556,9 +570,9 @@
       }
     }
     cook = {
-      id: 'phone-' + Date.now().toString(36), sessionId: null, title: s.title, recipeId: s.recipe.id, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
-      slot: s.entry ? s.entry.slot : null, profile: s.profile, plan: plan, servings: s.pizza ? s.pizza.eatenTonight : s.servings || ownServings(), extra: s.extra, later: s.pizza ? s.pizza.plannedLater : laterOf(s.entry, (s.servings || ownServings()) + s.extra), done: {}, taken: {}, ticks: {}, timers: [],
-      freeze: s.dishes.reduce(function (all, d) { return s.entry ? all.concat(freezeOf(d.recipe.title, d.entry, d.entry.extraToFreeze || 0)) : all; }, freezeOf(s.title, s.entry, s.extra)),
+      id: 'phone-' + Date.now().toString(36), sessionId: null, title: cookTitle(), recipeId: s.recipe.id, entryId: s.entry ? s.entry.id : null, date: s.entry ? s.entry.date : null,
+      slot: s.entry ? s.entry.slot : null, profile: s.profile, plan: plan, servings: s.pizza ? s.pizza.eatenTonight : s.servings || ownServings(), extra: s.extra, later: s.pizza ? s.pizza.plannedLater : s.own ? 0 : laterOf(s.entry, (s.servings || ownServings()) + s.extra), done: {}, taken: {}, ticks: {}, timers: [],
+      freeze: s.dishes.reduce(function (all, d) { return s.entry ? all.concat(freezeOf(d.recipe.title, d.entry, d.entry.extraToFreeze || 0)) : all; }, freezeOf(cookTitle(), s.entry, s.extra).concat(s.own ? freezeOf(s.recipe.title, s.own, s.own.extraToFreeze || 0) : [])),
     };
     if (plan.parts && plan.parts.length > 1) {
       // What came before the part it starts at is done, and Mise is told so when it's back. The recipes are kept to work the next part out from when this one is really done.

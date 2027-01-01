@@ -253,6 +253,10 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     public static int ServingsOf(MealEntryEntity entry, Eating eating) =>
         entry is { Kind: FreezerKind, Status: Planned } ? entry.PortionsTaken : eating.Servings;
 
+    /// <summary>How many a meal's own lines are for, before its leftovers on later days: who's eating, or the servings typed, and never the rest of a whole batch.</summary>
+    public static int LinesFor(MealEntryEntity entry, Eating eating) =>
+        entry.Kind == FreezerKind ? FinishServings(entry, eating) : !eating.Fixed && eating.Needed > 0 ? eating.Needed : eating.Servings;
+
     /// <summary>
     /// The servings a freezer meal's finishing recipe is bought and cooked for: everyone it should feed (typed servings, else
     /// who's eating), even when the batch ran short; the portions taken when that works out to nobody.

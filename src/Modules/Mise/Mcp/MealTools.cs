@@ -160,6 +160,7 @@ internal sealed class MealTools(MiseApiClient api, ISettings settings, IHttpCont
         var entry = (await api.ListMealEntriesAsync(mealId, ct)).FirstOrDefault(e => e.Id == mealId) ?? throw new McpException("Not found: check the id with get_week.");
         var now = new MealChosen { Lines = { entry.Lines } };
         if (entry.Pizza is { } pizza) now.Several = new MealPizza { SizeMm = pizza.SizeMm, Each = pizza.Each, Pizzas = { pizza.Pizzas } };
+        if (entry.Pizza is { HasTonight: true } some) now.Several.Tonight = some.Tonight;
         var saved = entry.SavedMealId.Length == 0 ? null : (await api.ListSavedMealsAsync(ct)).FirstOrDefault(m => m.Id == entry.SavedMealId);
         return McpJson.Of(("meals", (await api.SetMealEntryChosenAsync(mealId, await ChosenAsync(now, saved, choices, each, ct), ct)).Entries));
     }
@@ -218,7 +219,8 @@ internal sealed class MealTools(MiseApiClient api, ISettings settings, IHttpCont
         var line = own.Choice is null ? typed ?? new Ingredient() : ChosenMeals.Line(own.Part, own.Choice);
         if (own.Choice is not null && typed is { HasQuantity: true }) (line.Quantity, line.Unit, line.SecondUnit) = (typed.Quantity, typed.Unit, "");
         line.Meal ??= new MealLine { Part = (MealPartKind)input.Part, Word = parts.FirstOrDefault()?.Word ?? "", AtTable = parts.FirstOrDefault()?.AtTable ?? false, RecipeId = input.RecipeId ?? "" };
-        line.Meal.Make = line.Meal.RecipeId.Length > 0 && input.Buy != true;
+        // Said, it's as said. One of the meal's own is otherwise made or bought as it usually is, and any other recipe is made.
+        if (input.Buy is not null || own.Choice is null) line.Meal.Make = line.Meal.RecipeId.Length > 0 && input.Buy != true;
         return line;
     }
 
@@ -240,7 +242,11 @@ internal sealed class MealTools(MiseApiClient api, ISettings settings, IHttpCont
     {
         var line = string.IsNullOrWhiteSpace(input.Item) ? new Ingredient() : (await api.ParseIngredientsAsync([input.Item], ct)).FirstOrDefault() ?? new Ingredient();
         line.Meal = new MealLine { Part = (MealPartKind)part, RecipeId = input.RecipeId ?? "", Make = !string.IsNullOrEmpty(input.RecipeId) };
-        return new SavedMealChoice { Line = line, Usual = input.Usual == true, CanBuy = input.CanBuy == true };
+        var choice = new SavedMealChoice { Line = line };
+        // Left out of one that's there already, they stay as they were.
+        if (input.Usual is { } usual) choice.Usual = usual;
+        if (input.CanBuy is { } canBuy) choice.CanBuy = canBuy;
+        return choice;
     }
 
     [Rpc("ListSavedMeals")]

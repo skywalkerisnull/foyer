@@ -151,7 +151,7 @@ public sealed class MealsJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.WaitForURLAsync(u => u.EndsWith($"/plan/{PlanUi.WeekOf(D(Saturday))}", StringComparison.Ordinal));
 
         await page.GotoAsync(DayUrl(Saturday));
-        await Expect(PlanUi.Panel(page)).ToContainTextAsync("6 pizzas, 9 inches");
+        await Expect(PlanUi.Panel(page)).ToContainTextAsync("6 pizzas, 23 cm (9\"): 4 that night, 2 for later");
         await ShotsAsync(page, "5-day");
 
         // The dough is on Wednesday's plan, and the shopping has one line for the mozzarella of all six.

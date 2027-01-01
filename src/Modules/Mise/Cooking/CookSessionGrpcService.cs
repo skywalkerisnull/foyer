@@ -84,7 +84,10 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         var liked = await RoastsLiked.ForAsync(db, settings, entry?.Id, context.GetHttpContext(), ct);
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, own, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, recipeServings ?? eating + extra + later, grams, doneness, serve, start, now, picks) { Heats = HeatingUp.Of(settings), Inches = settings.Inches() };
-        if (entry is not null) input = PizzaCook.Of(input, MealToCook.Of(entry, eating + extra + later));
+        // Cooked alone it's only the recipe; a pizza meal's is still its pizzas.
+        var whole = entry is not null && (pizza || !request.OnlyThisRecipe);
+        var linesFor = whole && entry!.Lines.Count > 0 ? await CookPlanSource.LinesForAsync(servings, entry, recipe, request.Servings, ct) : 0;
+        if (whole) input = PizzaCook.Of(input, MealToCook.Of(entry!, linesFor));
         var errors = CookPlanner.Validate(input);
         if (eating is < 1 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (extra is < 0 or > 100) errors["extra_to_freeze"] = "Freeze between 0 and 100 extra portions.";
@@ -135,7 +138,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             ExtraToFreeze = extra,
             LaterServings = later,
             PizzaMm = entry?.PizzaMm,
-            MealName = entry?.MealName ?? "",
+            MealName = whole ? entry!.MealName : "",
+            LinesFor = (short)linesFor,
             Each = entry?.Each ?? "",
             RecipeServings = recipeServings,
             WeightGrams = CookPlanner.NeedsWeight(recipe) ? grams : 0,
@@ -155,7 +159,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (entry is not null)
         {
             session.Pizzas.AddRange(store.Copies(entry, session.Id));
-            session.Lines.AddRange(CookSessionStore.LinesOf(entry, session.Id));
+            if (whole) session.Lines.AddRange(CookSessionStore.LinesOf(entry, session.Id));
         }
 
         // Joined in the order given, the starter first; a microsecond apart so the order survives the round trip.

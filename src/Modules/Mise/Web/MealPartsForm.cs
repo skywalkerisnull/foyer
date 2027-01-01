@@ -23,13 +23,15 @@ public sealed class MealPartsForm
     public List<PartRow> Parts { get; set => field = value ?? []; } = [];
     public int NewKind { get; set; }
     public string? Command { get; set; }
+    /// <summary>Which state of the meal this was drawn from.</summary>
+    public string? Revision { get; set; }
 
     public const string All = "all", Each = "each", Sized = "sized";
     public const string AddPart = "part", Look = "look", Drop = "drop:", Up = "up:", AddTo = "add:", Out = "out:";
 
     public static MealPartsForm From(SavedMeal meal, bool inches) => new()
     {
-        Name = meal.Name, Others = string.Join(", ", meal.OtherNames), Makes = meal.Several is null ? All : meal.Several.Sized ? Sized : Each, One = meal.Several?.Each, Count = meal.Several is { Count: > 0 } s ? s.Count : null,
+        Revision = meal.Revision, Name = meal.Name, Others = string.Join(", ", meal.OtherNames), Makes = meal.Several is null ? All : meal.Several.Sized ? Sized : Each, One = meal.Several?.Each, Count = meal.Several is { Count: > 0 } s ? s.Count : null,
         Size = meal.Several is { SizeMm: > 0 } z ? PizzaSize.Number(z.SizeMm, inches) : "", WrittenMm = meal.Several?.WrittenMm ?? 0,
         Parts = [.. meal.Parts.Select(p => new PartRow
         {
@@ -77,7 +79,7 @@ public sealed class MealPartsForm
 
     public SavedMeal ToMeal(string id, int sizeMm)
     {
-        var meal = new SavedMeal { Id = id, Name = (Name ?? "").Trim(), OtherNames = { (Others ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) } };
+        var meal = new SavedMeal { Id = id, Revision = Revision ?? "", Name = (Name ?? "").Trim(), OtherNames = { (Others ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) } };
         if (Makes != All)
         {
             var sized = Makes == Sized;

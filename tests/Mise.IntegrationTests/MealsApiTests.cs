@@ -298,4 +298,236 @@ public class MealsApiTests(MiseFixture fixture)
             Assert.NotEmpty(List(await ReadAsync(await parent.GetAsync($"/mise/v1/weeks/{day}/shopping-list", Ct)), "items"));
         }
     }
+
+    private async Task<string> BatchAsync(HttpClient who, string name, string recipe) =>
+        Str(await MadeAsync(who, "/mise/v1/freezer-batches", new { name = $"{name} {tag}", portions = 8, recipeId = recipe }), "id");
+    private static object Frozen(string part, string batch) => new { name = "", meal = new { part = "MEAL_PART_KIND_" + part, freezerBatchId = batch } };
+
+    /// <summary>Spare pizzas are frozen as batches of their dough: they're a freezer meal, not something to put toppings on.</summary>
+    [Fact]
+    public async Task What_several_are_made_on_does_not_come_from_the_freezer()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (pizza, dough, _) = await PizzaAsync(parent);
+        var spares = await BatchAsync(parent, "Spares", dough);
+        pizza = List(await ReadAsync(await parent.GetAsync($"{Saved}?recipeId={dough}", Ct)), "savedMeals").Single();
+        Assert.Empty(List(List(List(pizza, "parts")[0], "choices")[0], "frozen"));
+        var toppings = new { sizeMm = 300, pizzas = new[] { new { name = "Red", count = 4, toppings = new[] { Line("tomato", 60, "SAUCE") } } } };
+        await RefusedAsync(await PlanAsync(parent, pizza, saturday, new { lines = new[] { Frozen("BASE", spares) }, several = toppings }), "from the freezer");
+        await RefusedAsync(await PlanAsync(parent, pizza, saturday, new { lines = new[] { Recipe("", "BASE", dough), Frozen("BASE", spares) }, several = toppings }), "from the freezer");
+
+        var buns = await RecipeAsync(parent, "Buns", "flour", 600);
+        var frozen = await BatchAsync(parent, "Buns", buns);
+        var burgers = await MadeAsync(parent, Saved, new { name = $"Burgers {tag}", several = new { count = 4, each = "burger" }, parts = new[] { Part("BREAD", false, true, new { line = Recipe("", "BREAD", buns), usual = true }), Part("TOPPING", true, false, new { line = Line("cheese", 20, "TOPPING"), usual = true }) } });
+        var one = new { pizzas = new[] { new { name = "Plain", count = 4, toppings = new[] { Line("cheese", 20, "TOPPING") } } } };
+        foreach (var part in new[] { "BREAD", "BASE", "MAIN" }) await RefusedAsync(await PlanAsync(parent, burgers, saturday, new { lines = new[] { Frozen(part, frozen) }, several = one }), "from the freezer");
+
+        // Changing one to it is refused the same way, and nothing was planned by the others.
+        var id = Str(List(await ReadAsync(await PlanAsync(parent, burgers, saturday)), "entries")[0], "id");
+        await RefusedAsync(await PostAsync(parent, $"{Planned}/{id}:chosen", new { chosen = new { lines = new[] { Frozen("BREAD", frozen) }, several = one } }), "from the freezer");
+        Assert.All(await WeekAsync(parent, saturday), e => Assert.Equal($"Burgers {tag}", Str(e, "withTitle").Length > 0 ? Str(e, "withTitle") : Str(e, "recipeTitle")));
+    }
+
+    /// <summary>What's bought for everyone is for who's eating, or the servings typed, and the leftovers planned of it; never for the extra that's frozen or the rest of a batch.</summary>
+    [Fact]
+    public async Task Bought_lines_go_by_who_is_eating_whatever_the_main_is()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var mince = await RecipeAsync(parent, "Mince", "beef", 500);
+        var tacos = await MadeAsync(parent, Saved, new { name = $"Tacos {tag}", parts = new[] { Part("BREAD", false, false, new { line = Line("shells", 30, "BREAD"), usual = true }), Part("MAIN", false, false, new { line = Recipe("", "MAIN", mince), usual = true }) } });
+
+        // From the freezer: the filling isn't bought, and the rest is.
+        var batch = await BatchAsync(parent, "Mince", mince);
+        var frozen = List(await ReadAsync(await PlanAsync(parent, tacos, saturday, new { lines = new[] { Line("shells", 30, "BREAD"), Frozen("MAIN", batch) } })), "entries");
+        Assert.Equal("MEAL_KIND_FREEZER", Str(frozen[0], "kind"));
+        Assert.Equal(["shells 120"], await ListAsync(parent, saturday));
+        await ReadAsync(await parent.DeleteAsync($"{Planned}/{Str(frozen[0], "id")}", Ct));
+
+        // Extra of the main for the freezer, and leftovers of the meal for two more.
+        var meal = List(await MadeAsync(parent, $"{Planned}:planSaved", new { savedMealId = Str(tacos, "id"), date = D(saturday), slot = "MEAL_SLOT_DINNER", servings = 4, extraToFreeze = 4 }), "entries")[0];
+        Assert.Equal(["beef 1000", "shells 120"], await ListAsync(parent, saturday));
+        await MadeAsync(parent, Planned, new { date = D(saturday.AddDays(1)), slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_LEFTOVERS", leftoversOfEntryId = Str(meal, "id"), servings = 2 });
+        Assert.Equal(["beef 1250", "shells 180"], await ListAsync(parent, saturday));
+
+        string Shells(JsonNode? plan) => $"{List(plan, "ingredients").Single(i => Str(i, "name") == "shells" + tag)["quantity"]!.GetValue<double>():0.#}";
+        Assert.Equal("180", Shells(await MadeAsync(parent, $"/mise/v1/recipes/{mince}/cook-plan", new { mealEntryId = Str(meal, "id"), servings = 10, dishServings = 4 })));
+        var session = await MadeAsync(parent, "/mise/v1/cook-sessions", new { mealEntryId = Str(meal, "id") });
+        Assert.Equal("180", Shells(session["plan"]));
+
+        // Cooked alone it's only the recipe.
+        var alone = await MadeAsync(parent, $"/mise/v1/recipes/{mince}/cook-plan", new { mealEntryId = Str(meal, "id"), servings = 10, dishServings = 4, onlyThisRecipe = true });
+        Assert.Equal(["beef" + tag], List(alone, "ingredients").Select(i => Str(i, "name")));
+        await MadeAsync(parent, $"/mise/v1/cook-sessions/{Str(session, "id")}:finish", new { markCooked = false });
+        session = await MadeAsync(parent, "/mise/v1/cook-sessions", new { mealEntryId = Str(meal, "id"), onlyThisRecipe = true });
+        Assert.Equal(["beef" + tag], List(session["plan"], "ingredients").Select(i => Str(i, "name")));
+        await MadeAsync(parent, $"/mise/v1/cook-sessions/{Str(session, "id")}:finish", new { markCooked = false });
+    }
+
+    [Fact]
+    public async Task A_planned_meal_moved_onto_a_vote_takes_the_options_away_whole()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (pizza, dough, pesto) = await PizzaAsync(parent);
+        var chosen = new { lines = new[] { Recipe("", "BASE", dough) }, several = new { sizeMm = 300, pizzas = new[] { new { name = "Green", count = 4, toppings = new[] { Line("pesto", 30, "SAUCE", pesto, true) } } } } };
+        Assert.Equal(2, List(await ReadAsync(await PlanAsync(parent, pizza, saturday, chosen, asOption: true)), "entries").Count);
+        var soup = await MadeAsync(parent, Planned, new { date = D(saturday.AddDays(1)), slot = "MEAL_SLOT_DINNER", kind = "MEAL_KIND_NOTE", note = $"Soup {tag}" });
+        await MadeAsync(parent, $"{Planned}/{Str(soup, "id")}:move", new { date = D(saturday), slot = "MEAL_SLOT_DINNER" });
+        Assert.Equal([Str(soup, "id")], (await WeekAsync(parent, saturday)).Select(e => Str(e, "id")));
+    }
+
+    /// <summary>A meal with nothing to choose is its dishes, however it was written, so it's changed and planned as those always were.</summary>
+    [Fact]
+    public async Task A_meal_of_parts_with_nothing_to_choose_is_its_dishes()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var beef = await RecipeAsync(parent, "Roast", "beef", 1000);
+        object Only(string kind, object line) => new { kind = "MEAL_PART_KIND_" + kind, required = true, choices = new[] { new { line, usual = true } } };
+        var roast = await MadeAsync(parent, Saved, new { name = $"Roast {tag}", parts = new[] { Only("MAIN", Recipe("", "MAIN", beef)), Only("SIDE", new { name = $"greens {tag}" }) } });
+        Assert.False(Is(roast, "hasChoices"));
+        Assert.Equal([$"Roast {tag}", $"greens {tag}"], List(roast, "dishes").Select(d => Str(d, "title")));
+        var entries = List(await MadeAsync(parent, $"{Planned}:planSaved", new { savedMealId = Str(roast, "id"), date = D(saturday), slot = "MEAL_SLOT_DINNER", servings = 4 }), "entries");
+        Assert.Equal(["MEAL_KIND_RECIPE", "MEAL_KIND_NOTE"], entries.Select(e => Str(e, "kind")));
+        Assert.Equal(["beef 1000"], await ListAsync(parent, saturday));
+
+        var changed = await ReadAsync(await parent.PutAsJsonAsync($"{Saved}/{Str(roast, "id")}", new { name = $"Roast {tag}", dishes = new object[] { new { recipeId = beef, course = "COURSE_MAIN" }, new { title = $"mash {tag}", course = "COURSE_SIDE" } } }, Ct));
+        Assert.Equal([$"Roast {tag}", $"mash {tag}"], List(changed, "dishes").Select(d => Str(d, "title")));
+
+        // With an amount it's something to buy, which a dish can't say: it stays a part, and is changed as one.
+        var buys = await MadeAsync(parent, Saved, new { name = $"Toast {tag}", parts = new[] { Only("BREAD", Line("bread", 60, "BREAD")) } });
+        await MadeAsync(parent, $"{Planned}:planSaved", new { savedMealId = Str(buys, "id"), date = D(saturday), slot = "MEAL_SLOT_LUNCH", servings = 2 });
+        Assert.Equal(["beef 1000", "bread 120"], await ListAsync(parent, saturday));
+    }
+
+    /// <summary>What only knows pizzas and their dough changes the whole meal: the base it's kept as, and what's made for the toppings.</summary>
+    [Fact]
+    public async Task Changing_only_the_pizzas_keeps_the_rest_of_the_meal_in_step()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (pizza, dough, pesto) = await PizzaAsync(parent);
+        var other = await RecipeAsync(parent, "Rye", "rye", 600, bases: 4);
+        object Green(int count) => new { sizeMm = 300, pizzas = new[] { new { name = "Green", count, toppings = new[] { Line("pesto", 30, "SAUCE", pesto, true) } } } };
+        var id = Str(List(await ReadAsync(await PlanAsync(parent, pizza, saturday, new { lines = new[] { Recipe("", "BASE", dough) }, several = Green(4) })), "entries")[0], "id");
+
+        // As it was read, with more of them: what's made follows.
+        await MadeAsync(parent, $"{Planned}/{id}:pizza", new { pizza = Green(8) });
+        var entries = await WeekAsync(parent, saturday);
+        Assert.Equal((2, 8, 10), (entries.Count, Int(entries.Single(e => Str(e, "id") == id)["pizza"], "made"), Int(entries.Single(e => Str(e, "id") != id), "servings")));
+
+        // Another dough, and nothing with pesto.
+        var meal = await MadeAsync(parent, $"{Planned}/{id}:pizza", new { recipeId = other, pizza = new { sizeMm = 300, pizzas = new[] { new { name = "Red", count = 4, toppings = new[] { new { name = "tomato" + tag, quantity = 60, unit = "g" } } } } } });
+        Assert.Equal((other, other), (Str(meal, "recipeId"), Str(Assert.Single(List(meal, "lines"))["meal"], "recipeId")));
+        Assert.Equal([id], (await WeekAsync(parent, saturday)).Select(e => Str(e, "id")));
+        Assert.Equal(["rye 600", "tomato 240"], await ListAsync(parent, saturday));
+        // Something else changed afterwards still finds the dough it has.
+        await MadeAsync(parent, $"{Planned}/{id}:chosen", new { chosen = new { lines = List(meal, "lines").Select(l => l.DeepClone()).ToArray(), several = Green(4) } });
+        Assert.Equal(["leaves 62.5", "rye 600"], await ListAsync(parent, saturday));
+    }
+
+    [Fact]
+    public async Task Adding_a_choice_that_is_there_changes_only_what_is_said()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (pizza, _, pesto) = await PizzaAsync(parent);
+        var id = Str(pizza, "id");
+        async Task<JsonNode> AddAsync(string kind, object choice) => List(List(await MadeAsync(parent, $"{Saved}/{id}:addChoice", new { kind = "MEAL_PART_KIND_" + kind, choice }), "parts").Single(p => Str(p, "kind").EndsWith(kind, StringComparison.Ordinal)), "choices")[kind == "SAUCE" ? 1 : 0];
+
+        var cheese = await AddAsync("TOPPING", new { line = new { name = "cheese" + tag } });
+        Assert.Equal((true, 100), (Is(cheese, "usual"), (int)cheese["line"]!["quantity"]!.GetValue<double>()));
+        cheese = await AddAsync("TOPPING", new { line = Line("cheese", 80, "TOPPING") });
+        Assert.Equal((true, 80), (Is(cheese, "usual"), (int)cheese["line"]!["quantity"]!.GetValue<double>()));
+        var green = await AddAsync("SAUCE", new { line = Recipe("", "SAUCE", pesto) });
+        Assert.Equal((false, true, 30), (Is(green, "usual"), Is(green, "canBuy"), (int)green["line"]!["quantity"]!.GetValue<double>()));
+        Assert.False(Is(await AddAsync("TOPPING", new { line = new { name = "cheese" + tag }, usual = false }), "usual"));
+        Assert.False(Is(await AddAsync("SAUCE", new { line = Recipe("", "SAUCE", pesto), canBuy = false }), "canBuy"));
+    }
+
+    [Fact]
+    public async Task Asked_twice_it_is_planned_once()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (pizza, _, _) = await PizzaAsync(parent);
+        var asked = Guid.NewGuid();
+        object Ask(DateOnly day) => new { savedMealId = Str(pizza, "id"), date = D(day), slot = "MEAL_SLOT_DINNER", servings = 4, entryId = asked };
+        var both = await Task.WhenAll(PostAsync(parent, $"{Planned}:planSaved", Ask(saturday)), PostAsync(parent, $"{Planned}:planSaved", Ask(saturday)));
+        var answers = new List<JsonNode>();
+        foreach (var answer in both) answers.Add(await ReadAsync(answer));
+        Assert.All(answers, a => Assert.Equal(asked.ToString(), Str(List(a, "entries")[0], "id")));
+        Assert.Equal([false, true], answers.Select(a => Is(a, "already")).Order());
+        Assert.Single(await WeekAsync(parent, saturday));
+        await RefusedAsync(await PostAsync(parent, $"{Planned}:planSaved", Ask(saturday.AddDays(1))), "already planned");
+    }
+
+    [Fact]
+    public async Task Two_people_changing_one_meal_do_not_undo_each_other()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (pizza, _, _) = await PizzaAsync(parent);
+        var url = $"{Saved}/{Str(pizza, "id")}";
+        var (mine, yours) = (pizza.DeepClone(), pizza.DeepClone());
+        mine["otherNames"] = new JsonArray($"Mine {tag}");
+        yours["otherNames"] = new JsonArray($"Yours {tag}");
+        var saved = await ReadAsync(await parent.PutAsJsonAsync(url, mine, Ct));
+        await RefusedAsync(await parent.PutAsJsonAsync(url, yours, Ct), "Someone changed this while you had it open");
+        yours["revision"] = Str(saved, "revision");
+        await ReadAsync(await parent.PutAsJsonAsync(url, yours, Ct));
+        // What doesn't say what it was drawn from is taken as it is, as before.
+        yours.AsObject().Remove("revision");
+        await ReadAsync(await parent.PutAsJsonAsync(url, yours, Ct));
+    }
+
+    /// <summary>The pages carry both: the meal's id for the plan, and which state of it is being changed.</summary>
+    [Fact]
+    public async Task The_pages_plan_once_and_say_when_somebody_has_changed_it()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var saturday = FreshSaturday();
+        var (pizza, _, _) = await PizzaAsync(parent);
+        using var browser = await fixture.PageClientAsync("meals-parent");
+        var at = $"/mise/plan/{D(saturday)}/meal/{Str(pizza, "id")}?date={D(saturday)}&slot=3";
+        using var opened = await browser.GetAsync(at, Ct);
+        var drawn = await opened.Content.ReadAsStringAsync(Ct);
+        Assert.True(opened.IsSuccessStatusCode, drawn);
+        var plan = Filled(drawn, "meal-form");
+        for (var press = 0; press < 2; press++)
+        {
+            using var pressed = await browser.PostAsync(at, new FormUrlEncodedContent(plan), Ct);
+            Assert.True((int)pressed.StatusCode is 302 or 303, await pressed.Content.ReadAsStringAsync(Ct));
+        }
+
+        Assert.Single(await WeekAsync(parent, saturday), e => Str(e, "withEntryId").Length == 0);
+
+        var parts = $"/mise/meals/{Str(pizza, "id")}/parts";
+        Assert.Contains($"name=\"Form.Revision\" value=\"{Str(pizza, "revision")}\"", await browser.GetStringAsync(parts, Ct));
+
+        var soup = await RecipeAsync(parent, "Soup", "leek", 500);
+        var meal = await MadeAsync(parent, Saved, new { name = $"Soup {tag}", dishes = new[] { new { recipeId = soup } } });
+        var id = Str(meal, "id");
+        var mine = Filled(await browser.GetStringAsync($"/mise/meals/{id}/edit", Ct), "saved-meal").Select(f => f.Key == "name" ? new("name", $"Mine {tag}") : f).Append(new("mode", "save")).ToList();
+        meal["name"] = $"Theirs {tag}";
+        await ReadAsync(await parent.PutAsJsonAsync($"{Saved}/{id}", meal, Ct));
+        using var refused = await browser.PostAsync("/mise/meals/save", new FormUrlEncodedContent(mine), Ct);
+        var page = System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync(refused.Headers.Location!.OriginalString, Ct));
+        Assert.Contains("Someone changed this while you had it open", page);
+        Assert.Contains($"value=\"Theirs {tag}\"", page);
+    }
+
+    /// <summary>A page's form as a browser would send it untouched.</summary>
+    private static List<KeyValuePair<string, string>> Filled(string page, string mark)
+    {
+        var form = System.Text.RegularExpressions.Regex.Match(page, $"<form[^>]*{mark}[^>]*>.*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+        Assert.NotEmpty(form);
+        static string Of(string tag, string name) => System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(tag, $" {name}=\"([^\"]*)\"").Groups[1].Value);
+        var fields = System.Text.RegularExpressions.Regex.Matches(form, "<input[^>]*>").Select(m => m.Value)
+            .Where(i => Of(i, "name").Length > 0 && (Of(i, "type") is not ("checkbox" or "radio") || System.Text.RegularExpressions.Regex.IsMatch(i, " checked")))
+            .Select(i => KeyValuePair.Create(Of(i, "name"), Of(i, "value"))).ToList();
+        foreach (System.Text.RegularExpressions.Match select in System.Text.RegularExpressions.Regex.Matches(form, "(<select[^>]*>)(.*?)</select>", System.Text.RegularExpressions.RegexOptions.Singleline))
+            fields.Add(new(Of(select.Groups[1].Value, "name"), Of(System.Text.RegularExpressions.Regex.Match(select.Groups[2].Value, "<option[^>]* selected[^>]*>").Value, "value")));
+        return fields;
+    }
 }

@@ -58,6 +58,8 @@ public sealed class CookSessionEntity
     public string MealName { get; set; } = "";
     /// <summary>What its recipe is cooked for when the meal is only a name, and that recipe is one of its dishes; null for the meal's own recipe, cooked for <see cref="Servings"/>.</summary>
     public int? RecipeServings { get; set; }
+    /// <summary>How many what's for everyone is for: not what's frozen, nor the rest of a batch. 0 when there's nothing of that.</summary>
+    public short LinesFor { get; set; }
 
     /// <summary>What's frozen of it is called: pizza, or what the recipe made.</summary>
     public string FrozenAs(string recipe) => PizzaMm is null ? recipe : TitleOr(recipe);

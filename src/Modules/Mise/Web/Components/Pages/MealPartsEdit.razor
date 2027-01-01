@@ -14,6 +14,7 @@
     <EditForm Model="Form" FormName="parts" OnSubmit="SubmitAsync" id="parts-form" class="form-stack parts-form" Enhance="false">
         <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save meal</button>
         @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
+        <input type="hidden" name="Form.Revision" value="@Form.Revision" />
         <TextField Id="mp-name" Name="Form.Name" Label="Name" Value="@Form.Name" maxlength="80" autocomplete="off" placeholder="Tacos" required />
         <TextField Id="mp-others" Name="Form.Others" Label="Also called" Value="@Form.Others" Hint="Other names to find it by, with commas between." autocomplete="off" maxlength="600" placeholder="Taco night" />
         <fieldset class="fieldset parts-makes">
@@ -40,7 +41,7 @@
             var (n, part) = (i, Form.Parts[i]);
             var word = PartKinds.Word((MealPartKind)part.Kind, part.Word ?? "", words);
             <details class="card card--plain parts-card" open="@(part.Open || part.Choices.Count == 0)" id="@($"part-{n}")">
-                <summary><span class="row__body"><span class="row__title">@word</span><span class="row__sub">@(part.Choices.Count == 0 ? "Nothing to choose yet" : string.Join(", ", part.Choices.Select(c => string.IsNullOrEmpty(c.Recipe) ? IngredientParser.Parse(c.Text ?? "").Name : c.Title)))</span></span></summary>
+                <summary class="parts-opens"><span class="row__body"><span class="row__title">@word</span><span class="row__sub">@(part.Choices.Count == 0 ? "Nothing to choose yet" : string.Join(", ", part.Choices.Select(c => string.IsNullOrEmpty(c.Recipe) ? IngredientParser.Parse(c.Text ?? "").Name : c.Title)))</span></span></summary>
                 <div class="form-stack">
                     <SelectField Id="@($"mp-{n}-kind")" Name="@Field(n, "Kind")" Label="What it is" Value="@Number(part.Kind)" Options="Kinds" />
                     @for (var j = 0; j < part.Choices.Count; j++)
@@ -72,7 +73,7 @@
                         <Button Variant="ButtonVariant.Secondary" Icon="IconName.Plus" name="Form.Command" value="@(MealPartsForm.AddTo + n)" formnovalidate id="@($"mp-{n}-add")" @attributes="Again">Add</Button>
                     </div>
                     <details class="parts-more" id="@($"mp-{n}-more")" open="@Unusual(part)">
-                        <summary>More about this part<span class="meal-part__rule">@MealChoiceText.Rule(new SavedMealPart { PickMany = part.Many, AtLeast = part.AtLeast ?? 0, AtMost = part.AtMost ?? 0, Required = part.Required, AtTable = part.AtTable })</span></summary>
+                        <summary class="parts-opens"><span>More about this part<span class="meal-part__rule">@MealChoiceText.Rule(new SavedMealPart { PickMany = part.Many, AtLeast = part.AtLeast ?? 0, AtMost = part.AtMost ?? 0, Required = part.Required, AtTable = part.AtTable })</span></span></summary>
                         <div class="form-stack">
                             <TextField Id="@($"mp-{n}-word")" Name="@Field(n, "Word")" Label="Your word for it" Value="@part.Word" maxlength="40" autocomplete="off" placeholder="@word" />
                             <div class="parts-rules">
@@ -119,7 +120,7 @@
     [SupplyParameterFromForm(FormName = "parts")] public MealPartsForm? Form { get; set; }
 
     private bool loaded, inches;
-    private string saved = "";
+    private string saved = "", there = "";
     private string? error;
     private IReadOnlyDictionary<MealPartKind, string> words = new Dictionary<MealPartKind, string>();
     private IReadOnlyDictionary<string, string> titles = new Dictionary<string, string>();
@@ -144,7 +145,7 @@
             return;
         }
 
-        saved = meal.Name;
+        (saved, there) = (meal.Name, meal.Revision);
         Form ??= MealPartsForm.From(meal, inches);
         loaded = true;
     }
@@ -173,6 +174,8 @@
         }
         catch (ApiValidationException e)
         {
+            // Somebody else's is there now. Saved again, it's over theirs, on purpose.
+            if (e.Fields.ContainsKey("revision")) Form.Revision = there;
             error = e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values.Distinct()) : e.Message;
             return;
         }

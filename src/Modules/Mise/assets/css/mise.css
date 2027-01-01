@@ -1222,7 +1222,11 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 /* Putting a meal's parts together. */
 .parts-form { max-width: 44rem; } .parts-card > summary { min-height: 44px; cursor: pointer; } .parts-card[open] > summary { margin-bottom: var(--s3); } .parts-card > summary .row__sub { overflow-wrap: anywhere; }
 .parts-rules { display: flex; flex-wrap: wrap; gap: 4px var(--s4); } .parts-makes { display: flex; flex-direction: column; gap: var(--s2); }
-.parts-more > summary { min-height: 44px; padding-top: 10px; box-sizing: border-box; cursor: pointer; font-weight: 680; } .parts-rules:not(:has(.parts-many input:checked)) + .parts-limits { display: none; }
+.parts-more > summary { min-height: 44px; cursor: pointer; font-weight: 680; }
+/* Opens: an arrow, down to open and up to close, as a recipe's Advanced has. */
+.parts-opens { list-style: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s3); } .parts-opens::-webkit-details-marker { display: none; }
+.parts-opens::after { content: ""; width: 10px; height: 10px; margin-right: 4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: translateY(-3px) rotate(45deg); } [open] > .parts-opens::after { transform: translateY(3px) rotate(225deg); }
+.parts-choice + .parts-choice { margin-top: calc(-1 * var(--s3)); } .parts-rules:not(:has(.parts-many input:checked)) + .parts-limits { display: none; }
 .parts-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px var(--s2); align-items: center; padding-block: var(--s2); border-top: 1px solid var(--border); } .parts-choice > .parts-rules { grid-column: 1 / -1; grid-row: 2; }
 @media (min-width: 62.5rem) { .parts-choice { grid-template-columns: minmax(0, 1fr) auto auto; } .parts-choice > .parts-rules { grid-column: auto; grid-row: auto; } }
 .parts-choice__what { display: flex; flex-direction: column; gap: 6px; min-width: 0; } .parts-add { display: flex; flex-direction: column; gap: var(--s3); align-items: stretch; } .parts-add > .btn { align-self: flex-start; }

@@ -479,9 +479,12 @@ public class CookCalculatorTests(E2eFixture fixture)
 
         var dough = Recipe("", 0, 0, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 10), Wait("Into the fridge.", 4320, 2880, 4320, "Make the dough"), Step("Add the toppings."), Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250));
         (dough.Title, dough.Bases, dough.BaseMm) = ("Slow dough", 4, 300);
+        // The oven heated in a step of its own, and a bake that doesn't name it.
+        var heated = Recipe("", 0, 0, Step("Mix.", StepTimingKind.Fixed, 10), Heat(Step("Heat the oven."), Appliance.Oven, 250), Step("Add the toppings."), Step("Into the oven until it's brown.", StepTimingKind.Fixed, 10), Step("Out of the oven, slice."));
+        (heated.Title, heated.Bases, heated.BaseMm) = ("Quick dough", 4, 300);
         var recipes = new[]
         {
-            dough, Recipe("", 4, 0, Step("Fry the {onion}.", StepTimingKind.Fixed, 15), Step("Serve.")), Recipe("", 6, 0, Step("Mix."), Wait("Leave it.", 1440, 0, 0, "Marinade")),
+            heated, dough, Recipe("", 4, 0, Step("Fry the {onion}.", StepTimingKind.Fixed, 15), Step("Serve.")), Recipe("", 6, 0, Step("Mix."), Wait("Leave it.", 1440, 0, 0, "Marinade")),
         };
         PizzaKind[] kinds =
         [
@@ -529,6 +532,32 @@ public class CookCalculatorTests(E2eFixture fixture)
             Assert.True(mine.Equals(phone), $"case {i}: {meal.SizeMm} {meal.Each} {recipe.Title}\nserver {mine}\nphone  {phone}");
             Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
             Assert.Equal(meal.Kinds.Select(k => MealChoiceText.On(k.Toppings)), Texts(answered[i], "on"));
+        }
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>How many a planned meal, and what's for everyone at it, is cooked for.</summary>
+    [Fact]
+    public async Task A_planned_meal_is_cooked_for_as_many_on_the_phone()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        var cases = (from asked in new[] { 4, 16 } from extra in new[] { 0, 4 } from later in new[] { 0, 2, 97 } from batch in new[] { false, true } from eaters in new[] { 4, 5 } from own in new int?[] { null, 0, 2, 98 }
+            select (asked, extra, later, batch, eaters, own)).ToList();
+        // own 0: a dish with no servings of its own.
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            "asked => JSON.stringify(JSON.parse(asked).map((m) => { const a = window.miseCalc.cookedFor(m); return [a.servings, a.lines]; }))",
+            new JsonArray([.. cases.Select(c => (JsonNode)new JsonObject
+            {
+                ["asked"] = c.asked, ["extra"] = c.extra, ["later"] = c.later, ["byBatch"] = c.batch, ["eaters"] = c.eaters,
+                ["own"] = c.own is not { } own ? null : new JsonObject { ["servings"] = own == 0 ? null : own, ["extra"] = 3, ["later"] = 1 },
+            })]).ToJsonString())).RootElement;
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var c = cases[i];
+            Assert.Equal(c.own is not { } own ? c.asked + c.extra + c.later : CookedFor.Dish(own == 0 ? null : own, c.asked, 3, 1), answered[i][0].GetInt32());
+            Assert.Equal(CookedFor.Lines(c.asked, c.batch, c.eaters, c.later), answered[i][1].GetInt32());
         }
 
         await page.Context.CloseAsync();

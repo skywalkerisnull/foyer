@@ -98,6 +98,9 @@ message SavedMeal {
   bool has_choices = 8;
   // Ready-made kinds of it ("Margherita"), for one that makes several: its own, and for one with a size every saved pizza too. Output only.
   repeated SavedPizza kinds = 9;
+  // Which state of it this is. Sent back in an update, a change somebody else made in between is refused instead of undone;
+  // left out, the update is taken as it is.
+  string revision = 10;
 }
 
 // How a meal makes several, each with its own toppings or fillings.
@@ -146,10 +149,10 @@ message SavedMealChoice {
   // With meal.recipe_id it's that recipe, and meal.make says whether it's usually made or bought. Its part is the part it's in.
   // The name of a recipe is its title, unless one was written.
   mise.recipes.v1.Ingredient line = 1;
-  // Ticked to begin with.
-  bool usual = 2;
-  // For a recipe: whether the thing itself can be bought instead (pesto, mash, naan).
-  bool can_buy = 3;
+  // Ticked to begin with. Left out when adding one that's there already, it stays as it was.
+  optional bool usual = 2;
+  // For a recipe: whether the thing itself can be bought instead (pesto, mash, naan). Left out, as usual is.
+  optional bool can_buy = 3;
   // The batches of its recipe in the freezer, oldest first. Output only.
   repeated FrozenChoice frozen = 4;
 }
@@ -220,7 +223,7 @@ message AddSavedMealChoiceRequest {
   mise.recipes.v1.MealPartKind kind = 2;
   // That part's own word, when it has one.
   string word = 3;
-  // The choice.
+  // The choice. One that's there already is changed, and what isn't said of it (usual, can_buy, its amount) stays.
   SavedMealChoice choice = 4;
 }
 

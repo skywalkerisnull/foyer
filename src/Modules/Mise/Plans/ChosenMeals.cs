@@ -19,6 +19,9 @@ public static class ChosenMeals
 {
     public const int LinesMax = 40;
 
+    /// <summary>What each of several is made on or around. It's made or bought for them: a batch in the freezer is portions of a meal (frozen spare pizzas are their dough's), and is planned as one.</summary>
+    public static bool Carries(MealPartKind part) => part is MealPartKind.Base or MealPartKind.Bread or MealPartKind.Main;
+
     /// <summary>What's ticked to begin with: <paramref name="last"/> time's, when the home likes that, else the usual ones, or nothing but what there's no choice about.</summary>
     /// <param name="ticks">The home's <c>mise.meal_ticks</c>: "usual", "last" or "none".</param>
     /// <param name="count">How many are made when the meal doesn't say.</param>
@@ -75,6 +78,8 @@ public static class ChosenMeals
 
         if (chosen.Several is { } several && PizzaRules.Problem(several) is { } problem) return problem;
         if (chosen.Several?.Pizzas.SelectMany(p => p.Toppings).Any(t => t.Meal is { FreezerBatchId.Length: > 0 }) == true) return "Something from the freezer is for the whole meal, not for one of them.";
+        if (chosen.Several is { } made && chosen.Lines.FirstOrDefault(l => l.Meal is { FreezerBatchId.Length: > 0 } of && Carries(PartKinds.Of(of.Part).Kind)) is { } frozen)
+            return $"The {PizzaRules.Many(PizzaRules.One(made.Each))} can't be made with {frozen.Name.Trim()} from the freezer. Plan that as a freezer meal.";
         if (chosen.Lines.Count == 0 && chosen.Several is null) return "Choose at least one thing.";
         foreach (var part in meal?.Parts ?? [])
         {
@@ -108,7 +113,7 @@ public static class ChosenMeals
             main = shared.FirstOrDefault(l => RecipeOf(l) is { Bases: > 0 });
             if (main is null) return (null, shared.Any(l => l.Meal.Part == MealPartKind.Base) ? PizzaRules.NotADough : "Choose what goes underneath: a recipe that says what bases it makes.");
         }
-        else main = shared.Where(l => chosen.Several is null || l.Meal.Part is MealPartKind.Base or MealPartKind.Bread or MealPartKind.Main).MinBy(l => Array.IndexOf(MainFirst, l.Meal.Part) is var at and >= 0 ? at : MainFirst.Length);
+        else main = shared.Where(l => chosen.Several is null || Carries(l.Meal.Part)).MinBy(l => Array.IndexOf(MainFirst, l.Meal.Part) is var at and >= 0 ? at : MainFirst.Length);
 
         var dishes = shared.Where(l => l != main).Select(l => Cooked(l, null)).ToList();
         // What's made for some of them is made once, for all that need it.

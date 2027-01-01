@@ -176,4 +176,20 @@ public class PizzaCookTests
         Assert.Equal(["Pizza", "Salad"], plan.Dishes.Select(d => d.Title));
         Assert.Equal(PizzaStep.GetReady, plan.Steps.Single(s => s.Text == PizzaCook.ReadyText).PizzaStep);
     }
+
+    /// <summary>The oven is often heated in a step of its own, and the bake says nothing of it: the garnish still waits for the bake.</summary>
+    [Theory]
+    [InlineData("Bake for 10 minutes.", 0)]
+    [InlineData("Into the oven until the crust is brown.", 10)]
+    [InlineData("Grill until it bubbles.", 0)]
+    public void A_bake_that_names_no_oven_is_still_the_bake(string bake, int minutes)
+    {
+        PizzaKind[] kinds = [new("House", 2, 300, [For("basil", MealPartKind.Garnish), For("70 g mozzarella", MealPartKind.Topping)])];
+        string[] Steps(params RecipeStep[] steps) => [.. CookPlanner.Plan(PizzaCook.Of(new CookPlanInput(Dough(steps), null, 0, 0, Doneness.Unspecified, Serve, null, Serve.AddDays(-1)), 300, kinds)).Steps.Select(s => s.Text)];
+        Assert.Equal(["Mix.", "Heat the oven with the stone in.", "Get the toppings ready.", "Top them.", bake, PizzaCook.GarnishText, "Slice."],
+            Steps(Step("Mix.", 10), Step("Heat the oven with the stone in.", 0, 250), Step("Top them.", 5), Step(bake, minutes), Step("Slice.")));
+        // And what's done once they're out isn't a bake.
+        Assert.Equal(["Top them.", "Bake.", PizzaCook.GarnishText, "Out of the oven, rest them.", "Slice the cooked pizzas."],
+            Steps(Step("Top them.", 5), Step("Bake.", 10, 250), Step("Out of the oven, rest them.", 5), Step("Slice the cooked pizzas."))[1..]);
+    }
 }

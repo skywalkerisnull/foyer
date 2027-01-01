@@ -17,6 +17,7 @@
         <AntiforgeryToken />
         <button type="submit" name="mode" value="save" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
         <input type="hidden" name="id" value="@Id" />
+        <input type="hidden" name="revision" value="@(Revision ?? meal.Revision)" />
         <TextField Id="m-name" Name="name" Label="Name" Value="@meal.Name" Error="@NameError" maxlength="80" autocomplete="off" placeholder="Sunday roast" required />
         <fieldset class="fieldset">
             <legend class="field__label">Dishes</legend>
@@ -53,6 +54,8 @@
 
 @code {
     [Parameter] public string? Id { get; set; }
+    /// <summary>Which state of it the dishes in the address were drawn from.</summary>
+    [SupplyParameterFromQuery] public string? Revision { get; set; }
     [SupplyParameterFromQuery] public string? From { get; set; }
     [SupplyParameterFromQuery] public string? Date { get; set; }
     [SupplyParameterFromQuery] public string? Name { get; set; }

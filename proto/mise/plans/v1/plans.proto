@@ -1092,6 +1092,9 @@ message PlanSavedMealRequest {
   bool as_option = 8;
   // Plans nothing, and answers what would be chosen: what to show ticked to begin with.
   bool preview = 9;
+  // A UUID of your own for the meal, so that asking again with the same one (a button pressed twice) finds what's planned
+  // rather than planning it again. Left out, it's given one.
+  string entry_id = 10;
 }
 
 // What was chosen for a meal that has choices.
@@ -1120,4 +1123,6 @@ message PlanSavedMealResponse {
   repeated MealEntry entries = 1;
   // With preview, what would be chosen. Unset for a meal with no choices.
   MealChosen chosen = 2;
+  // It was planned already, by the same entry_id.
+  bool already = 3;
 }
