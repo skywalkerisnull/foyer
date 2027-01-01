@@ -537,6 +537,25 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    /// <summary>Whether Finish asks first, either side of when it starts to.</summary>
+    [Fact]
+    public async Task Finishing_early_is_the_same_on_the_phone()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        foreach (var asks in new[] { 0, 30, 90 })
+        {
+            int[] before = [-60, 0, 29, 30, 31, 89, 90, 600];
+            var plans = before.Select(m => new CookPlan { ServeTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(Now.AddMinutes(m)) }).ToList();
+            var phone = await page.EvaluateAsync<bool[]>(
+                "([plans, now, ways]) => { const c = window.miseCalc; c.use(JSON.parse(ways)); return JSON.parse(plans).map((p) => c.early(p, now)); }",
+                new object[] { "[" + string.Join(",", plans.Select(p => Json.Format(p))) + "]", Now.ToUnixTimeMilliseconds(), (CookWays.Usual with { FinishAsks = asks }).ToJson().ToJsonString() });
+            Assert.Equal(plans.Select(p => CookSessionModel.Early(new CookSession { Plan = p }, Now, asks)), phone);
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     /// <summary>How many a planned meal, and what's for everyone at it, is cooked for.</summary>
     [Fact]
     public async Task A_planned_meal_is_cooked_for_as_many_on_the_phone()

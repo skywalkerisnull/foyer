@@ -99,7 +99,8 @@ internal static class CookEndpoints
                 {
                     var session = await api.CompleteCookStepAsync(id, n, reopen, ct, Made(http));
                     // "Finish" on the last step: checked again here, as another cook may have started a timer or undone a step since.
-                    if (!finish || !CookSessionModel.ReadyToFinish(session, n, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())) return session;
+                    var now = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow();
+                    if (!finish || !CookSessionModel.ReadyToFinish(session, n, now) || CookSessionModel.Early(session, now, CookWays.For(http).FinishAsks)) return session;
                     return await api.FinishCookSessionAsync(id, http.User.May(MisePolicies.Freezer) && session.MealEntryId.Length > 0, 0, 0, "", "", ct);
                 },
                 next ? session => Onward(session, n) : null);
@@ -168,7 +169,7 @@ internal static class CookEndpoints
         {
             var v = Enum.TryParse<CookView>(view, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : CookView.Step;
             int? n = int.TryParse(step, out var s) && s > 0 ? s : null;
-            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), photos.To(http.User), ct);
+            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), photos.To(http.User), CookWays.For(http).FinishAsks, ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
@@ -238,7 +239,7 @@ internal static class CookEndpoints
         var services = http.RequestServices;
         var model = await CookSessionModel.LoadAsync(services.GetRequiredService<MiseApiClient>(), id, target.View, target.Step,
             services.GetRequiredService<TimeProvider>().GetUtcNow(), services.GetRequiredService<IZones>().Home,
-            http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), services.GetRequiredService<PhotosOffered>().To(http.User), http.RequestAborted);
+            http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), services.GetRequiredService<PhotosOffered>().To(http.User), CookWays.For(http).FinishAsks, http.RequestAborted);
         if (model is null) return Results.NotFound();
         if (target.Url != back.Url) http.Response.Headers["HX-Replace-Url"] = target.Url;
         return new RazorComponentResult<CookLive>(new { Model = model with { Error = error } });

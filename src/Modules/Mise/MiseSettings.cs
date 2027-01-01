@@ -137,6 +137,9 @@ public static class MiseSettings
     public static readonly Setting<TimeSpan> AlarmEvery = Everyones(Setting.Duration("mise.alarm_every", "Mise:AlarmEvery", "A done timer rings every", "Until somebody stops it, or it has rung for long enough.", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1)))
         with { Lowest = SettingLevel.Device, Cookie = "mise-alarm-every", Group = Timers };
 
+    /// <summary>How long before a cook's time to eat Finish asks first. Read by <c>CookSessionModel.ReadyToFinish</c> and <c>js/offline-cook.js</c>.</summary>
+    public static readonly Setting<int> FinishAsks = Homes(Setting.Number("mise.finish_asks", "Mise:FinishAsks", "Finish asks first", "When it's pressed at least this long before it's time to eat. 0 never asks.", 30, 0, 240)) with { Measure = "minutes", Group = Timers };
+
     public static readonly Setting<TimeSpan> AlarmFor = Everyones(Setting.Duration("mise.alarm_for", "Mise:AlarmFor", "A done timer rings for", "Then it only shows that it's done.", TimeSpan.FromMinutes(2), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10)))
         with { Lowest = SettingLevel.Device, Cookie = "mise-alarm-for", Group = Timers };
 
@@ -214,7 +217,7 @@ public static class MiseSettings
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
-        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, FinishAsks, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
     ];

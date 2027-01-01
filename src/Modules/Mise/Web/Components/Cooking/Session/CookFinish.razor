@@ -4,7 +4,7 @@
    summary, which is what every other cook's screen swaps to. Another cook's change still re-fetches it, but cook-live.js
    keeps this form's ticks and note through the swap, so a declined freeze or a half-typed note is never lost. *@
 @{
-    var heading = CookText.ReadyHeading(Model.Slot);
+    var heading = Model.FinishesEarly ? CookText.FinishNow : CookText.ReadyHeading(Model.Slot);
     var extra = Model.Session.ExtraToFreeze;
     var forLater = Model.FreezeForLater;
     var total = Model.FreezeNow.Sum(f => f.Portions);
@@ -13,6 +13,7 @@
     <StepProgress Session="Model.Session" Current="Model.Step" People="Model.People" MeId="@Model.MeId" />
     <section class="cook-finish__head" aria-labelledby="finish-h">
         <h2 class="t-display" id="finish-h">@heading</h2>
+        @if (Model.FinishesEarly) { <p>@CookText.EatingAt(Model.Plan, Model.Zone)</p> }
         <p class="muted">@CookText.FinishedLine(Model.Session, Model.People)</p>
     </section>
     @if (Model.Finished)
@@ -90,6 +91,7 @@
             @* Never needed to finish. It opens over this form, whose ticks and note stay as they are. *@
             @if (Model.CanAddPhotos) { <PhotoAdd RecipeId="@Model.Session.RecipeId" Back="@Model.BackUrl" Text="Take a photo of how it turned out" Id="photo-of-it" /> }
             <Button Size="UiSize.Lg" Block="true" id="finish">Finish</Button>
+            @if (Model.FinishesEarly && Model.StepTotal > 0) { <Button Href="@Model.StepUrl(Model.StepTotal)" Variant="ButtonVariant.Ghost" Size="UiSize.Lg" Block="true" id="finish-not-yet">Not yet</Button> }
         </CookForm>
     }
 </div>
