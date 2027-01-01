@@ -36,6 +36,19 @@ service MovingService {
     option (google.api.http) = {get: "/v1/moving/preview"};
   }
 
+  // What the apps would have said of: things, beds, and people and places they use. Each app answers for its own, as the person may see it.
+  rpc ListMovingThings(ListMovingThingsRequest) returns (ListMovingThingsResponse) {
+    option (google.api.http) = {get: "/v1/moving/things"};
+  }
+
+  // Says what's coming, before the day. What isn't sent stays as it was said.
+  rpc SayMovingThings(SayMovingThingsRequest) returns (SayMovingThingsResponse) {
+    option (google.api.http) = {
+      post: "/v1/moving/things"
+      body: "*"
+    };
+  }
+
   // They've moved: changes it all over, as of this moment.
   rpc SwitchMove(SwitchMoveRequest) returns (SwitchMoveResponse) {
     option (google.api.http) = {
@@ -56,7 +69,6 @@ service MovingService {
   rpc GetHomeLivedIn(GetHomeLivedInRequest) returns (GetHomeLivedInResponse) {
     option (google.api.http) = {
       get: "/v1/moving/homes/{id}"
-      response_body: "home"
     };
   }
 }
@@ -116,6 +128,78 @@ message MoveGroup {
   repeated MoveChange changes = 3;
 }
 
+// What becomes of a thing at the move.
+enum MovingWay {
+  // Nobody has said. On the day it counts as coming, unless there's a guess.
+  MOVING_WAY_UNSPECIFIED = 0;
+  MOVING_WAY_COMES = 1;
+  MOVING_WAY_STAYS = 2;
+  // Sold, given away or thrown out.
+  MOVING_WAY_GONE = 3;
+}
+
+message MovingThing {
+  // The part it's from, and its id there.
+  string part = 1;
+  string id = 2;
+  string name = 3;
+  // What goes with it: "3 papers, 2 jobs". Often empty.
+  string about = 4;
+  // As somebody typed it. Empty when nobody did.
+  string room = 5;
+  MovingWay said = 6;
+  // What it counts as until somebody says.
+  MovingWay guess = 7;
+  // Something they go on using or don't, such as a plumber: it comes or stays, and is never sold.
+  bool kept = 8;
+}
+
+// Something the new home still needs.
+message MovingNeed {
+  string part = 1;
+  string title = 2;
+  string detail = 3;
+  // The part's own page for it.
+  string path = 4;
+  // It's there now, as far as the part can see.
+  bool done = 5;
+}
+
+message LeftThing {
+  string name = 1;
+  string about = 2;
+  // The part's own page. Empty for most.
+  string path = 3;
+}
+
+// What was left with an old home, of one kind and from one app.
+message LeftBehind {
+  string part = 1;
+  string title = 2;
+  repeated LeftThing things = 3;
+}
+
+message ListMovingThingsRequest {}
+
+message ListMovingThingsResponse {
+  repeated MovingThing things = 1;
+  // The names of the apps that didn't answer, whose things aren't here.
+  repeated string not_answering = 2;
+}
+
+message SaidOfThing {
+  string part = 1;
+  string id = 2;
+  // Unspecified takes back what was said.
+  MovingWay way = 3;
+}
+
+message SayMovingThingsRequest {
+  // Up to 1,000 at once.
+  repeated SaidOfThing said = 1;
+}
+
+message SayMovingThingsResponse {}
 message GetMovingRequest {}
 
 message GetMovingResponse {
@@ -127,6 +211,10 @@ message GetMovingResponse {
   int32 take_back_days = 3;
   // Whether what's said of the new place would be sent to Open-Meteo to learn its climate.
   bool asks_open_meteo = 4;
+  // What the new home still needs, once they've moved.
+  repeated MovingNeed needs = 5;
+  // The names of the apps that haven't changed over yet, or been put back. Each does by itself within a minute of running.
+  repeated string still_changing = 6;
 }
 
 message PlanMoveRequest {
@@ -160,6 +248,8 @@ message PreviewMoveResponse {
   repeated MoveGroup groups = 2;
   // What stays just as it is, in words.
   repeated string same = 3;
+  // The names of the apps that didn't answer, so what would change there isn't here. They change over all the same.
+  repeated string not_answering = 4;
 }
 
 message SwitchMoveRequest {
@@ -187,4 +277,6 @@ message GetHomeLivedInRequest {
 
 message GetHomeLivedInResponse {
   LivedIn home = 1;
+  // What was left there, as much of it as the one asking may see.
+  repeated LeftBehind left = 2;
 }

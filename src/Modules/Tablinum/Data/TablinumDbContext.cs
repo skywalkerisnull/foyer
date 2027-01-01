@@ -22,6 +22,10 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     public DbSet<RoomEntity> Rooms => Set<RoomEntity>();
     public DbSet<RoomCheckEntity> RoomChecks => Set<RoomCheckEntity>();
     public DbSet<BatteryChangeEntity> BatteryChanges => Set<BatteryChangeEntity>();
+    public DbSet<RoundBeforeMoveEntity> RoundsBeforeMove => Set<RoundBeforeMoveEntity>();
+
+    /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
+    public const string Here = "here";
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -157,6 +161,32 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.Property(t => t.Phone).HasMaxLength(30);
             e.Property(t => t.Note).HasMaxLength(1000);
         });
+        model.Entity<RoundBeforeMoveEntity>(e =>
+        {
+            e.ToTable("rounds_before_move");
+            e.HasKey(r => new { r.MoveId, r.JobId });
+            e.HasOne<JobEntity>().WithMany().HasForeignKey(r => r.JobId);
+            e.HasOne<ThingEntity>().WithMany().HasForeignKey(r => r.ThingId);
+        });
+        model.HasMoving();
+        MayBeLeft<ThingEntity>();
+        MayBeLeft<PaperEntity>();
+        MayBeLeft<JobEntity>();
+        MayBeLeft<RoomEntity>();
+        MayBeLeft<WorkEntity>();
+        MayBeLeft<TradeEntity>();
+        // What belongs to one of those goes with it.
+        model.Entity<JobUseEntity>().HasQueryFilter(Here, u => u.Job.LeftWith == null);
+        model.Entity<BookingEntity>().HasQueryFilter(Here, b => b.Job.LeftWith == null);
+        model.Entity<JobThingEntity>().HasQueryFilter(Here, a => a.Job.LeftWith == null && a.Thing.LeftWith == null);
+        model.Entity<BatteryChangeEntity>().HasQueryFilter(Here, c => c.Room.LeftWith == null);
+
+        void MayBeLeft<T>() where T : class, IMayBeLeft => model.Entity<T>(e =>
+        {
+            e.HasQueryFilter(Here, x => x.LeftWith == null);
+            e.HasIndex(x => x.LeftWith);
+        });
+
         foreach (var property in model.Model.GetEntityTypes().SelectMany(e => e.GetProperties())) property.SetColumnName(Humps().Replace(property.Name, "$1_$2").ToLowerInvariant());
     }
 

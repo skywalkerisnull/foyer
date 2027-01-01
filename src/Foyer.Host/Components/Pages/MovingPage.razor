@@ -4,6 +4,7 @@
 @using Foyer.Host.Moving
 @using Foyer.Host.Weather
 @inject HomeClient Api
+@inject ModuleSet Modules
 @inject NavigationManager Nav
 @inject IZones Clocks
 @inject TimeProvider Clock
@@ -19,13 +20,14 @@
         <div class="col">
             @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
             @if (Told is { } told) { <p class="note" role="status">@told</p> }
+            @if (moving.StillChanging.Count > 0) { <p class="note" role="status">@MoveRules.List(moving.StillChanging) @(moving.StillChanging.Count == 1 ? "is" : "are") still @(Moved ? "changing over" : "being put back"). That finishes by itself, within a minute of running.</p> }
             @if (Coming)
             {
                 <section class="next">
                     <small>@Away</small>
                     <h2>@move!.From.Name to @move.To.Name</h2>
                     <p>@Long(move.Day)</p>
-                    <div class="btns"><a class="btn p" href="/moving/preview">See what will change</a></div>
+                    <div class="btns"><a class="btn p" href="/moving/preview">See what will change</a><a class="btn" href="/moving/things">What’s coming with you?</a></div>
                 </section>
             }
             @if (Moved)
@@ -39,11 +41,15 @@
                     }
                     else { <p>@Who It can’t be taken back any more.</p> }
                 </section>
-                @if (place?.Source.Kind is null or WeatherSourceKind.Unspecified)
+                @if (!HasWeather || moving.Needs.Count > 0)
                 {
                     <section>
                         <h2>@move.To.Name needs</h2>
-                        <a class="li" href="/weather/place"><Icon Name="sun" /><span class="grow"><strong>Its weather</strong><small>Choose where it comes from</small></span><Icon Name="right" /></a>
+                        @if (!HasWeather) { <a class="li" href="/weather/place"><Icon Name="sun" /><span class="grow"><strong>Its weather</strong><small>Choose where it comes from</small></span><Icon Name="right" /></a> }
+                        @foreach (var need in moving.Needs.OrderBy(n => n.Done))
+                        {
+                            <a class="li" href="@need.Path"><AreaTile Of="Modules.Known.First(m => m.Id == need.Part)" Small="true" /><span class="grow"><strong>@need.Title</strong><small>@need.Detail</small></span>@if (need.Done) { <span class="state ok"><Icon Name="check" />Done</span> } else { <Icon Name="right" /> }</a>
+                        }
                     </section>
                 }
             }
@@ -159,6 +165,7 @@
     private static readonly CultureInfo Plain = CultureInfo.InvariantCulture;
     private string Words => (Q ?? Plan?.Q)?.Trim() is { } q ? q[..Math.Min(q.Length, 80)] : "";
     private bool Moved => move?.SwitchedAt is not null;
+    private bool HasWeather => place?.Source.Kind is not (null or WeatherSourceKind.Unspecified);
     private bool Coming => move is not null && !Moved;
     private bool Typing => Typed is not null;
     /// <summary>The rest is asked once there's somewhere to say it of.</summary>

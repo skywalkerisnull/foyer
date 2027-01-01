@@ -118,6 +118,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddScoped<IAttention, FeedingAttention>();
         services.AddScoped<ISearch, FeedingSearch>();
         services.AddScoped<ISetup, BabySetup>();
+        services.AddScoped<IMovesHome, BabyMove>();
         services.AddScoped<IFeatureSubjects, FeedingChildren>();
     }
 

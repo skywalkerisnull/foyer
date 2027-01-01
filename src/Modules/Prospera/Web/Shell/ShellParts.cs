@@ -105,3 +105,21 @@ internal sealed class ShellSetup(ProsperaApiClient api) : ISetup
         new("prospera.week", "What a week has to spend", envelopes == 0 ? "Money set aside for food, bills and the rest, in envelopes" : envelopes == 1 ? "1 envelope" : $"{envelopes} envelopes", "/prospera/week", envelopes > 0),
     ];
 }
+
+/// <summary>
+/// The money when the household moves (Foyer's ADR-0027): nothing ends by itself. The old home's value, loan, rates and rent are for whoever knows to close, so they're pointed to and never guessed.
+/// </summary>
+internal sealed class ShellMove : IMovesHome
+{
+    public string Module => ProsperaModule.Id;
+
+    public Task<MovingLook> LookAsync(HomeMove move, CancellationToken ct) =>
+        Task.FromResult(new MovingLook([], ["Every account, loan, bill and budget. You close the old home’s own when they’re finished"]));
+
+    public Task SwitchAsync(HomeMove move, CancellationToken ct) => Task.CompletedTask;
+    public Task TakeBackAsync(HomeMove move, CancellationToken ct) => Task.CompletedTask;
+    public Task<bool> HasMovedAsync(HomeMove move, CancellationToken ct) => Task.FromResult(move.SwitchedAt is not null);
+
+    public Task<IReadOnlyList<MovingNeed>> NeedsAsync(HomeMove move, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<MovingNeed>>([new($"{move.From}’s loan, value, rates or rent", "Close what’s finished. Nothing was changed for you", "/prospera/accounts")]);
+}

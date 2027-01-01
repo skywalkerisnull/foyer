@@ -80,4 +80,22 @@ internal static class MoveRules
     };
 
     private static string Day(DateTimeOffset? at, HomeEntity home) => at is { } moment ? Date(WeatherRules.DayOf(moment, Zones.Find(home.Zone) ?? TimeZoneInfo.Utc)) : "";
+
+    /// <summary>The things to say of, room by room, whichever app they're from. A room is what somebody typed, so "kitchen" is the Kitchen. Those in none come after the rooms, then what isn't a thing.</summary>
+    public static IReadOnlyList<MovingRoom> Rooms(IEnumerable<Contracts.Home.V1.MovingThing> things) =>
+    [
+        .. things.GroupBy(t => (t.Kept, Key: Tidy(t.Room).ToUpperInvariant())).OrderBy(g => g.Key.Kept).ThenBy(g => g.Key.Key.Length == 0).ThenBy(g => g.Key.Key, StringComparer.Ordinal)
+            .Select(g => new MovingRoom(g.Key.Key.Length == 0 ? "Not in a room" : Tidy(g.First().Room), g.Key.Kept, [.. g.OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)])),
+    ];
+
+    /// <summary>"Mise, Potager and Tablinum".</summary>
+    public static string List(IReadOnlyList<string> names) => names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
+
+    private static string Tidy(string room) => string.Join(' ', room.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+}
+
+/// <param name="Kept">People and places they go on using or don't, rather than things.</param>
+internal sealed record MovingRoom(string Name, bool Kept, IReadOnlyList<Contracts.Home.V1.MovingThing> Things)
+{
+    public int Left => Things.Count(t => t.Said == Contracts.Home.V1.MovingWay.Unspecified);
 }

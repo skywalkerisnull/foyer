@@ -21,6 +21,20 @@ internal sealed class HomeMover(HomeDbContext db, IZones zones, ISettings settin
     /// <summary>The move that's coming, else the last one made.</summary>
     public async Task<MoveThere?> CurrentAsync(CancellationToken ct) => await db.Moves.AsNoTracking().OrderBy(m => m.SwitchedAt != null).ThenByDescending(m => m.SwitchedAt).FirstOrDefaultAsync(ct) is { } move ? await WithAsync(move, ct) : null;
 
+    /// <summary>Every move there is, the first made first and the one to come last, as the parts know them.</summary>
+    public async Task<IReadOnlyList<HomeMove>> AllAsync(CancellationToken ct)
+    {
+        var moves = await db.Moves.AsNoTracking().OrderBy(m => m.SwitchedAt == null).ThenBy(m => m.SwitchedAt).ToListAsync(ct);
+        if (moves.Count == 0) return [];
+        var homes = await db.Homes.AsNoTracking().ToDictionaryAsync(h => h.Id, ct);
+        // Where they are now is as it is now: its climate may have been learned or put right since.
+        foreach (var home in homes.Values.Where(h => h.UntilAt is null && (h.FromAt is not null || moves.Exists(m => m.FromHome == h.Id)))) await AsItIsAsync(home, ct);
+        return [.. moves.Select(m => (Move: m, From: homes[m.FromHome], To: homes[m.ToHome])).Select(m => new HomeMove(m.Move.Id, m.From.Name, m.To.Name, m.Move.SwitchedAt, MoveRules.ClimateOf(m.From), MoveRules.ClimateOf(m.To), m.To.LatitudeTenths > 0))];
+    }
+
+    /// <summary>The move they left a home at.</summary>
+    public Task<Guid?> LeftAtAsync(Guid home, CancellationToken ct) => db.Moves.Where(m => m.FromHome == home && m.SwitchedAt != null).Select(m => (Guid?)m.Id).FirstOrDefaultAsync(ct);
+
     private async Task<MoveThere> WithAsync(MoveEntity move, CancellationToken ct)
     {
         var two = await db.Homes.AsNoTracking().Where(h => h.Id == move.FromHome || h.Id == move.ToHome).ToDictionaryAsync(h => h.Id, ct);

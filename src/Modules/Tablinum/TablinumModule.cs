@@ -43,6 +43,7 @@ public sealed class TablinumModule : IModule, IHasCard
         services.AddScoped<IAttention, HouseAttention>();
         services.AddScoped<IDates, HouseDates>();
         services.AddScoped<ISetup, HouseSetup>();
+        services.AddScoped<IMovesHome, HouseMove>();
         services.AddScoped<ISearch, HouseSearch>();
         services.AddScoped<ReminderRound>();
         services.AddHostedService<ReminderWorker>();

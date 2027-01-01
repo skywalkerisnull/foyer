@@ -24,6 +24,25 @@ A family that moves kept one Foyer for two homes and could only overwrite the fi
 
 **Assistants can't read or do any of this.** It tells where a family will be and when the house is empty.
 
+## What the apps do
+
+**An app says what it would do, and does it itself.** It registers an `IMovesHome`: what to ask about, what would change, changing over, putting it back, what the new home needs and what was left with the old one. The pages are the shell's, so the kitchen has the dishwasher from one app and nothing of which app it's from.
+
+**What doesn't come is marked, not deleted.** It gets the move's id in `left_with`. A query filter hides it from everything else in the app, so a list, a job, a reminder or an assistant that knows nothing of moving is right without being told. Only the old home's own page asks for it, and a paper left with a house can still be opened. Taking the move back takes the mark off. Names that had to be unique are unique among what they have now; one used again meanwhile comes back as "Long bed (Gullhaven)".
+
+**Unanswered counts as coming**, as that changes nothing. What's part of the building, outdoors or in the ground is guessed to stay, and shown as chosen before the day.
+
+| App | Ends or is put away | Goes on |
+|---|---|---|
+| Tablinum | Things that stay or are gone, with their papers, rooms and jobs. Jobs, work and papers of no thing, as they were the house's. People they won't call any more | Everything else. A round of several things goes on for those that come |
+| Potager | The map. Beds that stay, and what's growing in them ends that day. Standing supports | Beds that come, off the map until they're placed. Harvests, seeds, sprays. A wicking box learns its water again. Months change for another climate, but not those somebody typed |
+| Mise | Takeaway places that don't deliver there | Everything else. Which Coles is asked, never guessed |
+| Feeding, Prospera | Nothing | Everything. What's the old home's in Prospera is for the person to close |
+
+**Home first, then each app.** Each has its own data and may run in its own container, so it can't be one transaction. Pressing changes home, then asks each app. One that's off, closed to whoever pressed, or not running does it by itself within a minute of running, and the page says which haven't. Each does it once however often it's told, and reads which move it is from home's tables, never from whoever asks. A move that was taken back is put back everywhere before it can be made again or called off.
+
+**What was added since is the new home's.** Only what was there at the moment of the move is left with the old one, and taking back touches nothing else: a bed placed again, a job changed by hand or months typed since stay as they are.
+
 ## One time zone for now
 
 A place whose clock isn't the same as here on any day of the coming year is refused, in words, and a move never changes `home.time_zone`. Names don't matter: Melbourne and Sydney are one clock. It's looked at again on the day.
@@ -43,5 +62,6 @@ Each home's row has its own zone and its dates already, so what follows only add
 ## Consequences
 
 - Until then a family crossing zones has to wait, or put up with the old clock.
-- Later changes (what each app does with a move, and moving jobs) are further groups in what's shown before the day, each with what it ends and brings back.
+- Whoever adds a table that belongs to a house, and not to the household, gives it `left_with` and its app's filter, and says so in the app's `IMovesHome`.
+- An app that's turned off isn't asked about. Its guesses count, and can be taken back with the rest.
 - Two homes at once aren't in this. A holiday house isn't a move.

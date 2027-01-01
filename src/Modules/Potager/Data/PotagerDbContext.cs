@@ -29,9 +29,71 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<PlantingMoveEntity> PlantingMoves => Set<PlantingMoveEntity>();
     public DbSet<SprayWaitEntity> SprayWaits => Set<SprayWaitEntity>();
 
+    public DbSet<BedBeforeMoveEntity> BedsBeforeMove => Set<BedBeforeMoveEntity>();
+    public DbSet<PlantingBeforeMoveEntity> PlantingsBeforeMove => Set<PlantingBeforeMoveEntity>();
+    public DbSet<MonthsBeforeMoveEntity> MonthsBeforeMove => Set<MonthsBeforeMoveEntity>();
+
+    /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
+    public const string Here = "here";
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.HasMoving();
+        MayBeLeft<BedEntity>();
+        MayBeLeft<AreaEntity>();
+        MayBeLeft<SupportEntity>();
+        // What belongs to a bed goes with it.
+        model.Entity<FillEntity>().HasQueryFilter(Here, f => f.Bed!.LeftWith == null);
+        model.Entity<MapMoveEntity>().HasQueryFilter(Here, m => m.Bed!.LeftWith == null);
+        model.Entity<SprayBedEntity>().HasQueryFilter(Here, b => b.Bed.LeftWith == null);
+        model.Entity<BedBeforeMoveEntity>(e =>
+        {
+            e.ToTable("beds_before_move");
+            e.HasKey(b => new { b.MoveId, b.BedId });
+            e.Property(b => b.MoveId).HasColumnName("move_id");
+            e.Property(b => b.BedId).HasColumnName("bed_id");
+            e.Property(b => b.AreaId).HasColumnName("area_id");
+            e.Property(b => b.XCm).HasColumnName("x_cm");
+            e.Property(b => b.YCm).HasColumnName("y_cm");
+            e.Property(b => b.TurnDeg).HasColumnName("turn_deg");
+            e.Property(b => b.WaterFactor).HasColumnName("water_factor").HasPrecision(4, 2);
+            e.Property(b => b.MadeRevision).HasColumnName("made_revision");
+            e.HasOne<BedEntity>().WithMany().HasForeignKey(b => b.BedId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<PlantingBeforeMoveEntity>(e =>
+        {
+            e.ToTable("plantings_before_move");
+            e.HasKey(p => new { p.MoveId, p.PlantingId });
+            e.Property(p => p.MoveId).HasColumnName("move_id");
+            e.Property(p => p.PlantingId).HasColumnName("planting_id");
+            e.Property(p => p.BedId).HasColumnName("bed_id");
+            e.Property(p => p.SupportId).HasColumnName("support_id");
+            e.Property(p => p.EndedOn).HasColumnName("ended_on");
+            e.HasOne<PlantingEntity>().WithMany().HasForeignKey(p => p.PlantingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<MonthsBeforeMoveEntity>(e =>
+        {
+            e.ToTable("months_before_move");
+            e.HasKey(p => new { p.MoveId, p.PlantId });
+            e.Property(p => p.MoveId).HasColumnName("move_id");
+            e.Property(p => p.PlantId).HasColumnName("plant_id");
+            e.Property(p => p.SowFrom).HasColumnName("sow_from");
+            e.Property(p => p.SowTo).HasColumnName("sow_to");
+            e.Property(p => p.MonthsFor).HasColumnName("months_for");
+            e.Property(p => p.Source).HasColumnName("source");
+            e.Property(p => p.Note).HasColumnName("note");
+            e.Property(p => p.MadeRevision).HasColumnName("made_revision");
+            e.HasOne<PlantEntity>().WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        void MayBeLeft<T>() where T : class, IMayBeLeft => model.Entity<T>(e =>
+        {
+            e.Property(x => x.LeftWith).HasColumnName("left_with");
+            e.HasQueryFilter(Here, x => x.LeftWith == null);
+            e.HasIndex(x => x.LeftWith);
+        });
+
         model.Entity<PersonRow>(e =>
         {
             e.ToTable("people", "home", t => t.ExcludeFromMigrations());
@@ -74,7 +136,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.HasFloat).HasColumnName("has_float");
             e.Property(b => b.WaterFactor).HasColumnName("water_factor").HasPrecision(4, 2).HasDefaultValue(1.20m);
             e.Property(b => b.UpdatedAt).HasColumnName("updated_at");
-            e.HasIndex(b => b.NameKey).IsUnique();
+            e.HasIndex(b => b.NameKey).IsUnique().HasFilter("left_with IS NULL");
         });
         model.Entity<FillEntity>(e =>
         {
@@ -143,7 +205,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(g => g.NorthDeg).HasColumnName("north_deg");
             e.Property(g => g.AddedAt).HasColumnName("added_at");
             e.Property(g => g.UpdatedAt).HasColumnName("updated_at");
-            e.HasIndex(g => g.NameKey).IsUnique();
+            e.HasIndex(g => g.NameKey).IsUnique().HasFilter("left_with IS NULL");
         });
         model.Entity<SupportEntity>(e =>
         {

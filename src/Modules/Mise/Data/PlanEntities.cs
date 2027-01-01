@@ -145,6 +145,8 @@ public sealed class SavedMealDishEntity
 public sealed class TakeawayPlaceEntity
 {
     public Guid Id { get; set; }
+    /// <summary>The move it was left at, in <c>home.moves</c>, as it doesn't deliver to the new home (Foyer's ADR-0027). Null for one they use. It's hidden from everything that doesn't ask for it.</summary>
+    public Guid? LeftWith { get; set; }
     public required string Name { get; set; }
     /// <summary>The name trimmed, lower-cased and single-spaced: unique.</summary>
     public required string NameKey { get; set; }

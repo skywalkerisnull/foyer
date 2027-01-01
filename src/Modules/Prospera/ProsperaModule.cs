@@ -160,6 +160,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<IDates, ShellDates>();
         services.AddScoped<IKeepsSettings, ShellSettings>();
         services.AddScoped<ISetup, ShellSetup>();
+        services.AddScoped<IMovesHome, ShellMove>();
     }
 
     public void AddClient(IServiceCollection services, IConfiguration configuration)

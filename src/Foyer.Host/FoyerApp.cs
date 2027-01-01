@@ -100,6 +100,8 @@ public static class FoyerApp
         // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
         services.AddScoped<WeatherStore>();
         services.AddScoped<Moving.HomeMover>();
+        services.AddScoped<Moving.MovedParts>();
+        services.AddHostedService<Moving.MovedPartsWatch>();
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();

@@ -24,7 +24,9 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     /// <param name="to">The home they were shown.</param>
     public Task SwitchMoveAsync(string id, string to, CancellationToken ct = default) => SendAsync<SwitchMoveResponse>(HttpMethod.Post, "v1/moving:switch", new SwitchMoveRequest { Id = id, To = to }, ct);
     public Task TakeBackMoveAsync(string id, CancellationToken ct = default) => SendAsync<TakeBackMoveResponse>(HttpMethod.Post, "v1/moving:takeBack", new TakeBackMoveRequest { Id = id }, ct);
-    public Task<LivedIn> HomeLivedInAsync(string id, CancellationToken ct = default) => SendAsync<LivedIn>(HttpMethod.Get, "v1/moving/homes/" + Uri.EscapeDataString(id), null, ct);
+    public Task<GetHomeLivedInResponse> HomeLivedInAsync(string id, CancellationToken ct = default) => SendAsync<GetHomeLivedInResponse>(HttpMethod.Get, $"v1/moving/homes/{Uri.EscapeDataString(id)}", null, ct);
+    public Task<ListMovingThingsResponse> MovingThingsAsync(CancellationToken ct = default) => SendAsync<ListMovingThingsResponse>(HttpMethod.Get, "v1/moving/things", null, ct);
+    public Task SayMovingThingsAsync(SayMovingThingsRequest said, CancellationToken ct = default) => SendAsync<SayMovingThingsResponse>(HttpMethod.Post, "v1/moving/things", said, ct);
     public Task<GetTimeZoneResponse> TimeZoneAsync(CancellationToken ct = default) => SendAsync<GetTimeZoneResponse>(HttpMethod.Get, "v1/time-zone", null, ct);
     public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
     public Task<GetWeatherResponse> WeatherAsync(string from = "", string to = "", CancellationToken ct = default) =>

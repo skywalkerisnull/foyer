@@ -13,6 +13,7 @@
         <div class="head"><a class="backto" href="/moving">Moving home</a><h1>What will change</h1><p class="lead">@move.From.Name to @move.To.Name. Nothing has changed yet.</p></div>
         <div class="col">
             @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+            @if (look.NotAnswering.Count > 0) { <p class="note">@Moving.MoveRules.List(look.NotAnswering) @(look.NotAnswering.Count == 1 ? "isn’t" : "aren’t") answering, so what changes there isn’t shown. It changes over all the same.</p> }
             @foreach (var group in look.Groups)
             {
                 <section>
@@ -26,6 +27,7 @@
             }
         </div>
         <div class="col">
+            <section><a class="li" href="/moving/things"><Icon Name="home" /><span class="grow"><strong>What’s coming with you?</strong><small>@Sorted</small></span><Icon Name="right" /></a></section>
             <section>
                 <h2>Stays just as it is</h2>
                 <ul class="same">@foreach (var same in look.Same) { <li><Icon Name="check" /><span>@same</span></li> }</ul>
@@ -45,6 +47,9 @@
     [SupplyParameterFromQuery(Name = "error")] private string? Problem { get; set; }
     private PreviewMoveResponse? look;
     private int days;
+    private ListMovingThingsResponse? things;
+
+    private string Sorted => things!.Things.Count(t => t.Said == Contracts.Home.V1.MovingWay.Unspecified) switch { 0 => "All sorted", 1 => "1 still to say. It comes with you unless you say", var left => $"{left} still to say. They come with you unless it says otherwise here" };
 
     private bool Early => string.CompareOrdinal(look!.Move.Day, Moving.MoveRules.Date(WeatherRules.DayOf(Clock.GetUtcNow(), Clocks.Home))) > 0;
     private static string On(string day) => DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("dddd d MMMM", CultureInfo.InvariantCulture);
@@ -53,6 +58,7 @@
     protected override async Task OnInitializedAsync()
     {
         days = (await Api.MovingAsync(Context.RequestAborted)).TakeBackDays;
+        things = await Api.MovingThingsAsync(Context.RequestAborted);
         look = await Api.PreviewMoveAsync(Context.RequestAborted);
     }
 }

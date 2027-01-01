@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using Foyer.Host.Home;
+using Foyer.Host.Moving;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Yarp.ReverseProxy.Forwarder;
@@ -60,6 +61,7 @@ internal static class PartRoutes
                 return of is null or { Says.Length: > 0, Link: null, LinkTitle: null } or { Says.Length: > 0, LinkTitle.Length: > 0 } && (of?.Link is not { } link || link.StartsWith($"/{id}/", StringComparison.Ordinal))
                     ? Results.Ok(new PartsGateway.Said(of)) : throw new InvalidOperationException($"What {id} says of {asked.Setting} has to be a sentence, and a link one of its own pages with words for it.");
             }).RequireAuthorization(Policies.Adult);
+            routes.MapPartsMove(id);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];

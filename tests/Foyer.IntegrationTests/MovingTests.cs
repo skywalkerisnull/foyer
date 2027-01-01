@@ -9,7 +9,7 @@ using Npgsql;
 namespace Foyer.Tests;
 
 /// <summary>ADR-0027: moving home changes nothing until an adult says so, loses nothing, and can be taken back.</summary>
-public sealed class MovingTests(Services services)
+public sealed partial class MovingTests(Services services)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static string Day(int ahead) => DateOnly.FromDateTime(DateTime.UtcNow.AddDays(ahead)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -92,7 +92,7 @@ public sealed class MovingTests(Services services)
         Assert.NotEqual("0", await AskAsync(foyer, $"SELECT count(*) FROM home.weather_hours WHERE at > '{at}'"));
         var now = await MovingAsync(alex);
         Assert.Equal(["Fernmere", "Mallee Hollow"], now.GetProperty("homes").EnumerateArray().Select(h => h.GetProperty("name").GetString()));
-        var lived = await SendAsync(alex, HttpMethod.Get, "/v1/moving/homes/" + now.GetProperty("homes")[1].GetProperty("id").GetString());
+        var lived = (await SendAsync(alex, HttpMethod.Get, "/v1/moving/homes/" + now.GetProperty("homes")[1].GetProperty("id").GetString())).GetProperty("home");
         Assert.Equal(("CLIMATE_WARM_TEMPERATE", "Australia/Brisbane"), (lived.GetProperty("climate").GetString(), lived.GetProperty("timeZone").GetString()));
 
         // Putting right where the new home is takes only the new home's weather with it.

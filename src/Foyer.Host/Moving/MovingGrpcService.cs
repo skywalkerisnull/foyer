@@ -3,6 +3,7 @@ using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
 using Foyer.Host.Weather;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -13,9 +14,9 @@ namespace Foyer.Host.Moving;
 
 /// <summary>Moving home (ADR-0027). Either adult may plan it, change it all over and take that back.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock) : MovingService.MovingServiceBase
+internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, PersonDirectory people, IZones zones, ISettings settings, TimeProvider clock, PartsGateway parts) : MovingService.MovingServiceBase
 {
-    private const int LongestName = 80;
+    private const int LongestName = 80, MostSaid = 1000;
 
     public override async Task<GetMovingResponse> GetMoving(GetMovingRequest request, ServerCallContext context)
     {
@@ -26,6 +27,14 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
         var now = there.Move.SwitchedAt is null ? there.From : there.To;
         answer.Homes.Add(MoveRules.ToContract(await mover.AsItIsAsync(now, ct)));
         answer.Homes.Add((await db.Homes.AsNoTracking().Where(h => h.UntilAt != null).OrderByDescending(h => h.UntilAt).ToListAsync(ct)).Select(MoveRules.ToContract));
+        // One that was taken back may still be being put back.
+        if (there.Move is { SwitchedAt: null, TakenBackAt: null }) return answer;
+        foreach (var part in await parts.MovingAsync<PartAfter>(context.GetHttpContext().User, "after", ct))
+        {
+            if (part.Answer is not { Settled: true }) answer.StillChanging.Add(part.Part.Name);
+            if (there.Move.SwitchedAt is not null) answer.Needs.Add((part.Answer?.Needs ?? []).Select(n => new Contracts.Home.V1.MovingNeed { Part = part.Part.Id, Title = n.Title, Detail = n.Detail, Path = n.Path, Done = n.Done }));
+        }
+
         return answer;
     }
 
@@ -74,6 +83,7 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
 
     public override async Task<CancelMoveResponse> CancelMove(CancelMoveRequest request, ServerCallContext context)
     {
+        await PutBackFirstAsync(context);
         await mover.CancelAsync(context.CancellationToken);
         return new();
     }
@@ -82,17 +92,74 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
     {
         var ct = context.CancellationToken;
         if (await mover.CurrentAsync(ct) is not { Move.SwitchedAt: null } there) throw RpcErrors.NotFound("Move");
-        return new()
+        var answer = new PreviewMoveResponse
         {
             Move = await ToContractAsync(there, ct), Groups = { MoveRules.Place(await mover.AsItIsAsync(there.From, ct), there.To, zones.Home) },
-            Same = { "People, their phones and what each may see", "Calendars and settings", "Everything written down in every app" },
+            Same = { "People, their phones and what each may see", "Calendars and settings" },
         };
+        foreach (var part in await parts.MovingAsync<PartLook>(context.GetHttpContext().User, "look", ct))
+        {
+            if (part.Answer is not { } look)
+            {
+                answer.NotAnswering.Add(part.Part.Name);
+                continue;
+            }
+
+            if (look.Of?.Changes is { Count: > 0 } changes) answer.Groups.Add(new MoveGroup { Part = part.Part.Id, Title = part.Part.Name, Changes = { changes.Select(c => MoveRules.Change(c.What, c.Now, c.After, c.Note)) } });
+            answer.Same.Add(look.Of?.Same ?? []);
+        }
+
+        return answer;
     }
+
+    public override async Task<ListMovingThingsResponse> ListMovingThings(ListMovingThingsRequest request, ServerCallContext context)
+    {
+        await ComingAsync(context.CancellationToken);
+        var answer = new ListMovingThingsResponse();
+        foreach (var part in await parts.MovingAsync<List<Foyer.MovingThing>>(context.GetHttpContext().User, "things", context.CancellationToken))
+        {
+            if (part.Answer is null) answer.NotAnswering.Add(part.Part.Name);
+            answer.Things.Add((part.Answer ?? []).Select(t => new Contracts.Home.V1.MovingThing
+            {
+                Part = part.Part.Id, Id = t.Id, Name = t.Name, About = t.About, Room = t.Room, Said = (Contracts.Home.V1.MovingWay)t.Said, Guess = (Contracts.Home.V1.MovingWay)t.Guess, Kept = t.Kept,
+            }));
+        }
+
+        return answer;
+    }
+
+    public override async Task<SayMovingThingsResponse> SayMovingThings(SayMovingThingsRequest request, ServerCallContext context)
+    {
+        await ComingAsync(context.CancellationToken);
+        if (request.Said.Count > MostSaid) throw RpcErrors.Invalid("said", $"Say up to {MostSaid} at once.");
+        if (request.Said.Any(s => !System.Enum.IsDefined(s.Way))) throw RpcErrors.Invalid("said", "Say whether it comes, stays or is gone.");
+        var said = request.Said.Select(s => new SaidOfOne(s.Part, s.Id, (Foyer.MovingWay)s.Way)).ToList();
+        var of = said.Select(s => s.Part).ToHashSet(StringComparer.Ordinal);
+        var answers = await parts.MovingAsync<PartSaid>(context.GetHttpContext().User, "say", context.CancellationToken, said, p => of.Contains(p.Id));
+        if (answers.Where(a => a.Answer is null).Select(a => a.Part.Name).ToList() is { Count: > 0 } silent) throw RpcErrors.FailedPrecondition($"{MoveRules.List(silent)} didn’t answer, so what you said there may not be saved. Look again in a moment.");
+        if (answers.Count < of.Count) throw RpcErrors.FailedPrecondition("One of those apps isn’t running, or isn’t open to you.");
+        return new();
+    }
+
+    private async Task<MoveThere> ComingAsync(CancellationToken ct) => await mover.CurrentAsync(ct) is { Move.SwitchedAt: null } there ? there : throw RpcErrors.FailedPrecondition("There’s no move coming.");
+
+    /// <summary>One that was taken back is put back everywhere before anything else is done with it.</summary>
+    private async Task PutBackFirstAsync(ServerCallContext context)
+    {
+        if (await mover.CurrentAsync(context.CancellationToken) is not { Move: { SwitchedAt: null, TakenBackAt: not null } }) return;
+        if ((await parts.MovingAsync<PartAfter>(context.GetHttpContext().User, "settle", context.CancellationToken, new { })).Where(p => p.Answer is not { Settled: true }).Select(p => p.Part.Name).ToList() is { Count: > 0 } still)
+            throw RpcErrors.FailedPrecondition($"{MoveRules.List(still)} {(still.Count == 1 ? "is" : "are")} still being put back. Try again in a minute.");
+    }
+
+    /// <summary>Asks every part to change over now, or put it back. One that can't be asked does it by itself (<see cref="MovedPartsWatch"/>).</summary>
+    private Task SettleAsync(ServerCallContext context) => parts.MovingAsync<PartAfter>(context.GetHttpContext().User, "settle", context.CancellationToken, new { });
 
     public override async Task<SwitchMoveResponse> SwitchMove(SwitchMoveRequest request, ServerCallContext context)
     {
+        await PutBackFirstAsync(context);
         if (!Guid.TryParse(request.Id, out var id) || !Guid.TryParse(request.To, out var to) || !await mover.SwitchAsync(id, to, await MeAsync(context), context.CancellationToken))
             throw RpcErrors.FailedPrecondition("The move has changed since you looked. Look again at what will change.");
+        await SettleAsync(context);
         return new() { Move = await ToContractAsync((await mover.CurrentAsync(context.CancellationToken))!, context.CancellationToken) };
     }
 
@@ -100,12 +167,19 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
     {
         if (!Guid.TryParse(request.Id, out var id) || !await mover.TakeBackAsync(id, await MeAsync(context), context.CancellationToken))
             throw RpcErrors.FailedPrecondition("That can’t be taken back any more.");
+        await SettleAsync(context);
         return new() { Move = await ToContractAsync((await mover.CurrentAsync(context.CancellationToken))!, context.CancellationToken) };
     }
 
-    public override async Task<GetHomeLivedInResponse> GetHomeLivedIn(GetHomeLivedInRequest request, ServerCallContext context) =>
-        Guid.TryParse(request.Id, out var id) && await db.Homes.AsNoTracking().FirstOrDefaultAsync(h => h.Id == id && h.UntilAt != null, context.CancellationToken) is { } home
-            ? new() { Home = MoveRules.ToContract(home) } : throw RpcErrors.NotFound("Home");
+    public override async Task<GetHomeLivedInResponse> GetHomeLivedIn(GetHomeLivedInRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        if (!Guid.TryParse(request.Id, out var id) || await db.Homes.AsNoTracking().FirstOrDefaultAsync(h => h.Id == id && h.UntilAt != null, ct) is not { } home) throw RpcErrors.NotFound("Home");
+        var answer = new GetHomeLivedInResponse { Home = MoveRules.ToContract(home) };
+        foreach (var part in await parts.MovingAsync<List<Foyer.LeftBehind>>(context.GetHttpContext().User, $"left?home={id}", ct))
+            answer.Left.Add((part.Answer ?? []).Where(l => l.Of.Count > 0).Select(l => new Contracts.Home.V1.LeftBehind { Part = part.Part.Id, Title = l.Title, Things = { l.Of.Select(t => new Contracts.Home.V1.LeftThing { Name = t.Name, About = t.About, Path = t.Path ?? "" }) } }));
+        return answer;
+    }
 
     private async Task<Move> ToContractAsync(MoveThere there, CancellationToken ct)
     {

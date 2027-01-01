@@ -61,11 +61,90 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("You’re not moving. Nothing was changed.")).ToBeVisibleAsync();
     }
 
+    private Task<Arrangement> WithPartsAsync(params string[] extra) => Arrangement.StartAsync(services, false, ["mise", "feeding", "prospera", "potager", "tablinum"],
+        () => [new Mise.Server.MiseModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], null, [.. extra, "--Push:Enabled=false"]);
+
+    /// <summary>A few things in each app. Made up, like the towns.</summary>
+    private static async Task ThingsAsync(Arrangement foyer)
+    {
+        using var api = await foyer.ApiAsync("parent");
+        async Task<string> AddAsync(string path, object body)
+        {
+            using var answer = await api.PostAsJsonAsync(path, body, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, $"{path} {said}");
+            return System.Text.Json.JsonDocument.Parse(said).RootElement.GetProperty("id").GetString()!;
+        }
+
+        var due = DateTime.UtcNow.AddDays(9).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        object every = new { every = new { count = 3, unit = "UNIT_MONTHS" } };
+        foreach (var (name, place, kind) in new[] { ("Dishwasher", "Kitchen", "APPLIANCE"), ("Fridge", "Kitchen", "APPLIANCE"), ("Stand mixer with the dough hook and both bowls", "Kitchen", "APPLIANCE"), ("Gutters", "Outside", "BUILDING"), ("Washing machine", "Laundry", "APPLIANCE") })
+        {
+            var thing = await AddAsync("/tablinum/v1/things", new { name, place, kind = "THING_KIND_" + kind });
+            if (name is "Dishwasher" or "Gutters" or "Fridge") await AddAsync("/tablinum/v1/jobs", new { thingId = thing, name = name == "Gutters" ? "Clear the gutters" : "Wipe the seals", schedule = every, nextDue = due });
+            if (name is "Dishwasher") await AddAsync($"/tablinum/v1/things/{thing}/papers", new { kind = "PAPER_KIND_MANUAL", name = "Manual", content = "%PDF-1.4\n%%EOF"u8.ToArray() });
+        }
+
+        await AddAsync("/tablinum/v1/trades", new { name = "Pip's Plumbing", does = "Plumber" });
+        await AddAsync("/mise/v1/takeaway-places", new { name = "Noodle Hut" });
+        var area = await AddAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 600 });
+        foreach (var (name, kind, x) in new[] { ("Long bed", "BED_KIND_BED", 200), ("Herb box", "BED_KIND_RAISED", 600) })
+            await AddAsync("/potager/v1/beds", new { name, kind, widthCm = 180, lengthCm = 90, placement = new { areaId = area, xCm = x, yCm = 100 } });
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Room_by_room_what_stays_is_kept_with_the_old_home(bool script)
+    {
+        await using var foyer = await WithPartsAsync("--Home:FirstIn=alex");
+        await HomeAsync(foyer);
+        await ThingsAsync(foyer);
+        var page = await SetupJourneyTests.SignedInAsync(browser, foyer, script);
+        await page.GotoAsync(foyer.Address + "moving?typed=1");
+        await SayAsync(page);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "What’s coming with you?" }).ClickAsync();
+        await Expect(page.GetByText("0 of 9 sorted")).ToBeVisibleAsync();
+
+        // The garden first, with what's likely chosen already.
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Garden" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Long bed") }).GetByLabel("Stays")).ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Herb box") }).GetByLabel("Comes with us").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save, then Kitchen" }).ClickAsync();
+        await Expect(page.GetByText("2 of 9 sorted")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Dishwasher") }).GetByLabel("Sold or gone").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save, and the rest come with us" }).ClickAsync();
+        await Expect(page.GetByText("5 of 9 sorted")).ToBeVisibleAsync();
+        // Changing your mind, until the day.
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Rooms" }).GetByRole(AriaRole.Link, new() { NameRegex = new("^Kitchen") }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Fridge") }).GetByLabel("Comes with us")).ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "Rooms" }).GetByRole(AriaRole.Link, new() { NameRegex = new("^Takeaway") }).ClickAsync();
+        await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Noodle Hut") }).GetByLabel("Not any more").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save, then") }).ClickAsync();
+        await Expect(page.GetByText("6 of 9 sorted")).ToBeVisibleAsync();
+
+        await page.GotoAsync(foyer.Address + "moving/preview");
+        await Expect(page.GetByText("2 things that stay").Or(page.GetByText("1 thing that stays"))).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "We’ve moved: change it all" }).ClickAsync();
+        await Expect(page.GetByText("Draw the new garden")).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Gullhaven") }).ClickAsync();
+        await Expect(page.GetByText("Noodle Hut")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Manual" })).ToBeVisibleAsync();
+        await page.GotoAsync(foyer.Address + "tablinum/things");
+        await Expect(page.GetByText("Fridge")).ToBeVisibleAsync();
+        await Expect(page.GetByText("Dishwasher")).Not.ToBeVisibleAsync();
+        await page.GotoAsync(foyer.Address + "moving");
+        await page.GetByRole(AriaRole.Button, new() { Name = "We haven’t moved: take it back" }).ClickAsync();
+        await Expect(page.GetByText("Home is Gullhaven again")).ToBeVisibleAsync();
+        await page.GotoAsync(foyer.Address + "tablinum/things");
+        await Expect(page.GetByText("Dishwasher")).ToBeVisibleAsync();
+    }
+
     [Fact]
     public async Task Its_pages_fit_a_phone_and_a_computer()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var foyer = await WithPartsAsync("--Home:FirstIn=test-parent");
         await HomeAsync(foyer);
+        await ThingsAsync(foyer);
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (320, ColorScheme.Light), (1440, ColorScheme.Light), (1440, ColorScheme.Dark) })
         {
             var page = await SetupJourneyTests.SignedInAsync(browser, foyer, scheme: scheme, width: width);
@@ -85,6 +164,12 @@ public sealed class MovingJourneyTests(Services services, Browser browser)
             await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
             await Expect(page.GetByText("Nothing else changes")).ToBeVisibleAsync();
             await SeeAsync("coming");
+            await page.GotoAsync(foyer.Address + "moving/things?room=Kitchen");
+            await page.GetByRole(AriaRole.Group, new() { NameRegex = new("^Dishwasher") }).GetByLabel("Stays").CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save, then") }).ClickAsync();
+            await Expect(page.GetByText("Saved.")).ToBeVisibleAsync();
+            await page.GotoAsync(foyer.Address + "moving/things?room=Kitchen");
+            await SeeAsync("things");
             await page.GotoAsync(foyer.Address + "moving/preview");
             await SeeAsync("preview");
             await page.GetByRole(AriaRole.Button, new() { Name = "We’ve moved: change it all" }).ClickAsync();

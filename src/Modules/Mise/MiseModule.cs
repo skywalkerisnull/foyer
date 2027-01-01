@@ -95,6 +95,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<ISearch, RecipeSearch>();
         services.AddScoped<IDates, MealDates>();
         services.AddScoped<ISetup, KitchenSetup>();
+        services.AddScoped<IMovesHome, Plans.KitchenMove>();
         services.AddScoped<IKeepsSettings, WeekStartKept>();
     }
 

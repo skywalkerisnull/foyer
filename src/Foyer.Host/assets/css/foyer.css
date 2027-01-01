@@ -168,6 +168,12 @@ fieldset{border:0;padding:0;margin:0}.choose{cursor:pointer;align-items:flex-sta
 .of{display:flex;align-items:center;gap:12px}.ch{display:grid;grid-template-columns:minmax(0,1fr) 18px minmax(0,1fr);gap:2px 8px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.ch.hd{display:none}.ch strong,.ch small{grid-column:1/-1}.ch small{font-size:15px;color:var(--soft)}.ch .i{width:18px;height:18px}.ch span{overflow-wrap:anywhere}.was{color:var(--soft)}.aft{font-weight:640}
 @container app (min-width:520px){.ch{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 18px minmax(0,1.2fr)}.ch.hd{display:grid;border:0;padding:6px 0 4px;color:var(--soft);font-size:15px}.ch strong{grid-column:auto}}
 .same{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:10px}.same li{display:flex;gap:10px}.same .i{flex:none;color:var(--good)}.pick small{display:block;color:var(--soft);font-size:15px}.pick:has(:disabled){color:var(--soft)}.facts{display:grid;grid-template-columns:auto 1fr;gap:8px 18px;margin:8px 0 0}.facts dt{color:var(--soft)}.facts dd{margin:0}
+/* What's coming: each thing, and what becomes of it. */
+.goes-where{display:grid;gap:8px 16px;padding:14px 0;border-top:1px solid var(--line)}.step-top+.goes-where{border:0}.goes-where legend{float:left;padding:0;overflow-wrap:anywhere}.goes-where legend small{display:block;font-weight:400;color:var(--soft);font-size:15px}
+.ways{display:flex;gap:4px;padding:4px;background:var(--sunken);border-radius:14px}.ways label{flex:1 1 auto;position:relative;display:grid;cursor:pointer}.ways input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.ways span{display:grid;place-items:center;min-height:44px;padding:0 6px;border-radius:10px;font-size:15px;font-weight:600;text-align:center}.ways :checked+span{background:var(--ink);color:var(--on-ink)}.ways :focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+@container app (min-width:1000px){.goes-where{grid-template-columns:minmax(0,1fr) 380px;align-items:center}}
+.left{list-style:none;margin:6px 0 0;padding:0}.left li{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}.left li:first-child{border:0}.left small{display:block;color:var(--soft);font-size:15px}.left a{display:inline-flex;align-items:center;min-height:44px}
 .btns form{display:contents}.step-top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 }
 /* About Foyer */
