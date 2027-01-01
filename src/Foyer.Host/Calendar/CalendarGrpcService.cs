@@ -26,7 +26,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         var (home, zone) = (zones.Home, await zones.OfAsync(context.GetHttpContext().User, ct));
         // Parts go by the house's clock: away from it, something late or early is on another day.
         var away = !home.HasSameRules(zone);
-        var asked = gateway.DatesAsync(first.AddDays(away ? -1 : 0), last.AddDays(away ? 1 : 0), context.GetHttpContext().User, ct);
+        var asked = gateway.CalendarAsync(first.AddDays(away ? -1 : 0), last.AddDays(away ? 1 : 0), context.GetHttpContext().User, ct);
         // A day wider at each end than any zone needs; which day each is on is settled below.
         var (from, to) = (Midnight(first).AddDays(-1), Midnight(last).AddDays(2));
         var kept = await (from e in db.CalendarEvents.AsNoTracking()

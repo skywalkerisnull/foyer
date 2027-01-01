@@ -66,12 +66,13 @@ public interface IModule
 /// <param name="Ongoing">Addresses a page keeps asking for as long as it's open, so that whoever watches isn't cut off: they aren't counted in how fast someone's requests may come.</param>
 /// <param name="OnADay">What can be added to it from a day in the calendar.</param>
 /// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
+/// <param name="Calendar">What it puts on the calendar with <see cref="IDates"/>, so that each person can leave it out of theirs.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
     IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
-    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null);
+    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null, OnCalendar? Calendar = null);
 
 /// <param name="Name">"Shopping".</param>
 public sealed record Shortcut(string Name, string Path);
@@ -80,6 +81,18 @@ public sealed record Shortcut(string Name, string Path);
 /// <param name="Title">"A job around the house".</param>
 /// <param name="Needs">The permission without which it isn't offered.</param>
 public sealed record DayAdd(string Title, string Path, string? Needs = null);
+
+/// <summary>What a part has on the calendar, for "What shows on your calendar". Foyer makes the switch for the whole of it: off, the part isn't asked.</summary>
+/// <param name="Says">What that is: "Meals on the plan".</param>
+/// <param name="Kinds">Kinds with a switch each, under the part's own.</param>
+public sealed record OnCalendar(string Says, IReadOnlyList<DateKind>? Kinds = null);
+
+/// <summary>One kind of date a part has. It's named in <see cref="DatedItem.Kinds"/> by its setting's id.</summary>
+/// <param name="Shown">One of the part's own <see cref="ModuleInfo.Settings"/>, each person's alone. What it usually is, is what everyone starts with.</param>
+/// <param name="Name">What it's called under the part's name: "Bills".</param>
+/// <param name="Choose">A page of the part's own, where a person chooses among them. It leads back to <c>/calendar/shows</c>.</param>
+/// <param name="ChooseTitle">What the link there says: "Choose which bills".</param>
+public sealed record DateKind(Setting<bool> Shown, string Name, string? Choose = null, string? ChooseTitle = null);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>
@@ -173,7 +186,8 @@ public interface IAttention
 /// <param name="Feature">The feature it's part of: off, it isn't shown.</param>
 /// <param name="Until">When it's over that day, for one with a time.</param>
 /// <param name="Around">For work about the home.</param>
-public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path, string? Feature = null, TimeOnly? Until = null, AroundHome? Around = null);
+/// <param name="Kinds">Which of the part's <see cref="OnCalendar.Kinds"/> it is, by their settings' ids. The calendar leaves it out for someone who has any of them off; "Around the house" never does.</param>
+public sealed record DatedItem(DateOnly Day, TimeOnly? Time, string Title, string Detail, string Path, string? Feature = null, TimeOnly? Until = null, AroundHome? Around = null, IReadOnlyList<string>? Kinds = null);
 
 /// <summary>Work about the home, which Foyer puts together by day from every part under "Around the house". An open one whose day has gone stays on that day, so it's listed as late.</summary>
 /// <param name="PersonId">Whose it is, as <see cref="IPeople"/> has them; null for anyone.</param>

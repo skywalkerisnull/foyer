@@ -1,3 +1,4 @@
+using Foyer.Host.Calendar;
 using Microsoft.AspNetCore.Authorization;
 using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
@@ -221,6 +222,8 @@ internal static class HomeEndpoints
                 return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
             }
         });
+
+        app.MapCalendarShown();
 
         // Nothing chosen follows the household.
         app.MapPost("/calendar/weeks", async ([FromForm] string? day, HomeClient api, CancellationToken ct) =>

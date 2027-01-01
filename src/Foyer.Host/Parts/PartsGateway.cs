@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using Foyer.Host.Assistants;
+using Foyer.Host.Calendar;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Antiforgery;
@@ -33,7 +34,14 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         AskAsync(user, "_parts/search", (r, c) => r.Content.ReadFromJsonAsync<List<SearchHit>>(c), ct, new Words(words), Only(only));
 
     public Task<IReadOnlyList<FromPart<List<DatedItem>>>> DatesAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
-        AskAsync(user, $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
+        AskAsync(user, DatesOf(first, last), (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct);
+
+    /// <summary>The same as a person has chosen to see it on their calendar: a part they've turned off isn't asked, and what they've turned off of another is left out before it answers.</summary>
+    internal Task<IReadOnlyList<FromPart<List<DatedItem>>>> CalendarAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
+        AskAsync(user, DatesOf(first, last), (r, c) => r.Content.ReadFromJsonAsync<List<DatedItem>>(c), ct, only: p => CalendarShown.Shows(p, settings, user),
+            more: p => string.Concat(CalendarShown.Without(p, settings, user).Select(id => "&without=" + Uri.EscapeDataString(id))));
+
+    private static string DatesOf(DateOnly first, DateOnly last) => $"_parts/dates?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}";
 
     /// <summary>What each part looks after, of those with a setting that can be chosen for one; or of one part.</summary>
     internal Task<IReadOnlyList<FromPart<Subjects>>> SubjectsAsync(ClaimsPrincipal user, CancellationToken ct, string? part = null) =>
@@ -65,7 +73,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
 
-    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, object? words = null, Func<ModuleInfo, bool>? only = null) where T : class
+    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, object? words = null, Func<ModuleInfo, bool>? only = null, Func<ModuleInfo, string>? more = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
         // For an assistant, only the parts it has been let look in.
@@ -74,7 +82,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         {
             switch (await parts.StateAsync(part.Id, user, ct: ct))
             {
-                case PartState.Ready: asked.Add(AskOneAsync(part, what, read, words, ct)); break;
+                case PartState.Ready: asked.Add(AskOneAsync(part, what + more?.Invoke(part), read, words, ct)); break;
                 case PartState.NotAnswering: asked.Add(Task.FromResult(new FromPart<T>(part, null))); break;
             }
         }
