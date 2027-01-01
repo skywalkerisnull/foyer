@@ -343,6 +343,8 @@ public sealed class ChoreTests(Services services)
         using var api = await foyer.ApiAsync("parent");
         var lawn = await LawnAsync(api);
         var hedge = await LawnAsync(api, "Front hedge", "HEDGE");
+        // Known once they have used Foyer.
+        await api.ReadAsync("/v1/assistants");
         var me = (string)(await api.ReadAsync("/potager/v1/chore-people")).All("people").Single(p => (bool?)p!["isMe"] == true)!["id"]!;
         await api.AddAsync("/tablinum/v1/bins", new { name = "Green", lid = "#27b981", count = 1, holds = "", gardenWaste = true, schedule = new { every = new { weeks = 2, known = Garden.Day(4), day = "BIN_WEEKDAY_" + Garden.Today.AddDays(4).DayOfWeek.ToString().ToUpperInvariant() } } });
         var mow = await MowAsync(api, lawn, Garden.Day(1));
