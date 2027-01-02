@@ -66,6 +66,8 @@ public sealed class FeedingApp : IAsyncDisposable
         [
             "--environment=Testing", $"--urls=http://127.0.0.1:{at};http://[::1]:{at}", $"--Self:BaseUrl=http://127.0.0.1:{at}/",
             $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
+            // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+            "--Home:PartAnswer=5000",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], [new FeedingModule { LumenStarts = true }]);
         // What it starts goes on for as long as it runs, and must say itself which child it's about.

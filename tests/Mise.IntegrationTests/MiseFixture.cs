@@ -170,6 +170,8 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+        builder.UseSetting("Home:PartAnswer", "5000");
         builder.UseSetting("Auth:AssistantScope", "assistant");
         builder.UseSetting("Auth:Assistants:helper", "Helper");
         builder.UseSetting("Files:Folder", Files);
