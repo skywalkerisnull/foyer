@@ -417,6 +417,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await LinkAsync("Alex");
         var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
         foreach (var (id, name) in new[] { (one, "One"), (two, "Two") }) await RunAsync($"INSERT INTO home.people (id, name, name_key, role, colour, never_signs_in, created_at, updated_at) VALUES ('{id}', '{name}', '{name}', 1, 1, false, now(), now())");
+        // Whoever asks is known there as well, or they'd be shown the door.
+        await RunAsync($"INSERT INTO home.people (id, name, name_key, role, subject, colour, never_signs_in, created_at, updated_at) VALUES (gen_random_uuid(), 'Alex', 'alex', 1, '{alex}', 1, false, now(), now())");
         await RunAsync($"UPDATE prospera.people SET person_id = '{one}'");
         var cleared = (await ClearAsync()).LatestId;
         await using (var scope = host.Services.CreateAsyncScope())

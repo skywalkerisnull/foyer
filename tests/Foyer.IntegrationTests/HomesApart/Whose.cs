@@ -91,13 +91,13 @@ public static class Whose
         ],
         ["prospera"] =
         [
-            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts", "assistant_agreements", "assistant_calls", "assumptions",
-            "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "categories", "category_rules", "changed_fields", "changes", "envelope_accounts", "envelope_amounts",
+            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "assistant_agreements", "assumptions",
+            "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "category_rules", "changed_fields", "envelope_accounts", "envelope_amounts",
             "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries",
-            "household_version", "import_answers", "import_files", "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people",
+            "household_version", "import_answers", "import_given_ids", "import_recognised", "imports", "movement_words", "owed_openings", "pay_details", "payment_answers", "people",
             "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts",
             "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised",
-            "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
+            "share_reports", "transaction_splits", "transactions", "week_changes",
         ],
     };
 

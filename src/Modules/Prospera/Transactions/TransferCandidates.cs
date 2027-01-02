@@ -17,7 +17,7 @@ internal static class TransferCandidates
         FROM (
             SELECT id, account_id, date, amount_cents, linked_by, categorised_by, transfer_id, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
             FROM transactions t
-            WHERE household_id = {CurrentHome.Id} AND (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
+            WHERE household_id = {CurrentHome.Id} AND (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.household_id = {CurrentHome.Id} AND o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
                 AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
                 AND ({!db.IsNarrowed} OR account_id = ANY ({db.Seen.Accounts.ToArray()}))
                 AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE household_id = {CurrentHome.Id} AND closed_on IS NOT NULL))

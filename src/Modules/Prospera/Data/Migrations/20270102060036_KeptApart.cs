@@ -43,11 +43,14 @@ public partial class _20270102060036_KeptApart : Migration
                 IF TG_OP = 'TRUNCATE' THEN
                     UPDATE household_version SET moves = moves + 1 WHERE slot = 1;
                     RETURN NULL;
-                ELSIF TG_OP = 'DELETE' THEN
-                    whose := OLD.household_id;
-                ELSE
-                    whose := NEW.household_id;
                 END IF;
+                BEGIN
+                    IF TG_OP = 'DELETE' THEN whose := OLD.household_id; ELSE whose := NEW.household_id; END IF;
+                EXCEPTION WHEN undefined_column THEN
+                    -- A table that says no home, which a version to come may have: whatever it is, nobody goes on with what they remember.
+                    UPDATE household_version SET moves = moves + 1 WHERE slot = 1;
+                    RETURN NULL;
+                END;
                 IF current_setting('prospera.household_moved', true) = whose::text THEN RETURN NULL; END IF;
                 SELECT slot INTO own FROM household_version WHERE household_id = whose ORDER BY slot LIMIT 1 FOR UPDATE SKIP LOCKED;
                 IF own IS NULL AND NOT EXISTS (SELECT 1 FROM household_version WHERE household_id = whose) THEN
