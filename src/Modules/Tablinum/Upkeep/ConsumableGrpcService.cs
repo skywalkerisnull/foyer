@@ -68,7 +68,7 @@ public sealed class ConsumableGrpcService(TablinumDbContext db, HomeClock clock,
 
         one.Remaining = buying ? Math.Min(Most, one.Remaining + count) : count;
         one.Revision++;
-        await db.SaveChangesAsync(ct);
+        await db.SaveNewAsync("purchaseId", ct);
         await transaction.CommitAsync(ct);
         return new CountConsumableResponse { Consumable = await OneAsync(id, ct) };
     }

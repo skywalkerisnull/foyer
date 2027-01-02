@@ -397,7 +397,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
             return new RecordWorkResponse { Work = await WorkAsync(await db.Work.FirstAsync(w => w.Id == id, ct), context) };
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.SaveNewAsync("id", ct);
         var answer = new RecordWorkResponse { Work = await WorkAsync(work, context) };
         await transaction.CommitAsync(ct);
         return answer;
