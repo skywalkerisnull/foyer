@@ -233,7 +233,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
             .SetProperty(x => x.UsedAt, now).SetProperty(x => x.EndsAt, ends), CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         // As at a sign-in: what a changed role takes away is taken away.
-        await using (var after = scopes.CreateAsyncScope()) await PersonDirectory.ClaimAsync(after.ServiceProvider, new ClaimsPrincipal(who), CancellationToken.None);
+        await using (var after = scopes.CreateAsyncScope()) await PersonDirectory.ClaimAsync(after.ServiceProvider, new ClaimsPrincipal(who), false, CancellationToken.None);
         return new(false, who, next, askAt, goodUntil, ends);
 
         async Task<Answer> EndedAsync()

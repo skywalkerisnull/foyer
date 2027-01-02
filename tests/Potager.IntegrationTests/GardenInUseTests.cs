@@ -37,6 +37,9 @@ public sealed class GardenInUseTests(Services services)
         }
 
         await using var foyer = await Arrangement.StartOnAsync(database, services, split, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds);
+        // Sam won't be signing in, so whoever does isn't asked first whether they're Sam.
+        await using (var data = Npgsql.NpgsqlDataSource.Create(database))
+        await using (var never = data.CreateCommand("UPDATE home.people SET never_signs_in = true WHERE name = 'Sam'")) Assert.Equal(1, await never.ExecuteNonQueryAsync(ct));
         using var api = await foyer.ApiAsync("parent");
         async Task<JsonNode> BedAsync(Guid id) => (await api.ReadAsync("/potager/v1/beds")).All("beds").Single(b => (string)b!["id"]! == id.ToString())!;
         // As they were, on no map, and none of them a wicking box.

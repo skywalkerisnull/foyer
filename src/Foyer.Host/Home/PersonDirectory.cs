@@ -1,61 +1,99 @@
+using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Home;
 
-/// <summary>Links a sign-in to its person as it arrives: the oldest unlinked person with the same first name who may ever sign in, else a new one.</summary>
-public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, TimeProvider clock)
+/// <summary>Finds the person a sign-in is, by <see cref="SignInRules"/>, and keeps what's known of it up to date.</summary>
+public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, PartsStore parts, TimeProvider clock)
 {
     /// <summary>Until the transaction ends, so two first sign-ins can't take the same person or the same new name. Asked for before reading who there is.</summary>
     internal static Task OneAtATimeAsync(HomeDbContext db, CancellationToken ct) => db.TakeTurnAsync("home.people", ct);
 
-    public async Task<PersonEntity> EnsureAsync(SignIn signIn, CancellationToken ct)
+    /// <summary>Whose it is, changing nothing. Asked, they choose among those who could be them, in the order the People page has them.</summary>
+    public async Task<(SignInAnswer Answer, IReadOnlyList<PersonEntity> CouldBe)> LookAsync(SignIn signIn, CancellationToken ct)
+    {
+        var (answer, _, people) = await WhoseAsync(signIn, db.People.AsNoTracking(), ct);
+        return (answer, answer == SignInAnswer.Asks ? [.. people.Where(p => SignInRules.CouldBe(p, signIn.IsAdult)).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)] : []);
+    }
+
+    /// <summary>Their person: the one they're known as, or a new one when there's nobody they could be. Someone who has yet to say who they are is refused.</summary>
+    public async Task<PersonEntity> EnsureAsync(SignIn signIn, CancellationToken ct) => await FindAsync(signIn, false, ct) ?? throw RpcErrors.FailedPrecondition(NotYet);
+
+    public const string NotYet = "Foyer doesn't know this sign-in yet. Open Foyer in a browser and say who you are.";
+
+    /// <summary>The same, and null for one who has yet to say who they are, or whose subject is somebody else's.</summary>
+    /// <param name="signingIn">
+    /// They're signing in this moment, so theirs is the latest subject there is. Otherwise a session from before Foyer was registered afresh would
+    /// write its own back, and two would go on changing it in turn.
+    /// </param>
+    public async Task<PersonEntity?> FindAsync(SignIn signIn, bool signingIn, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await OneAtATimeAsync(db, ct);
-        var people = await db.People.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);
-        var person = people.FirstOrDefault(p => p.Subject == signIn.Subject);
-        if (person is null)
+        var (answer, id, people) = await WhoseAsync(signIn, db.People, ct);
+        if (answer is SignInAnswer.Asks or SignInAnswer.Refused || answer == SignInAnswer.Moved && !signingIn) return null;
+        var changed = false;
+        var person = answer == SignInAnswer.New ? await AddAsync(signIn.FirstName, signIn.IsAdult, people, ct) : people.First(p => p.Id == id);
+        if (person.Subject != signIn.Subject)
         {
-            var now = clock.GetUtcNow();
-            person = people.FirstOrDefault(p => p.Subject is null && !p.NeverSignsIn && PeopleRules.NameKey(PeopleRules.FirstWord(p.Name)) == PeopleRules.NameKey(signIn.FirstName));
-            if (person is null)
-            {
-                var name = PeopleRules.NewName(signIn.FirstName, people.Select(p => p.NameKey).ToHashSet());
-                person = new PersonEntity
-                {
-                    Id = Guid.CreateVersion7(), Name = name, NameKey = PeopleRules.NameKey(name), Role = (short)(signIn.IsAdult ? 1 : 2),
-                    Colour = PeopleRules.NextColour(people.Select(p => p.Colour)), CreatedAt = now,
-                };
-                db.People.Add(person);
-            }
-
+            // New, or known by their lasting id under another subject.
             person.Subject = signIn.Subject;
-            person.UpdatedAt = now;
+            person.UpdatedAt = clock.GetUtcNow();
+            if (await db.SignIns.FirstOrDefaultAsync(s => s.PersonId == person.Id, ct) is { } kept) kept.Subject = signIn.Subject;
             await db.SaveChangesAsync(ct);
+            changed = true;
         }
 
         if (person.SignedInAsAdult != signIn.IsAdult)
         {
-            var changed = person.SignedInAsAdult is not null;
+            var before = person.SignedInAsAdult is not null;
             person.SignedInAsAdult = signIn.IsAdult;
             await db.SaveChangesAsync(ct);
             // Let in as an adult, they aren't as a child, nor the other way: someone says so again.
-            if (changed) await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
+            if (before) await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
         }
 
         await records.WriteAsync(person, signIn, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        // What was read a moment ago knows them by the old one, or not at all.
+        if (changed) parts.Forget();
         return person;
     }
 
+    /// <summary>A new person, to be saved. Their name is made to differ from everyone else's.</summary>
+    internal async Task<PersonEntity> AddAsync(string firstName, bool adult, IReadOnlyCollection<PersonEntity> people, CancellationToken ct)
+    {
+        var (name, now) = (PeopleRules.NewName(firstName, people.Select(p => p.NameKey).ToHashSet()), clock.GetUtcNow());
+        var person = new PersonEntity
+        {
+            Id = Guid.CreateVersion7(), Name = name, NameKey = PeopleRules.NameKey(name), Role = (short)(adult ? HouseholdRole.Adult : HouseholdRole.Child),
+            Colour = PeopleRules.NextColour(people.Select(p => p.Colour)), CreatedAt = now, UpdatedAt = now,
+        };
+        await db.People.AddAsync(person, ct);
+        return person;
+    }
+
+    private async Task<(SignInAnswer Answer, Guid? Person, List<PersonEntity> People)> WhoseAsync(SignIn signIn, IQueryable<PersonEntity> from, CancellationToken ct)
+    {
+        var people = await from.ToListAsync(ct);
+        var known = await db.SignIns.AsNoTracking().ToDictionaryAsync(s => s.PersonId, ct);
+        // Someone the version before linked has no row of their own yet, and is known by subject alone.
+        var (answer, person) = SignInRules.Whose(signIn, [.. people.Where(p => p.Subject is not null).Select(p => known.TryGetValue(p.Id, out var s) && s.Subject == p.Subject ? new KnownSignIn(p.Id, s.Subject, s.Issuer, s.ObjectId) : new KnownSignIn(p.Id, p.Subject!, null, null))],
+            people.Any(p => SignInRules.CouldBe(p, signIn.IsAdult)));
+        return (answer, person, people);
+    }
+
     /// <summary>A failure is logged and never stops anyone signing in: they'd only be missing their name and colour.</summary>
-    internal static Task ClaimOnSignInAsync(TokenValidatedContext context) => ClaimAsync(context.HttpContext.RequestServices, context.Principal!, context.HttpContext.RequestAborted);
+    internal static Task ClaimOnSignInAsync(TokenValidatedContext context) => ClaimAsync(context.HttpContext.RequestServices, context.Principal!, true, context.HttpContext.RequestAborted);
 
     /// <summary>The same when the provider has said again who they are, without their signing in.</summary>
-    internal static async Task ClaimAsync(IServiceProvider services, System.Security.Claims.ClaimsPrincipal principal, CancellationToken ct)
+    /// <param name="signingIn">As <see cref="FindAsync"/> has it: a session from before Foyer was registered afresh doesn't write its own subject back.</param>
+    internal static async Task ClaimAsync(IServiceProvider services, System.Security.Claims.ClaimsPrincipal principal, bool signingIn, CancellationToken ct)
     {
         // Roles are added to the session's principal later, so ask for them now.
         var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(principal);
@@ -84,7 +122,8 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             }
 
             if (PeopleRules.Read(user) is not { } signIn) return;
-            var person = await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, ct);
+            // Null for one who'll be asked who they are, on the page they're sent to next (WhoGate).
+            if (await services.GetRequiredService<PersonDirectory>().FindAsync(signIn, signingIn, ct) is not { } person) return;
             // What their phones may be told goes by the latest sign-in.
             await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
                 .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), ct);

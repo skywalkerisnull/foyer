@@ -52,7 +52,7 @@ public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings set
     private async Task<IReadOnlyList<Area>> LoadAsync()
     {
         var open = new List<Area> { new(HomeArea, true) };
-        if (!User.IsMember()) return open;
+        if (!User.IsMember() || accessor.HttpContext!.Items.ContainsKey(WhoGate.Asking)) return open;
         try
         {
             var all = await parts.AllAsync();
