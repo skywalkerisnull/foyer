@@ -113,6 +113,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         }
 
         await RoundsAsync("one home", 7);
+        output.WriteLine($"one home: all pages {pages.Sum(p => took[("one home, no policies", p)].Order().ElementAt(3)):0} ms without policies, {pages.Sum(p => took[("one home, policies", p)].Order().ElementAt(3)):0} with");
         foreach (var c in await AskAsync($"SELECT conrelid::regclass::text, quote_ident(conname) FROM pg_constraint WHERE contype = 'c' AND conrelid <> 0 AND connamespace::regnamespace::text IN {Found.Schemas}")) await DoAsync($"ALTER TABLE {c[0]} DROP CONSTRAINT {c[1]}");
         var made = 0;
         foreach (var table in tables)
@@ -129,7 +130,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         }
 
         await DoAsync("INSERT INTO home.households SELECT (jsonb_populate_record(h, jsonb_build_object('id', md5('home' || g::text)::uuid))).* FROM home.households h, generate_series(1, 30) g ON CONFLICT DO NOTHING");
-        output.WriteLine($"{made} of {tables.Count} tables copied; " + string.Join("; ", (await AskAsync("SELECT relnamespace::regnamespace || '.' || relname, n_live_tup FROM pg_class c JOIN pg_stat_user_tables s ON s.relid = c.oid ORDER BY n_live_tup DESC LIMIT 5")).Select(r => string.Join(' ', r))));
+        output.WriteLine($"{made} of {tables.Count} tables copied; " + string.Join("; ", (await AskAsync("SELECT schemaname || '.' || relname, n_live_tup FROM pg_stat_user_tables ORDER BY n_live_tup DESC LIMIT 5")).Select(r => string.Join(' ', r))));
         await RoundsAsync("31 homes", 9);
 
         string[] ways = ["one home, no policies", "one home, policies", "31 homes, no policies", "31 homes, policies"];
