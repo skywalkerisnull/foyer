@@ -84,7 +84,9 @@ public sealed class DeployRehearsalTests(Services services)
             rows = await RowsAsync(data);
             var leftover = await SqlAsync(data, Leftover);
             Assert.NotEqual("", leftover);
-            await NobodyTwiceAsync(data, prospera: "0");
+            // From ADR-0014's step 1 on, a version keeps whose each sign-in is, by issuer and lasting id. Before that, it's filled in on the way forward.
+            var kept = await SqlAsync(data, "SELECT to_regclass('home.sign_ins')::text") != "";
+            await NobodyTwiceAsync(data, prospera: kept ? "0" : "not known yet");
 
             // Forward.
             await using (var now = await RunningAsync(after, database, keys.FullName, names))
@@ -92,7 +94,7 @@ public sealed class DeployRehearsalTests(Services services)
                 await SameRowsAsync(data, rows);
                 Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.households"));
                 Assert.Equal("Alex:1,Robin:2,Sam:1", await PlacesAsync(data));
-                Assert.Equal("Alex,Sam", await SqlAsync(data, "SELECT string_agg(p.name, ',' ORDER BY p.name) FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id AND p.subject = s.subject WHERE s.object_id IS NOT NULL AND NOT s.unconfirmed"));
+                Assert.Equal("Alex,Sam", await SqlAsync(data, $"SELECT string_agg(p.name, ',' ORDER BY p.name) FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id AND p.subject = s.subject WHERE s.object_id IS {(kept ? "NOT NULL" : "NULL")} AND NOT s.unconfirmed"));
                 await StillThemselvesAsync(now, data, alex, sam, alexs, sams, open);
                 Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE issuer = '{services.LikeEntra}' AND (person_id, object_id) IN (('{alex}', '{Alex.ObjectId}'), ('{sam}', '{Sam.ObjectId}'))"));
                 await NobodyElseAsync(now, data, alex, sam, robin);
@@ -147,7 +149,7 @@ public sealed class DeployRehearsalTests(Services services)
                 Assert.Contains("NAPPY_SIZE_LARGE", sams["/feeding/v1/nappies"]);
                 Assert.Contains("Asia/Tokyo", sams["/v1/time-zone"]);
                 Assert.Equal("false", await ColesAsync(a));
-                Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{jo}'"));
+                Assert.Equal(kept ? "1" : "0", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{jo}'"));
             }
 
             rows = await RowsAsync(data);

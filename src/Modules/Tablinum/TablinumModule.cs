@@ -25,7 +25,7 @@ public sealed class TablinumModule : IModule, IHasCard
         ],
         ["bins.v1"], Stylesheets: ["/tablinum/_assets/css/tablinum.css", "/tablinum/_assets/css/bins.css"], Scripts: ["/tablinum/_assets/js/waits.js", "/tablinum/_assets/js/tablinum.js", "/tablinum/_assets/js/bins.js"], Worker: "/tablinum/_assets/js/worker.js", Notifications: Reminders.All, Permissions: TablinumPermissions.All, Settings: TablinumSettings.All, OnADay: [new("A job around the house", "/tablinum/upkeep/new", TablinumPermissions.Upkeep)],
         Calendar: new("Jobs, booked visits and warranties that end", [new(BinSettings.OnCalendar, "Bins")]),
-        Plain: new("House", "Appliances and their papers, jobs that come round, and who to call."));
+        Plain: new("House", "Appliances and their papers, jobs that come round, and who to call."), AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(TablinumModule).Assembly, "assets");
     public Type Card => typeof(Web.HomeCard);
@@ -47,6 +47,7 @@ public sealed class TablinumModule : IModule, IHasCard
         // Saying a battery is low answers with a job, as it lists them.
         services.AddScoped<UpkeepGrpcService>();
         services.AddScoped<IAttention, HouseAttention>();
+        services.AddScoped<IAboutPeople, HousePeople>();
         services.AddScoped<IDates, HouseDates>();
         services.AddScoped<ISetup, HouseSetup>();
         services.AddScoped<IMovesHome, HouseMove>();

@@ -35,6 +35,9 @@ internal static class SettingsFollow
 
 internal sealed partial class HouseholdSettings
 {
+    /// <summary>Besides what was chosen for a person, where it's kept who changed something. <see cref="FollowAsync"/> sees to these too.</summary>
+    internal static readonly IReadOnlyList<Type> ChangedBy = [typeof(SettingEntity), typeof(FeatureChoiceEntity)];
+
     /// <summary>
     /// Takes the settings' turn in a caller's own transaction, before it locks anybody's row: whoever changes a setting takes this first and the person after, so the other way round each could wait for the
     /// other. What an older version was told is taken up, as before any change.

@@ -25,6 +25,29 @@ public partial class BoundaryTests(Services services)
         return await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
     }
 
+    /// <summary>What's between containers isn't there for anyone else, signed in or not. Refused on the front before who's asking or any part comes into it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Addresses_between_containers_arent_there_for_anyone_else(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        static List<string> Inside(IEndpointRouteBuilder app) =>
+            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Except(["/_framework/opaque-redirect"]).Order(StringComparer.Ordinal)];
+        // All there are, but for one Blazor adds for its script, which no page here has: that's refused too. Another needs a proof of its own, and a line in Pipeline.IsInside.
+        Assert.Equal(["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Front));
+        Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Of("alpha")));
+
+        using var app = await foyer.ApiAsync("parent");
+        foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
+        {
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_models/show", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            {
+                Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
+                // Only posted to, so another way of asking for the front's own doors is a page there isn't, and signing in comes first.
+                if (!path.StartsWith("/_models/", StringComparison.Ordinal)) Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.GetAsync(path, Ct)).StatusCode));
+            }
+        }
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Without_signing_in_only_public_things_answer(bool split)
     {
