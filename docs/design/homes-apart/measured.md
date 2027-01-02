@@ -124,6 +124,38 @@ On one of GitHub's machines, `jit` off: Foyer whole, filled by `Foyer.MadeUp`, t
 - The second wasn't looked into.
 - The large home's payments are the same ones twenty times, 97 days apart, so there are more alike than in a real one.
 
+## Prospera's share of step 6
+
+PostgreSQL 17 on the developer's machine while it was busy with other things, `jit` off in Foyer, made-up records. The single figures are only good for comparing with each other.
+
+**Nobody's figures change.** 60 answers of the API (every total, budget, goal, forecast and scenario) from the version before and from this one are the same to the letter but for the rows' versions: with 54,820 payments, and with 1,480,140. They're the same again with 31 homes in the tables, the old keys gone and the policies on.
+
+**The questions of 250 pages,** one home with 54,820 payments. Each of the other 30 has the same but for payments older than 400 days:
+
+| For one round | One home | 31 homes, no policies | 31 homes, policies |
+|---|---|---|---|
+| Running the questions | 10.0 s | 15.1 s | 9.8 s |
+| Planning them | 2.5 s | 3.4 s | 2.3 s |
+
+The machine was busier during the middle one. What was mended, with 31 homes:
+
+| | First try, no policies | First try, policies | Now, policies |
+|---|---|---|---|
+| Two free payments that may be one transfer | 940 ms | 63 ms | 52 ms |
+| What's not reconciled, by account | 112 ms | 131 ms | 16 ms |
+| Newest price of each holding | 33 ms | 37 ms | 0.4 ms |
+| Balance of each account | 14 ms | 16 ms | 3.7 ms |
+
+The question that took 13 seconds above, payments that wait for their other side, now takes 11 ms with the policies on, with 420 that wait.
+
+**The five migrations,** while another connection wrote one row and read one again and again:
+
+| | 54,820 payments | 1,480,140 payments |
+|---|---|---|
+| All five | 0.9 s | 6.2 s |
+| The longest a write waited | 0.3 s | 4.1 s, while the indexes are made |
+| The longest a reading waited | 0.3 s | 1.2 s |
+
 ## Not measured
 
 - A release build on half a processor, or a database across a network.
