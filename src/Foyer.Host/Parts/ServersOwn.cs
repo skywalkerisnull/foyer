@@ -32,10 +32,12 @@ internal static class ServersOwn
 
     /// <summary>
     /// Whether this adult is one of them, by the name they sign in with, or by an id: "oid" is the one Entra gives someone for good, where a name can be changed or handed to somebody else. An assistant never is, whoever it asks for.
+    /// With Foyer's own accounts only the subject counts, exactly: a name there is whatever somebody chose (ADR-0029, section 2).
     /// </summary>
     public static bool Names(IConfiguration configuration, string key, ClaimsPrincipal user)
     {
         var named = Named(configuration, key);
+        if (Auth.FoyerAuthOptions.IsOwnProvider(configuration)) return user.IsAdult() && !user.IsAssistant() && user.FindFirst("sub")?.Value is { } subject && named.Contains(subject, StringComparer.Ordinal);
         return user.IsAdult() && !user.IsAssistant() && user.Claims.Any(c => c.Type is "preferred_username" or "sub" or "oid" && named.Contains(c.Value, StringComparer.OrdinalIgnoreCase));
     }
 

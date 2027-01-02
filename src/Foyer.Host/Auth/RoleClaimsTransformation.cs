@@ -8,25 +8,32 @@ namespace Foyer.Host.Auth;
 /// Maps provider claims to Foyer's role vocabulary by configuration (IDN-030). A user whose claims map
 /// to no role gets none, and is therefore denied everything but public endpoints (IDN-032).
 /// </summary>
-internal sealed class RoleClaimsTransformation(IOptionsMonitor<FoyerAuthOptions> options) : IClaimsTransformation
+internal sealed class RoleClaimsTransformation(IOptionsMonitor<FoyerAuthOptions> options, HomeRoles? ours = null) : IClaimsTransformation
 {
-    public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+    public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
         if (principal.Identity is not ClaimsIdentity { IsAuthenticated: true } identity || identity.HasClaim(c => c.Type == Roles.ClaimType))
         {
-            return Task.FromResult(principal);
+            return principal;
+        }
+
+        if (ours is not null)
+        {
+            // Foyer's own accounts: whatever a claim says, only the home decides.
+            if (identity.FindFirst("sub")?.Value is { } subject && await ours.OfAsync(subject) is { } role) identity.AddClaim(new Claim(Roles.ClaimType, role));
+            return principal;
         }
 
         var o = options.CurrentValue;
         var values = principal.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-        foreach (var (role, granting) in o.RoleMap)
+        foreach (var (given, granting) in o.RoleMap)
         {
             if (granting.Any(values.Contains))
             {
-                identity.AddClaim(new Claim(Roles.ClaimType, role));
+                identity.AddClaim(new Claim(Roles.ClaimType, given));
             }
         }
 
-        return Task.FromResult(principal);
+        return principal;
     }
 }

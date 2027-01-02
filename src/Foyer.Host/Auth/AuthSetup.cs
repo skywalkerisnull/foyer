@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Foyer.Host.Accounts;
 using Foyer.Host.Home;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
@@ -27,7 +28,8 @@ internal static class AuthSetup
     {
         var section = configuration.GetSection(FoyerAuthOptions.Section);
         services.Configure<FoyerAuthOptions>(section);
-        var o = section.Get<FoyerAuthOptions>() ?? new FoyerAuthOptions();
+        services.PostConfigure<FoyerAuthOptions>(s => s.Settle(configuration));
+        var (o, own) = (FoyerAuthOptions.From(configuration), FoyerAuthOptions.IsOwnProvider(configuration));
         if (string.IsNullOrWhiteSpace(o.Authority))
         {
             throw new InvalidOperationException("Auth:Authority is not configured. Foyer has no anonymous mode.");
@@ -38,6 +40,7 @@ internal static class AuthSetup
 
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
         services.AddSingleton<KeptSignIns>();
+        if (own) services.AddOwnProviderClient(configuration);
 
         services.AddAuthentication(a =>
             {
@@ -98,6 +101,7 @@ internal static class AuthSetup
                 oidc.Events.OnTokenValidated = context =>
                 {
                     // No role means every page is refused: say which values came, never the token or who it was (IDN-051).
+                    if (own) return Home.PersonDirectory.ClaimOnSignInAsync(context);
                     var values = context.Principal!.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
                     if (!o.RoleMap.Values.Any(granting => granting.Any(values.Contains)))
                     {
@@ -123,6 +127,28 @@ internal static class AuthSetup
                         request.ClientAssertion = ClientAssertion.Create(certificate, context.Options.ClientId!, endpoint, clock.GetUtcNow());
                     };
                 }
+                if (own)
+                {
+                    oidc.Events.OnAuthorizationCodeReceived = context =>
+                    {
+                        context.TokenEndpointRequest!.ClientSecret = context.HttpContext.RequestServices.GetRequiredService<FoyerItself>().Word();
+                        return Task.CompletedTask;
+                    };
+                    oidc.Events.OnTokenResponseReceived = context => context.HttpContext.RequestServices.GetRequiredService<OwnProvider>().KnowAsync(context.TokenEndpointResponse.IdToken, context.HttpContext.RequestAborted);
+                    // Signed out of Foyer is signed out of the account in this browser too. It's the same Foyer, so nobody is sent anywhere for it, and there's no address that signs people out.
+                    oidc.Events.OnRedirectToIdentityProviderForSignOut = async context =>
+                    {
+                        if (context.HttpContext.RequestServices.GetService<AccountSessions>() is { } sessions)
+                        {
+                            if (AccountSessions.Id(context.HttpContext.User) is { } session) await sessions.EndAsync(session, CancellationToken.None);
+                            await sessions.EndAsync(context.HttpContext, CancellationToken.None);
+                        }
+
+                        context.Response.Redirect(context.Properties.RedirectUri ?? "/");
+                        context.HandleResponse();
+                    };
+                }
+
                 // A page being swapped in can't follow a redirect to another site: tell htmx to go there as a page.
                 oidc.Events.OnRedirectToIdentityProvider = async context =>
                 {
@@ -183,6 +209,7 @@ internal static class AuthSetup
                 // An assistant learns where to sign in from its 401 (RFC 9728).
                 jwt.Events = new JwtBearerEvents
                 {
+                    OnMessageReceived = context => own ? context.HttpContext.RequestServices.GetRequiredService<OwnProvider>().KnowAsync(Sent(context.Request), context.HttpContext.RequestAborted) : Task.CompletedTask,
                     OnTokenValidated = context =>
                     {
                         // An assistant's: good at /mcp, and beyond it only for the call its tool was allowed (ADR-0006).
@@ -218,6 +245,13 @@ internal static class AuthSetup
                 if (!string.IsNullOrWhiteSpace(o.AssistantScope)) mcp.ResourceMetadata.ScopesSupported.Add(o.AssistantScope.Trim());
             });
 
+        if (own)
+        {
+            services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme).Configure<OwnProvider, IHttpClientFactory>((oidc, provider, clients) =>
+                (oidc.ConfigurationManager, oidc.Backchannel) = (provider, clients.CreateClient(ToTheProvider.Client)));
+            services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).Configure<OwnProvider>((jwt, provider) => jwt.ConfigurationManager = provider);
+        }
+
         services.AddScoped<IAuthorizationHandler, ConfirmedAdultHandler>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var id in permissions.Select(p => p.Id)) policies.AddPolicy(id, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.May(id)));
@@ -231,6 +265,10 @@ internal static class AuthSetup
 
         return services;
     }
+
+    /// <summary>The token a request came with.</summary>
+    private static string? Sent(HttpRequest request) =>
+        System.Net.Http.Headers.AuthenticationHeaderValue.TryParse(request.Headers.Authorization, out var sent) && sent.Scheme.Equals("Bearer", StringComparison.OrdinalIgnoreCase) ? sent.Parameter : null;
 
     /// <summary>A part's notify-only hubs: pages connect with their session, other clients with a token.</summary>
     public static bool IsHubRequest(HttpRequest request) => IsUnderPart(request, "hubs");

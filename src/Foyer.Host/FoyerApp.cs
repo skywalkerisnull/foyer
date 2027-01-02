@@ -39,6 +39,7 @@ public static class FoyerApp
         services.AddSessionKeys(builder.Configuration);
         services.AddFoyerAuth(builder.Configuration, modules.Known.SelectMany(m => m.Permissions ?? []));
         if (AccountsSetup.AreHere(builder.Configuration, modules.IsFront)) services.AddAccounts(builder.Configuration);
+        if (ProviderSetup.IsHere(builder.Configuration, modules.IsFront)) services.AddProvider(builder.Configuration);
         services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
@@ -166,7 +167,7 @@ public static class FoyerApp
 
         var app = builder.Build();
         app.UseForwardedHeaders();
-        app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
+        app.UseOurHeaders(FoyerAuthOptions.From(builder.Configuration), modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
         app.UseOurCompression();
         app.UseOurErrorPages(modules.IsFront);
         var assets = app.Services.GetRequiredService<Assets>();
@@ -189,6 +190,7 @@ public static class FoyerApp
         app.UseRouting();
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
+        if (ProviderSetup.IsHere(app.Configuration, modules.IsFront)) app.UseProvider();
         app.UseAuthentication();
         // Counted first: what the next refuses costs something too.
         if (modules.IsFront) app.UseRequestLimits();
@@ -242,6 +244,7 @@ public static class FoyerApp
             app.MapGrpcService<ModelsGrpcService>();
             app.MapModelsDoor();
             app.MapHomeEndpoints();
+            if (ProviderSetup.IsHere(app.Configuration, true)) app.MapProvider();
             app.MapSetupEndpoints();
             Moving.MovingEndpoints.MapMovingEndpoints(app);
             app.MapNotificationEndpoints();
@@ -265,6 +268,7 @@ public static class FoyerApp
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
         if (AccountsSetup.AreHere(app.Configuration, app.Services.GetRequiredService<ModuleSet>().IsFront)) await app.MigrateAccountsAsync(ct);
+        if (ProviderSetup.IsHere(app.Configuration, app.Services.GetRequiredService<ModuleSet>().IsFront)) await app.BeginProviderAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();

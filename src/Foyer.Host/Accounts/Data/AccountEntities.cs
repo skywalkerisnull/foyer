@@ -69,6 +69,32 @@ public sealed class OneTimeCodeEntity
     public DateTimeOffset? UsedAt { get; set; }
 }
 
+/// <summary>A browser signed in with an account, and when it last showed who it was. <see cref="AccountSessions"/>.</summary>
+public sealed class SessionEntity
+{
+    /// <summary>What a token calls it: "sid".</summary>
+    public Guid Id { get; set; }
+    public Guid AccountId { get; set; }
+    /// <summary>How, in the words of RFC 8176.</summary>
+    public required string[] Methods { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    public DateTimeOffset ProvedAt { get; set; }
+    public DateTimeOffset UsedAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+    /// <summary>It was ended before its time.</summary>
+    public DateTimeOffset? EndedAt { get; set; }
+}
+
+/// <summary>A key that signs tokens, encrypted with Foyer's keys. <see cref="KeyRules"/>.</summary>
+public sealed class SigningKeyEntity
+{
+    public Guid Id { get; set; }
+    public required string Secret { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    /// <summary>Until then it's only shown, so that every container knows it by the time it signs.</summary>
+    public DateTimeOffset UsedFrom { get; set; }
+}
+
 /// <summary>What was used and mustn't be again, for as long as it would still be good: its hash. <see cref="Spent"/>.</summary>
 public sealed class SpentEntity
 {

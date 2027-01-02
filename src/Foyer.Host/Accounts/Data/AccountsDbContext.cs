@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using OpenIddict.EntityFrameworkCore.Models;
 
 namespace Foyer.Host.Accounts;
 
@@ -15,6 +16,8 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
     public DbSet<RecoveryCodeEntity> RecoveryCodes => Set<RecoveryCodeEntity>();
     public DbSet<OneTimeCodeEntity> OneTimeCodes => Set<OneTimeCodeEntity>();
     public DbSet<SpentEntity> Spent => Set<SpentEntity>();
+    public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
+    public DbSet<SigningKeyEntity> SigningKeys => Set<SigningKeyEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -65,6 +68,24 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
             e.HasKey(s => s.Hash);
             e.HasIndex(s => s.EndsAt);
         });
+        model.Entity<SessionEntity>(e =>
+        {
+            e.ToTable("sessions");
+            e.Property(s => s.Id).ValueGeneratedNever();
+            e.HasIndex(s => s.AccountId);
+            e.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SigningKeyEntity>(e =>
+        {
+            e.ToTable("signing_keys");
+            e.Property(k => k.Id).ValueGeneratedNever();
+        });
+        // OpenIddict's own four, by the names ADR-0029 has for them.
+        model.UseOpenIddict<Guid>();
+        model.Entity<OpenIddictEntityFrameworkCoreApplication<Guid>>().ToTable("clients");
+        model.Entity<OpenIddictEntityFrameworkCoreAuthorization<Guid>>().ToTable("authorizations");
+        model.Entity<OpenIddictEntityFrameworkCoreToken<Guid>>().ToTable("tokens");
+        model.Entity<OpenIddictEntityFrameworkCoreScope<Guid>>().ToTable("scopes");
         foreach (var column in model.Model.GetEntityTypes().SelectMany(t => t.GetProperties())) column.SetColumnName(Capital().Replace(column.Name, "_$0").ToLowerInvariant());
     }
 

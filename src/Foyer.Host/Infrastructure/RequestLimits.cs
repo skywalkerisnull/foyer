@@ -68,6 +68,9 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     /// <summary>Before who's asking is worked out, as the way back from signing in is answered there.</summary>
     public Counted? BeforeSignIn(HttpContext context) => !IsWayBack(context) || IsOurOwn(context) ? null : Of(SignIn, Address(context.Connection.RemoteIpAddress));
 
+    /// <summary>For Foyer's own provider, by address, and apart from everything else so that neither keeps the other from signing in. A container's own question isn't counted.</summary>
+    public Counted? OfProvider(HttpContext context, bool page) => Again(context) || IsOurOwn(context) ? null : Of(SignedOut, (page ? "\rpage " : "\r") + Address(context.Connection.RemoteIpAddress));
+
     /// <summary>
     /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there, or
     /// that it's asked for from Foyer itself, which no other site's page can say either. In doubt it's taken for a page: a sign-in refused here can't be finished at all.
@@ -189,7 +192,7 @@ internal static class RequestLimitsPipeline
     }
 
     /// <summary>In the fewest words: drawing Foyer's own page would cost more than most of what was refused.</summary>
-    private static Task RefuseAsync(HttpContext context, TimeSpan wait)
+    internal static Task RefuseAsync(HttpContext context, TimeSpan wait)
     {
         const string Title = "Too much at once", Text = "Foyer has been asked for a lot in a short time. Wait a moment, then try again.";
         if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;

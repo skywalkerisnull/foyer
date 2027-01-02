@@ -347,7 +347,7 @@ public sealed class AccountTests(Services services)
     }
 
     /// <summary>Every row of the schema, as PostgreSQL writes it.</summary>
-    private static async Task<string> EverythingAsync(string database)
+    internal static async Task<string> EverythingAsync(string database)
     {
         await using var data = NpgsqlDataSource.Create(database);
         var tables = new List<string>();
