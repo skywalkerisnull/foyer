@@ -292,6 +292,7 @@ public class BinTests(Services services)
 
     private static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var given = scope.ServiceProvider;
         var clock = new HomeClock(new FoyerTests.At(now), given.GetRequiredService<IZones>());
