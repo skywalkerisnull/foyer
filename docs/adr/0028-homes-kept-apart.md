@@ -86,8 +86,8 @@ Every query of Foyer's goes through one source of connections, and that says the
 - A page opens a connection about 34 times and asks about 48 questions. One more trip each time would be felt once the database isn't next door.
 - So **`SET foyer.household = '…'` goes in front of the first question, in the same message.** It took 0.43 ms with it and 0.43 without. Asking separately took 0.64.
 - **Before EF Core saves, it's asked by itself.** EF counts the answers to a save, and one more in front made it fail (tried).
-- **It's said again after anything was rolled back,** as PostgreSQL takes the setting back too.
-- Npgsql clears it when a connection goes back to the pool (tried).
+- **It's said with every question,** and nobody remembers what a connection was told. PostgreSQL takes the setting back with anything that's undone, and a connection may be kept open while the home changes. Said once for a connection, it gave one home another's rows (tried).
+- Npgsql clears it when a connection goes back to the pool (tried), and a connection string can't stop that.
 - The same place sets which schema a part uses, so **every part shares one pool.** Today each has its own.
 
 ### 5. Few connections, however many homes

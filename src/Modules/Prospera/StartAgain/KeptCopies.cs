@@ -145,7 +145,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
         var until = System.Diagnostics.Stopwatch.StartNew();
         while (true)
         {
-            await RunAsync("SAVEPOINT hold", ct);
+            await Held().CreateSavepointAsync("hold", ct);
             try
             {
                 await RunAsync($"LOCK TABLE {string.Join(", ", tables.Select(Quoted))} IN EXCLUSIVE MODE NOWAIT", ct);
@@ -153,7 +153,8 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
             }
             catch (ProsperaBusyException)
             {
-                await RunAsync("ROLLBACK TO SAVEPOINT hold", ct);
+                // By itself: after an error PostgreSQL takes nothing else first.
+                await Held().RollbackToSavepointAsync("hold", ct);
                 if (until.Elapsed > Wait) throw;
                 await Task.Delay(100, ct);
             }
@@ -249,12 +250,13 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     // Names can't be parameters. They are the catalogue's own or made of an id here, never what somebody typed.
     private DbCommand Command(string sql)
     {
-        var command = db.Database.GetDbConnection().CreateCommand();
-        command.Transaction = (db.Database.CurrentTransaction ?? throw new InvalidOperationException("This needs a transaction.")).GetDbTransaction();
+        Held();
+        var command = db.CommandOfItsOwn(sql);
         command.CommandTimeout = (int)Longest.TotalSeconds;
-        command.CommandText = sql;
         return command;
     }
+
+    private IDbContextTransaction Held() => db.Database.CurrentTransaction ?? throw new InvalidOperationException("This needs a transaction.");
 
     private static string Quoted(string name) => $"\"{name.Replace("\"", "\"\"", StringComparison.Ordinal)}\"";
 }

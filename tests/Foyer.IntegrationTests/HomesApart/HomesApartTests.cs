@@ -165,7 +165,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [GeneratedRegex(@"\[""([^""]+\.cs)""\] = ")]
     private static partial Regex Listed();
 
-    [GeneratedRegex(@"OpenConnectionAsync|\.OpenConnection\(|GetRequiredService<NpgsqlDataSource>\(\)\.CreateCommand|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(")]
+    [GeneratedRegex(@"OpenConnectionAsync|\.OutsideThePool\(|\.OpenConnection\(|GetRequiredService<NpgsqlDataSource>\(\)\.CreateCommand|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(")]
     private static partial Regex Opens();
 
     [GeneratedRegex(@"\.HoldTableAsync<(\w+)>")]
