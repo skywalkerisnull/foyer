@@ -21,7 +21,7 @@ public enum Guard
     /// <summary>EF Core's filter. Foyer asks as the owner of the tables, whom no policy holds.</summary>
     Filter,
 
-    /// <summary>PostgreSQL's policies (step 10). Foyer asks as a user of its own, and EF Core adds nothing.</summary>
+    /// <summary>PostgreSQL's policies. Foyer asks as a user of its own, and EF Core adds nothing.</summary>
     Policies,
 
     /// <summary>Nothing does, so that it's known that these tests would find it.</summary>
@@ -78,15 +78,14 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
         var (database, settings) = await MadeUpHome.CopyAsync(services);
         var data = NpgsqlDataSource.Create(database);
         var rows = await Rows.OfAsync(data);
-        var asked = guard == Guard.Policies ? await PoliciesAsync(data, rows, ct) : database;
-        var foyer = await Arrangement.StartOnAsync(asked, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, s =>
+        var foyer = await Arrangement.StartOnAsync(database, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, s =>
         {
             Arrangement.NoRounds(s);
             s.AddSingleton<IHttpMessageHandlerBuilderFilter>(new NobodyOutside());
             s.AddSingleton<ILoggerProvider>(log);
             log.Heard ??= line => { if (CurrentHome.IdOrNone != Other) Said.Enqueue("log " + line); };
             if (guard != Guard.Filter) WithoutFilter(s);
-        }, [.. settings, "--Logging:LogLevel:Default=Information"]);
+        }, [.. settings, "--Logging:LogLevel:Default=Information", .. guard == Guard.Policies ? [] : Arrangement.AsOneUser(database)]);
         var (first, other) = (foyer.Home, await SecondHome.BeginAsync(foyer, "Another", ct, database));
         if (both)
         {
@@ -106,29 +105,6 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
     {
         await using var command = data.CreateCommand(sql);
         await command.ExecuteNonQueryAsync();
-    }
-
-    /// <summary>What step 10 will make: a user that owns nothing, and on each table of a home's that only the home that's asking has its rows.</summary>
-    private static async Task<string> PoliciesAsync(NpgsqlDataSource data, Rows rows, CancellationToken ct)
-    {
-        var said = new NpgsqlConnectionStringBuilder(data.ConnectionString);
-        var user = "app_" + said.Database;
-        var policies = string.Concat(rows.Tables.Select(t => $"""
-            ALTER TABLE {Rows.Quoted(t)} ENABLE ROW LEVEL SECURITY;
-            CREATE POLICY home ON {Rows.Quoted(t)} USING ({Catalogue.Home} = (SELECT nullif(current_setting('{SaysTheHome.Setting}', true), '')::uuid));
-
-            """));
-        var schemas = Found.Schemas.Trim('(', ')').Replace("'", "", StringComparison.Ordinal);
-        await using var make = data.CreateCommand($"""
-            CREATE ROLE {user} LOGIN PASSWORD 'made-up';
-            GRANT CREATE ON DATABASE {said.Database} TO {user};
-            GRANT ALL ON SCHEMA {schemas}, public TO {user};
-            GRANT ALL ON ALL TABLES IN SCHEMA {schemas} TO {user};
-            GRANT ALL ON ALL SEQUENCES IN SCHEMA {schemas} TO {user};
-            {policies}
-            """);
-        await make.ExecuteNonQueryAsync(ct);
-        return new NpgsqlConnectionStringBuilder(data.ConnectionString) { Username = user, Password = "made-up" }.ConnectionString;
     }
 
     /// <summary>Written down by PostgreSQL: each change to a row of the other home's that was made while the first was asking, or nobody.</summary>

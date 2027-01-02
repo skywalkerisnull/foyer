@@ -27,6 +27,7 @@ public sealed class ServersOwnTests
     [InlineData("Ecowitt:BaseUrl")]
     [InlineData("Auth:Authority")]
     [InlineData("ConnectionStrings:foyer")]
+    [InlineData("Policies:On")]
     [InlineData("Lumen:LiteLlm:BaseUrl")]
     [InlineData("OTEL_EXPORTER_OTLP_ENDPOINT")]
     [InlineData("Features:beta.own")]

@@ -60,12 +60,30 @@ public sealed class Services : IAsyncLifetime
         return System.Text.Encoding.UTF8.GetBytes(config.ToJsonString());
     }
 
-    public async ValueTask InitializeAsync() => await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+    /// <summary>Whom Foyer asks as: it owns nothing, so the policies hold it (ADR-0028, section 3).</summary>
+    public const string App = "foyer_app";
+
+    public static string AsTheApp(string database) => new NpgsqlConnectionStringBuilder(database) { Username = App, Password = "made-up" }.ConnectionString;
+
+    public async ValueTask InitializeAsync()
+    {
+        await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+        await using var data = NpgsqlDataSource.Create(postgres.GetConnectionString());
+        await using var make = data.CreateCommand($"CREATE ROLE {App} LOGIN PASSWORD 'made-up'");
+        await make.ExecuteNonQueryAsync();
+    }
 
     public async ValueTask DisposeAsync()
     {
         await postgres.DisposeAsync();
         await oidc.DisposeAsync();
+    }
+
+    /// <summary>A command where PostgreSQL runs, such as pg_dump, as the guide has whoever looks after a Foyer type it.</summary>
+    public async Task<(long Code, string Said, string Wrong)> InPostgresAsync(string command)
+    {
+        var done = await postgres.ExecAsync(["sh", "-c", command]);
+        return (done.ExitCode ?? -1, done.Stdout, done.Stderr);
     }
 
     /// <summary>An empty database of its own, so tests can run side by side.</summary>
