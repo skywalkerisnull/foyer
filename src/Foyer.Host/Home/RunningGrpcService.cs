@@ -153,7 +153,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     private async Task<(string By, Timestamp? At)> ChangedAsync(ServiceKind kind, CancellationToken ct)
     {
         var history = ServiceStore.History(kind);
-        var last = await db.Set<SettingChangeEntity>().Where(c => c.Setting == history).OrderByDescending(c => c.Id)
+        var last = await db.Set<ServerSettingChangeEntity>().Where(c => c.Setting == history).OrderByDescending(c => c.Id)
             .Select(c => new { c.At, By = db.People.Where(p => p.Id == c.ChangedBy).Select(p => p.Name).FirstOrDefault() }).FirstOrDefaultAsync(ct);
         return last is null ? ("", null) : (last.By ?? "", Timestamp.FromDateTimeOffset(last.At));
     }

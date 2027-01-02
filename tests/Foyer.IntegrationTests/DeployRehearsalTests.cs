@@ -24,7 +24,7 @@ public sealed class DeployRehearsalTests(Services services)
     private readonly int port = Ports.Free();
 
     /// <summary>What servers write by themselves as they start: which parts are up, and that settings are to be read again.</summary>
-    private static readonly string[] TheServersOwn = ["home.parts", "home.settings_version"];
+    private static readonly string[] TheServersOwn = ["home.parts", "home.settings_version", "home.running_parts", "home.server_settings_version"];
 
     /// <summary>What someone sees of everything they have, in every part.</summary>
     private static readonly string[] Seen =

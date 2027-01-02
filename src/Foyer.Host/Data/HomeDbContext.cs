@@ -16,6 +16,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<MergeEntity> Merges => Set<MergeEntity>();
     public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
+    public DbSet<RunningPartEntity> RunningParts => Set<RunningPartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
     public DbSet<AccessChangeEntity> AccessChanges => Set<AccessChangeEntity>();
@@ -643,6 +644,68 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.SeenAt).HasColumnName("seen_at");
             e.Property(p => p.StartedAt).HasColumnName("started_at");
             e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
+        });
+        model.Entity<RunningPartEntity>(e =>
+        {
+            e.ToTable("running_parts");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").HasMaxLength(40);
+            e.Property(p => p.IsInstalled).HasColumnName("is_installed").HasDefaultValue(true);
+            e.PrimitiveCollection(p => p.Features).HasColumnName("features").HasColumnType("text[]").HasDefaultValueSql("'{}'");
+            e.Property(p => p.Instance).HasColumnName("instance");
+            e.Property(p => p.SeenAt).HasColumnName("seen_at");
+            e.Property(p => p.StartedAt).HasColumnName("started_at");
+            e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
+        });
+        model.Entity<ServerSettingValueEntity>(e =>
+        {
+            e.ToTable("server_setting_values");
+            e.HasKey(v => new { v.Setting, v.Level });
+            e.Property(v => v.Setting).HasColumnName("setting").HasMaxLength(100);
+            e.Property(v => v.Level).HasColumnName("level");
+            e.Property(v => v.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
+            e.Property(v => v.Least).HasColumnName("least");
+            e.Property(v => v.Most).HasColumnName("most");
+            e.PrimitiveCollection(v => v.Choices).HasColumnName("choices");
+            e.Property(v => v.Locked).HasColumnName("locked");
+            e.Property(v => v.FixedAt).HasColumnName("fixed_at").HasMaxLength(Setting.Longest);
+            e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.ChangedBy).HasColumnName("changed_by");
+            e.Property(v => v.ChangedAt).HasColumnName("changed_at");
+        });
+        model.Entity<ServerSettingChangeEntity>(e =>
+        {
+            e.ToTable("server_setting_changes");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Setting).HasColumnName("setting").HasMaxLength(100);
+            e.Property(c => c.Level).HasColumnName("level");
+            e.Property(c => c.ValueBefore).HasColumnName("value_before").HasMaxLength(Setting.Longest);
+            e.Property(c => c.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
+            e.Property(c => c.Least).HasColumnName("least");
+            e.Property(c => c.Most).HasColumnName("most");
+            e.PrimitiveCollection(c => c.Choices).HasColumnName("choices");
+            e.Property(c => c.Locked).HasColumnName("locked");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by");
+            e.Property(c => c.At).HasColumnName("at");
+            e.Property(c => c.CopyOf).HasColumnName("copy_of");
+            e.HasIndex(c => new { c.Setting, c.At });
+            e.HasIndex(c => c.CopyOf).IsUnique();
+        });
+        model.Entity<ServerSettingsVersionEntity>(e =>
+        {
+            e.ToTable("server_settings_version");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.Began).HasColumnName("began");
+        });
+        model.Entity<ServerMarkEntity>(e =>
+        {
+            e.ToTable("server_marks");
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(m => m.Value).HasColumnName("value").HasMaxLength(500);
         });
         model.Entity<SentChangeEntity>(e =>
         {

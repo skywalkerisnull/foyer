@@ -12,19 +12,21 @@ internal sealed record KeptSetting(string Setting, From At, Guid? Person, string
     public (string, From, Guid?, string) Key => (Setting, At, Person, Subject);
 }
 
+/// <summary>Up to which change something was read: a home's version and the installation's, and which tables each counts in (<see cref="Data.SettingsVersionEntity"/>).</summary>
+internal readonly record struct SettingsMark(long Home, Guid Began, long Servers = 0, Guid ServersBegan = default);
+
 /// <summary>Everything chosen, as it was at one moment, and what has been worked out from it since. A change makes another.</summary>
 /// <param name="people">Who signs in by which subject.</param>
-internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDictionary<string, Guid> people, long version = 0, Guid began = default)
+internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDictionary<string, Guid> people, SettingsMark mark = default)
 {
     private readonly FrozenDictionary<(string, From, Guid?, string), KeptSetting> rows = rows.ToFrozenDictionary(r => r.Key);
 
     public static KeptSettings Nothing { get; } = new([], new Dictionary<string, Guid>());
 
-    public long Version { get; } = version;
-    public Guid Began { get; } = began;
+    public SettingsMark Mark { get; } = mark;
 
-    /// <summary>The version after which there's news, or null when what's here says nothing of what's there now: nothing was read yet, the tables were made again, or a kept copy was put back.</summary>
-    public long? Since(Guid began, long version) => this == Nothing || began != Began || version < Version ? null : Version;
+    /// <summary>Whether what's there now is this and what changed since. Not when nothing was read yet, tables were made again, or a kept copy was put back: then all of it is read.</summary>
+    public bool GoesOnTo(SettingsMark now) => this != Nothing && (now.Began, now.ServersBegan) == (Mark.Began, Mark.ServersBegan) && now.Home >= Mark.Home && now.Servers >= Mark.Servers;
     public IReadOnlyDictionary<string, Guid> People { get; } = people;
     public IEnumerable<KeptSetting> Rows => rows.Values;
 
@@ -35,11 +37,11 @@ internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDicti
     public Said? Says(string setting, From at, Guid? person = null, string subject = "") => Row(setting, at, person, subject)?.Says;
 
     /// <summary>With what has changed since put in its place.</summary>
-    public KeptSettings With(IReadOnlyCollection<KeptSetting> changed, IReadOnlyDictionary<string, Guid> people, long version)
+    public KeptSettings With(IReadOnlyCollection<KeptSetting> changed, IReadOnlyDictionary<string, Guid> people, SettingsMark mark)
     {
         var all = rows.ToDictionary(r => r.Key, r => r.Value);
         foreach (var row in changed) all[row.Key] = row;
-        return new(all.Values, people, version, Began);
+        return new(all.Values, people, mark);
     }
 }
 
@@ -96,7 +98,7 @@ internal sealed class SettingsReader : ISettings
     {
         var (now, at, whose) = (Of(kept, Declared(setting.Id), default), subject is null ? F.Household : F.Subject, subject ?? "");
         var row = new KeptSetting(setting.Id, at, null, whose, (now.Says(setting.Id, at, null, whose) ?? new()) with { Value = value });
-        return (Work(now, Declared(setting.Id), null, whose, null, false).Value, Work(now.With([row], now.People, now.Version), Declared(setting.Id), null, whose, null, false).Value);
+        return (Work(now, Declared(setting.Id), null, whose, null, false).Value, Work(now.With([row], now.People, now.Mark), Declared(setting.Id), null, whose, null, false).Value);
     }
 
     /// <summary>For someone who isn't here, by who they are.</summary>
@@ -111,7 +113,7 @@ internal sealed class SettingsReader : ISettings
 
     private KeptSettings InUse(Setting setting, Whom whom) => Of(setting.Takes == Takes.Restart ? begun ?? kept : kept, setting, whom);
 
-    /// <summary>What's kept for the home it's asked in. There's only one home's here yet (ADR-0028's steps 5 and 7 keep each by itself), but a home that isn't said gets nothing already.</summary>
+    /// <summary>What's kept for the home it's asked in. There's only one home's here yet (ADR-0028's step 7 keeps each by itself), but a home that isn't said gets nothing already.</summary>
     private static KeptSettings Of(KeptSettings all, Setting setting, Whom whom)
     {
         _ = whom.HomeOf(setting);
