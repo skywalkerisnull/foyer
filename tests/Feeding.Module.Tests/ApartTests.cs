@@ -154,7 +154,7 @@ public partial class ApartTests(Containers containers)
         var database = await containers.NewDatabaseAsync();
         const string Of = """SELECT tablename FROM pg_indexes WHERE schemaname = 'feeding' AND indexdef LIKE 'CREATE UNIQUE INDEX%' AND indexdef LIKE '%({0}"ClientId")' ORDER BY tablename COLLATE "C" """;
         var old = await AskAsync(database, Of.Replace("{0}", "", StringComparison.Ordinal));
-        Assert.Equal(13, old.Count);
+        Assert.Equal(14, old.Count);
         Assert.Equal(old, await AskAsync(database, Of.Replace("{0}", "household_id, ", StringComparison.Ordinal)));
 
         // As it is once the old ones are gone.
