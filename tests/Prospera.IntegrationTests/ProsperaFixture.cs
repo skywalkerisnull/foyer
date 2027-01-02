@@ -277,12 +277,15 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// </summary>
     public bool FeedsGoByIt { get; init; }
 
+    /// <summary>Asks as the owner of the tables, as every Foyer did before its policies.</summary>
+    public bool AsOneUser { get; init; }
+
     protected override IHost CreateHost(IHostBuilder builder) => base.CreateHost(builder).ThatSaysItsHome();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        foreach (var (key, value) in Foyer.Tests.TheApp.Settings(connectionString)) builder.UseSetting(key, value);
+        foreach (var (key, value) in AsOneUser ? [("ConnectionStrings:foyer", connectionString)] : Foyer.Tests.TheApp.Settings(connectionString)) builder.UseSetting(key, value);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         // A page leaves a part out that takes a second, and on a busy machine the first answer can.

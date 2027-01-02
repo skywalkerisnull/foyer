@@ -120,7 +120,9 @@ public class SentTwiceTests(Services services)
 
     private static async Task<object?> AskAsync(Arrangement foyer, string sql)
     {
-        await using var command = foyer.Front.Services.GetRequiredService<NpgsqlDataSource>().CreateCommand(sql);
+        await using var owner = ModuleDatabase.AsOwner(foyer.Front.Services);
+        await owner.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, owner);
         return await command.ExecuteScalarAsync(Ct);
     }
 

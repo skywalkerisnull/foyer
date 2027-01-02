@@ -334,6 +334,11 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     [Fact]
     public async Task A_copy_of_the_version_before_goes_back_or_goes_and_while_it_is_being_read_it_is_neither_put_back_nor_deleted()
     {
+        // Dropping a schema is the owner's to do, and there are no such copies left by the time there are two users.
+        api.Dispose();
+        await host.DisposeAsync();
+        host = new ProsperaFactory(connection, fixture.Issuer, now: clock) { AsOneUser = true };
+        api = await fixture.ApiClientAsync(host, ProsperaRoles.Member, alex);
         await LinkAsync("Alex");
         await AccountAsync("Everyday");
         var cleared = (await ClearAsync()).LatestId;
@@ -587,7 +592,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             foreach (var table in Gone) Assert.Equal(since[table], after[table]);
         }
 
-        await RunAsync("ALTER TABLE prospera.accounts ADD COLUMN extra int NOT NULL DEFAULT 7; CREATE TABLE prospera.added (id int PRIMARY KEY, household_id uuid NOT NULL); INSERT INTO prospera.added SELECT 1, id FROM home.households");
+        await RunAsync("ALTER TABLE prospera.accounts ADD COLUMN extra int NOT NULL DEFAULT 7; CREATE TABLE prospera.added (id int PRIMARY KEY, household_id uuid NOT NULL); INSERT INTO prospera.added SELECT 1, id FROM home.households; " + $"GRANT ALL ON prospera.added TO {Foyer.Tests.TheApp.Name}");
         await PutBackAsync(cleared);
         Assert.Equal(["Everyday"], await NamesAsync());
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.accounts WHERE extra = 7"));
@@ -603,7 +608,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         var cleared = Guid.Parse((await ClearAsync()).LatestId);
         await LinkAsync("Alex");
         await AccountAsync("Since");
-        await RunAsync("CREATE SCHEMA other; CREATE TABLE other.precious (id int PRIMARY KEY); INSERT INTO other.precious VALUES (1)");
+        await RunAsync($"CREATE SCHEMA other; CREATE TABLE other.precious (id int PRIMARY KEY); INSERT INTO other.precious VALUES (1); GRANT USAGE ON SCHEMA other TO {Foyer.Tests.TheApp.Name}; GRANT ALL ON other.precious TO {Foyer.Tests.TheApp.Name}");
         var before = await RowsAsync();
 
         foreach (var path in new[] { "other", "other, prospera", "nowhere" })

@@ -95,7 +95,9 @@ public static class ModuleDatabase
     {
         ArgumentNullException.ThrowIfNull(services);
         if (services.GetService<IConfiguration>()?.GetConnectionString(Owner) is { Length: > 0 }) return true;
-        await using var ask = services.GetRequiredService<NpgsqlDataSource>().CreateCommand("SELECT coalesce((SELECT pg_has_role(nspowner, 'USAGE') FROM pg_namespace WHERE nspname = 'home'), true)");
+        await using var connection = services.GetRequiredService<NpgsqlDataSource>().OutsideThePool();
+        await connection.OpenAsync(ct);
+        await using var ask = new NpgsqlCommand("SELECT coalesce((SELECT pg_has_role(nspowner, 'USAGE') FROM pg_namespace WHERE nspname = 'home'), true)", connection);
         return await ask.ExecuteScalarAsync(ct) is true;
     }
 

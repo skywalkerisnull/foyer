@@ -50,8 +50,6 @@ public sealed class OneAccountTwoHomesTests(Services services)
             {string.Concat(Tables.Select(t => $"""
                 ALTER TABLE home.{t} ADD COLUMN IF NOT EXISTS household_id uuid;
                 ALTER TABLE home.{t} ALTER COLUMN household_id SET DEFAULT nullif(current_setting('foyer.household', true), '')::uuid;
-                ALTER TABLE home.{t} ENABLE ROW LEVEL SECURITY;
-                CREATE POLICY home ON home.{t} USING (household_id = (SELECT nullif(current_setting('foyer.household', true), '')::uuid));
                 """))}
             """);
         foreach (var (home, adult, zone) in new[] { (A, true, "Europe/Oslo"), (B, false, "Asia/Tokyo") })
