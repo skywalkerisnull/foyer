@@ -68,6 +68,7 @@ public abstract partial class ChangingTests(TwoHomes homes, ITestOutputHelper ou
         output.WriteLine($"{changes.Count} changes, {left.Count} forms that no page had: " + string.Join(", ", left.Select(l => l.Name)));
         output.WriteLine("Not asked: " + string.Join(", ", pages.All.Where(a => a.Verb != "GET" && !pages.Asked.ContainsKey(a.Name)).Select(a => a.Name)));
         wrong.AddRange(byApi.Wrong.Concat(byTool.Wrong).Concat(byForm.Wrong).Concat(homes.Said.Distinct()));
+        wrong.AddRange(Known.TakenIds.Except(byApi.Taken.Keys.Concat(byTool.Taken.Keys)).Select(n => $"{n} no longer says an id is taken: take it off Known.TakenIds"));
         foreach (var one in wrong) output.WriteLine("WRONG " + one);
         Assert.Empty(wrong);
 

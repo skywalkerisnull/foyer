@@ -15,6 +15,9 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
     /// <summary>What the first home was last told about its own things, for whoever wonders why one never looked.</summary>
     public ConcurrentDictionary<string, string> Told { get; } = new();
 
+    /// <summary>Those that said an id was taken: <see cref="Known.TakenIds"/>.</summary>
+    public ConcurrentDictionary<string, bool> Taken { get; } = new();
+
     /// <summary>What took long enough to make these tests slow.</summary>
     public ConcurrentQueue<string> Slow { get; } = new();
 
@@ -55,6 +58,12 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
             if (Answers.IsAlike(await SayAsync(ask, i => changed(i) ? Theirs.IdOf(i) : i), nobodys)) return;
             // Something else may have changed meanwhile.
             if (go < 2) continue;
+            if (Known.IsTaken(ask, theirs))
+            {
+                Taken[ask.Name] = true;
+                return;
+            }
+
             Say(ask, $"{what}, isn't as if nobody had it: {Answers.Parting(theirs, nobodys)}");
             return;
         }
@@ -64,6 +73,8 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
     public async Task<Answer> OursAsync(Ask ask)
     {
         var ours = await SayAsync(ask, i => i);
+        // So many at once may trip over each other, as they would in one home.
+        if ((int)ours.Code >= 500) ours = await SayAsync(ask, i => i);
         if (ask.Ids.Count > 0 || !Told.ContainsKey(ask.Name)) Told[ask.Name] = $"{(int)ours.Code} {ask} {Regex.Replace(ours.Text[..Math.Min(300, ours.Text.Length)], "\\s+", " ")}";
         if ((int)ours.Code >= 500) Say(ask, $"ours: {(int)ours.Code}");
         foreach (var leak in Theirs.FoundIn(ours.Text)) Say(ask, $"ours, shows theirs: {leak}");

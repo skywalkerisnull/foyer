@@ -98,6 +98,6 @@ public static partial class Answers
 
     private static string Cut(string text, int at) => Regex.Replace(text[Math.Max(0, at - 60)..Math.Min(text.Length, at + 140)], "\\s+", " ");
 
-    [GeneratedRegex("""CfDJ8[\w-]+|nonce-?[="'\w+/]+|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*(Z|\+\d\d:?\d\d)?|(?<=//(localhost|127\.0\.0\.1):)\d+|(?<=name="version" value=")\d+|(?<="version":"?)\d+|(?<![\d.])(1[78]\d{11}(\d{3})?|6[34]\d{16})(?!\d)|(?<="publicKey":")[^"]+|(?<=data-(key|left)=")[^"]+|(?<="requestId":")[^"]+|(?<=ETag: )\S+""")]
+    [GeneratedRegex("""CfDJ8[\w-]+|nonce-?[="'\w+/]+|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*(Z|\+\d\d:?\d\d)?|(?<=//(localhost|127\.0\.0\.1):)\d+|(?<=name="version" value=")\d+|(?<="version":"?)\d+|(?<="revision":")\d+|(?<=\\u0022revision\\u0022: ?\\u0022)\d+|(?<![\d.])(1[78]\d{11}(\d{3})?|6[34]\d{15,16})(?!\d)|(?<="publicKey":")[^"]+|(?<=data-(key|left)=")[^"]+|(?<="requestId":")[^"]+|(?<=ETag: )\S+""")]
     private static partial Regex Passing();
 }

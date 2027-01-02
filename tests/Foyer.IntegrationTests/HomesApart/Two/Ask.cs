@@ -22,6 +22,8 @@ public sealed partial record Ask(string Name, string Verb, string Path, string? 
     public HttpRequestMessage Request(Func<string, string> id)
     {
         var (path, body) = With(id);
+        // Another go at a form, or what it did the first time would be all it ever said.
+        body = body is null ? null : Once().Replace(body, _ => Guid.NewGuid().ToString());
         var request = new HttpRequestMessage(new HttpMethod(Verb), path);
         if (body is not null) request.Content = new StringContent(body, Encoding.UTF8, Type);
         return request;
@@ -31,4 +33,7 @@ public sealed partial record Ask(string Name, string Verb, string Path, string? 
 
     [GeneratedRegex("«([^«»]+)»")]
     private static partial Regex Held();
+
+    [GeneratedRegex("(?<=sent_once=)[0-9a-f-]{36}")]
+    private static partial Regex Once();
 }
