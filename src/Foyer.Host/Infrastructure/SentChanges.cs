@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,8 @@ internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules,
 {
     public const string Header = "X-Foyer-Change";
 
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> going = new();
+
     public async Task InvokeAsync(HttpContext context)
     {
         if (IdOf(context.Request) is not { } id
@@ -22,6 +25,22 @@ internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules,
             return;
         }
 
+        // Sent again while the first is still being done, as when somebody goes to another page meanwhile: nobody knows yet whether that one is refused, and "done" would have the phone forget it.
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (going.GetOrAdd(id, mine) is var first && first != mine) await first.Task.WaitAsync(context.RequestAborted);
+        try
+        {
+            await OnceAsync(id, context);
+        }
+        finally
+        {
+            going.TryRemove(id, out _);
+            mine.SetResult();
+        }
+    }
+
+    private async Task OnceAsync(Guid id, HttpContext context)
+    {
         if (!await KeepAsync(id, context))
         {
             if (await IsTheirsAsync(id, context) == false) await next(context);
@@ -42,10 +61,10 @@ internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules,
         }
     }
 
-    /// <summary>Whether it's the first with this id. Whoever gets it in does the change.</summary>
+    /// <summary>Whether it's the first with this id. Whoever gets it in does the change. Never broken off: an id written down by a request that then went no further would be called done for good.</summary>
     private Task<bool> KeepAsync(Guid id, HttpContext context) => AskAsync(scopes, async db =>
     {
-        var (kept, ct) = (TimeSpan.FromDays(settings.Get(ServerSettings.SentChangesKept)), context.RequestAborted);
+        var (kept, ct) = (TimeSpan.FromDays(settings.Get(ServerSettings.SentChangesKept)), CancellationToken.None);
         // Not this one, however old: it has been done.
         await db.Set<SentChangeEntity>().Where(c => c.ReceivedAt < DateTimeOffset.UtcNow - kept && c.Id != id).ExecuteDeleteAsync(ct);
         return await db.InsertMissingAsync(new SentChangeEntity { Id = id, ReceivedAt = DateTimeOffset.UtcNow, SentBy = SenderOf(context) }, ct) == 1;
