@@ -259,6 +259,8 @@ async function shell(file) {
 // Not a page with an error or a search on it.
 const plain = (url) => [...url.searchParams.keys()].every((name) => name === 'view');
 
+const lacks = (page) => page.includes('class="gone"'), mayOf = (page) => /data-may="(\w+)"/.exec(page)?.[1];
+
 // Two saves can overlap: the one asked for last is kept.
 async function store(key, response, generation, started, stamp) {
   if (!response.ok || response.redirected) return null;
@@ -266,6 +268,11 @@ async function store(key, response, generation, started, stamp) {
   if (generation !== signedOut) return null;
   const cache = await caches.open(PAGES), saved = await cache.match(key);
   if (saved && Date.parse(saved.headers.get('X-Saved')) > started) return null;
+  // A Home that a part was too slow for doesn't take the place of a whole one, for a day. It does if whose it is, or what they may open, isn't what it was.
+  if (stamp === HOME && lacks(body) && saved?.headers.get('X-Stamp') === HOME && started - Date.parse(saved.headers.get('X-Saved')) < 86400000) {
+    const was = await saved.clone().text();
+    if (!lacks(was) && mayOf(was) && mayOf(was) === mayOf(body)) return null;
+  }
   await cache.put(key, new Response(body, { headers: { 'Content-Type': response.headers.get('Content-Type'), 'X-Saved': new Date(started).toISOString(), 'X-Stamp': stamp || '' } }));
   return body;
 }

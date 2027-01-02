@@ -36,7 +36,8 @@ public class SwitchingJourneyTests(Containers containers, Browsers browsers) : J
 
     private static async Task AtRestAsync(IPage page)
     {
-        await page.WaitForFunctionAsync("() => { const s = document.querySelector('.fd-strip'); return s && !s.matches('.going') && Math.abs(s.scrollLeft - s.querySelector('.fd-pane').offsetLeft) < 2; }");
+        // Nor while the page before is still going: no tap gets through then, and Playwright would push the strip aside to try again.
+        await page.WaitForFunctionAsync("() => { const s = document.querySelector('.fd-strip'); return s && !document.documentElement.matches(':active-view-transition') && !s.matches('.going') && Math.abs(s.scrollLeft - s.querySelector('.fd-pane').offsetLeft) < 2; }");
         Assert.False(await page.EvaluateAsync<bool>("() => document.getElementById('main').scrollWidth > document.getElementById('main').clientWidth || document.documentElement.scrollWidth > innerWidth"));
     }
 
