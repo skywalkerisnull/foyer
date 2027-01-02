@@ -14,7 +14,7 @@ namespace Foyer.Host.Infrastructure;
 /// </summary>
 internal sealed partial class SentChanges(RequestDelegate next, Parts.ModuleSet modules, ISettings settings, IServiceScopeFactory scopes, ILogger<SentChanges> log)
 {
-    public const string Header = "X-Foyer-Change";
+    public const string Header = SentIds.Later;
     /// <summary>On a 503 that only says to send it again in a while: Foyer is there (js/offline.js).</summary>
     public const string NotYet = "X-Foyer-Not-Yet";
 
@@ -137,7 +137,7 @@ internal sealed partial class SentChanges(RequestDelegate next, Parts.ModuleSet 
     /// <summary>Whether this is a change the same person sent before and that was done, for what would refuse it before it gets here.</summary>
     public static async Task<bool> IsRepeatAsync(HttpContext context) => IdOf(context.Request) is { } id && await LookAsync(id, context) is { Theirs: true, Done: true };
 
-    private static Guid? IdOf(HttpRequest request) => HttpMethods.IsPost(request.Method) && Guid.TryParse(request.Headers[Header], out var id) ? id : null;
+    private static Guid? IdOf(HttpRequest request) => SentIds.Of(request);
 
     private sealed record There(bool Theirs, bool Done);
 

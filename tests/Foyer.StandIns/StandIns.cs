@@ -327,6 +327,36 @@ public sealed class Delta(Delta.Board board, string id = "delta") : IModule
     }
 }
 
+/// <summary>A part with something on a day, and a wait before each answer. Only in tests that ask for it.</summary>
+public sealed class Dawdler : IModule
+{
+    public TimeSpan DatesWait { get; set; }
+    public TimeSpan LookWait { get; set; }
+    public ModuleInfo Info { get; } = new("epsilon", "Epsilon", "Lessons", "mise", "#cbb7f5", [new("/epsilon/week", "Week", "week")], [], Calendar: new("Lessons"));
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IDates>(new Lessons(this)).AddSingleton<IAttention>(new Look(this));
+    public void Map(IEndpointRouteBuilder routes) { }
+
+    private sealed class Lessons(Dawdler of) : IDates
+    {
+        public string Module => "epsilon";
+        public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+        {
+            await Task.Delay(of.DatesWait, ct);
+            return [new DatedItem(new(2026, 12, 23), new TimeOnly(9, 0), "Swimming", "Lesson", "/epsilon/week")];
+        }
+    }
+
+    private sealed class Look(Dawdler of) : IAttention
+    {
+        public string Module => "epsilon";
+        public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+        {
+            await Task.Delay(of.LookWait, ct);
+            return [];
+        }
+    }
+}
+
 /// <summary>Lessons: a part ready for Lumen whose hiding can be made to fail, with something of Juno's everywhere Lumen looks. Only in tests that ask for it.</summary>
 public sealed class Gamma : IModule, ILumen
 {

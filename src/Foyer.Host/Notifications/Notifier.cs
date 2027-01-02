@@ -10,8 +10,10 @@ namespace Foyer.Host.Notifications;
 /// <summary>
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
+/// What's to go to a phone says so in its claim until it has (<see cref="NotificationSentEntity.PushSince"/>): a container that stops in between loses nothing, as the part works the same out again and
+/// whoever finds it owed sends it. One that stops in the moment between a push service taking it and that being written down has it sent twice, and on the phone the second takes the first's place.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, Due.DueTimes due, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
@@ -42,7 +44,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(notice.About?.Length ?? 0, notice.Occasion?.Length ?? 0), Notice.LongestAbout, nameof(notice));
         // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
         if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
-        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
+        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllNowAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
         var choice = Key(module, kind);
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new
             {
@@ -59,10 +61,57 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         // "Off" is off the phone. In quiet hours it's marked as held, and AfterQuiet says that there was something.
         var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
         var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
-        var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, Item = key?.Item };
-        if (!(key is null ? await db.InsertMissingAsync(claim, ct) == 1 : await ClaimListedAsync(claim, key, module, kind, notice, ct))) return false;
-        if (push && !held) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+        var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, PushSince = push && !held ? now : null, Item = key?.Item };
+        if (!(key is null ? await ClaimAsync(claim, ct) : await ClaimListedAsync(claim, key, module, kind, notice, ct)) && !await TakeOverAsync(claim, ct)) return false;
+        if (claim.PushSince is null) return true;
+        var its = Row(claim);
+        await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct, still: () => its.Where(n => n.PushSince != null).ExecuteUpdateAsync(s => s.SetProperty(n => n.PushSince, clock.GetUtcNow()), ct));
+        // It's gone, so that's written down even as the container stops.
+        await its.SettleAsync(CancellationToken.None);
         return true;
+    }
+
+    private async Task<bool> ClaimAsync(NotificationSentEntity claim, CancellationToken ct)
+    {
+        if (await db.InsertMissingAsync(claim, ct) == 0) return false;
+        if (claim.Held) await HeldAsync(claim, ct);
+        return true;
+    }
+
+    /// <summary>To be told of when it's no longer quiet.</summary>
+    private async Task HeldAsync(NotificationSentEntity claim, CancellationToken ct)
+    {
+        await due.NoLaterThanAsync(db, ModuleSet.Home, AfterQuiet.Job, claim.SentAt, ct);
+        due.Ring();
+    }
+
+    private IQueryable<NotificationSentEntity> Row(NotificationSentEntity claim) => db.NotificationsSent.Where(n => n.PersonId == claim.PersonId && n.Kind == claim.Kind && n.About == claim.About && n.DueAt == claim.DueAt);
+
+    /// <summary>How long a push to one phone can take before whoever was sending it has stopped.</summary>
+    internal static TimeSpan SendingTakes(SettingsReader settings) => settings.Get(ServerSettings.PushWait) + TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// For one that was claimed before: whether it's still owed to their phone, and this is who sends it now. While another may be sending it this waits to see, as a part may write down that somebody's been told
+    /// once it hears that they were. It goes by what they've chosen since: turned off, or quiet hours begun, it's left as that leaves one that's new.
+    /// </summary>
+    private async Task<bool> TakeOverAsync(NotificationSentEntity claim, CancellationToken ct)
+    {
+        while (await Row(claim).Where(n => !n.Held).Select(n => n.PushSince).FirstOrDefaultAsync(ct) is { } since)
+        {
+            var now = clock.GetUtcNow();
+            if (since + SendingTakes(settings) > now)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250), clock, ct);
+                continue;
+            }
+
+            if (claim.PushSince is not null) claim.PushSince = now;
+            if (await Row(claim).Where(n => !n.Held && n.PushSince == since).ExecuteUpdateAsync(s => s.SetProperty(n => n.Held, claim.Held).SetProperty(n => n.PushSince, claim.PushSince), ct) != 1) continue;
+            if (claim.Held) await HeldAsync(claim, ct);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Claimed and kept as one: a container that stops here has done both or neither.</summary>
@@ -81,14 +130,17 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
             }, ct, on: n => new { n.PersonId, n.Part, n.Tag }, change: n => new { n.Id, n.Kind, n.Item, n.About, n.Occasion, n.Words, n.At, n.Until });
         }
 
-        // What was replaced is no longer among what they're told of after quiet hours. The one just claimed can be about the same thing, and keeps its own mark.
+        // What was replaced is no longer among what they're told of after quiet hours, or owed to their phone. The one just claimed can be about the same thing, and keeps its own mark.
         if (got && was is not null)
         {
-            await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+            await db.NotificationsSent.Where(s => s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt)).SettleAsync(ct);
         }
 
+        // To be taken off again at its time, and told of when it's no longer quiet.
+        if (got) await due.NoLaterThanAsync(db, ModuleSet.Home, NoticesTidy.Job, claim.SentAt + kind.Listed, ct);
+        if (got && claim.Held) await due.NoLaterThanAsync(db, ModuleSet.Home, AfterQuiet.Job, claim.SentAt, ct);
         await transaction.CommitAsync(ct);
+        if (got) due.Ring();
         return got;
     }
 
@@ -107,7 +159,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var push = own is not null || settings.Get(NotificationSettings.IsOn(choice, kind), person);
         var held = push && own is null && await IsQuietAsync(person, ct);
         var key = Notices.KeyOf(part, notice, now);
-        // Each press is one of its own.
+        // Each press is one of its own. Nobody works it out again, so it isn't marked as owed: whoever pressed is waiting, and sees that it didn't go.
         await ClaimListedAsync(new() { PersonId = person, Kind = choice, About = Guid.CreateVersion7().ToString("N"), DueAt = now, SentAt = now, Held = held, Item = key.Item }, key, part, kind, notice, ct);
         return push && !held ? await SendAsync(person, part, kind, notice, key, status is { NoChildren: true } || status is { AdultsOnly: true } && !letIn, ct, own) : (0, 0);
     }
@@ -128,7 +180,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         try
         {
             var told = db.Notices.Where(Told(module, about, occasion));
-            await db.NotificationsSent.Where(s => s.Held && told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+            await db.NotificationsSent.Where(s => told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).SettleAsync(ct);
             await told.ExecuteDeleteAsync(ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
@@ -140,8 +192,10 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 
     /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>
     /// <param name="key">Which it is on their list; null when it isn't there.</param>
+    /// <param name="ct">Stops it.</param>
     /// <param name="only">These of their devices and no others.</param>
-    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct, IReadOnlyList<Guid>? only = null)
+    /// <param name="still">Said before each device after the first, so one with many isn't taken for having stopped.</param>
+    public async Task<(int Delivered, int Failed)> SendAsync(Guid person, string module, NotificationKind kind, Notice notice, AttentionKey? key, bool adultsOnly, CancellationToken ct, IReadOnlyList<Guid>? only = null, Func<Task>? still = null)
     {
         if (!configuration.GetValue("Push:Enabled", true)) return (0, 0);
         var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly) && (only == null || only.Contains(d.Id))).ToListAsync(ct);
@@ -149,6 +203,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var (delivered, failed) = (0, 0);
         foreach (var device in devices)
         {
+            if (still is not null && delivered + failed > 0) await still();
             PushOutcome outcome;
             try
             {
@@ -177,7 +232,8 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 
         try
         {
-            await db.SaveChangesAsync(ct);
+            // They've gone, whether or not the container is stopping.
+            await db.SaveChangesAsync(CancellationToken.None);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -191,33 +247,27 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         kind.Lead is null ? null : new(settings.Get(NotificationSettings.DaysAhead(key, kind), person), settings.Get(NotificationSettings.At(key, kind), person));
 }
 
-/// <summary>Forgets, once an hour, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
-internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
+internal static class Settling
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    /// <summary>There's nothing more to say of these: not after quiet hours, and not to a phone.</summary>
+    public static Task<int> SettleAsync(this IQueryable<NotificationSentEntity> which, CancellationToken ct) =>
+        which.Where(n => n.Held || n.PushSince != null).ExecuteUpdateAsync(s => s.SetProperty(n => n.Held, false).SetProperty(n => n.PushSince, (DateTimeOffset?)null), ct);
+}
+
+/// <summary>Forgets, once a night, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
+internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, IZones zones) : IDueWork
+{
+    public string Part => ModuleSet.Home;
+    public string Name => "old-rows";
+    public bool IsTidy => true;
+
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await RoundAsync(stoppingToken);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't forget old notifications; trying again next hour");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
+        await RoundAsync(ct);
+        moments.LookAgainTonight(zones.Home);
     }
 
-    internal Task RoundAsync(CancellationToken ct) => Telemetry.RoundAsync("home", "tidy notifications", async () =>
+    internal async Task RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var before = clock.GetUtcNow().AddDays(-settings.Get(ServerSettings.SentKept));
@@ -226,5 +276,5 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettin
         await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), ct);
         await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(ct);
-    });
+    }
 }

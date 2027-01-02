@@ -35,12 +35,6 @@ public sealed class OneAtATime
         });
     }
 
-    /// <summary>Whether somebody has it just now.</summary>
-    public bool IsTaken(string what)
-    {
-        lock (lines) return lines.ContainsKey((CurrentHome.Id, what));
-    }
-
     /// <summary>How many names somebody has or waits for.</summary>
     public int Count
     {

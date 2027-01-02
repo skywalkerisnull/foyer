@@ -40,6 +40,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
+    public DbSet<DueEntity> Due => Set<DueEntity>();
+
     public DbSet<SetupStepEntity> SetupSteps => Set<SetupStepEntity>();
     public DbSet<SetupOwnStepEntity> SetupOwnSteps => Set<SetupOwnStepEntity>();
 
@@ -113,6 +115,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
         [typeof(ServerSettingChangeEntity)] = "the history of those",
         [typeof(ServerSettingsVersionEntity)] = "moves with each of those",
         [typeof(ServerMarkEntity)] = "what Foyer notes for itself",
+        [typeof(DueEntity)] = "when each piece of work is next due: whose, which and when. The loop asks for every home at once",
     };
 
     // These hold the installation's rows and a home's, until step 10 (Whose.Both).
@@ -151,6 +154,25 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(h => h.Id).HasColumnName("id");
             e.Property(h => h.Name).HasColumnName("name").HasMaxLength(60);
             e.Property(h => h.CreatedAt).HasColumnName("created_at");
+            e.Property(h => h.UsedAt).HasColumnName("used_at");
+        });
+        model.Entity<DueEntity>(e =>
+        {
+            e.ToTable("due");
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(d => d.HouseholdId).HasColumnName("household_id");
+            e.Property(d => d.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(d => d.Job).HasColumnName("job").HasMaxLength(60);
+            e.Property(d => d.Tidy).HasColumnName("tidy");
+            e.Property(d => d.At).HasColumnName("at");
+            e.Property(d => d.TakenUntil).HasColumnName("taken_until");
+            e.Property(d => d.Turn).HasColumnName("turn");
+            e.Property(d => d.Failures).HasColumnName("failures");
+            // The installation's own have no home, and are there once all the same.
+            e.HasIndex(d => new { d.HouseholdId, d.Part, d.Job }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(d => d.At);
+            e.HasOne<HouseholdEntity>().WithMany().HasForeignKey(d => d.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<MembershipEntity>(e =>
         {
@@ -861,6 +883,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(n => n.DueAt).HasColumnName("due_at");
             e.Property(n => n.SentAt).HasColumnName("sent_at");
             e.Property(n => n.Held).HasColumnName("held").HasDefaultValue(false);
+            e.Property(n => n.PushSince).HasColumnName("push_since");
             e.Property(n => n.Item).HasColumnName("item").HasMaxLength(64);
             e.HasIndex(n => n.SentAt);
             e.HasIndex(n => n.PersonId).HasFilter("held").HasDatabaseName("ix_notifications_sent_held");
@@ -961,6 +984,8 @@ public sealed class HouseholdEntity
     public Guid Id { get; set; }
     public required string Name { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>When somebody last used it, to the hour. One that nobody uses has its work looked at less often (<c>Due.DueLoop</c>).</summary>
+    public DateTimeOffset? UsedAt { get; set; }
 }
 
 /// <summary>Someone's place in a household. Written beside <see cref="PersonEntity"/>; what they may do still comes from their sign-in.</summary>

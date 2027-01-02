@@ -19,6 +19,7 @@ public sealed class PartsStore : IParts
     private readonly ISettings settings;
     private readonly TimeProvider clock;
     private readonly HomeMemory memory;
+    private readonly Presence presence;
     private readonly Settles silence;
     /// <summary>Never shared: it decides who may open what, and it's one short question.</summary>
     internal const string Kept = "home.parts";
@@ -28,14 +29,14 @@ public sealed class PartsStore : IParts
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
 
-    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, HomeMemory memory, TimeProvider clock)
+    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, HomeMemory memory, Presence presence, TimeProvider clock)
     {
-        (this.scopes, this.modules, this.assets, this.settings, this.memory, this.clock) = (scopes, modules, assets, settings, memory, clock);
+        (this.scopes, this.modules, this.assets, this.settings, this.memory, this.presence, this.clock) = (scopes, modules, assets, settings, memory, presence, clock);
         silence = new(clock, longerIsSafe: true);
     }
 
     /// <summary>
-    /// The longest that what's taken away from someone still holds, in every container, counted from when it's saved to when they ask. In the one it's changed in, it holds no longer at all.
+    /// The longest that what's taken away from someone still holds, in every container, counted from when it's saved to when they ask. With nobody there what's known is used for longer, and not for whoever comes next (<see cref="Presence"/>). In the one it's changed in, it holds no longer at all.
     /// While the database doesn't answer it can be <see cref="ServerSettings.PartsMakeDo"/>: that's decided (ADR-0007).
     /// </summary>
     public static TimeSpan LagOf(ISettings settings) => settings.Moment(ServerSettings.PartsKept);
@@ -104,10 +105,13 @@ public sealed class PartsStore : IParts
     /// <summary>Every installed part, whoever may open it.</summary>
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
 
+    /// <summary>The same, never older than it would be with people there: for what's done to somebody by itself, such as sending them something.</summary>
+    public async Task<IReadOnlyDictionary<string, PartStatus>> AllNowAsync(CancellationToken ct) => (await Mine.GetAsync(ct, LagOf(settings))).Parts;
+
     private Task<Known> KnownAsync(CancellationToken ct) => Mine.GetAsync(ct);
 
     /// <summary>What's kept of the home this is asked for.</summary>
-    private KeptAnswer<Known> Mine => asking.GetOrAdd(CurrentHome.Id, static (_, own) => new(own.clock, () => LagOf(own.settings), () => own.settings.Get(ServerSettings.PartsMakeDo), own.ReadAsync, new Place(own.memory)), this);
+    private KeptAnswer<Known> Mine => asking.GetOrAdd(CurrentHome.Id, static (_, own) => new(own.clock, () => own.presence.Keep(LagOf(own.settings)), () => own.settings.Get(ServerSettings.PartsMakeDo), own.ReadAsync, new Place(own.memory)), this);
 
     private sealed class Place(HomeMemory memory) : IPlace<Answer<Known>>
     {
@@ -261,6 +265,7 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
             }
             catch (Exception ex) when (!stopping.IsCancellationRequested)
             {
+                beats.Missed();
                 log.LogWarning(ex, "Couldn't record that these parts are running. Trying again shortly.");
             }
         }

@@ -33,8 +33,16 @@ internal static class ServerSettings
     public static Setting<TimeSpan> SettingsLook { get; } = Runs(Home, Setting.Duration("home.settings_look", "Home:SettingsLook", "How often to look for changed settings",
         "Each container looks by itself.", TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)), takes: Takes.NextRound);
 
+    /// <summary>Whoever comes back has all of it asked for them before they're answered, so this only costs or saves.</summary>
+    public static Setting<TimeSpan> UnusedLook { get; } = Runs(Home, Setting.Duration("home.unused_look", "Home:UnusedLook", "How often to look for changes when nobody's using Foyer",
+        "For changed settings, and which parts are on. Each container looks by itself, once nobody has used it for a minute. Whoever opens Foyer next has what was changed at once. Less often costs less where the database is paid for by use.",
+        TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1)));
+
+    /// <summary>By when a change is in every page that's shown, however long a container last meant to wait before it looked: one that nobody was using looks before it shows one.</summary>
+    public static readonly TimeSpan ShownEverywhere = TimeSpan.FromSeconds(SettingsLook.Most + 3);
+
     /// <summary>By when every container has heard of a change, however long each last meant to wait before it looked.</summary>
-    public static readonly TimeSpan HeardEverywhere = TimeSpan.FromSeconds(SettingsLook.Most + 3);
+    public static readonly TimeSpan HeardEverywhere = TimeSpan.FromSeconds(Math.Max(SettingsLook.Most, UnusedLook.Most) + 3);
 
     /// <summary>No finer than usual: what's finer may quote what people wrote, and the log never does. Only the server's files can ask for that.</summary>
     public static Setting<string> LogLevel { get; } = Runs(Home, Setting.Choice("home.log_level", "Home:LogLevel", "How much is written in the log",
@@ -191,7 +199,7 @@ internal static class ServerSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        .. PartSettings.All, PartsKept, PartsMakeDo, MemoryMost, SettingsLook, LogLevel, SignedInIdle, SignedInMost,
+        .. PartSettings.All, PartsKept, PartsMakeDo, MemoryMost, SettingsLook, UnusedLook, LogLevel, SignedInIdle, SignedInMost,
         CalendarRefresh, CalendarLate, WebCalendarRefresh, WebCalendarLate, CalendarWait, WebCalendarsEach, WebCalendarSize, WebCalendarEvents,
         WeatherRefresh, HouseWeatherRefresh, WeatherKept,
         HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait, FilesWait,

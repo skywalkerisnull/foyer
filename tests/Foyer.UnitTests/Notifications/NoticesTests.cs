@@ -66,18 +66,15 @@ public class NoticesTests
     }
 
     [Fact]
-    public async Task Its_own_news_wakes_the_reader_at_once_and_ringing_twice_is_ringing_once()
+    public async Task Whats_said_to_be_due_wakes_whoever_was_waiting_and_ringing_twice_is_ringing_once()
     {
-        using var bell = new HeardBackBell("one", "two");
-        bell.Ring();
-        bell.Ring();
-        await bell.WaitAsync("one", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        // Each part has its own to wait for.
-        await bell.WaitAsync("two", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        var next = bell.WaitAsync("one", TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
-        Assert.False(next.IsCompleted);
-        bell.Ring();
-        await next;
+        var due = new Foyer.Host.Due.DueTimes(null!, TimeProvider.System);
+        var waiting = due.Rung;
+        Assert.False(waiting.IsCompleted);
+        due.Ring();
+        due.Ring();
+        await waiting;
+        Assert.False(due.Rung.IsCompleted);
     }
 
     /// <summary>The change it follows is saved already. Failing, it would be pressed again: two minutes more on a timer, a harvest picked twice.</summary>
@@ -130,5 +127,5 @@ public class NoticesTests
         Assert.Equal((0, 0), await Telling(null!, ("Push:Enabled", "false")).SendAsync(Guid.NewGuid(), "house", new("due", "Due", "When it's due."), new("Title", "Body", "/house", "tag"), null, false, TestContext.Current.CancellationToken));
 
     private static Notifier Telling(HomeDbContext db, params (string Key, string Value)[] settings) =>
-        new(db, null!, null!, null!, null!, null!, null!, null!, null!, TimeProvider.System, new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build(), NullLogger<Notifier>.Instance);
+        new(db, null!, null!, null!, null!, null!, null!, null!, null!, null!, TimeProvider.System, new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build(), NullLogger<Notifier>.Instance);
 }
