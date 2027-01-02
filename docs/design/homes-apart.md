@@ -238,8 +238,6 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 - **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
 - `Find` and navigations are filtered as well. A row that's still in the context from before is given without asking: a context is for one home, as a request and a job are.
 - **Step 14** is one call, `DropOldKeys`. The new ones take the old ones' names, so the model never notices.
-- **A uuid that a page, an app or a file brings is not a row's own id.** The helper takes every uuid for one no two homes share. Feeding's `ClientId` is one a family's file may bring into two homes, so its indexes have the home by hand, and step 14 drops the 13 old ones, `IX_*_ClientId`, by hand as well.
-- **A migration that changes many tables takes them all at once** (`TakeAllAtOnce` in Feeding's). One at a time, it and somebody saving a record can each wait for the other, and PostgreSQL may end the save.
 
 **Two layers.** The filter catches ordinary questions, at once and in a part's own tests. The policies of step 10 catch the rest: SQL by hand, bulk work, a filter that was forgotten. [ADR-0028](../adr/0028-homes-kept-apart.md) has both side by side.
 
