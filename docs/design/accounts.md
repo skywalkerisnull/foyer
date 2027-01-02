@@ -406,6 +406,12 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 4. Claude with a provider that says it knows metadata documents and takes only listed ones.
 5. A passkey and a password with an app begun in the same browser. An open issue says Identity keeps both in one cookie, so they can overwrite each other.
 
+**What 2, 3 and 5 showed**, tried on 2 January 2027 with a throwaway program. None changes the plan:
+
+- **2 works**, with neither container able to look up the public name: a page, a part's page, a sign-in begun at a part, and a part renewing one. The containers' own calls go to the front's inside address and say the public one, and the front takes the public one for the provider's addresses.
+- **3 works**: with new keys put in under 12 workers, no renewal failed. A few API calls were refused in the moment before a container had fetched the new key. So it's published a day ahead, and after `foyer new-keys` the containers have to fetch it at once.
+- **5 happens, both ways**: asking for a passkey made the browser forget whose password was right, and beginning with a password made the passkey's answer fail. So Foyer uses Identity's checking of passkeys, and keeps what it asked in a cookie of its own, not Identity's `SignInManager`. Identity would also take one answer twice from whoever copied the cookie: Foyer writes down what was used.
+
 ## Sources
 
 Read on 2 January 2027. Check them again before each step.
