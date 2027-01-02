@@ -55,7 +55,7 @@ public static class MadeUpHome
         // Alex's assistant may do all that one may.
         foreach (var part in (string[])[.. Parts, .. Foyer.Host.Assistants.AssistantProof.Own.Select(o => o.Id)])
         {
-            await using var let = data.CreateCommand($"INSERT INTO home.assistant_grants (household_id, person_id, assistant, part, may_change, given_at) SELECT household_id, id, 'helper', '{part}', true, now() FROM home.people WHERE name = 'Alex' ON CONFLICT (household_id, person_id, assistant, part) DO UPDATE SET may_change = true, until = NULL");
+            await using var let = data.CreateCommand($"DELETE FROM home.assistant_grants WHERE part = '{part}'; INSERT INTO home.assistant_grants (household_id, person_id, assistant, part, may_change, given_at) SELECT household_id, id, 'helper', '{part}', true, now() FROM home.people WHERE name = 'Alex'");
             await let.ExecuteNonQueryAsync();
         }
 
