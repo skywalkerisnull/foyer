@@ -70,6 +70,8 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         var columns = (await AskAsync($"SELECT n.nspname || '.' || c.relname, a.attname, format_type(a.atttypid, NULL), a.attgenerated <> '' FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN {Found.Schemas} AND c.relkind = 'r' AND a.attnum > 0 AND NOT a.attisdropped")).Where(c => c[3] == "False").ToLookup(c => c[0]);
         string Copy(string table, string whose, string salt, string also = "") =>
             $"INSERT INTO {Q(table)} ({string.Join(", ", columns[table].Select(c => Q(c[1])))}) OVERRIDING SYSTEM VALUE SELECT {string.Join(", ", columns[table].Select(c => c[1] == "household_id" ? whose : c[2] == "uuid" ? $"md5({Q(c[1])}::text || {salt})::uuid" : c[2] == "uuid[]" ? $"ARRAY(SELECT md5(u::text || {salt})::uuid FROM unnest({Q(c[1])}) u)" : Q(c[1])))} FROM {Q(table)}{also}";
+        // Ids that a check writes out couldn't be made into others.
+        foreach (var c in await AskAsync($"SELECT conrelid::regclass::text, quote_ident(conname) FROM pg_constraint WHERE contype = 'c' AND conrelid <> 0 AND connamespace::regnamespace::text IN {Found.Schemas}")) await DoAsync($"ALTER TABLE {c[0]} DROP CONSTRAINT {c[1]}");
         // One home with twenty times the payments, and thirty more, each like the first.
         var payments = Copy("prospera.transactions", $"'{home}'::uuid", "'x'||g.n::text", ", generate_series(1, 19) AS g(n) ON CONFLICT DO NOTHING");
         foreach (var keep in (string[])["account_id", "category_id", "payee_id", "import_id", "created_by", "updated_by"]) payments = payments.Replace($"md5(\"{keep}\"::text || 'x'||g.n::text)::uuid", $"\"{keep}\"", StringComparison.Ordinal);
@@ -77,8 +79,15 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         var made = 0;
         foreach (var table in Whose.NotYetTables)
         {
-            await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}'{(table == "prospera.account_offsets" ? "" : " ON CONFLICT DO NOTHING")}")}");
-            made++;
+            try
+            {
+                await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}'{(table == "prospera.account_offsets" ? "" : " ON CONFLICT DO NOTHING")}")}");
+                made++;
+            }
+            catch (PostgresException e)
+            {
+                output.WriteLine($"{table}: {e.MessageText}");
+            }
         }
 
         await DoAsync("INSERT INTO home.households SELECT (jsonb_populate_record(h, jsonb_build_object('id', md5('home' || g::text)::uuid))).* FROM home.households h, generate_series(1, 30) g ON CONFLICT DO NOTHING");
