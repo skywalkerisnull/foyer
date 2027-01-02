@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101083847_CalendarCategories";
+    public override string LastMigrationId => "20270102055601_PeopleInFoyer";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1576,6 +1576,21 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.HomePersonRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.HasKey("Id");
+
+                b.ToTable("people", "home", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.ImportAnswerEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -2054,6 +2069,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("display_name");
 
+                b.Property<Guid?>("HomePersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.Property<string>("Issuer")
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
@@ -2071,6 +2090,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("xmin");
 
                 b.HasKey("Id");
+
+                b.HasIndex("HomePersonId")
+                    .IsUnique();
 
                 b.HasIndex("Issuer", "Subject")
                     .IsUnique();
@@ -3892,6 +3914,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("Prospera.Server.Data.PaymentAnswerEntity", "TransactionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.HomePersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("HomePersonId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>

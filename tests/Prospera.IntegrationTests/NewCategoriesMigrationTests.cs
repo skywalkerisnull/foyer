@@ -18,6 +18,7 @@ public class NewCategoriesMigrationTests(ProsperaFixture fixture) : IClassFixtur
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
+        using var here = ProsperaFixture.InTheHomeOf(db);
         await db.GetService<IMigrator>().MigrateAsync("20261230024537_PendingPayments", ct);
         await db.Database.ExecuteSqlAsync($"INSERT INTO categories (id, name, group_name, kind, archived) VALUES ({Guid.NewGuid()}, {name}, {group}, 'Spending', false)", ct);
         await db.Database.MigrateAsync(ct);

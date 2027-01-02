@@ -18,6 +18,7 @@ public class ImportFileFirstMigrationTests(ProsperaFixture fixture) : IClassFixt
         var ct = TestContext.Current.CancellationToken;
         var connection = fixture.NewDatabase();
         await using var db = await ProsperaFixture.TablesAsync(connection);
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226161338_AddReconciliations", ct);
         var (account, done, draft, row, statement, person) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());

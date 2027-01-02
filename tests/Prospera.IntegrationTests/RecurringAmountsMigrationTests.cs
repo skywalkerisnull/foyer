@@ -15,6 +15,7 @@ public class RecurringAmountsMigrationTests(ProsperaFixture fixture) : IClassFix
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225123117_LetEnvelopesTakeOver", ct);
         var (from, to, income, spending) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());

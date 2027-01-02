@@ -19,8 +19,9 @@ public sealed partial class PersonColumnsTests
         [typeof(Mise.Server.Data.MiseDbContext)] = Mise.Server.Household.MergedPeople.Naming,
         [typeof(Potager.Data.PotagerDbContext)] = Potager.Data.GardenPeople.Naming,
         [typeof(Tablinum.Data.TablinumDbContext)] = Tablinum.Data.HousePeople.Naming,
-        // Their people are their own until they're linked, and nobody can be made one there yet (ADR-0014, steps 5 and 6 of its order).
-        [typeof(Prospera.Server.Data.ProsperaDbContext)] = db => db.PersonColumns<Prospera.Server.Data.PersonEntity>(),
+        // Who each of its people is in Foyer. What names one of its own people stays as it is: there's one for each person, and two are never made one there.
+        [typeof(Prospera.Server.Data.ProsperaDbContext)] = db => [.. Prospera.Server.People.ProsperaPeople.Naming(db), .. db.PersonColumns<Prospera.Server.Data.PersonEntity>()],
+        // Its people are its own until they're linked, and nobody can be made one there yet.
         [typeof(Feeding.Data.FeedingContext)] = _ => [],
     };
 
@@ -49,7 +50,7 @@ public sealed partial class PersonColumnsTests
         ["week_changes.changed_by"] = "Mise's, a sign-in; Prospera's is one of its own people",
     };
 
-    /// <summary>Prospera's own people, kept by id without a foreign key: they can't be made one yet, and when they can these move too (ADR-0014, step 6).</summary>
+    /// <summary>Prospera's own people, kept by id without a foreign key. Two of them are never made one, so these never move (ADR-0014, step 6).</summary>
     private static readonly HashSet<string> Apart =
     [
         "assistant_calls.person_id", "assistant_calls.person_name", "changes.person_id", "changes.person_name", "imports.created_by", "imports.removed_by", "scenario_change_owners.person_id", "scenario_changes.person_id", "sent_forms.person_id",

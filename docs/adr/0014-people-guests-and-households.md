@@ -1,6 +1,6 @@
 # ADR-0014: People, guests and households
 
-28 December 2026. Accepted, and built as far as step 4 of stage 1's order. The four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
+28 December 2026. Accepted, and built as far as step 4 of stage 1's order, and step 6. The four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
 *(Inferred)* marks what I concluded rather than read or measured.
 
 ## Context
@@ -84,7 +84,7 @@ Decided: one Foyer and one database, kept apart by row-level security; one recor
     Pressed twice, it's done. It isn't shown while somebody has the turn, as it may still be running. Until it's finished neither of the two is listed in "Who are you?".
   - **Someone new who turns out to be somebody here** goes when their sign-in is given to that person, if no part has anything of theirs. Otherwise there'd be an empty second one of them to choose.
   - **Once something has moved it's seen through**, though whoever asked has gone: a phone that lost its connection mustn't leave two half one. It's noted as the first thing moves, so one that's refused leaves no note.
-  - **The page says which parts it moves** (`ModuleInfo.AboutPeople`) and which stay as they are. Today those are Mise, Prospera and Feeding: their people are their own until they're linked (below), and someone who's in one
+  - **The page says which parts it moves** (`ModuleInfo.AboutPeople`) and which stay as they are. Today those are Mise and Feeding: their people are their own until they're linked (below), and someone who's in one
     twice is made one there. Removing someone names them too, as they can't say whether they have anything of theirs.
   - **What the second had been let do** beyond what anyone new can goes with them, and the page says so. What was closed to either stays closed.
   - **What's moved is found by the model**, so a column added later goes too: every foreign key to people in Foyer's own tables, the garden's and Mise's. The house's are listed, as its model doesn't know people. Where only one row may say
@@ -130,6 +130,9 @@ One page, **"Are these the same people?"**, for every part. Until someone is lin
 1. The same column. Its "start again" refuses to run if a foreign key crosses its schema, so that check must first allow this one.
 2. Rows match by issuer and `oid`, once the base has seen the `oid`. Everyone else confirms for themselves.
 3. While "start again" keeps a copy, for seven days, Prospera answers that it holds records of the people in it.
+
+As built: the column is filled as Foyer starts for a sign-in it knows by the same subject, and for the others, known here by their `oid`, as they next open Prospera. It follows their sign-in: unlinking empties it. Two who both have money
+here are never made one. Names stay Prospera's own for now. `person_id` has the home in its key beside it, as everything that points into `home` does.
 
 **Checked**, before and after: rows in every table; every id unchanged; nobody linked twice; a week's servings, warnings and shopping in Mise, and each person's totals in Prospera, the same.
 **Undone** by starting the version before: the old columns stay for one release, and new rows fill them too. Clearing `person_id` undoes only the links. Back up first.

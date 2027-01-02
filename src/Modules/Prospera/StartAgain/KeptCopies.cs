@@ -176,11 +176,12 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
     private async Task<IReadOnlyList<string>> TablesAsync(CancellationToken ct)
     {
         if ((await ReadAsync("SELECT coalesce(current_schema()::text, ''), '', ''", ct))[0].Item1 != ProsperaModule.Id) throw new InvalidOperationException("This connection isn't on Prospera's own tables.");
-        // Clearing could take another part's rows with it, or be stopped half way by them.
+        // Clearing could take another part's rows with it, or be stopped half way by them. Whom Prospera's people are in Foyer is the one thing it points at elsewhere, and that does neither.
         var across = await ReadAsync(
             """
             SELECT c.conname::text, '', '' FROM pg_constraint c JOIN pg_class a ON a.oid = c.conrelid JOIN pg_class b ON b.oid = c.confrelid
             WHERE c.contype = 'f' AND (a.relnamespace = current_schema()::regnamespace) <> (b.relnamespace = current_schema()::regnamespace)
+              AND NOT (a.oid = 'people'::regclass AND b.oid = 'home.people'::regclass)
             """, ct);
         if (across.Count > 0) throw new InvalidOperationException("A table of another part refers to one of Prospera's, or the other way round.");
 
