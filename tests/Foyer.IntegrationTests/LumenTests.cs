@@ -845,8 +845,63 @@ public class LumenTests(Services services)
         using (await PostAsync("/signout")) { }
         await Task.Delay(500, Ct);
         using var back = await foyer.SignInAsync("alex");
-        Assert.Contains("Lumen was stopped before it finished.", await back.GetStringAsync(talk, Ct));
+        Assert.Contains("You signed out before it finished.", await back.GetStringAsync(talk, Ct));
         go.SetResult();
+    }
+
+    /// <summary>Foyer may stop while Lumen is answering someone who has left the page: they're told once, and nothing is asked of Lumen again.</summary>
+    [Fact]
+    [Setting("home.lumen_unfinished.on")]
+    public async Task Whoever_asked_is_told_that_foyer_stopped_before_lumen_had_answered()
+    {
+        await using var foyer = await StartAsync();
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/quiet", p256dh = System.Buffers.Text.Base64Url.EncodeToString([0x04, .. new byte[64]]), auth = System.Buffers.Text.Base64Url.EncodeToString(new byte[16]) }, Ct)).EnsureSuccessStatusCode();
+        foyer.Gateway.Does = (_, _) => new("One two three.");
+        // As a stop leaves it: the question, and nothing after it.
+        async Task<string> LeftAsync(string asked, string ago)
+        {
+            var id = (await AnswerAsync(parent, asked)).GetProperty("id").GetString()!;
+            await SqlAsync(foyer, $"DELETE FROM home.lumen_messages WHERE NOT question AND conversation_id = '{id}'");
+            await SqlAsync(foyer, $"UPDATE home.lumen_conversations SET asked_at = now() - interval '{ago}' WHERE id = '{id}'");
+            return id;
+        }
+
+        async Task LookAsync()
+        {
+            await using var scope = foyer.Front.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetServices<IDueWork>().Single(w => w.Name == "lumen-unfinished").RunAsync(new(DateTimeOffset.UtcNow), Ct);
+        }
+
+        async Task<bool> ListedAsync(string id) => (await parent.GetStringAsync("/v1/attention", Ct)).Contains("/lumen/" + id, StringComparison.Ordinal);
+        var (soon, left, old) = (await LeftAsync("Is it still going?", "3 minutes"), await LeftAsync("How many?", "7 minutes"), await LeftAsync("And last week?", "3 days"));
+        var asked = foyer.Gateway.Asked.Count;
+
+        await LookAsync();
+        await LookAsync();
+
+        var (_, told) = Assert.Single(foyer.Pushes.Sent);
+        Assert.Equal(("Lumen didn't finish", "/lumen/" + left), (told.Title, told.Path));
+        // What was asked isn't for the front of a phone.
+        Assert.DoesNotContain("How many", told.Body, StringComparison.Ordinal);
+        Assert.Equal((false, true, false), (await ListedAsync(soon), await ListedAsync(left), await ListedAsync(old)));
+        Assert.Equal("Lumen was stopped before it finished.", (await TalkAsync(parent, left)).GetProperty("problem").GetString());
+        Assert.Equal(asked, foyer.Gateway.Asked.Count);
+
+        // Asked again by themselves, it's over.
+        (await parent.PostAsJsonAsync("/v1/lumen/questions", new { again = true, conversationId = left }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("One two three.", Said(await DoneAsync(parent, left)));
+        Assert.False(await ListedAsync(left));
+
+        // Broken off once more, it's told once more: or not on the phone of one who has turned that off.
+        await SqlAsync(foyer, $"DELETE FROM home.lumen_messages WHERE NOT question AND conversation_id = '{left}'");
+        await SqlAsync(foyer, $"UPDATE home.lumen_conversations SET asked_at = now() - interval '8 minutes' WHERE id = '{left}'");
+        (await parent.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "home.lumen_unfinished", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
+        await LookAsync();
+        Assert.Single(foyer.Pushes.Sent);
+        Assert.True(await ListedAsync(left));
+        (await parent.DeleteAsync("/v1/lumen/conversations/" + left, Ct)).EnsureSuccessStatusCode();
+        Assert.False(await ListedAsync(left));
     }
 
     [Fact]
