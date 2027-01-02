@@ -544,12 +544,6 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea")
                     .HasColumnName("bytes");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<DateTimeOffset>("KeptAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("kept_at");

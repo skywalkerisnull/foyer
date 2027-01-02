@@ -542,12 +542,6 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnType("bytea")
                     .HasColumnName("bytes");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<DateTimeOffset>("KeptAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("kept_at");
