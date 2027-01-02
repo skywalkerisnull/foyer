@@ -253,7 +253,10 @@ public sealed partial class MovingTests
         // The next council has another day, and a lawn there has the same name. Taken back, the old bins go on their own day.
         await PressAsync(alex, "switch", new { id, to });
         await SendAsync(alex, HttpMethod.Put, "/v1/settings/tablinum.bins_day", new { value = "Thursday" });
-        await Arrangement.SettleAsync();
+        // The house is told within a moment, but on a busy machine that has no set length: until then the old bins would go by the new day.
+        var its = foyer.Of("tablinum").Services.GetRequiredService<ISettings>();
+        for (var i = 0; i < 300 && its.Get(Tablinum.Bins.BinSettings.Day) != DayOfWeek.Thursday; i++) await Task.Delay(100, Ct);
+        Assert.Equal(DayOfWeek.Thursday, its.Get(Tablinum.Bins.BinSettings.Day));
         await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1, day = "BIN_WEEKDAY_THURSDAY" } } });
         await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
         after = await MovingAsync(alex);
