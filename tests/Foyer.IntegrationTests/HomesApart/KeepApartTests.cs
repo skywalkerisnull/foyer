@@ -331,6 +331,36 @@ public sealed class KeepApartTests(Services services)
         using (CurrentHome.None()) Assert.Equal(1, await db.InsertMissingAsync(new Kind { Id = Guid.CreateVersion7() }, Ct));
     }
 
+    /// <summary>While the old keys stand beside the new, and after: of many who write the same row at once none is refused.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Many_may_write_the_same_row_at_once(bool dropped)
+    {
+        var database = await ApartAsync();
+        if (dropped) await MigrateAsync(database, m => m.DropOldKeys("t", Ours));
+        await using var made = new ServiceCollection().AddSingleton(_ => ModuleDatabase.Pool(database)).AddModuleDatabase<Home>("t").BuildServiceProvider();
+        using var home = CurrentHome.Be(A);
+        for (short round = 2; round < 40; round++)
+        {
+            var number = round;
+            await Task.WhenAll(Enumerable.Range(0, 8).Select(async i =>
+            {
+                await using var scope = made.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<Home>();
+                await db.UpsertAsync(new ThingPart { ThingId = Guid.Parse("11111111-0000-7000-8000-000000000001"), Number = number, Size = i }, Ct);
+                await db.UpsertAsync(new Thing { Id = new Guid(number, 0, 0, new byte[8]), Name = "Same " + number }, Ct);
+            }));
+        }
+
+        Assert.Equal("39 40 1", await AskAsync(database, $"SELECT concat_ws(' ', (SELECT count(*) FROM t.thing_part), (SELECT count(*) FROM t.thing), (SELECT count(DISTINCT household_id) FROM t.thing_part))"));
+        // Somebody else's row with the same id is left as it is, and it's said.
+        await AskAsync(database, $"SET foyer.household TO '{B}'; INSERT INTO t.thing (household_id, id, name) VALUES ('{B}', '33333333-0000-7000-8000-000000000001', 'Theirs')");
+        await using var last = made.CreateAsyncScope();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => last.ServiceProvider.GetRequiredService<Home>().UpsertAsync(new Thing { Id = Guid.Parse("33333333-0000-7000-8000-000000000001"), Name = "Ours" }, Ct));
+        Assert.Equal("Theirs", await AskAsync(database, "SELECT name FROM t.thing WHERE id = '33333333-0000-7000-8000-000000000001'"));
+    }
+
     private string Password { get; set; } = "";
 
     /// <summary>Two homes with a box each, as it is once the old keys are gone.</summary>

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102030335_SplitInTwo";
+    public override string LastMigrationId => "20270102034441_KeptApartHomeIndexed";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -50,6 +50,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
                     .HasColumnName("by_whom");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Part")
                     .IsRequired()
@@ -88,6 +93,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Looked")
                     .HasColumnType("boolean")
@@ -149,6 +159,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("change");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Part")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -206,6 +221,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("given_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("MayChange")
                     .HasColumnType("boolean")
                     .HasColumnName("may_change");
@@ -228,6 +248,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Address")
                     .HasColumnType("text")
                     .HasColumnName("address");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsListed")
                     .HasColumnType("boolean")
@@ -295,6 +320,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Place")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)")
@@ -338,6 +368,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PersonId", "Part", "Item");
 
                 b.ToTable("cleared_attention", "home");
@@ -353,6 +388,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
                     .HasColumnName("frost_nights");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<decimal>("MeanEt0Mm")
                     .HasPrecision(5, 2)
@@ -402,6 +442,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("ConnectedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("connected_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -461,6 +506,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("changed_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("On")
                     .HasColumnType("boolean")
                     .HasColumnName("on_");
@@ -483,6 +533,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea")
                     .HasColumnName("bytes");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("KeptAt")
                     .HasColumnType("timestamp with time zone")
@@ -568,6 +623,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .HasMaxLength(80)
@@ -667,6 +727,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(255)")
                     .HasColumnName("house_weather");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("HumiditySensor")
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
@@ -765,6 +830,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
                     .HasColumnName("frost_nights");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<decimal>("MeanEt0Mm")
                     .HasPrecision(5, 2)
@@ -871,6 +941,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("asked_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Part")
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
@@ -902,6 +977,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Arguments")
                     .HasColumnType("text")
                     .HasColumnName("arguments");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("Instead")
                     .HasColumnType("uuid")
@@ -985,6 +1065,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("cut_short");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.PrimitiveCollection<string[]>("Kept")
                     .IsRequired()
                     .HasColumnType("text[]")
@@ -1033,6 +1118,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Answers")
                     .HasColumnType("integer")
                     .HasColumnName("answers");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long>("TokensSent")
                     .HasColumnType("bigint")
@@ -1115,6 +1205,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("by_subject");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("OtherId")
                     .HasColumnType("uuid")
                     .HasColumnName("other_id");
@@ -1149,6 +1244,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("AskedBy")
                     .HasColumnType("uuid")
                     .HasColumnName("asked_by");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("KeepId")
                     .HasColumnType("uuid")
@@ -1185,6 +1285,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("asked");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Use", "Day");
 
                 b.ToTable("model_use", "home");
@@ -1203,6 +1308,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("FromHome")
                     .HasColumnType("uuid")
                     .HasColumnName("from_home");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("PlannedAt")
                     .HasColumnType("timestamp with time zone")
@@ -1278,6 +1388,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("done_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Key")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
@@ -1344,6 +1459,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Item")
                     .IsRequired()
@@ -1414,6 +1534,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("enabled");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short?>("LeadDays")
                     .HasColumnType("smallint")
                     .HasColumnName("lead_days");
@@ -1459,6 +1584,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("held");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Item")
                     .HasMaxLength(64)
@@ -1556,6 +1686,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("allowed");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
@@ -1588,6 +1723,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("device_zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -1674,6 +1814,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("failures");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsAdult")
                     .HasColumnType("boolean")
                     .HasColumnName("is_adult");
@@ -1758,6 +1903,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("ReceivedAt")
                     .HasColumnType("timestamp with time zone")
@@ -2187,6 +2337,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PersonId", "Id");
 
                 b.ToTable("setup_own_steps", "home");
@@ -2202,6 +2357,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -2343,6 +2503,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("hours");
 
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<decimal?>("MaxC")
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
@@ -2396,6 +2561,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasPrecision(5, 1)
                     .HasColumnType("numeric(5,1)")
                     .HasColumnName("gust_kmh");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short?>("HumidityPct")
                     .HasColumnType("smallint")
@@ -2486,6 +2656,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("house_weather");
+
+                b.Property<Guid>("HouseholdId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("HumiditySensor")
                     .HasMaxLength(255)
