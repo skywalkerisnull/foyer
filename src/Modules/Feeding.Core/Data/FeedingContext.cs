@@ -547,6 +547,7 @@ public class FeedingContext : DbContext
 
         modelBuilder.Entity<Medicine>(entity =>
         {
+            MadeOnce(entity);
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
             entity.Property(e => e.Notes).HasMaxLength(500);
