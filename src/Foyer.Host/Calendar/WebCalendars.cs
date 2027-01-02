@@ -1,9 +1,11 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -170,58 +172,45 @@ internal sealed class WebCalendars(HomeDbContext db, IHttpClientFactory http, ID
 }
 
 /// <summary>Reads each again every so often (<see cref="ServerSettings.WebCalendarRefresh"/>), and one whose choice has changed within ten minutes. All of them as Foyer starts: a new version may read more days.</summary>
-internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, CalendarReach reach, ILogger<WebCalendarWatch> log) : BackgroundService
+internal sealed class WebCalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, CalendarReach reach, ILogger<WebCalendarWatch> log) : IDueWork
 {
-    private static readonly TimeSpan Unread = TimeSpan.FromMinutes(10);
-    private readonly Dictionary<Guid, DateTimeOffset> tried = [];
+    private static readonly TimeSpan Unread = TimeSpan.FromMinutes(10), Forgotten = TimeSpan.FromDays(2);
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> tried = new();
 
-    protected override async Task ExecuteAsync(CancellationToken stopping)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stopping))
-            {
-                try
-                {
-                    await RoundAsync(stopping);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-                {
-                    log.LogWarning(ex, "Couldn't read the calendars from the web; trying again soon.");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
-    }
+    public string Part => ModuleSet.Home;
+    public string Name => "web-calendars";
+    public TimeSpan Longest => TimeSpan.FromMinutes(30);
 
-    internal async Task RoundAsync(CancellationToken ct)
+    public async Task RunAsync(Moments moments, CancellationToken ct) => moments.LookAgainAt(await RoundAsync(ct));
+
+    /// <returns>When one is to be read next.</returns>
+    internal async Task<DateTimeOffset?> RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var all = await scope.ServiceProvider.GetRequiredService<HomeDbContext>().Calendars.AsNoTracking().Where(c => c.Address != null && c.Sharing != CalendarEntity.NotShared)
             .OrderBy(c => c.ReadAt != null).ThenBy(c => c.ReadAt).Select(c => new { c.Id, c.ReadAt }).ToListAsync(ct);
         var now = clock.GetUtcNow();
-        foreach (var gone in tried.Keys.Except(all.Select(c => c.Id)).ToList()) tried.Remove(gone);
+        foreach (var gone in tried.Where(t => now - t.Value > Forgotten).Select(t => t.Key).ToList()) tried.TryRemove(gone, out _);
         var due = all.Where(c => (c.ReadAt is null || c.ReadAt < reach.Began || now - c.ReadAt >= settings.Get(ServerSettings.WebCalendarRefresh)) && (!tried.TryGetValue(c.Id, out var last) || now - last >= (c.ReadAt is null ? Unread : settings.Get(ServerSettings.WebCalendarRefresh)))).ToList();
-        if (due.Count == 0) return;
-        await Telemetry.RoundAsync("home", "read web calendars", async () =>
+        var every = settings.Get(ServerSettings.WebCalendarRefresh);
+        // By when it was read as far as is known here: one that's read now is as old as its try.
+        DateTimeOffset? Next() => all.Min(c => tried.TryGetValue(c.Id, out var last) ? Later(last + (c.ReadAt is null ? Unread : every), c.ReadAt + every) : c.ReadAt + every);
+        static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset? b) => b > a ? b.Value : a;
+        if (due.Count == 0) return Next();
+        foreach (var one in due)
         {
-            foreach (var one in due)
+            tried[one.Id] = now;
+            await using var each = scopes.CreateAsyncScope();
+            try
             {
-                tried[one.Id] = now;
-                await using var each = scopes.CreateAsyncScope();
-                try
-                {
-                    await each.ServiceProvider.GetRequiredService<WebCalendars>().ReadAsync(one.Id, ct);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    log.LogWarning(ex, "Couldn't keep a calendar from the web; trying again later.");
-                }
+                await each.ServiceProvider.GetRequiredService<WebCalendars>().ReadAsync(one.Id, ct);
             }
-        });
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                log.LogWarning(ex, "Couldn't keep a calendar from the web; trying again later.");
+            }
+        }
+
+        return Next();
     }
 }

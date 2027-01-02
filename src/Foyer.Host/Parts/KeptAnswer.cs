@@ -25,17 +25,20 @@ internal sealed class KeptAnswer<T>(TimeProvider clock, Func<TimeSpan> keep, Fun
         lock (change) (forgotten, kept) = (forgotten + 1, null);
     }
 
-    public async Task<T> GetAsync(CancellationToken ct)
+    /// <param name="ct">Stops it.</param>
+    /// <param name="within">For whoever needs one that's no older than this.</param>
+    public async Task<T> GetAsync(CancellationToken ct, TimeSpan? within = null)
     {
+        TimeSpan Keep() => within ?? keep();
         var came = clock.GetTimestamp();
-        if (kept is { } k && clock.GetElapsedTime(k.Asked) < keep()) return k.Value;
+        if (kept is { } k && clock.GetElapsedTime(k.Asked) < Keep()) return k.Value;
         await turn.WaitAsync(ct);
         try
         {
             // One asked for since they came does however slow it was, or a slow database would be asked by each of them in turn.
-            if (kept is { } again && (again.Asked >= came || clock.GetElapsedTime(again.Asked) < keep())) return again.Value;
+            if (kept is { } again && (again.Asked >= came || clock.GetElapsedTime(again.Asked) < Keep())) return again.Value;
             // Those who waited for one that failed don't each wait for their own.
-            if (failed is { } f && clock.GetElapsedTime(f) < keep()) return Last(null);
+            if (failed is { } f && clock.GetElapsedTime(f) < Keep()) return Last(null);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(Limit);
             try

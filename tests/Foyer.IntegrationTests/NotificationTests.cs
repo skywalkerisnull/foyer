@@ -4,9 +4,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Foyer.Host.Data;
+using Foyer.Host.Notifications;
 using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace Foyer.IntegrationTests;
 
@@ -28,14 +31,15 @@ public class NotificationTests(Services services)
         [.. (await who.GetFromJsonAsync<JsonNode>("/v1/notification-preferences", Ct))!["kinds"]?.AsArray().Select(k => k!["kind"]!.GetValue<string>()) ?? []];
 
     /// <summary>As the part's own background work would: tells everyone listening.</summary>
-    private static async Task<int> TellAsync(Arrangement foyer, string part, NotificationKind kind, string about, DateTimeOffset due)
+    private static async Task<int> TellAsync(Arrangement foyer, string part, NotificationKind kind, string about, DateTimeOffset due, CancellationToken? until = null)
     {
+        var ct = until ?? Ct;
         await using var scope = foyer.Of(part).Services.CreateAsyncScope();
         var notifier = scope.ServiceProvider.GetRequiredService<INotifier>();
         var sent = 0;
-        foreach (var to in await notifier.ListenersAsync(part, kind, Ct))
+        foreach (var to in await notifier.ListenersAsync(part, kind, ct))
         {
-            if (await notifier.SendOnceAsync(part, kind, to.Subject, about, due, new Notice(kind.Title, about, "/" + part, about), Ct)) sent++;
+            if (await notifier.SendOnceAsync(part, kind, to.Subject, about, due, new Notice(kind.Title, about, "/" + part, about), ct)) sent++;
         }
 
         return sent;
@@ -95,6 +99,96 @@ public class NotificationTests(Services services)
             var about = kind.Listed > TimeSpan.Zero ? "listed" : "phone";
             Assert.Equal(1, (await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => TellAsync(foyer, "alpha", kind, about, due)))).Sum());
             Assert.Single(foyer.Pushes.Sent, s => s.Notice.Body == about);
+        }
+    }
+
+    /// <summary>Claimed, and the container stops before a push service has it. Started again, the part works it out again as it always does, and it's sent. The same on the list, and for what's only for phones.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Claimed_and_then_stopped_its_sent_by_the_next(bool listed)
+    {
+        var pushes = new CutOff();
+        await using var foyer = await Arrangement.StartAsync(services, split: true, null, null, s => s.AddSingleton<IPushTransport>(pushes), "--Home:PushWait=00:00:02");
+        using var adult = await foyer.ApiAsync("parent");
+        await SignUpAsync(adult);
+        var (due, kind) = (new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero), listed ? Alpha.Dinner : Alpha.Dinner with { ListedFor = TimeSpan.Zero });
+
+        pushes.Hang = true;
+        var telling = TellAsync(foyer, "alpha", kind, "chicken", due, foyer.Of("alpha").Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
+        await pushes.Asked.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        await foyer.StopOneAsync("alpha");
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => telling);
+        Assert.Empty(pushes.Sent);
+
+        pushes.Hang = false;
+        await foyer.StartOneAsync("alpha");
+        // Asked at once: a part that writes down that it's been told isn't to do so while it hasn't.
+        Assert.Equal(1, await TellAsync(foyer, "alpha", kind, "chicken", due));
+        Assert.Equal("chicken", Assert.Single(pushes.Sent).Body);
+        Assert.Equal(0, await TellAsync(foyer, "alpha", kind, "chicken", due));
+        Assert.Single(pushes.Sent);
+    }
+
+    /// <summary>What's owed to a phone isn't sent any more once it's been dealt with, turned off or replaced.</summary>
+    [Fact]
+    public async Task Whats_owed_goes_by_how_things_stand_when_its_sent()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        await SignUpAsync(adult);
+        var due = new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero);
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        // As one that stopped an hour ago leaves it.
+        async Task<int> OweAsync(string about)
+        {
+            await using var owe = data.CreateCommand("UPDATE home.notifications_sent SET push_since = now() - interval '1 hour' WHERE about = $1");
+            owe.Parameters.AddWithValue(about);
+            return await owe.ExecuteNonQueryAsync(Ct);
+        }
+
+        async Task<string> KeyOfAsync(string title) => (await adult.GetFromJsonAsync<JsonNode>("/v1/attention", Ct))!["items"]!.AsArray().Single(i => i!["detail"]!.GetValue<string>() == title)!["key"]!.GetValue<string>();
+        foreach (var verb in new[] { "open", "clear" })
+        {
+            Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, verb, due));
+            Assert.Equal(1, await OweAsync(verb));
+            var key = await KeyOfAsync(verb);
+            (await adult.PostAsJsonAsync("/v1/attention:" + verb, verb == "open" ? new { key } : new { keys = new[] { key } } as object, Ct)).EnsureSuccessStatusCode();
+            Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, verb, due));
+        }
+
+        await TellAsync(foyer, "alpha", Alpha.Dinner, "off", due);
+        await OweAsync("off");
+        (await adult.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
+        await TellAsync(foyer, "alpha", Alpha.Dinner, "off", due);
+        (await adult.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "alpha.dinner", enabled = true } } }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "off", due));
+        Assert.Equal(["open", "clear", "off"], foyer.Pushes.Sent.Select(s => s.Notice.Body));
+
+        // Two that both find it owed: one of them sends it.
+        await TellAsync(foyer, "alpha", Alpha.Dinner, "both", due);
+        await OweAsync("both");
+        Assert.Equal(1, (await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => TellAsync(foyer, "alpha", Alpha.Dinner, "both", due)))).Sum());
+        Assert.Equal(2, foyer.Pushes.Sent.Count(s => s.Notice.Body == "both"));
+    }
+
+    /// <summary>A push service that doesn't answer while it's told to hang, until the container stops.</summary>
+    internal sealed class CutOff : IPushTransport
+    {
+        public volatile bool Hang;
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public System.Collections.Concurrent.ConcurrentQueue<Notice> Sent { get; } = new();
+
+        public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, ModuleInfo? from, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+        {
+            if (Hang)
+            {
+                Asked.TrySetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            }
+
+            Sent.Enqueue(notice);
+            return PushOutcome.Delivered;
         }
     }
 

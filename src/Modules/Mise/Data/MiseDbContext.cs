@@ -4,6 +4,17 @@ namespace Mise.Server.Data;
 
 public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : PartDbContext(options)
 {
+    /// <summary>The number of the call this is for, when it came from a phone: written with the first thing that's saved, so both are there or neither (DoneOnce).</summary>
+    internal SentChangeEntity? Once { get; set; }
+
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        if (Once is { } once && ChangeTracker.HasChanges() && Entry(once).State == EntityState.Detached) SentChanges.Add(once);
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        if (Once is { } written && Entry(written).State == EntityState.Unchanged) Once = null;
+        return saved;
+    }
+
     public DbSet<RecipeEntity> Recipes => Set<RecipeEntity>();
     public DbSet<MealEntryEntity> MealEntries => Set<MealEntryEntity>();
     public DbSet<CookOnceEntity> CookOnce => Set<CookOnceEntity>();

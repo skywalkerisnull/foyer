@@ -259,10 +259,16 @@ public sealed class NoticeTests(Services services)
     public async Task Only_a_container_whose_part_hears_back_looks()
     {
         await using var foyer = await StartAsync(true, new Delta.Board());
-        static bool Looks(IHost of) => of.Services.GetServices<IHostedService>().OfType<HeardBackReader>().Any();
+        static IDueWork[] Work(IHost of)
+        {
+            using var scope = of.Services.CreateScope();
+            return [.. scope.ServiceProvider.GetServices<IDueWork>()];
+        }
+
+        static bool Looks(IHost of) => Work(of).OfType<HeardBackWork>().Any();
         Assert.Equal((false, false, true), (Looks(foyer.Front), Looks(foyer.Of("alpha")), Looks(foyer.Of("delta"))));
         // Each deletes what's past its time: words don't stay because the front is down.
-        Assert.All((IHost[])[foyer.Front, foyer.Of("alpha"), foyer.Of("delta")], h => Assert.Single(h.Services.GetServices<IHostedService>().OfType<NoticesTidy>()));
+        Assert.All((IHost[])[foyer.Front, foyer.Of("alpha"), foyer.Of("delta")], h => Assert.Single(Work(h).OfType<NoticesTidy>()));
     }
 
     /// <summary>What another container is at is left to it, so neither waits for the other.</summary>

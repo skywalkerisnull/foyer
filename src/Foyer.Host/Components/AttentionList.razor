@@ -13,7 +13,7 @@
             }
         </section>
     }
-    else if (!Asked)
+    else if (!Asked && Found.UnavailableParts.Count == 0)
     {
         <section><h2>Nothing needs a look</h2></section>
     }
@@ -58,7 +58,7 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
 
 @code {
     [Parameter, EditorRequired] public ListAttentionResponse Found { get; set; } = null!;
-    /// <summary>On Home a part that isn't answering is already said by its card.</summary>
+    /// <summary>On Home a part that isn't answering is said by its card, or by the page where the card came. Either way it isn't said that nothing needs a look.</summary>
     [Parameter] public bool OnHome { get; set; }
     /// <summary>An assistant is waiting for an answer, which the page shows itself.</summary>
     [Parameter] public bool Asked { get; set; }

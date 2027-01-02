@@ -1,5 +1,6 @@
 using System.Text;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Files;
@@ -21,7 +22,7 @@ internal enum Whose
 /// The mark that says whose a store is (ADR-0024): a small file holding an id this home's database made once. A second Foyer, or one on a new database, given the same store would take every file there for one that nothing names.
 /// So in a store that isn't its own it puts nothing, as the owner would remove it, and removes nothing. A database brought back from a backup has the id in it, and knows its store again.
 /// </summary>
-internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes, TimeProvider clock)
+internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes, Homes homes, TimeProvider clock)
 {
     /// <summary>A part's files are all in a folder of its own, so none can be called this.</summary>
     public const string Name = "foyer-mark.txt";
@@ -51,8 +52,7 @@ internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes,
         if (await ReadAsync(store, ct) is { } mark) return mark == mine ? Whose.Ours : Whose.Anothers;
         if (searched is { } at && clock.GetUtcNow() - at < Searched) return Whose.Unknown;
 
-        var named = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var part in scope.ServiceProvider.GetServices<IFilesInUse>()) named.UnionWith((await part.NamesAsync(ct)).Select(n => $"{part.Part}/{n}"));
+        var named = await NamedAsync(ct);
         var (any, known) = (false, false);
         await foreach (var file in store.ListAsync(null, ct))
         {
@@ -70,6 +70,20 @@ internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes,
         await WriteAsync(store, mine, ct);
         // Another may have found it empty at the same moment. Whichever wrote last has it.
         return await ReadAsync(store, ct) == mine ? Whose.Ours : Whose.Anothers;
+    }
+
+    /// <summary>Every file that a row of any home names, with its part before it. Each home is asked by itself: one that was left out would have its files taken for nobody's, and removed.</summary>
+    public async Task<HashSet<string>> NamedAsync(CancellationToken ct)
+    {
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var home in homes.All)
+        {
+            using var here = CurrentHome.Be(home);
+            await using var scope = scopes.CreateAsyncScope();
+            foreach (var part in scope.ServiceProvider.GetServices<IFilesInUse>()) named.UnionWith((await part.NamesAsync(ct)).Select(n => $"{part.Part}/{n}"));
+        }
+
+        return named;
     }
 
     /// <summary>This home's own, made the first time it's asked for.</summary>
