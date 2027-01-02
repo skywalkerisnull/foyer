@@ -20,6 +20,17 @@ public sealed partial class OneWayToTheDatabaseTests
         ["Modules/Feeding.Module/Api/Turns.cs"] = "handed on to other contexts of the same part, which each say it",
     };
 
+    /// <summary>Files kept in the database are the installation's, as another store's are: no filter and no policy is on them, and only a file's name says whose it is (<c>PartFiles</c>).</summary>
+    private static readonly Dictionary<string, string> ReadsFiles = new()
+    {
+        ["Foyer.Host/Data/FileEntities.cs"] = "what a row is",
+        ["Foyer.Host/Data/HomeDbContext.cs"] = "where it's kept",
+        ["Foyer.Host/Files/DatabaseStore.cs"] = "the store",
+    };
+
+    [Fact]
+    public void Only_the_store_reads_files_kept_in_the_database() => Same(ReadsFiles.Keys, KeptFiles());
+
     [Fact]
     public void Nothing_else_opens_a_connection() => Same(Opens.Keys, Opening());
 
@@ -37,6 +48,9 @@ public sealed partial class OneWayToTheDatabaseTests
 
     [GeneratedRegex(@"OpenConnection(Async)?\(|\.OutsideThePool\(|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(|\.UseNpgsql\((?!n =>|\)|""Host=unused"")")]
     private static partial Regex Opening();
+
+    [GeneratedRegex(@"\bFileEntity\b|\b(home|db|context)\.Files\b")]
+    private static partial Regex KeptFiles();
 
     [GeneratedRegex(@"\.GetDbConnection\(")]
     private static partial Regex Reaching();

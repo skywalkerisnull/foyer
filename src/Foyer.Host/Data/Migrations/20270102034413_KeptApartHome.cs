@@ -14,7 +14,7 @@ public partial class _20270102034413_KeptApartHome : Migration
     internal static readonly string[] Tables =
     [
         "access_changes", "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices",
-        "files", "heard_back", "home_months", "homes", "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves",
+        "heard_back", "home_months", "homes", "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves",
         "moving_jobs", "notices", "notification_choices", "notifications_sent", "people", "person_access", "push_devices", "sent_changes", "setup_own_steps", "setup_steps", "sign_ins", "weather_days",
         "weather_hours", "weather_place",
     ];

@@ -47,11 +47,12 @@ public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string
                   OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = ANY (f.confkey) WHERE f.contype = 'f' AND f.conrelid = c.oid AND a.attnum = ANY (f.conkey) AND fa.attidentity <> ''))))::text
             FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE i.indisunique AND n.nspname IN {schemas} ORDER BY 1, 2
             """);
-        // One with the home in its key may have the rest fixed: each home has its own.
+        // One with the home in its key may have the rest fixed: each home has its own. So may one with somebody's id beside it, as no two homes have that the same: what sort a row is of is often one of a few.
         var pinned = await AskAsync(data, $"""
             SELECT n.nspname || '.' || c.relname, a.attname, p.by FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey::int2[])
             CROSS JOIN LATERAL ({Pinned}) p WHERE i.indisprimary AND n.nspname IN {schemas}
-              AND NOT EXISTS (SELECT 1 FROM pg_attribute h WHERE h.attrelid = c.oid AND h.attnum = ANY (i.indkey::int2[]) AND h.attname = '{Home}') ORDER BY 1, 2, 3
+              AND NOT EXISTS (SELECT 1 FROM pg_attribute h WHERE h.attrelid = c.oid AND h.attnum = ANY (i.indkey::int2[]) AND h.attname = '{Home}')
+              AND NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = ANY (i.indkey::int2[]) AND (a.atttypid = 'uuid'::regtype OR a.attidentity <> '') AND NOT EXISTS ({Pinned})) ORDER BY 1, 2, 3
             """);
         return new([.. tables.Select(t => t[0])], with.Select(t => t[0]).ToHashSet(),
             [.. points.Select(p => new Points(p[0], p[1], p[2].Split(','), p[3], p[4].Split(','), p[5], p[6] == "true"))], [.. uniques.Select(u => new Unique(u[0], u[1], u[2].Split(','), u[3] == "true", u[4], u[5], u[6] == "true"))], [.. pinned.Select(f => new Fixed(f[0], f[1], f[2]))]);
