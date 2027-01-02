@@ -182,6 +182,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasKey(n => new { n.FillId, n.Subject, n.Empty });
             e.Property(n => n.FillId).HasColumnName("fill_id");
             e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(n => new { n.FillId, n.PersonId, n.Empty }).IsUnique();
             e.Property(n => n.Empty).HasColumnName("empty");
             e.HasOne<FillEntity>().WithMany().HasForeignKey(n => n.FillId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -191,6 +194,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasKey(n => new { n.PlantId, n.Subject, n.FromOn, n.LastWeeks });
             e.Property(n => n.PlantId).HasColumnName("plant_id");
             e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(n => new { n.PlantId, n.PersonId, n.FromOn, n.LastWeeks }).IsUnique();
             e.Property(n => n.FromOn).HasColumnName("from_on");
             e.Property(n => n.LastWeeks).HasColumnName("last_weeks");
             e.HasOne<PlantEntity>().WithMany().HasForeignKey(n => n.PlantId).OnDelete(DeleteBehavior.Cascade);
@@ -201,6 +207,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasKey(n => new { n.Night, n.Subject });
             e.Property(n => n.Night).HasColumnName("night");
             e.Property(n => n.Subject).HasColumnName("subject");
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(n => new { n.Night, n.PersonId }).IsUnique();
             e.Property(n => n.CalledOff).HasColumnName("called_off");
             e.Property(n => n.Again).HasColumnName("again");
         });
@@ -454,6 +463,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(w => w.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(w => w.ProductId).HasColumnName("product_id");
             e.Property(w => w.Subject).HasColumnName("subject");
+            e.Property(w => w.PersonId).HasColumnName("person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(w => w.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.Property(w => w.Until).HasColumnName("until");
             e.HasIndex(w => new { w.Subject, w.ProductId }).IsUnique().AreNullsDistinct(false);
             e.HasOne(w => w.Product).WithMany().HasForeignKey(w => w.ProductId).OnDelete(DeleteBehavior.Cascade);

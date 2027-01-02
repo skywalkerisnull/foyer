@@ -40,6 +40,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddModuleDatabase<PotagerDbContext>(PotagerDbContext.Schema);
         services.AddSingleton<GardenClock>();
         services.AddScoped<Gardeners>();
+        services.AddScoped<SignInRows>();
         services.AddScoped<Boxes>();
         services.AddScoped<Sprayings>();
         services.AddScoped<Chores>();
@@ -83,7 +84,15 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGardenEndpoints();
     }
 
-    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateAsync<PotagerDbContext>(services, ct);
+    public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await ModuleDatabase.MigrateAsync<PotagerDbContext>(services, ct);
+        await ModuleDatabase.InTurnAsync(services, async () =>
+        {
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<SignInRows>().FillAsync(scope.ServiceProvider.GetRequiredService<IPeople>(), ct);
+        }, ct);
+    }
 }
 
 public static class PotagerPolicies

@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102055338_KeptApartIndexed";
+    public override string LastMigrationId => "20270102060653_ByPerson";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -741,7 +741,16 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("FillId", "Subject", "Empty");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("FillId", "PersonId", "Empty")
+                    .IsUnique();
 
                 b.ToTable("fill_notices", "potager");
             });
@@ -770,7 +779,16 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("Night", "Subject");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Night", "PersonId")
+                    .IsUnique();
 
                 b.ToTable("frost_nights", "potager");
             });
@@ -1725,7 +1743,16 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("PlantId", "PersonId", "FromOn", "LastWeeks")
+                    .IsUnique();
 
                 b.ToTable("sow_notices", "potager");
             });
@@ -1980,6 +2007,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.Property<Guid?>("ProductId")
                     .HasColumnType("uuid")
                     .HasColumnName("product_id");
@@ -1994,6 +2025,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("until");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PersonId");
 
                 b.HasIndex("ProductId");
 
@@ -2214,6 +2247,19 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("FillId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Potager.Data.FrostNightEntity", b =>
+            {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Potager.Data.GroundEntity", b =>
@@ -2368,6 +2414,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
             {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.PlantEntity", null)
                     .WithMany()
                     .HasForeignKey("PlantId")
@@ -2448,6 +2499,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.SprayWaitEntity", b =>
             {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.SprayProductEntity", "Product")
                     .WithMany()
                     .HasForeignKey("ProductId")

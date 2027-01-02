@@ -299,7 +299,7 @@ public sealed partial class AdviceTests(Services services)
         Assert.Equal("Sow kale", foyer.Pushes.Sent.Last().Notice.Title);
     }
 
-    /// <summary>What someone has been told is kept by their sign-in, which goes with them when they're made one with another entry: they aren't told again, and it can still be taken back.</summary>
+    /// <summary>What someone has been told is theirs, and goes with them when they're made one with another entry: they aren't told again, and it can still be taken back.</summary>
     [Fact]
     public async Task What_someone_was_told_goes_with_them_when_two_are_made_one()
     {
@@ -325,8 +325,8 @@ public sealed partial class AdviceTests(Services services)
         (await api.PostAsJsonAsync($"/v1/people/{keep}:merge", new { otherId = other }, Ct)).EnsureSuccessStatusCode();
         Assert.DoesNotContain(await PeopleAsync(), p => (string)p!["id"]! == other);
 
-        // Only by what the garden remembers of it.
-        await SqlAsync(foyer, "DELETE FROM home.notifications_sent");
+        // Only by what the garden remembers of it, and whatever sign-in it was written by.
+        await SqlAsync(foyer, "DELETE FROM home.notifications_sent; UPDATE potager.frost_nights SET subject = 'before'; UPDATE potager.sow_notices SET subject = 'before'");
         Assert.Equal((0, 0), (await RunAsync<FrostNotices>(foyer), await RunAsync<SowNotices>(foyer)));
         Assert.Equal(1, await ListedAsync(foyer, "frost"));
         await SqlAsync(foyer, "UPDATE home.weather_hours SET temperature_c = 9");

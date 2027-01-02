@@ -102,6 +102,14 @@ public sealed class KeptApartTests(Services services)
         Assert.Equal(rows, await RowsAsync(db));
         await migrator.MigrateAsync(Migration(db, "KeptApartIndexed"), Ct);
         Assert.Equal(rows, await RowsAsync(db));
+
+        // The people beside the sign-ins (6b), there and back.
+        shape = await AskAsync(db, Shape);
+        await migrator.MigrateAsync(Migration(db, "ByPerson"), Ct);
+        Assert.Equal("0", await AskAsync(db, "SELECT count(*)::text AS \"Value\" FROM potager.fill_notices WHERE person_id IS NOT NULL OR subject = ''"));
+        await migrator.MigrateAsync(Migration(db, "KeptApartIndexed"), Ct);
+        Assert.Equal(shape, await AskAsync(db, Shape));
+        Assert.Equal(rows, await RowsAsync(db));
     }
 
     /// <summary>Keys that are names or days are one for each home, once the old ones have gone (step 14). The plants to begin with are each home's own, with ids of their own; the months for each climate are the same for all.</summary>
