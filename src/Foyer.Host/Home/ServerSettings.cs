@@ -34,6 +34,9 @@ internal static class ServerSettings
         "For changed settings, and which parts are on. Each container looks by itself, once nobody has used it for a minute. Whoever opens Foyer next has what was changed at once. Less often costs less where the database is paid for by use.",
         TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1)));
 
+    /// <summary>By when a change is in every page that's shown, however long a container last meant to wait before it looked: one that nobody was using looks before it shows one.</summary>
+    public static readonly TimeSpan ShownEverywhere = TimeSpan.FromSeconds(SettingsLook.Most + 3);
+
     /// <summary>By when every container has heard of a change, however long each last meant to wait before it looked.</summary>
     public static readonly TimeSpan HeardEverywhere = TimeSpan.FromSeconds(Math.Max(SettingsLook.Most, UnusedLook.Most) + 3);
 

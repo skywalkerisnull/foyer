@@ -379,7 +379,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
         // Held as every change holds it, so it can't lapse meanwhile. Nothing in force changes.
         await NextAsync(db, ct);
         // Containers that were to look less often until just now may not have looked yet.
-        var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.HeardEverywhere);
+        var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.ShownEverywhere);
         var tried = await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id && t.Until > DateTimeOffset.UtcNow)
             .Select(t => new { t.Id, New = t.Since > DateTimeOffset.UtcNow - (db.Set<SettingChangeEntity>().Any(c => c.Setting == look && c.At > DateTimeOffset.UtcNow - longer) ? longer : usual) }).FirstOrDefaultAsync(ct);
         if (tried?.Id != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
