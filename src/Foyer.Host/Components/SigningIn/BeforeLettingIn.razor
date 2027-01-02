@@ -1,10 +1,16 @@
 <StillYou By="By" Action="@(InvitationPages.LetIn + "/" + Person)" What="@InvitationPages.Letting(Person)" Back="Go back without doing it">
     You're about to let <strong>@Name</strong> back in with a new account, so Foyer checks first. Do it only when you know that it's really them, and that they've lost every way in. Their old account loses its place here, and what only they could see is removed.
+    @if (Waiting)
+    {
+        <text>There's an invitation for them already, and a new one takes its place. <a href="@($"{InvitationPages.LetIn}/{Person}/cancel")">Cancel the invitation</a></text>
+    }
 </StillYou>
 
 @code {
     [Parameter, EditorRequired] public Guid Person { get; set; }
     /// <summary>Whom it's for.</summary>
     [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>One was made already, and is still good.</summary>
+    [Parameter] public bool Waiting { get; set; }
     [Parameter, EditorRequired] public Still By { get; set; } = null!;
 }

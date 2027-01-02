@@ -52,12 +52,12 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
         return code;
     }
 
-    /// <summary>When the one that waits for them ends. Null when there's none that's still good.</summary>
-    public async Task<DateTimeOffset?> WaitingAsync(Guid person, CancellationToken ct)
+    /// <summary>Whether one waits for them that's still good.</summary>
+    public async Task<bool> WaitingAsync(Guid person, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var subject = await home.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct);
-        return subject is null ? null : await db.OneTimeCodes.Where(c => c.Purpose == Purpose && c.About == person && c.Replaces == subject && c.UsedAt == null && c.EndsAt > now).Select(c => (DateTimeOffset?)c.EndsAt).FirstOrDefaultAsync(ct);
+        return subject is not null && await db.OneTimeCodes.AnyAsync(c => c.Purpose == Purpose && c.About == person && c.Replaces == subject && c.UsedAt == null && c.EndsAt > now, ct);
     }
 
     public Task CancelAsync(Guid person, CancellationToken ct) => db.OneTimeCodes.Where(c => c.Purpose == Purpose && c.About == person).ExecuteDeleteAsync(ct);

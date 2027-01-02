@@ -288,7 +288,7 @@ So a stolen mailbox by itself gets nobody into a home with two adults. In a home
 - **Everybody is told at once:** every other adult, and the person by every way we have. Until those notices exist (step 8) it's offered nowhere.
 - **The new account waits a day** before it's good, unless another adult confirms it sooner. Whoever made the invitation can't be the one who confirms.
 - **What was only theirs is set aside for 30 days**, and never deleted by this.
-- **The invitation ends** when it isn't needed: the person signs in, their sign-in changes, or it's cancelled on their page.
+- **The invitation ends** when it isn't needed: the person signs in, their sign-in changes, or it's cancelled where it was made.
 
 **A child's** is put right by an adult, as above.
 

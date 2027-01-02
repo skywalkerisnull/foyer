@@ -211,7 +211,7 @@ public class JourneyTests(E2eFixture fixture)
         var urls = AllPages.Addresses(accountPage, draft, envelopePage, whatIf, holding, "/prospera/settle", person, goal, change![..change!.LastIndexOf('/')], transaction, new Uri(imported).AbsolutePath, category, rule, report).Append(imported).Append("/prospera/categories?view=rules").ToList();
         // Signing in needs Secure cookies, which WebKit won't keep from http://localhost, so it is given Chromium's.
         var webKit = await fixture.WebKit.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 }, IsMobile = true, HasTouch = true });
-        await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
+        await webKit.AddCookiesAsync((await page.Context.CookiesAsync()).Select(c => new Cookie { Name = Foyer.Tests.PlainCookies.Name(c.Name), Value = c.Value, Domain = c.Domain, Path = c.Path, Secure = false }));
         var problems = new List<string>();
         foreach (var (browser, tab) in new[] { ("Chromium", page), ("WebKit", await webKit.NewPageAsync()) })
         {

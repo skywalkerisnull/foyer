@@ -5,7 +5,7 @@
 @inject HomeClient Api
 @inject NavigationManager Nav
 @inject ModuleSet Modules
-@inject IServiceProvider Services
+@inject IEnumerable<Accounts.LetBackIn.Offer> lettingIn
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
 {
@@ -103,12 +103,7 @@
                     </fieldset>
                     <div class="btns"><button class="btn">Move the sign-in</button></div>
                 </form>
-                @if (letting is not null && invited is not null)
-                {
-                    <p>There's an invitation for @person.Name to come back in with a new account. It ends by itself in a few days, or when they sign in as they did before.</p>
-                    <div class="btns"><a class="btn" href="@($"{Accounts.InvitationPages.LetIn}/{person.Id}/cancel")" hx-boost="false">Cancel the invitation</a></div>
-                }
-                else if (letting is not null)
+                @if (lettingIn.Any(o => o.Yes) && !person.IsMe)
                 {
                     <p class="n">If @person.Name has lost every way in, and the paper with their codes too, you can let them back in with a new account.</p>
                     <div class="btns"><a class="btn" href="@($"{Accounts.InvitationPages.LetIn}/{person.Id}")" hx-boost="false">Let @person.Name back in</a></div>
@@ -178,10 +173,6 @@
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
-    /// <summary>Where another adult can let them back in, and when an invitation that waits for them ends.</summary>
-    private Accounts.LetBackIn? letting;
-    private DateTimeOffset? invited;
-
     protected override async Task OnInitializedAsync()
     {
         if (Id is { } id)
@@ -189,12 +180,6 @@
             person = await Api.PersonAsync(id.ToString(), Context.RequestAborted);
             title = person.Name;
             access = await Api.AccessAsync(person.Id, Context.RequestAborted);
-            if (!person.IsMe && person.HasSignIn && Services.GetService<Accounts.LetBackIn.Offer>() is { Yes: true })
-            {
-                letting = Services.GetRequiredService<Accounts.LetBackIn>();
-                invited = await letting.WaitingAsync(id, Context.RequestAborted);
-            }
-
             if (person.HasSignIn) without = [.. (await Api.PeopleAsync(Context.RequestAborted)).Where(p => !p.HasSignIn && !p.NeverSignsIn)];
         }
 

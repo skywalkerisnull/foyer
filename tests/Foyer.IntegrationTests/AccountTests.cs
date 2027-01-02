@@ -116,7 +116,7 @@ public sealed class AccountTests(Services services)
         public static async Task<bool> AddAsync(Passkeys passkeys, HttpContext context, IServiceProvider s, Account account, string answer, string? name)
         {
             await using var transaction = await s.GetRequiredService<AccountsDbContext>().Database.BeginTransactionAsync(Ct);
-            await s.GetRequiredService<AccountSessions>().LockAsync(account.Id, Ct);
+            await s.GetRequiredService<AccountsDbContext>().Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().SingleAsync(Ct);
             var added = await passkeys.AddAsync(context, account, answer, name, Ct) is not null;
             await transaction.CommitAsync(Ct);
             return added;

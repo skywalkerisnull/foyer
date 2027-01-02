@@ -310,6 +310,9 @@ public class AccountsJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "account/add");
         await Button(page, "Yes, it's me").ClickAsync();
         await Link(page, "Use a password instead").ClickAsync();
+        // It's another way in, so it's asked for that one.
+        await FitsAsync(page);
+        await Button(page, "Yes, it's me").ClickAsync();
         await page.GetByLabel("Your password").FillAsync("four quiet otters swim");
         await FitsAsync(page);
         await Button(page, "Next").ClickAsync();
