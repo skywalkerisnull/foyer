@@ -301,15 +301,15 @@ public partial class ApartTests(Containers containers)
                 "time_zone" => "UTC",
                 "client_id" => Guid.NewGuid().ToString(),
                 "confirm" => "DELETE",
-                "update_time" => null,
-                _ when field.FieldType == FieldType.Message && field.MessageType.FullName == "google.protobuf.Timestamp" => Rest.Ago(field.Name.StartsWith("end", StringComparison.Ordinal) ? 1 : 2),
+                _ when field.FieldType == FieldType.Message && field.MessageType.FullName == "google.protobuf.Timestamp" => Rest.Ago(field.Name.StartsWith("end", StringComparison.Ordinal) || field.Name is "to" or "until" or "before" ? 1 : 2),
                 _ when field.FieldType == FieldType.Message && (field.IsMap || field.MessageType.File.Package != "feeding.v1" || depth > 2) => null,
                 _ when field.FieldType == FieldType.Message => Filled(field.MessageType, baby, id, depth + 1),
                 _ when IsId(field) => id,
                 _ when field.FieldType == FieldType.Int32 => 1,
                 _ when field.FieldType == FieldType.Double => 1.0,
                 _ when field.FieldType == FieldType.Bool => !field.Name.Contains("delete", StringComparison.Ordinal),
-                _ when field.FieldType == FieldType.String => field.Name.Contains("date", StringComparison.Ordinal) || field.Name.Contains("day", StringComparison.Ordinal) ? DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : field.Name == "name" ? $"Some {id}" : null,
+                _ when field.FieldType == FieldType.String => Regex.IsMatch(field.Name, "date|day|^(from|to|start|end|until|before)$") ? DateTime.UtcNow.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : field.Name is "name" or "title" ? $"Some {id}" : null,
+                _ when field.FieldType == FieldType.Enum => field.EnumType.Values[^1].Number,
                 _ => null,
             };
             if (value is null) continue;
