@@ -14,24 +14,29 @@ public static class ModuleDatabase
     public static NpgsqlDataSource Pool(string said) => new NpgsqlDataSourceBuilder(Limited(said, 20).ConnectionString).Build();
 
     /// <summary>For a part whose model names its schema.</summary>
-    public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : DbContext =>
+    public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : PartDbContext =>
         services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabase(sp, schema, "__migrations", "public"));
 
     /// <summary>
     /// For a part that was an application of its own: its questions look in its schema first, so its model, its SQL and the
     /// migrations it already has keep their plain names. A part written for Foyer names its schema in its model instead.
     /// </summary>
-    public static IServiceCollection AddModuleDatabaseOfItsOwn<TContext>(this IServiceCollection services, string schema) where TContext : DbContext =>
+    public static IServiceCollection AddModuleDatabaseOfItsOwn<TContext>(this IServiceCollection services, string schema) where TContext : PartDbContext =>
         services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema));
 
-    /// <summary>The same, where a part has a factory.</summary>
+    /// <summary>The same, where a part makes its contexts from a factory.</summary>
+    /// <param name="services">What the part is given.</param>
+    /// <param name="schema">The part's own.</param>
     /// <param name="schemas">When its own schema isn't all that it looks in.</param>
-    public static void UseModuleDatabaseOfItsOwn(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string? schemas = null) =>
+    public static IServiceCollection AddModuleDatabaseFactoryOfItsOwn<TContext>(this IServiceCollection services, string schema, string? schemas = null) where TContext : PartDbContext =>
+        services.AddDbContextFactory<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema, schemas));
+
+    private static void UseModuleDatabaseOfItsOwn(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string? schemas = null) =>
         options.UseModuleDatabase(services, schema, "__EFMigrationsHistory", schemas ?? schema);
 
     private static void UseModuleDatabase(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string history, string schemas) =>
         // The lock first: it looks for its tag where the question begins.
-        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas), SavesOnlyTheHomes.Instance);
+        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas));
 
     /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>
     public static NpgsqlConnectionStringBuilder Limited(string said, int pool)
@@ -63,7 +68,7 @@ public static class ModuleDatabase
     }
 
     /// <summary>For <see cref="AddModuleDatabaseOfItsOwn"/>: its schema must be there before its first table.</summary>
-    public static async Task MigrateItsOwnAsync<TContext>(IServiceProvider services, string schema, CancellationToken ct, string? schemas = null) where TContext : DbContext
+    public static async Task MigrateItsOwnAsync<TContext>(IServiceProvider services, string schema, CancellationToken ct, string? schemas = null) where TContext : PartDbContext
     {
         await InTurnAsync(services, async () =>
         {
@@ -75,11 +80,11 @@ public static class ModuleDatabase
         await AsOwnerAsync<TContext>(services, schemas ?? schema, db => db.Database.MigrateAsync(ct), ct);
     }
 
-    public static Task MigrateAsync<TContext>(IServiceProvider services, CancellationToken ct) where TContext : DbContext => AsOwnerAsync<TContext>(services, null, db => db.Database.MigrateAsync(ct), ct);
+    public static Task MigrateAsync<TContext>(IServiceProvider services, CancellationToken ct) where TContext : PartDbContext => AsOwnerAsync<TContext>(services, null, db => db.Database.MigrateAsync(ct), ct);
 
     /// <summary>In turn, and as the owner of the tables: for making and changing them.</summary>
     /// <param name="schemas">Where it looks, when the model doesn't say.</param>
-    public static Task AsOwnerAsync<TContext>(IServiceProvider services, string? schemas, Func<TContext, Task> work, CancellationToken ct) where TContext : DbContext => InTurnAsync(services, async () =>
+    public static Task AsOwnerAsync<TContext>(IServiceProvider services, string? schemas, Func<TContext, Task> work, CancellationToken ct) where TContext : PartDbContext => InTurnAsync(services, async () =>
     {
         ArgumentNullException.ThrowIfNull(work);
         await using var connection = services.GetRequiredService<NpgsqlDataSource>().OutsideThePool(schemas);

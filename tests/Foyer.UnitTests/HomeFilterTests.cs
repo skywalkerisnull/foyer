@@ -38,14 +38,80 @@ public sealed partial class HomeFilterTests
         public Guid Id { get; set; }
     }
 
+    private sealed class Unnamed(DbContextOptions<Unnamed> options) : PartDbContext(options)
+    {
+        protected override void OnPartModelCreating(ModelBuilder model) => model.Entity<Thing>().ToTable("things").HasQueryFilter(t => t.Id != Guid.Empty);
+    }
+
+    private sealed class Forgetful(DbContextOptions<Forgetful> options) : PartDbContext(options)
+    {
+        protected override void OnPartModelCreating(ModelBuilder model) => model.Entity<Thing>().ToTable("things");
+    }
+
+    private static DbContextOptions<T> Nowhere<T>() where T : DbContext => new DbContextOptionsBuilder<T>().UseNpgsql("Host=nowhere").Options;
+
     [Fact]
     public void A_filter_with_no_name_is_refused_rather_than_lost()
     {
-        using var db = new DbContext(new DbContextOptionsBuilder().UseNpgsql("Host=nowhere").Options);
-        var model = new ModelBuilder();
-        model.Entity<Thing>().ToTable("things").HasQueryFilter(t => t.Id != Guid.Empty);
-        Assert.Contains("give it one", Assert.Throws<InvalidOperationException>(() => model.KeepHomesApart(db)).Message, StringComparison.Ordinal);
+        using var db = new Unnamed(Nowhere<Unnamed>());
+        Assert.Contains("give it one", Assert.Throws<InvalidOperationException>(() => db.Model).Message, StringComparison.Ordinal);
     }
+
+    /// <summary>A part that says nothing of homes: its table has the home, is asked for one, and saves only with one.</summary>
+    [Fact]
+    public async Task A_part_that_does_nothing_is_kept_apart()
+    {
+        await using var db = new Forgetful(Nowhere<Forgetful>());
+        var type = db.Model.FindEntityType(typeof(Thing))!;
+        Assert.True(type.IsKeptApart());
+        Assert.Equal("household_id", type.FindProperty(HomesApart.Property)!.GetColumnName());
+        Assert.Contains("household_id", db.Set<Thing>().ToQueryString(), StringComparison.Ordinal);
+        using (CurrentHome.None()) Assert.Throws<InvalidOperationException>(() => db.Add(new Thing()));
+        using (CurrentHome.Be(Guid.NewGuid())) db.Add(new Thing());
+        using (CurrentHome.Be(Guid.NewGuid())) Assert.Contains("another home's", (await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A table that's given the home in the model and not in a migration, or the other way round, or anything else that was changed without one.</summary>
+    [Fact]
+    public void Every_contexts_model_is_what_its_migrations_make()
+    {
+        foreach (var type in Ours().Where(t => t.IsSubclassOf(typeof(PartDbContext)) && t.Assembly != typeof(HomeFilterTests).Assembly))
+        {
+            using var db = (PartDbContext)Activator.CreateInstance(type, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!).UseNpgsql("Host=nowhere").Options)!;
+            Assert.NotEmpty(db.Database.GetMigrations());
+            Assert.False(db.Database.HasPendingModelChanges(), $"{type.Name} has changed, and no migration says so.");
+        }
+    }
+
+    private static IEnumerable<Type> Ours() => Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb"))).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes());
+
+    /// <summary>What may be a plain context, or registered by itself, and why.</summary>
+    private static readonly Dictionary<string, string> Plain = new()
+    {
+        ["Foyer.Shared/Data/PartDbContext.cs"] = "what every other is",
+        ["Foyer.Shared/ModuleDatabase.cs"] = "where each is registered, and takes no other kind",
+    };
+
+    /// <summary>A context that isn't a <see cref="PartDbContext"/>, or is registered anywhere but in <see cref="ModuleDatabase"/>, would show every home's rows to all.</summary>
+    [Fact]
+    public void Every_context_is_a_parts()
+    {
+        var src = Path.Combine(Root(), "src");
+        var does = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(src, f).Replace('\\', '/')).Where(f => !f.Split('/').Any(d => d is "obj" or "bin") && PlainOnes().IsMatch(File.ReadAllText(Path.Combine(src, f)))).ToList();
+        Assert.Equal(Plain.Keys.Order(StringComparer.Ordinal), does.Order(StringComparer.Ordinal));
+        var found = Ours().Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsSubclassOf(typeof(PartDbContext)));
+        Assert.Equal([typeof(PartDbContext)], found);
+    }
+
+    [Theory]
+    [InlineData("class Mine(DbContextOptions<Mine> o) : DbContext(o)", true)]
+    [InlineData("class Mine : Microsoft.EntityFrameworkCore.DbContext", true)]
+    [InlineData("class Mine<T>(int a)\n    : DbContext", true)]
+    [InlineData("services.AddDbContext<Mine>(o => o.UseNpgsql(x))", true)]
+    [InlineData("services.AddPooledDbContextFactory<Mine>(o => { })", true)]
+    [InlineData("class Mine(DbContextOptions<Mine> o) : PartDbContext(o)", false)]
+    [InlineData("Task DoAsync(DbContext db)", false)]
+    public void Which_is_found(string code, bool found) => Assert.Equal(found, PlainOnes().IsMatch(code));
 
     private static string Root()
     {
@@ -56,4 +122,7 @@ public sealed partial class HomeFilterTests
 
     [GeneratedRegex(@"\.IgnoreQueryFilters(?:<\w+>)?\(([^)]*)\)")]
     private static partial Regex Ignores();
+
+    [GeneratedRegex(@"\bclass\s[^{;]*?[:,]\s*(\w+\.)*DbContext\b|\.Add(Pooled)?DbContext(Pool|Factory)?\b")]
+    private static partial Regex PlainOnes();
 }

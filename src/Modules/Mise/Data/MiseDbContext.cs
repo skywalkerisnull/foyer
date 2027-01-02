@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Mise.Server.Data;
 
-public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbContext(options)
+public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : PartDbContext(options)
 {
     public DbSet<RecipeEntity> Recipes => Set<RecipeEntity>();
     public DbSet<MealEntryEntity> MealEntries => Set<MealEntryEntity>();
@@ -60,7 +60,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    protected override void OnModelCreating(ModelBuilder model)
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDbFunction(typeof(MiseDbContext).GetMethod(nameof(ArrayToString))!).HasName("array_to_string").IsBuiltIn();
 
