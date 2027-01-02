@@ -31,7 +31,7 @@ public static class ModuleDatabase
 
     private static void UseModuleDatabase(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string history, string schemas) =>
         // The lock first: it looks for its tag where the question begins.
-        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas));
+        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas), new TakenBackInterceptor(services));
 
     /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>
     public static NpgsqlConnectionStringBuilder Limited(string said, int pool)

@@ -191,15 +191,38 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     {
         try
         {
-            var told = db.Notices.Where(Told(module, about, occasion));
-            await db.NotificationsSent.Where(s => told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).SettleAsync(ct);
-            await told.ExecuteDeleteAsync(ct);
+            await WithdrawAsync(db.Notices.Where(Told(module, about, occasion)), ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             // What it's about is saved already: failing here would have it done again. The notice goes when its time is up.
             log.LogWarning(e, "Couldn't withdraw a notice of {Part}'s", module);
         }
+    }
+
+    public async Task TakenBackAsync(string module, IReadOnlyCollection<Guid>? just, CancellationToken ct)
+    {
+        try
+        {
+            var home = CurrentHome.Id;
+            foreach (var row in await db.TakenBack.AsNoTracking().Where(t => t.HouseholdId == home && t.Part == module && (just == null || just.Contains(t.Id))).OrderBy(t => t.At).ToListAsync(ct))
+            {
+                var told = db.Notices.Where(Told(module, row.About, row.Occasion));
+                await WithdrawAsync(just is null ? told.Where(n => n.At <= row.At) : told, ct);
+                await db.TakenBack.Where(t => t.Id == row.Id).ExecuteDeleteAsync(ct);
+            }
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // As above, though these are still there, and are looked at again.
+            log.LogWarning(e, "Couldn't withdraw what {Part} took back", module);
+        }
+    }
+
+    private async Task WithdrawAsync(IQueryable<NoticeEntity> told, CancellationToken ct)
+    {
+        await db.NotificationsSent.Where(s => told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).SettleAsync(ct);
+        await told.ExecuteDeleteAsync(ct);
     }
 
     /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>

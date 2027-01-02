@@ -49,12 +49,12 @@ public sealed class ReminderTrial(IServiceScopeFactory scopes, TimeProvider cloc
     /// <summary>Found this much after the old way, it's late.</summary>
     internal static readonly TimeSpan Late = TimeSpan.FromSeconds(10);
     // The old way finds the same one again every half minute for as long as it's worth saying.
-    private readonly ConcurrentDictionary<(bool ByNew, string Subject, string Kind, string About, DateTimeOffset Due), DateTimeOffset> noted = new();
+    private readonly ConcurrentDictionary<(Guid Home, bool ByNew, string Subject, string Kind, string About, DateTimeOffset Due), DateTimeOffset> noted = new();
 
     /// <summary>Never in the way of a reminder: what goes wrong here is only logged.</summary>
     public async Task FoundAsync(bool byNew, string subject, string kind, string about, DateTimeOffset due, CancellationToken ct)
     {
-        var (now, key) = (clock.GetUtcNow(), (byNew, subject, kind, about, due));
+        var (now, key) = (clock.GetUtcNow(), (CurrentHome.Id, byNew, subject, kind, about, due));
         if (!noted.TryAdd(key, now)) return;
         foreach (var old in noted.Where(n => now - n.Value > TimeSpan.FromDays(2)).Select(n => n.Key).ToList()) noted.TryRemove(old, out _);
         try

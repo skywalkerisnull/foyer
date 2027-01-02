@@ -346,6 +346,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
         });
 
         model.HasMoving();
+        model.HasTakenBack();
 
         model.Entity<SavedMealEntity>(e =>
         {

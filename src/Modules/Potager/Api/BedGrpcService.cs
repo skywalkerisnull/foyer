@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, Sprayings sprayings, IFeatures features, ISettings settings) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -95,8 +95,8 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         // A new name doesn't stop the last move being undone.
         if (bed.Place == was) await MapPlaces.CarryAsync(db, bed, before, ct);
         if (edited) await MapPlaces.KeepAsync(db, bed, ct);
+        if (box && bed.ReservoirLitres is null) await TakeBackAsync(ct);
         await held.CommitAsync(ct);
-        if (box && bed.ReservoirLitres is null) await WithdrawAsync();
         var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         return new() { Bed = ToContract(bed, growing, clock.Today, await AreaNames.ReadAsync(db, ct), sprayed: await sprayings.NowAsync(ct)) };
     }
@@ -111,13 +111,13 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         if (await db.Plantings.AnyAsync(p => p.BedId == id && p.FinishedOn == null, context.CancellationToken)) Problems.Throw("id", "Something is still growing there. Finish it first.");
         await db.Beds.Where(b => b.Id == id).ExecuteDeleteAsync(context.CancellationToken);
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
+        if (bed.ReservoirLitres is not null) await TakeBackAsync(context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
-        if (bed.ReservoirLitres is not null) await WithdrawAsync();
         return new();
     }
 
     /// <summary>It may be named among the boxes to fill. The others are still in "Needs a look".</summary>
-    private Task WithdrawAsync() => notifier.WithdrawAsync(PotagerModule.Id, Notifications.FillNotices.About, ct: CancellationToken.None);
+    private Task TakeBackAsync(CancellationToken ct) => db.TakeBackAsync(PotagerModule.Id, Notifications.FillNotices.About, ct);
 
     private void Say(BedEntity bed, Bed said, Problems problems)
     {

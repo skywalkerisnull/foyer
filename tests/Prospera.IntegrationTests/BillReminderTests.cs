@@ -76,6 +76,8 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
             withdrawn.Enqueue(about);
             return foyer.WithdrawAsync(module, about, occasion, ct);
         }
+
+        public Task TakenBackAsync(string module, IReadOnlyCollection<Guid>? just, CancellationToken ct) => foyer.TakenBackAsync(module, just, ct);
     }
 
     private async Task<int> RoundAsync(Stop stop = Stop.Never)

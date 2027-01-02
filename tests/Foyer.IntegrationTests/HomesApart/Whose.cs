@@ -187,7 +187,7 @@ public static class Whose
         ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
         ["Foyer.Host.Parts.PartsStore"] = "by home, then by subject: what's on, who may open what, zones, who's confirmed. By subject alone one account in two homes would have one home's rights in the other",
-        ["Mise.Server.Notifications.ReminderTrial"] = "what was noted already, by subject: household in the key. It goes with the trial, in a week or so",
+        ["Mise.Server.Notifications.ReminderTrial"] = "by home: what was noted already, by subject. It goes with the trial, in a week or so",
         ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
         ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",

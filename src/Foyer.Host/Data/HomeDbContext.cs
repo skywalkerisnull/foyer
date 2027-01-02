@@ -36,6 +36,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
     public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
+    public DbSet<TakenBackEntity> TakenBack => Set<TakenBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     public DbSet<DueEntity> Due => Set<DueEntity>();
@@ -702,6 +703,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.HasTakenBack(owned: true);
+        model.Entity<TakenBackEntity>().HasOne<HouseholdEntity>().WithMany().HasForeignKey(t => t.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<NoticeEntity>(e =>
         {
             e.ToTable("notices");

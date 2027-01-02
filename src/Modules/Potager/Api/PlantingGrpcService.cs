@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings, PantryHeldBack heldBack, IFeatures features) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, GardenConditions conditions, Supports supports, Sprayings sprayings, PantryHeldBack heldBack, IFeatures features) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -89,11 +89,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var planting = await FindAsync(request.Planting?.Id ?? "", context.CancellationToken);
         if (request.Planting!.Revision is { Length: > 0 } read && read != Revisions.Of(planting.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
-        var (was, from) = (planting.ReadyOn, planting.Bed);
+        var from = planting.Bed;
         await SaveAsync(planting, request.Planting, add: false, context.CancellationToken);
         var answer = await AnswerAsync(planting, context.CancellationToken);
-        // A spray it's only now known to have had takes "ready to pick" back too.
-        if (planting.ReadyOn != was || planting.FinishedOn is not null || answer.NoPicking.Length > 0) await WithdrawAsync(planting.Id);
         await HeldBackAsync(planting, answer, context);
         if (from is not null && planting.Bed is { } bed && bed.Id != from.Id && request.Planting.MovedOn.Length == 0 && !request.Planting.AlwaysThere)
         {
@@ -127,6 +125,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         planting.Note = problems.Text($"{planting.Note}\n{request.Note}", "note", 500);
         problems.Throw();
         (planting.FinishedOn, planting.Outcome, planting.UpdatedAt) = (on, (short)request.Outcome, Revisions.At(clock.Now));
+        db.TakeBack(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()));
         if (request.SaveSeed) db.SeedPackets.Add(SeedGrpcService.Kept(planting.Plant, planting, on, await gardeners.WhoAsync(context.User(), context.CancellationToken), clock.Now));
         try
         {
@@ -139,7 +138,6 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             return await FinishPlanting(request, context);
         }
 
-        await WithdrawAsync(planting.Id);
         return await FinishedAsync();
 
         async Task<FinishPlantingResponse> FinishedAsync()
@@ -167,14 +165,13 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     public override async Task<DeletePlantingResponse> DeletePlanting(DeletePlantingRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Id, "Planting");
-        if (await db.Plantings.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Planting");
-        await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
-        await WithdrawAsync(id);
+        await db.TakingBackAsync(PotagerModule.Id, [Notifications.ReadyNotices.About(id.ToString())], async () =>
+        {
+            if (await db.Plantings.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Planting");
+            await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);
+        }, context.CancellationToken);
         return new();
     }
-
-    /// <summary>Takes what people were told of it off their lists. It's saved by now, so whoever asked may have gone.</summary>
-    private Task WithdrawAsync(Guid planting) => notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.ToString()), ct: CancellationToken.None);
 
     private async Task<PlantingEntity> FindAsync(string id, CancellationToken ct)
     {
@@ -184,7 +181,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
 
     private async Task SaveAsync(PlantingEntity planting, Planting said, bool add, CancellationToken ct)
     {
-        var problems = new Problems();
+        var (problems, was) = (new Problems(), planting.ReadyOn);
         // Held until this is saved, so a bed can't be removed with something growing in it, and two sowing from one packet both take from it.
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var packet = planting.Packet;
@@ -276,6 +273,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         {
             await db.SaveLinkedAsync("plant_id", Gone, ct);
             await sprayings.CoverAsync(planting, ct);
+            // A spray it's only now known to have had takes "ready to pick" back too.
+            if (!add && (ready != was || finished is not null || (await AnswerAsync(planting, ct)).NoPicking.Length > 0)) await db.TakeBackAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct);
             await held.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
