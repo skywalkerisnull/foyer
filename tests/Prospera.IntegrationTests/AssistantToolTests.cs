@@ -799,7 +799,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
             {
                 User = new(new System.Security.Claims.ClaimsIdentity([new(Foyer.Roles.ClaimType, Foyer.Roles.Adult), new(Foyer.Roles.AssistantClaim, "helper")], "test")),
             };
-            return fixture.WithDatabaseAsync(db =>
+            return fixture.AsARequestAsync(db =>
             {
                 db.Narrow(new(Guid.Parse(scene.Home.Alex.Id), [Guid.Parse(scene.Home.Sam.Id)]));
                 return memory.AskAsync<string>(db, new object(), async (_, _) =>
@@ -810,7 +810,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
                 }, _ => 1, impatient.Token);
             }, scene.Host);
         }, Ct);
-        await begun.Task.WaitAsync(Ct);
+        await await Task.WhenAny(begun.Task, givenUp);
         await impatient.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => givenUp);
 

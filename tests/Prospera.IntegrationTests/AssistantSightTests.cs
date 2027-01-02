@@ -421,7 +421,7 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var theirs = new Theirs();
         foreach (var (_, act) in Steps(scene, theirs, joint, food).Where(s => s.What != "their own agreement ending")) await act();
 
-        await fixture.WithDatabaseAsync(async db =>
+        await fixture.AsARequestAsync(async db =>
         {
             db.Narrow(new(Guid.Parse(scene.Home.Alex.Id), []));
             // Before it knows what it sees, that is nothing.

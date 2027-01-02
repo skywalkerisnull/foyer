@@ -130,6 +130,13 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
         return await work(Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>(), scope.ServiceProvider, "prospera"));
     }
 
+    /// <summary>Runs something with a context as a request is given it: Foyer's own user, and nothing asked yet, so what it may see can still be narrowed.</summary>
+    internal async Task<T> AsARequestAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
+    {
+        await using var scope = (host ?? Factory).Services.CreateAsyncScope();
+        return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
+    }
+
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
     /// <param name="today">The household's date there; the real one when left out.</param>
     /// <param name="assistants">Whether AI assistants may ask as often as a test does.</param>

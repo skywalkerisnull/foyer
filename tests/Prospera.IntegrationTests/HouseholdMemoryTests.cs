@@ -66,6 +66,8 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
 
     private Task<T> WithAsync<T>(ProsperaFactory host, Func<ProsperaDbContext, Task<T>> work) => fixture.WithDatabaseAsync(work, host);
 
+    private Task<T> AskingAsync<T>(ProsperaFactory host, Func<ProsperaDbContext, Task<T>> work) => fixture.AsARequestAsync(work, host);
+
     private Task<int> SqlAsync(ProsperaFactory host, string sql) => WithAsync(host, db => db.Database.ExecuteSqlRawAsync(sql, Ct));
 
     private Task<List<string>> ListAsync(ProsperaFactory host, string sql) => WithAsync(host, db => db.Database.SqlQueryRaw<string>(sql).ToListAsync(Ct));
@@ -454,7 +456,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
         {
             http.HttpContext = By(assistant);
-            var (whole, part) = await WithAsync(host, db => memory.AskAsync<Tuple<string, string>>(Seen(db, assistant), "who", async (services, _) =>
+            var (whole, part) = await AskingAsync(host, db => memory.AskAsync<Tuple<string, string>>(Seen(db, assistant), "who", async (services, _) =>
             {
                 var reading = services.GetRequiredService<HouseholdReading>();
                 var shared = await reading.ShareAsync("part", () => Task.FromResult($"{reading.ForAssistant}"), 1);
@@ -482,7 +484,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         http.HttpContext = By(false);
         await Assert.ThrowsAsync<InvalidOperationException>(() => PeopleAsync(new(alex, [])));
 
-        Task<string> PeopleAsync(Sight? sight) => WithAsync(host, db =>
+        Task<string> PeopleAsync(Sight? sight) => AskingAsync(host, db =>
         {
             if (sight is not null) db.Narrow(sight);
             return memory.AskAsync<string>(db, "how many", async (services, stopping) =>
@@ -505,7 +507,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         using var impatient = new CancellationTokenSource();
 
         var first = AskAsync("assistant", true, impatient.Token);
-        await begun.Task.WaitAsync(Ct);
+        await await Task.WhenAny(begun.Task, first);
         // Its caller gives up, but it is still being worked out, so no other is taken on: neither again nor behind it.
         await impatient.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => first);
@@ -524,7 +526,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Task<string> AskAsync(string name, bool assistant, CancellationToken ct)
         {
             http.HttpContext = By(assistant);
-            return WithAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, (_, _) => Task.FromResult<Func<Task<string>>>(async () =>
+            return AskingAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, (_, _) => Task.FromResult<Func<Task<string>>>(async () =>
             {
                 order.Enqueue(name);
                 begun.TrySetResult();
@@ -562,7 +564,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Task<string> AskAsync(string name, bool assistant, bool waits = false)
         {
             http.HttpContext = By(assistant);
-            return WithAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, async (_, _) =>
+            return AskingAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, async (_, _) =>
             {
                 await Task.Delay(100, Ct);
                 return async () =>
