@@ -127,7 +127,7 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
         response.Redirect(ask);
     }
 
-    private static void NoErrorPage(HttpContext context)
+    internal static void NoErrorPage(HttpContext context)
     {
         if (context.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
     }
