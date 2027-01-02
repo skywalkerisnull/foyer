@@ -226,7 +226,7 @@ public partial class ApartTests(Containers containers)
         await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
         string[][] off = [[], [FeedingContext.Deleted], [FeedingContext.Whose], [FeedingContext.Deleted, FeedingContext.Whose]];
         var types = db.Model.GetEntityTypes().Where(t => t.BaseType is null && t.IsKeptApart()).ToList();
-        Assert.Equal(26, types.Count);
+        Assert.Equal(28, types.Count);
         Assert.Equal(["FoodReactionFoods", "SolidFoodClassifications"], types.Where(t => t.HasSharedClrType).Select(t => t.GetTableName()!).Order(StringComparer.Ordinal));
         using (WhoseRecords.Everyone())
         foreach (var type in types)

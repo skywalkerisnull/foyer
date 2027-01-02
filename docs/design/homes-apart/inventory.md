@@ -12,15 +12,15 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
-| feeding | 30 | 4 | 0 | 26 | 26 | 31 | 14 |
-| home | 56 | 14 | 5 | 37 | 0 | 79 | 17 |
+| feeding | 32 | 4 | 0 | 28 | 0 | 62 | 14 |
+| home | 58 | 15 | 5 | 38 | 0 | 79 | 17 |
 | mise | 60 | 1 | 0 | 59 | 59 | 77 | 18 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 11 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 14 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 5 |
-| **All** | **275** | **23** | **5** | **247** | **210** | **367** | **79** |
+| **All** | **279** | **24** | **5** | **250** | **184** | **398** | **79** |
 
-With the home in them and an old key still beside the new: `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`.
+With the home in them and an old key still beside the new: `feeding.AppSettings`, `feeding.Babies`, `feeding.ChartInsights`, `feeding.ChatConversations`, `feeding.ChatMessages`, `feeding.Events`, `feeding.FeedingEntries`, `feeding.FoodPlans`, `feeding.FoodReactionFoods`, `feeding.FoodReactions`, `feeding.MealComponents`, `feeding.MealLogs`, `feeding.Meals`, `feeding.Measurements`, `feeding.MedicationDoses`, `feeding.MedicinesForBabies`, `feeding.PumpSessionSegments`, `feeding.SleepSessions`, `feeding.SolidFoodClassifications`, `feeding.SolidFoodHierarchy`, `feeding.SolidFoodLogs`, `feeding.SolidFoods`, `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`.
 
 ### The installation's
 
@@ -43,6 +43,7 @@ With the home in them and an old key still beside the new: `home.assistant_acts`
 | home.server_setting_values | what the server's files and whoever runs Foyer say of a setting, for every home |
 | home.server_settings_version | moves with each of those |
 | home.setting_trials | trials of the installation's own settings |
+| home.used_proofs | proofs that are good once, and used: random, and gone in minutes |
 | home.vapid_keys | one push key for the installation, or phones would need signing up again |
 | mise.__EFMigrationsHistory | which migrations have run |
 | potager.__migrations | which migrations have run |
@@ -64,8 +65,8 @@ With the home in them and an old key still beside the new: `home.assistant_acts`
 
 Everything a home wrote, chose or was told, and what was worked out or fetched for it.
 
-- **feeding** (26): `AppSettings`, `Babies`, `ChartInsights`, `ChatConversations`, `ChatMessages`, `EnvironmentReadings`, `Events`, `FeedingEntries`, `FoodClassifications`, `FoodPlans`, `FoodReactionFoods`, `FoodReactions`, `MealComponents`, `MealLogs`, `Meals`, `Measurements`, `MedicationDoses`, `Medicines`, `MedicinesForBabies`, `PumpSessionSegments`, `PumpSessions`, `SleepSessions`, `SolidFoodClassifications`, `SolidFoodHierarchy`, `SolidFoodLogs`, `SolidFoods`
-- **home** (37): `access_changes`, `assistant_acts`, `assistant_asks`, `assistant_grants`, `calendar_events`, `calendars`, `changing_people`, `cleared_attention`, `climate_months`, `connections`, `feature_choices`, `heard_back`, `home_months`, `homes`, `lumen_conversations`, `lumen_drafts`, `lumen_messages`, `lumen_use`, `memberships`, `merge_requests`, `merges`, `model_use`, `moves`, `moving_jobs`, `notices`, `notification_choices`, `notifications_sent`, `people`, `person_access`, `push_devices`, `sent_changes`, `setup_own_steps`, `setup_steps`, `sign_ins`, `weather_days`, `weather_hours`, `weather_place`
+- **feeding** (28): `AppSettings`, `Babies`, `ChartInsights`, `ChatConversations`, `ChatMessages`, `EnvironmentReadings`, `Events`, `FeedingEntries`, `FoodClassifications`, `FoodPlans`, `FoodReactionFoods`, `FoodReactions`, `HeldFiles`, `MealComponents`, `MealLogs`, `Meals`, `Measurements`, `MedicationDoses`, `Medicines`, `MedicinesForBabies`, `PumpSessionSegments`, `PumpSessions`, `RecordsVersions`, `SleepSessions`, `SolidFoodClassifications`, `SolidFoodHierarchy`, `SolidFoodLogs`, `SolidFoods`
+- **home** (38): `access_changes`, `assistant_acts`, `assistant_asks`, `assistant_grants`, `calendar_events`, `calendars`, `changing_people`, `cleared_attention`, `climate_months`, `connections`, `feature_choices`, `heard_back`, `home_months`, `homes`, `lumen_answering`, `lumen_conversations`, `lumen_drafts`, `lumen_messages`, `lumen_use`, `memberships`, `merge_requests`, `merges`, `model_use`, `moves`, `moving_jobs`, `notices`, `notification_choices`, `notifications_sent`, `people`, `person_access`, `push_devices`, `sent_changes`, `setup_own_steps`, `setup_steps`, `sign_ins`, `weather_days`, `weather_hours`, `weather_place`
 - **mise** (59): `absences`, `coles_sends`, `cook_help_drafts`, `cook_help_messages`, `cook_help_photos`, `cook_help_uses`, `cook_once`, `cook_session_cooks`, `cook_session_dishes`, `cook_session_steps`, `cook_session_ticks`, `cook_session_timers`, `cook_sessions`, `files_to_remove`, `freezer_batches`, `kitchen_timers`, `meal_entries`, `meal_entry_cooks`, `meal_entry_eaters`, `meal_entry_parts`, `meal_lines`, `meal_votes`, `moved`, `moving_answers`, `pantry_items`, `people`, `pizza_made`, `pizza_toppings`, `pizzas`, `product_links`, `product_search_results`, `product_searches`, `products_not_same`, `recipe_change_lines`, `recipe_changes`, `recipe_ingredients`, `recipe_notes`, `recipe_photos`, `recipe_steps`, `recipes`, `roast_profiles`, `roast_timings`, `saved_meal_choices`, `saved_meal_dishes`, `saved_meal_parts`, `saved_meals`, `sent_changes`, `shop_products`, `shopped_weeks`, `shopping_began`, `shopping_checks`, `shopping_got`, `shopping_home`, `shopping_send_shares`, `shopping_sends`, `shopping_starts`, `takeaway_places`, `week_change_meals`, `week_changes`
 - **potager** (29): `areas`, `beds`, `beds_before_move`, `chore_records`, `chores`, `fill_notices`, `fills`, `frost_nights`, `grounds`, `harvests`, `job_ticks`, `map_moves`, `months_before_move`, `moved`, `moving_answers`, `plant_months`, `planting_moves`, `plantings`, `plantings_before_move`, `plants`, `seed_packets`, `sow_notices`, `spray_beds`, `spray_grounds`, `spray_plantings`, `spray_products`, `spray_waits`, `sprays`, `supports`
 - **prospera** (73): `account_csv_mappings`, `account_number_keys`, `account_numbers`, `account_offsets`, `account_rate_steps`, `account_shares`, `account_terms`, `accounts`, `assistant_agreements`, `assistant_calls`, `assumptions`, `bank_categories`, `bill_reminders`, `budget_accounts`, `budgets`, `calendar_hidden_categories`, `categories`, `category_rules`, `changed_fields`, `changes`, `envelope_accounts`, `envelope_amounts`, `envelope_categories`, `envelope_moves`, `envelopes`, `feed_accounts`, `feed_banks`, `feed_connections`, `feed_ids`, `feed_left_out`, `feed_paces`, `feed_pending`, `feed_turns`, `goals`, `holding_entries`, `household_version`, `import_answers`, `import_files`, `import_given_ids`, `import_recognised`, `imports`, `link_lots`, `movement_words`, `owed_openings`, `pay_details`, `payment_answers`, `people`, `person_tax`, `reconciliation_ticks`, `reconciliations`, `recorded_values`, `recurring_amounts`, `recurring_dismissals`, `recurring_exceptions`, `recurring_items`, `rental_details`, `rental_flows`, `rule_counts`, `scenario_change_owners`, `scenario_changes`, `scenarios`, `securities`, `security_past_codes`, `security_prices`, `security_splits`, `sent_forms`, `share_report_numbers`, `share_report_recognised`, `share_reports`, `start_agains`, `transaction_splits`, `transactions`, `week_changes`
@@ -99,43 +100,74 @@ A second home couldn't have its row until the key has the household.
 
 ## Foreign keys
 
-370 in all. 367 join two tables of a household's and take the household. They point at 78 different keys, each of which needs a unique index with the household first. 91 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
+401 in all. 398 join two tables of a household's and take the household. They point at 88 different keys, each of which needs a unique index with the household first. 93 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
 
-<details><summary>feeding: 31</summary>
+<details><summary>feeding: 62</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
 | ChartInsights | BabyId | Babies (Id) | restrict |
+| ChartInsights | household_id, BabyId | Babies (household_id, Id) | restrict |
 | ChatConversations | BabyId | Babies (Id) | restrict |
+| ChatConversations | household_id, BabyId | Babies (household_id, Id) | restrict |
 | ChatMessages | ConversationId | ChatConversations (Id) | cascade |
+| ChatMessages | household_id, ConversationId | ChatConversations (household_id, Id) | cascade |
 | Events | BabyId | Babies (Id) | restrict |
+| Events | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FeedingEntries | BabyId | Babies (Id) | restrict |
+| FeedingEntries | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FoodPlans | BabyId | Babies (Id) | restrict |
+| FoodPlans | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FoodPlans | MealId | Meals (Id) | restrict |
+| FoodPlans | household_id, MealId | Meals (household_id, Id) | restrict |
 | FoodPlans | FoodId | SolidFoods (Id) | restrict |
+| FoodPlans | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 | FoodReactionFoods | FoodReactionId | FoodReactions (Id) | cascade |
+| FoodReactionFoods | household_id, FoodReactionId | FoodReactions (household_id, Id) | cascade |
 | FoodReactionFoods | SuspectedFoodsId | SolidFoods (Id) | cascade |
+| FoodReactionFoods | household_id, SuspectedFoodsId | SolidFoods (household_id, Id) | cascade |
 | FoodReactions | BabyId | Babies (Id) | restrict |
+| FoodReactions | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MealComponents | MealId | Meals (Id) | cascade |
+| MealComponents | household_id, MealId | Meals (household_id, Id) | cascade |
 | MealComponents | FoodId | SolidFoods (Id) | restrict |
+| MealComponents | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 | MealLogs | BabyId | Babies (Id) | restrict |
+| MealLogs | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MealLogs | MealId | Meals (Id) | restrict |
+| MealLogs | household_id, MealId | Meals (household_id, Id) | restrict |
 | Measurements | BabyId | Babies (Id) | restrict |
+| Measurements | household_id, BabyId | Babies (household_id, Id) | restrict |
 | Measurements | FeedingEntryId | FeedingEntries (Id) | **set null** |
+| Measurements | household_id, FeedingEntryId | FeedingEntries (household_id, Id) | **set null** |
 | MedicationDoses | BabyId | Babies (Id) | restrict |
+| MedicationDoses | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MedicationDoses | MedicineId | Medicines (Id) | cascade |
+| MedicationDoses | household_id, MedicineId | Medicines (household_id, Id) | cascade |
 | MedicinesForBabies | BabyId | Babies (Id) | restrict |
+| MedicinesForBabies | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MedicinesForBabies | MedicineId | Medicines (Id) | cascade |
+| MedicinesForBabies | household_id, MedicineId | Medicines (household_id, Id) | cascade |
 | PumpSessionSegments | PumpSessionId | PumpSessions (Id) | cascade |
+| PumpSessionSegments | household_id, PumpSessionId | PumpSessions (household_id, Id) | cascade |
 | SleepSessions | BabyId | Babies (Id) | restrict |
+| SleepSessions | household_id, BabyId | Babies (household_id, Id) | restrict |
+| SolidFoodClassifications | household_id, ClassificationsId | FoodClassifications (household_id, Id) | cascade |
 | SolidFoodClassifications | ClassificationsId | FoodClassifications (Id) | cascade |
 | SolidFoodClassifications | FoodsId | SolidFoods (Id) | cascade |
+| SolidFoodClassifications | household_id, FoodsId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodHierarchy | ChildId | SolidFoods (Id) | cascade |
+| SolidFoodHierarchy | household_id, ChildId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodHierarchy | ParentId | SolidFoods (Id) | cascade |
+| SolidFoodHierarchy | household_id, ParentId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodLogs | BabyId | Babies (Id) | restrict |
+| SolidFoodLogs | household_id, BabyId | Babies (household_id, Id) | restrict |
 | SolidFoodLogs | OfFeedId | FeedingEntries (Id) | cascade |
+| SolidFoodLogs | household_id, OfFeedId | FeedingEntries (household_id, Id) | cascade |
 | SolidFoodLogs | MealLogId | MealLogs (Id) | **set null** |
+| SolidFoodLogs | household_id, MealLogId | MealLogs (household_id, Id) | **set null** |
 | SolidFoodLogs | FoodId | SolidFoods (Id) | restrict |
+| SolidFoodLogs | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 
 </details>
 
@@ -512,7 +544,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-362 in all, 275 of them primary keys. 243 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
+390 in all, 279 of them primary keys. 254 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
 These 79 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 40 are primary keys.
 
 <details><summary>feeding: 14</summary>
@@ -638,7 +670,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 688 indexes, and 187 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 736 indexes, and 189 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Trigger** `home.copy_part`: copies to `running_parts` what's the installation's. All five that copy go a release after step 5.
 - **Trigger** `home.copy_setting_value`: copies to `server_setting_values`, and moves their version.
@@ -649,7 +681,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 - **Views**: none that reads as its owner. One made later needs `security_invoker`.
 - **Indexes a policy puts out of use**, as their operators aren't called leakproof: `IX_ChatMessages_Content` on `feeding.ChatMessages` (gin), `IX_ChatMessages_SearchVector` on `feeding.ChatMessages` (gin), `ex_account_offsets_days` on `prospera.account_offsets` (gist).
 - **Extensions**: `btree_gist` in `public`, `pg_trgm` in `feeding`. Only the owner may add one.
-- **Columns of bytes** (files, what's encrypted, prints): `feeding.DistributedCache.Value`, `home.files.bytes`, `mise.cook_help_drafts.text`, `mise.cook_help_messages.answer`, `mise.cook_help_messages.question`, `mise.cook_help_photos.content`, `prospera.account_number_keys.protected_key`, `prospera.feed_accounts.ref`, `prospera.feed_banks.ref`, `prospera.feed_connections.secret`, `prospera.import_files.content`, `prospera.imports.content`, `prospera.rule_counts.id`, `prospera.sent_forms.content`, `prospera.share_reports.content`, `tablinum.paper_files.content`, `tablinum.papers.sha256`.
+- **Columns of bytes** (files, what's encrypted, prints): `feeding.DistributedCache.Value`, `feeding.HeldFiles.Content`, `home.files.bytes`, `mise.cook_help_drafts.text`, `mise.cook_help_messages.answer`, `mise.cook_help_messages.question`, `mise.cook_help_photos.content`, `prospera.account_number_keys.protected_key`, `prospera.feed_accounts.ref`, `prospera.feed_banks.ref`, `prospera.feed_connections.secret`, `prospera.import_files.content`, `prospera.imports.content`, `prospera.rule_counts.id`, `prospera.sent_forms.content`, `prospera.share_reports.content`, `tablinum.paper_files.content`, `tablinum.papers.sha256`.
 
 ### SQL by hand
 
@@ -661,7 +693,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 | `Foyer.Shared/Data/Upserts.cs` | `ON CONFLICT` takes the household |
 | `Foyer.Shared/ContainersSignal.cs` | the home's id and the kind of thing are what's said; listens on a connection with no home |
 | `Foyer.Shared/ModuleDatabase.cs` | the owner's connection |
-| `Modules/Feeding.Module/Api/Kept.cs` | the size of a table is every home's: count the home's own rows |
+| `Modules/Feeding.Module/Api/Kept.cs` | the size of the home's own rows: it names the home in each table's part |
 | `Modules/Prospera/Data/HouseholdVersion.cs` | a version for each home, and the owner's connection for its triggers |
 | `Modules/Prospera/Data/ProsperaDatabase.cs` | the owner's connection |
 | `Modules/Prospera/StartAgain/KeptCopies.cs` | makes schemas, which the app may no longer do: copies become rows with a household |
@@ -700,11 +732,9 @@ Every singleton and background service of ours with something in it that can cha
 | `Feeding.Data.WhoseRecords.Current` | AsyncLocal<Nullable<Int32>> | the request's own |
 | `Feeding.Module.Api.Answers` | underWay (ConcurrentDictionary<ValueTuple<Guid, Int32>, Answering>) | by home and conversation |
 | `Feeding.Module.Api.Turn.Held` | AsyncLocal<Turn> | the request's own |
-| `Feeding.Module.Live` | homes (ConcurrentDictionary<Guid, Counted>), everybodys (Int64) | counted, and not remembered: by home, and what may have changed in any |
 | `Feeding.Module.ModuleChanges` | OnDataChanged (Func<Nullable<Guid>, Task>) | says which home changed |
 | `Feeding.Module.Web.CameraWatchers` | watching (ConcurrentDictionary<ValueTuple<Guid, String>, ValueTuple<String, String, Int64, Boolean>>) | by home and picture |
 | `Feeding.Services.ChangeSignal` | Received (Func<Nullable<Guid>, Task>), listening (Boolean) | one connection that listens. Each notice names its home |
-| `Feeding.Services.SubmissionDedupService` | _cache (IMemoryCache) | by home, in the cache's key |
 | `Foyer.AccessTokenHandler.Already` | Object | a mark on a request |
 | `Foyer.CurrentHome.Now` | AsyncLocal<Nullable<Guid>> | the request's or the job's own |
 | `Foyer.HomeMemory` | room (MemoryCacheOptions), here (MemoryCache), cache (HybridCache), shared (HybridCache), Changed (Action<Guid, String>) | the one cache: what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7) |
@@ -716,7 +746,7 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Due.DueLoop` | mine (String[]) | which work there is in this container |
 | `Foyer.Host.Files.FilesWatch` | said (Dictionary<String, ValueTuple<String, String, Int32, Boolean>>), missing (Dictionary<String, Int32>), tidied (Nullable<DateTimeOffset>) | one round over the store; rows are asked for home by home |
 | `Foyer.Host.Files.StoreMark` | ours (Boolean), searched (Nullable<DateTimeOffset>) | whose the file store is: this installation's |
-| `Foyer.Host.Home.Homes` | one (Nullable<Guid>) | which homes are here |
+| `Foyer.Host.Home.Homes` | more (ConcurrentDictionary<Guid, Boolean>), told (Func<HttpRequest, Nullable<Guid>>), one (Nullable<Guid>) | which homes are here |
 | `Foyer.Host.Home.HouseholdFeatures` | all (FrozenDictionary<String, Setting<Boolean>>) | what the parts declare |
 | `Foyer.Host.Home.HouseholdSettings` | first (Guid) | which home Foyer started in, whose values code that still reads configuration gets, and by home whether they're being read just now |
 | `Foyer.Host.Home.HouseholdSettings.Reading` | AsyncLocal<Boolean> | whether this very work is reading settings just now |
@@ -724,13 +754,11 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Infrastructure.Assets` | hashes (ConcurrentDictionary<String, String>) | prints of Foyer's own files |
 | `Foyer.Host.Infrastructure.LivePages` | open (ConcurrentDictionary<String, ValueTuple<LivePage, HubCallerContext>>) | open connections, each with the home of the sign-in it was opened with |
 | `Foyer.Host.Infrastructure.QuietFailures` | loggers (ConcurrentDictionary<String, ILogger>) | loggers, by name |
-| `Foyer.Host.Lumen.Answers` | underWay (ConcurrentDictionary<ValueTuple<Guid, Guid>, Answering>) | by home and conversation |
+| `Foyer.Host.Lumen.Answers` | underWay (ConcurrentDictionary<ValueTuple<Guid, Guid>, Answering>) | by home and conversation: what's being written in this container. Who writes, and how far it is, is in the database |
 | `Foyer.Host.Lumen.Gateway` | held (Lock), known (Nullable<ValueTuple<Int64, IReadOnlySet<String>>>), last (IReadOnlySet<String>), asking (Task<IReadOnlySet<String>>), looks (ConcurrentDictionary<String, ValueTuple<Int64, Nullable<Boolean>>>), Checked (Func<Task>) | which models the gateway has |
-| `Foyer.Host.Models.ModelProof` | used (ConcurrentDictionary<Guid, DateTimeOffset>) | single-use, random, and for one home |
 | `Foyer.Host.Models.StrictJson.Faults` | ConcurrentDictionary<Type, String> | by type |
 | `Foyer.Host.Notifications.PagesSent` | lately (Dictionary<ValueTuple<Guid, Guid>, Queue<DateTimeOffset>>), counting (Lock) | by home and person |
 | `Foyer.Host.Notifications.VapidKeys` | gate (SemaphoreSlim), keys (VapidKeyPair) | the installation's |
-| `Foyer.Host.Parts.FrontProof` | used (ConcurrentDictionary<Guid, DateTimeOffset>) | single-use, random, and for one home |
 | `Foyer.Host.Parts.ModuleSet` | Settings (IReadOnlyList<ValueTuple<String, Setting>>), Features (IReadOnlyDictionary<String, ValueTuple<String, Feature>>), Here (IReadOnlyList<IModule>), Remote (IReadOnlyDictionary<String, Uri>), Known (IReadOnlyList<ModuleInfo>), Order (Setting<IReadOnlyList<String>>), ModelUses (IReadOnlyList<ModelUse>), wide (HashSet<String>) | the parts there are |
 | `Foyer.Host.Parts.PartsStore` | silence (Settles), asking (ConcurrentDictionary<Guid, KeptAnswer<Known>>), started (Nullable<DateTimeOffset>) | when this container began, how long a part may say nothing, and by home whether somebody is asking just now. What it knows of a home is in HomeMemory |
 | `Foyer.Host.Parts.Presence` | turn (Lock), here (Int32), last (Int64), woken (Task) | whether anybody at all is using this container, and nothing of who |
@@ -741,6 +769,7 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Upserts.Known` | ConcurrentDictionary<ValueTuple<String, String, String, String>, Keys> | which keys each table has, with the home and without |
 | `Foyer.Wording.Now` | AsyncLocal<Way> | the request's own |
 | `Mise.Server.Coles.SearchToken` | Value (String), Partner (String), Store (String) | the installation's agreement with a search |
+| `Mise.Server.Cooking.CookSignal` | listening (Boolean) | one connection that listens. Each notice names its home |
 | `Mise.Server.Data.DoneOnceHandler.Calls` | Object | a mark on a request |
 | `Mise.Server.Notifications.NotificationQueue` | channel (Channel<ValueTuple<Guid, PlanActivity>>) | each names its home, and is sent in it |
 | `Mise.Server.Plans.WeekRule` | gate (Lock) | whether somebody is writing down a first day just now. The day is in HomeMemory |
@@ -759,15 +788,18 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 
 | What | Why |
 |---|---|
-| `Feeding.Module.Live` | each container counts from when it started: a page would go back and forth. The version comes from the database |
-| `Feeding.Services.SubmissionDedupService` | a second press may reach the other container. The database says what was sent |
-| `Foyer.Host.Parts.FrontProof` | the same as `ModelProof` |
-| `Foyer.Host.Models.ModelProof` | a proof is good once in each container. Good once is the database's to say, or it names the container it's for |
-| `Foyer.Host.Infrastructure.RequestLimits` | each container counts by itself, so a limit is as many times larger. Let be: it's against floods |
-| `Foyer.Host.Notifications.PagesSent` | the same |
-| `Foyer.Host.Parts.Presence` | each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5. Let be |
-| `Feeding.Module.Web.CameraWatchers` | each container closes only what it opened. Let be |
-| `Prospera.Server.Infrastructure.HouseholdMemory` | each works an answer out for itself. Let be: it goes by the home's version |
+| `Foyer.Host.Infrastructure.RequestLimits` | each container counts by itself, so a limit is as many times larger. It's against floods |
+| `Foyer.Host.Notifications.PagesSent` | the same: how many pages somebody sends themselves |
+| `Foyer.Host.Connections.AccessTokens` | each fetches its own, and the ones before stay good |
+| `Foyer.Host.Lumen.Gateway` | each asks which models there are |
+| `Foyer.Host.Infrastructure.LivePages` | each has the connections that were opened at it, and `Close` ends only those. Nothing closes any yet: what first does must tell the others (`ContainersSignal`) |
+| `Foyer.Host.Parts.Presence` | each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5 |
+| `Feeding.Module.Web.CameraWatchers` | each container closes only what it opened |
+| `Feeding.Module.Api.Answers` | the old Lumen's, which is only on where its own gateway is set: an answer is followed in the container that writes it |
+| `Mise.Server.Notifications.NotificationQueue` | each sends what was posted to it, once by the database. What's waiting when a container dies is lost, as with one |
+| `Prospera.Server.Infrastructure.HouseholdMemory` | each works an answer out for itself. It goes by the home's version |
+| `Prospera.Server.Mcp.AssistantTurns` | one long question at a time in each container |
+| `Prospera.Server.Web.SentForms` | a second press that reaches another container is refused by the database, and is told to look whether it went through, where one container would wait and show the page |
 
 ### Caches everybody shares
 
@@ -776,10 +808,6 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 | `Foyer.Shared/HomeMemory.cs` | the one way to what's remembered: the home in every key and as every entry's tag, and it fails without one |
 | `Foyer.Host/Remembering/SharedMemory.cs` | what's behind it in Valkey, locked and signed |
 | `Foyer.Host/Remembering/ValkeyWatch.cs` | the one connection to Valkey |
-| `Modules/Feeding.Core/Services/SubmissionDedupService.cs` | what was just sent, by the press's id: the home in the key |
-| `Modules/Feeding.Module/FeedingModule.cs` | registers it |
-| `Modules/Feeding.Module/Web/FileEndpoints.cs` | a file between two pages: the home in the key, and in the database once there are two containers |
-| `Modules/Feeding.Module/Web/Pages/Files.razor` | the same |
 | `Modules/Feeding.Core/Data/FeedingContext.cs` | names the table of a cache from before Foyer: nothing writes it |
 | `Modules/Feeding.Core/Models/Persistence/PersistenceEntities.cs` | the same |
 | `Modules/Feeding.Core/Services/Persistence/PostgresDistributedCache.cs` | the same, and never registered |
@@ -809,7 +837,7 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 
 ## Background services
 
-20 run. In the code and never started: `ContainersSignal`, `EcowittCaptureService`.
+21 run. In the code and never started: `ContainersSignal`, `EcowittCaptureService`.
 
 ### Has to change
 
@@ -838,6 +866,7 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 | `Foyer.Host.Remembering.ValkeyWatch` | the installation's: whether Valkey is there |
 | `Foyer.Host.Parts.Heartbeat` | the installation's: what's running |
 | `Foyer.Host.Home.SettingsWatch` | the installation's: one question for every home's version, then only those that changed |
+| `Mise.Server.Cooking.CookSignal` | the installation's: one connection that listens, and each notice names its home |
 | `Feeding.Services.ChangeSignal` | the installation's: one connection that listens, and each notice names its home |
 | `Feeding.Module.Web.CameraWatchers` | the installation's: closes what nobody watches |
 
@@ -892,9 +921,9 @@ Besides: PostgreSQL, the sign-in provider (ASP.NET Core's own client), and trace
 
 ## Settings
 
-460 are declared. Each says itself who may set it. 134 are the platform's alone. The other 326 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
+459 are declared. Each says itself who may set it. 133 are the platform's alone. The other 326 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
 
-- **feeding** (16): `ages_refresh`, `button_rest`, `camera_stuck`, `camera_unwatched`, `camera_wait`, `camera_watching`, `file_held`, `file_size`, `page_refresh`, `room_every`, `room_old`, `room_refresh`, `same_press`, `same_record`, `sensor_wait`, `timeline_longest`
+- **feeding** (15): `ages_refresh`, `button_rest`, `camera_stuck`, `camera_unwatched`, `camera_wait`, `camera_watching`, `file_held`, `file_size`, `page_refresh`, `room_every`, `room_old`, `room_refresh`, `same_press`, `sensor_wait`, `timeline_longest`
 - **home** (75): `ask_lasts`, `asks_waiting`, `assistant_acts_kept`, `between_asks`, `calendar_late`, `calendar_refresh`, `calendar_wait`, `devices_each`, `fetch_ahead`, `fetched_fresh`, `files_kept`, `files_wait`, `form_too_big`, `heard_back`, `house_list_size`, `house_size`, `house_wait`, `house_weather_refresh`, `log_level`, `lumen_answer`, `lumen_at_once`, `lumen_drafts`, `lumen_found`, `lumen_history`, `lumen_history_letters`, `lumen_names_wait`, `lumen_question`, `lumen_quiet`, `lumen_tools`, `memory_most`, `microsoft_size`, `microsoft_wait`, `model_answer`, `model_letters`, `model_tokens`, `models_listed`, `new_build_look`, `no_lasts`, `noes_until_pause`, `notices_sent_kept`, `offline_again`, `offline_form`, `offline_save`, `offline_send`, `pages_sent`, `part_answer`, `part_connect`, `parts_beat`, `parts_kept`, `parts_make_do`, `parts_silence`, `push_life`, `push_wait`, `rate_assistants`, `rate_requests`, `rate_sign_in`, `rate_signed_out`, `saved_page_after`, `search_longest`, `sent_changes_kept`, `settings_look`, `signed_in_idle`, `signed_in_most`, `unused_look`, `weather_kept`, `weather_refresh`, `weather_size`, `weather_wait`, `web_calendar_events`, `web_calendar_late`, `web_calendar_refresh`, `web_calendar_size`, `web_calendar_wait`, `web_calendars_each`, `yes_lasts`
 - **mise** (18): `coles_search_page`, `coles_search_pages`, `coles_search_tries`, `coles_search_wait`, `cook_photo_file`, `early_steps_worth`, `import_size`, `import_tags`, `import_wait`, `most_packs`, `nothing_kept`, `notices_look`, `products_kept`, `recipes_page`, `recipes_page_most`, `start_by_worth`, `thaw_worth`, `timers_worth`
 - **potager** (3): `forecast_days`, `notices_look`, `pantry_wait`

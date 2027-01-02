@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102074500_SeveralContainers")]
-partial class _20270102074500_SeveralContainers
+[Migration("20270102081500_SeveralContainers")]
+partial class _20270102081500_SeveralContainers
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
