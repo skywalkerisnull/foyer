@@ -121,7 +121,8 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 
 /// <summary>
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
-/// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
+/// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns. What the server's files and whoever runs Foyer say is read from
+/// <c>home.server_setting_values</c>, which the database copies it to (<see cref="ServerSettingValueEntity"/>).
 /// </summary>
 internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, Services.ServiceStore outside, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
@@ -248,7 +249,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         // One question, asked every few seconds. Each of the others in a mark of its own: a different one, and somebody changed something there.
         var now = await db.Set<SettingsVersionEntity>().Select(v => new
         {
-            v.Version, v.Began,
+            v.Version, v.Began, Servers = db.Set<ServerSettingsVersionEntity>().Select(s => s.Version).SingleOrDefault(), ServersBegan = db.Set<ServerSettingsVersionEntity>().Select(s => s.Began).SingleOrDefault(),
             SignIns = db.People.Where(p => p.Subject != null).GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(p => p.Id).Select(p => p.Id.ToString() + p.Subject)))).SingleOrDefault(),
             Models = db.Set<SettingEntity>().Where(s => s.Id.StartsWith(Models.ModelChoices.Choice) || s.Id.StartsWith(Models.ModelChoices.Agreement)).GroupBy(_ => 1)
                 .Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(s => s.Id).Select(s => s.Id + "=" + s.Value)))).SingleOrDefault(),
@@ -260,15 +261,14 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             Lapsed = db.Set<SettingTrialEntity>().Any(t => t.Until <= DateTimeOffset.UtcNow),
         }).SingleOrDefaultAsync(ct);
         lapsed = now?.Lapsed ?? lapsed;
-        var (version, began, signIns, chosen) = (now?.Version ?? 0, now?.Began ?? Guid.Empty, now?.SignIns ?? "", now?.Models ?? "");
+        var (mark, signIns, chosen) = (now is null ? default : new SettingsMark(now.Version, now.Began, now.Servers, now.ServersBegan), now?.SignIns ?? "", now?.Models ?? "");
         var old = $"{now?.OldSettings}/{now?.OldFeatures}/{now?.OldNotifications}/{now?.OldZones}";
         var before = reader.Kept;
         // Looked at by itself, not by the version: an agreement taken back in a container of an older version counts here at once too.
         // Read with the rest and taken up with it, so the choices are never newer than the gateway they were made for.
         var chosenRows = chosen != choices ? await ModelRowsAsync(db, ct) : null;
 
-        var since = before.Since(began, version);
-        if (since != version || signIns != people)
+        if (before == KeptSettings.Nothing || before.Mark != mark || signIns != people)
         {
             // Read first: a version is noted as taken up only once all that came with it has been, so a read that fails or is given up on is made again.
             var laid = await outside.ReadAsync(db, ct);
@@ -278,8 +278,10 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
                 known = await db.People.Where(p => p.Subject != null).ToDictionaryAsync(p => p.Subject!, p => p.Id, StringComparer.Ordinal, ct);
             }
 
-            var changed = await RowsAsync(db, v => since == null || v.Version > since, ct);
-            reader.TakeUp(since is null ? new(changed, known, version, began) : before.With(changed, known, version));
+            // Each counts for itself, so what's new is after the one for a home's rows and after the other for the installation's.
+            var (goesOn, home, servers) = (before.GoesOnTo(mark), before.Mark.Home, before.Mark.Servers);
+            var changed = await RowsAsync(db, v => !goesOn || v.Version > (v.Level >= (short)From.Household ? home : servers), ct);
+            reader.TakeUp(goesOn ? before.With(changed, known, mark) : new(changed, known, mark));
             people = signIns;
             // While the gateway changes under them, only what's chosen and agreed to both before and after holds: no old yes for the new one, and no new one for the old.
             if (chosenRows is not null) models.Narrow(chosenRows);
@@ -349,7 +351,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         // One that's being tried has a row for what was said.
-        var rows = await (from v in db.Set<SettingValueEntity>()
+        var rows = await (from v in db.Set<ServerSettingValueEntity>()
                           where v.Level == (short)From.Platform
                           select new { v.Setting, By = db.People.Where(p => p.Id == v.ChangedBy).Select(p => p.Name).FirstOrDefault(), v.ChangedAt, Trial = db.Set<SettingTrialEntity>().FirstOrDefault(t => t.Setting == v.Setting) }).AsNoTracking().ToListAsync(ct);
         foreach (var v in rows)
@@ -381,7 +383,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         // Containers that were to look less often until just now may not have looked yet.
         var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.HeardEverywhere);
         var tried = await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id && t.Until > DateTimeOffset.UtcNow)
-            .Select(t => new { t.Id, New = t.Since > DateTimeOffset.UtcNow - (db.Set<SettingChangeEntity>().Any(c => c.Setting == look && c.At > DateTimeOffset.UtcNow - longer) ? longer : usual) }).FirstOrDefaultAsync(ct);
+            .Select(t => new { t.Id, New = t.Since > DateTimeOffset.UtcNow - (db.Set<ServerSettingChangeEntity>().Any(c => c.Setting == look && c.At > DateTimeOffset.UtcNow - longer) ? longer : usual) }).FirstOrDefaultAsync(ct);
         if (tried?.Id != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
         if (tried.New) throw new SettingRefusedException($"{SettingRefusal.Named(setting)} has only just changed. Look round first, then keep it.");
         await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id).ExecuteDeleteAsync(ct);
@@ -536,7 +538,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             try
             {
                 // Under the version it had, so that the next look reads them again.
-                if (reader.Kept is var before && before != KeptSettings.Nothing) reader.TakeUp(before.With(changed, before.People, before.Version));
+                if (reader.Kept is var before && before != KeptSettings.Nothing) reader.TakeUp(before.With(changed, before.People, before.Mark));
                 live.Apply(InConfiguration());
             }
             finally
@@ -649,14 +651,14 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     }
 
     private static async Task<List<KeptSetting>> RowsAsync(HomeDbContext db, Expression<Func<SettingValueEntity, bool>> which, CancellationToken ct) =>
-        [.. (await db.Set<SettingValueEntity>().AsNoTracking().Where(which).ToListAsync(ct))
+        [.. (await db.SettingValues().AsNoTracking().Where(which).ToListAsync(ct))
             .Select(v => new KeptSetting(v.Setting, (From)v.Level, v.PersonId, v.Subject, new(v.FixedAt ?? v.Value, v.Least, v.Most, v.Choices, v.FixedAt is not null || v.Locked), v.SaidOn))];
 
     private sealed record SaidBy(string Setting, string Subject, string? Value, string? By, DateTimeOffset? At);
 
     /// <summary>What was said, and who said it.</summary>
     private static Task<List<SaidBy>> SaidAsync(HomeDbContext db, Expression<Func<SettingValueEntity, bool>> which, CancellationToken ct) =>
-        db.Set<SettingValueEntity>().Where(which).Select(v => new SaidBy(v.Setting, v.Subject, v.Value, db.People.Where(p => p.Id == v.ChangedBy).Select(p => p.Name).FirstOrDefault(), v.ChangedAt)).ToListAsync(ct);
+        db.SettingValues().Where(which).Select(v => new SaidBy(v.Setting, v.Subject, v.Value, db.People.Where(p => p.Id == v.ChangedBy).Select(p => p.Name).FirstOrDefault(), v.ChangedAt)).ToListAsync(ct);
 
     private static async Task<IReadOnlyDictionary<string, string>> ModelRowsAsync(HomeDbContext db, CancellationToken ct) =>
         (await db.Set<SettingEntity>().Where(s => s.Value != null).Select(s => new { s.Id, Value = s.Value! }).ToListAsync(ct)).Where(s => Models.ModelChoices.IsOne(s.Id)).ToDictionary(s => s.Id, s => s.Value, StringComparer.Ordinal);

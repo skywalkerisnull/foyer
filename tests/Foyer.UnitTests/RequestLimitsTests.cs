@@ -199,7 +199,7 @@ public sealed class RequestLimitsTests : IDisposable
             int Go(int tries) => Enumerable.Range(0, tries).Count(_ => limits.Take((limits.BeforeSignIn(One()) ?? limits.Now(One()))!.Value) is null);
             Go(settings.Get((Setting<int>)limit) * 2);
             Assert.Equal(0, Go(10));
-            settings.TakeUp(new([new(limit.Id, From.Platform, null, "", new(limit.Least.ToString(System.Globalization.CultureInfo.InvariantCulture)))], new Dictionary<string, Guid>(), 1));
+            settings.TakeUp(new([new(limit.Id, From.Platform, null, "", new(limit.Least.ToString(System.Globalization.CultureInfo.InvariantCulture)))], new Dictionary<string, Guid>(), new(1, default)));
             Assert.Equal(limit.Least, Go(limit.Least * 2));
         }
     }

@@ -113,7 +113,7 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15). Until then a job the loop opens for the installation's own work would find the one home there, so it says it has none.
 - **The line can't be forgotten.** As long as it's there, `Homes` takes no second home, and Foyer doesn't start on a database with two. `CurrentHomeTests` and `HouseholdRecordsTests` check both, and say what to take out first.
 - **What a test asks of a server's services itself** is done in the home that server has. `tests/Support/TheirHome.cs` sees to it wherever a test reaches for them. That would hide a job or a call that forgets its home. So for each part, and for Foyer's own, a test without any (`TheirHome.Nobody()`) asks for a page and waits for a round of background work, begun by Foyer itself (`KnowsItsHomeTests`). The tests of step 4's loop say it too.
-- The answers themselves are still kept once for the whole installation. Steps 5 and 7 keep them by home, in `SettingsReader.Of`.
+- The answers themselves are still kept once for the whole installation. Step 7 keeps them by home, in `SettingsReader.Of`.
 
 **Taken back by:** the version before. No tables change.
 
@@ -151,11 +151,31 @@ Outside the pool, each on a connection that goes when it's closed: migrations an
 
 ### 5. What's both is split
 
-`home.parts`, `home.setting_values`, `home.setting_changes`, `home.settings_version` and `home.settings` hold both kinds of row. Each gets a table beside it for the installation's own. For one release both are written, and the new one is read.
+`home.parts`, `home.setting_values`, `home.setting_changes`, `home.settings_version` and `home.settings` hold both kinds of row. Each gets a table beside it for the installation's own:
 
-**Tests:** the same answer from both for every setting and level. The rehearsal changes settings in the old version, and they're there when it goes forward again.
+| Held both | The installation's now | The home's, where they were |
+|---|---|---|
+| `parts` | `running_parts`: set up here, its features, and which container runs it | On or off, adults only, only those let in |
+| `setting_values` | `server_setting_values`: the server's files and Running Foyer | The home's, a child's or a person's |
+| `setting_changes` | `server_setting_changes` | The same |
+| `settings_version` | `server_settings_version` | One row, and one for each home after step 6 |
+| `settings` | `server_marks`: which gateway the homes' yeses were for | Models chosen, what's agreed to, and what an older version reads |
 
-**Taken back by:** the version before, which reads the tables it knows.
+**For one release both are written, and the new one is read.** Foyer goes on writing the old tables just as the version before does, and triggers there copy what's the installation's to the new. So it doesn't matter which version writes: both find it, in the same transaction. There's no second way of writing to forget, and nothing to compare as Foyer starts.
+
+- **A change still takes the home's version first,** so changes take turns as before, and two versions can't each wait for the other. The installation's version is moved by the trigger.
+- **What's kept in memory says both versions** (`SettingsMark`). What's new is after the one for a home's rows, and after the other for the installation's.
+- **`changed_by` has no foreign key in the new tables,** as nothing of the installation's may point at a home's row. Whoever is gone is nobody there too.
+- A part that a home has no row for isn't there for that home. So beginning a home (step 9) has to make them.
+
+**Two releases follow, before step 10:**
+
+1. Foyer writes the new tables itself, and a change to the installation's no longer takes a home's version. The copying stays, for going back to this one.
+2. The triggers, the installation's rows in the old tables and their columns go. The five go from `Whose.Both` to `Whose.NotYet`, and get the home as the others do. Step 10 needs `Whose.Both` empty too.
+
+**Tests:** the same answer from both for every setting and level, and for parts, history and marks. What the version before writes is taken up by this one while both run. A database from before is brought over whole. The rehearsal changes settings in the old version, and they're there when it goes forward again.
+
+**Taken back by:** the version before, which reads the tables it knows, and finds all that was changed.
 
 ### 6. The column, the keys and the indexes
 
@@ -241,7 +261,7 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
 
-**Needs:** `Whose.NotYet` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
+**Needs:** `Whose.NotYet` and `Whose.Both` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 

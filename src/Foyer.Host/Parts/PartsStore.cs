@@ -92,10 +92,11 @@ public sealed class PartsStore : IParts
     {
         var now = clock.GetUtcNow();
         // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is, and who has none.
-        var rows = await db.Parts.Where(p => p.IsInstalled).Select(p => new
+        // What's running is the installation's, and who it's on for the home's. One the home has no word of isn't there for it.
+        var rows = await db.RunningParts.Where(r => r.IsInstalled).Join(db.Parts, r => r.Id, p => p.Id, (r, p) => new
             {
                 // How long ago, by the database's clock: containers' own may differ.
-                Kind = 1, Of = (string?)p.Id, What = (string?)p.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)p.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - p.SeenAt), Person = (Guid?)null, ObjectId = (string?)null,
+                Kind = 1, Of = (string?)p.Id, What = (string?)r.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)r.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - r.SeenAt), Person = (Guid?)null, ObjectId = (string?)null,
             })
             .Concat(db.PersonAccess.Join(db.People.Where(p => p.Subject != null), a => a.PersonId, p => p.Id, (a, p) => new
             {
@@ -169,7 +170,7 @@ public sealed class PartsStore : IParts
         var changed = await AskAsync(async db =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            if (await db.Parts.AsNoTracking().Where(p => p.Id == id && p.IsInstalled).ForUpdate().FirstOrDefaultAsync(ct) is not { } was) return false;
+            if (await db.Parts.AsNoTracking().Where(p => p.Id == id && db.RunningParts.Any(r => r.Id == id && r.IsInstalled)).ForUpdate().FirstOrDefaultAsync(ct) is not { } was) return false;
             var (at, isOn, adults, letIn) = (clock.GetUtcNow(), on ?? was.IsOn, adultsOnly ?? was.AdultsOnly, letInOnly ?? was.LetInOnly);
             var (before, now) = (Says(was.IsOn, was.AdultsOnly, was.LetInOnly), Says(isOn, adults, letIn));
             if (before != now) await db.BulkInsertAsync([new SettingChangeEntity { Setting = SettingChanges.OfPart + id, Level = (short)From.Household, ValueBefore = before, Value = now, ChangedBy = by, At = at }], ct);
