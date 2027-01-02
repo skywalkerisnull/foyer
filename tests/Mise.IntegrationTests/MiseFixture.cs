@@ -21,7 +21,8 @@ namespace Mise.IntegrationTests;
 /// </summary>
 public sealed class MiseFixture : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").OnTestNetwork().Build();
+    // Many tests start a server of their own beside this one's, and each keeps its connections for a minute: 100 weren't enough.
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").OnTestNetwork().WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
