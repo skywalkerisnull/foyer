@@ -4,13 +4,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Home;
 
 /// <summary>
-/// Keeps the household's own tables in step with <c>home.people</c>, for the versions to come (ADR-0014). Nothing decides anything by them yet.
+/// The household's own tables beside <c>home.people</c> (ADR-0014). Somebody's membership says what they are here, together with their sign-in (<see cref="Auth.PlaceHere"/>); <see cref="PersonEntity.Role"/> goes by it.
 /// </summary>
 public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
 {
     /// <summary>
     /// As a server starts: the household, and whatever is missing for the people already here. The version before may have added people
-    /// without it, so it's done at every start and not once in a migration. Nothing of a person's own row changes.
+    /// without it, so it's done at every start and not once in a migration. Of a person's own row only the role can change, to what their membership says: it's what the pages show.
     /// </summary>
     /// <returns>The one home there is. With a second it fails, and Foyer doesn't start: what it begins as it starts would all be done in the first.</returns>
     public async Task<Guid> FillAsync(CancellationToken ct)
@@ -22,7 +22,7 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
         if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
         var home = await TheOneAsync(ct);
         using var here = CurrentHome.Be(home);
-        foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
+        foreach (var person in await db.People.ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
@@ -36,16 +36,16 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
     {
         var now = clock.GetUtcNow();
         var household = CurrentHome.Id;
-        var kind = KindOf(person);
-        if (await db.Memberships.FindAsync([household, person.Id], ct) is not { } membership) db.Memberships.Add(new MembershipEntity { HouseholdId = household, PersonId = person.Id, Kind = kind, CreatedAt = now, UpdatedAt = now });
-        else if (membership.Kind != kind && membership.Kind != MembershipEntity.Guest) (membership.Kind, membership.UpdatedAt) = (kind, now);
+        if (await db.Memberships.FindAsync([household, person.Id], ct) is not { } membership) db.Memberships.Add(new MembershipEntity { HouseholdId = household, PersonId = person.Id, Kind = KindOf(person), CreatedAt = now, UpdatedAt = now });
+        // No sign-in changes what an adult said they are (SignIns.SayKindAsync).
+        else if (membership.Kind != MembershipEntity.Guest) person.Role = membership.Kind;
 
         var kept = await db.SignIns.FirstOrDefaultAsync(s => s.PersonId == person.Id, ct);
         var idIsTaken = signIn is { ObjectId: not null } && kept is not { ObjectId: not null } && await db.SignIns.AnyAsync(s => s.Issuer == signIn.Issuer && s.ObjectId == signIn.ObjectId && s.PersonId != person.Id, ct);
         if (SignInOf(person, kept, signIn, idIsTaken, now) is { } known && kept is null) db.SignIns.Add(known);
     }
 
-    /// <summary>Their latest sign-in decides, as everywhere for now. Before their first, what an adult said of them.</summary>
+    /// <summary>What somebody new here is: as they signed in, or what the adult who added them said.</summary>
     public static short KindOf(PersonEntity person) => person.SignedInAsAdult switch { true => MembershipEntity.Adult, false => MembershipEntity.Child, null => person.Role };
 
     /// <summary>

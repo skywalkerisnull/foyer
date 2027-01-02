@@ -71,7 +71,7 @@ Three pull requests.
 
 - **2a.** `CurrentHome`, for the length of a request or a job. The front sets it, to the one home there is. `OwnCall` and `FrontProof` carry it inside, signed. That's the calls a page makes to `localhost`, YARP to a part in another container, `/_models`, `_parts` and `/mcp`. [As built](#2a-as-built).
 - **2b.** `Whom` gains the home, and a home's setting asked for where nobody has said the home has no answer. [As built](#2b-as-built).
-- **2c. `home.memberships` decides.** This is step 7 of ADR-0014, and it's written but not read until now. Once the home is known, whoever asks is looked up in it: no membership, or one that has ended, is not being in this home. With a provider from outside, the lower of the membership and the token's role holds, as ADR-0014 says. With Foyer's own accounts the token has no role, and the membership alone does. The role leaves the cookie.
+- **2c. `home.memberships` decides.** This is step 7 of ADR-0014, and it's written but not read until now. Once the home is known, whoever asks is looked up in it: no membership, or one that has ended, is not being in this home. With a provider from outside, the lower of the membership and the token's role holds, as ADR-0014 says. With Foyer's own accounts the token has no role, and the membership alone does. The role leaves the cookie. [As built](#2c-as-built).
 
 It comes here, as the accounts' step 3 and the two-household test both need it. Before it's deployed, `deploy/check-people.sh` counts who has no membership or another kind than their role: an adult puts those right first, or somebody would be shut out.
 
@@ -116,6 +116,28 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - The answers themselves are still kept once for the whole installation. Step 7 keeps them by home, in `SettingsReader.Of`.
 
 **Taken back by:** the version before. No tables change.
+
+#### 2c, as built
+
+- **`PlaceGate` says what whoever asks is,** right after signing in and before the request limits. `PlaceHere` works it out from the sign-in and the membership and puts it in the `foyer_role` claim, which everything already goes by. A role from outside is taken off first: from a session of the version before, or from a provider that sends a claim by that name. Until the gate has run nobody is anything, so a way in that forgets it is closed.
+- **It's read with what's known of each sign-in,** in the one question every page waits for. So a change holds at once in the container it's made in, and in the others after a moment, like everything else an adult takes away.
+- **A sign-in changes nobody's membership any more.** Somebody new gets theirs from their first sign-in, or from the adult who added them. After that an adult says it on the person's page, which now decides something. There it's refused:
+  - for the last adult who signs in as one. An adult with a child's sign-in, or whose membership is to end, doesn't count, nor one nobody has confirmed;
+  - for a person who's in a part that opens only to those let in, unless whoever asks is in it too;
+  - from an assistant.
+- **Made a child, they're one at once,** for what their phones are told as well. Made an adult, they are as soon as their sign-in says so too. The People page says when an adult has a child's sign-in. It can't tell the other way: what the sign-in said isn't kept, as no table changes here.
+- **Giving an adult's sign-in to somebody who's a child here makes them a child,** until an adult says otherwise.
+- **Over is over:** nobody gets a place back by signing in again, nor by choosing somebody who has left at "Who are you?". Once a minute (`MembershipsOver`) Foyer sees to those who never ask again, as it did already for somebody whose role was taken away: their phones are told nothing, and their calendars and connections go.
+- **Nothing ends a membership yet.** The accounts' "leaving a home" will, and has to ask `SignIns.IsLastAdultAsync`.
+- **Somebody the provider lets in, and who's nobody here yet, still becomes a person,** as before. That's for one home with a provider of its own. With Foyer's own accounts (`TokenSays.LeftToTheHome`) no membership is no place.
+- **An open page's live connection** isn't cut. It only says that something changed, and what the page then asks for is refused.
+- **It's deployed by itself, last of the three,** once 2a and 2b have been left for a while: going back from it gives people back what an adult took away.
+- **`deploy/check-people.sh` has seven more counts.** Before the deploy, 14 and 16 have to be 0, and 18 at least 1. 17 counts those the page calls one thing and their sign-in another: the page will show what the sign-in says, which is what they could do all along.
+
+**Taken back by:** the version before, **which gives back what an adult took away. Run `deploy/check-people.sh` first, and read the lines that begin GOING BACK:**
+
+- **Somebody put out gets in again** if their sign-in still says adult or child (15). Take their role away with the provider first.
+- **Somebody made a child here is an adult again** if their sign-in says adult (19, and 20 for those whose sign-in was changed since). That version also writes it down, so they stay an adult when this one is back.
 
 ### 3. One way to the database, which says the home
 

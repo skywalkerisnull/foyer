@@ -885,12 +885,12 @@ public sealed class PersonEntity
     public required string Name { get; set; }
     /// <summary>The name as compared: names are unique ignoring case.</summary>
     public required string NameKey { get; set; }
-    /// <summary>1 adult, 2 child. Describes them; what they may do comes from their sign-in.</summary>
+    /// <summary>1 adult, 2 child. The same as their membership says, for what's shown and for the order they're in.</summary>
     public short Role { get; set; }
     public short Colour { get; set; }
     /// <summary>The sign-in's OIDC subject.</summary>
     public string? Subject { get; set; }
-    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do and for what they're told. Null until they sign in, and again once they do with no role here.</summary>
+    /// <summary>Whether they were let in as an adult the last time, by the lower of their membership and their sign-in: for showing what they may do and for what they're told. Null until they sign in, and again once they have no place here.</summary>
     public bool? SignedInAsAdult { get; set; }
     /// <summary>The zone they chose, or null to go by where their device is.</summary>
     public string? TimeZone { get; set; }
@@ -943,7 +943,7 @@ public sealed class HouseholdEntity
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-/// <summary>Someone's place in a household. Written beside <see cref="PersonEntity"/>; what they may do still comes from their sign-in.</summary>
+/// <summary>Someone's place in a household. It decides whether they're in and as what, and their sign-in can only make it less (<see cref="Auth.PlaceHere"/>).</summary>
 public sealed class MembershipEntity
 {
     public const short Adult = 1, Child = 2, Guest = 3;

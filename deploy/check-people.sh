@@ -2,6 +2,7 @@
 # Whether anybody is in Foyer twice, for before and after a deploy of ADR-0014. On the machine with the databases:
 #   check-people.sh [database]     foyer unless said, in the container "postgres" unless FOYER_POSTGRES says another
 # It only reads, in a transaction that can't write, and prints counts: never a name, a subject or an id. It exits with 1 when a count isn't what it should be.
+# Run it before going back a version as well: the lines that begin GOING BACK count who would get in again, or be an adult again.
 # Assistants' tokens aren't kept anywhere, so whose they are is told by what they've been able to do.
 set -euo pipefail
 cd "$(dirname "$0")"

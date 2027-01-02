@@ -75,6 +75,13 @@ public sealed class PartsStore : IParts
         return SignInRules.Whose(signIn, known.SignIns, signIn.IsAdult ? known.AdultWithout : known.ChildWithout).Answer;
     }
 
+    /// <summary>Whether a sign-in is somebody's here, and their membership if they have one, as of a moment ago.</summary>
+    internal async Task<(bool Known, Auth.Place? Place)> PlaceAsync(SignIn signIn, CancellationToken ct)
+    {
+        var signIns = (await KnownAsync(ct)).SignIns;
+        return SignInRules.Whose(signIn, signIns, false).Person is { } person ? (true, signIns.First(s => s.PersonId == person).Place) : (false, null);
+    }
+
     /// <summary>Whether they have only their own word for who they are, as of a moment ago.</summary>
     internal async Task<bool> IsUnconfirmedAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn && (await KnownAsync(ct)).Unconfirmed.Contains(signIn.Subject);
 
@@ -91,34 +98,35 @@ public sealed class PartsStore : IParts
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {
         var now = clock.GetUtcNow();
-        // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is, and who has none.
+        // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is and what they are here, and who has none.
         // What's running is the installation's, and who it's on for the home's. One the home has no word of isn't there for it.
         var rows = await db.RunningParts.Where(r => r.IsInstalled).Join(db.Parts, r => r.Id, p => p.Id, (r, p) => new
             {
                 // How long ago, by the database's clock: containers' own may differ.
-                Kind = 1, Of = (string?)p.Id, What = (string?)r.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)r.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - r.SeenAt), Person = (Guid?)null, ObjectId = (string?)null,
+                Kind = 1, Of = (string?)p.Id, What = (string?)r.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)r.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - r.SeenAt), Person = (Guid?)null, ObjectId = (string?)null, Is = (short?)null, EndsOn = (DateOnly?)null,
             })
             .Concat(db.PersonAccess.Join(db.People.Where(p => p.Subject != null), a => a.PersonId, p => p.Id, (a, p) => new
             {
-                Kind = 2, Of = p.Subject, What = (string?)a.What, Yes = a.Allowed, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null,
+                Kind = 2, Of = p.Subject, What = (string?)a.What, Yes = a.Allowed, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null, Is = (short?)null, EndsOn = (DateOnly?)null,
             }))
             .Concat(db.People.Where(p => p.Subject != null && p.DeviceZone != null).Select(p => new
             {
-                Kind = 3, Of = p.Subject, What = p.DeviceZone, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null,
+                Kind = 3, Of = p.Subject, What = p.DeviceZone, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null, Is = (short?)null, EndsOn = (DateOnly?)null,
             }))
             .Concat(db.People.Where(p => p.Subject != null).GroupJoin(db.SignIns, p => new { Person = p.Id, p.Subject }, s => new { Person = s.PersonId, Subject = (string?)s.Subject }, (p, s) => new { p, s }).SelectMany(x => x.s.DefaultIfEmpty(), (x, s) => new
             {
                 Kind = 4, Of = x.p.Subject, What = s!.Issuer, Yes = (bool?)s.Unconfirmed ?? false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)x.p.Id, s.ObjectId,
+                Is = db.Memberships.Where(m => m.PersonId == x.p.Id).Select(m => (short?)m.Kind).FirstOrDefault(), EndsOn = db.Memberships.Where(m => m.PersonId == x.p.Id).Select(m => m.EndsOn).FirstOrDefault(),
             }))
             .Concat(db.People.Where(p => p.Subject == null && !p.NeverSignsIn).Select(p => new
             {
-                Kind = 5, Of = (string?)null, What = (string?)null, Yes = p.SignedInAsAdult ?? p.Role == MembershipEntity.Adult, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)p.Id, ObjectId = (string?)null,
+                Kind = 5, Of = (string?)null, What = (string?)null, Yes = p.SignedInAsAdult ?? p.Role == MembershipEntity.Adult, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)p.Id, ObjectId = (string?)null, Is = (short?)null, EndsOn = (DateOnly?)null,
             }))
             .ToListAsync(ct);
         var parts = rows.Where(r => r.Kind == 1).ToDictionary(r => r.Of!, r => new PartStatus(r.Of!, r.Yes, r.AdultsOnly, now - r.Ago, r.Features!.ToHashSet(), r.What!, r.LetInOnly, modules.Known.Any(m => m.NoChildren && m.Id == r.Of)));
         var said = rows.Where(r => r.Kind == 2).GroupBy(r => r.Of!, StringComparer.Ordinal).ToDictionary(of => of.Key, of => of.ToDictionary(r => r.What!, r => r.Yes, StringComparer.Ordinal), StringComparer.Ordinal);
         return new Known(parts, said, rows.Where(r => r.Kind == 3).ToDictionary(r => r.Of!, r => r.What!, StringComparer.Ordinal),
-            [.. rows.Where(r => r.Kind == 4).Select(r => new KnownSignIn(r.Person!.Value, r.Of!, r.What, r.ObjectId))], rows.Where(r => r.Kind == 4 && r.Yes).Select(r => r.Of!).ToHashSet(StringComparer.Ordinal), rows.Any(r => r.Kind == 5 && r.Yes), rows.Any(r => r.Kind == 5 && !r.Yes));
+            [.. rows.Where(r => r.Kind == 4).Select(r => new KnownSignIn(r.Person!.Value, r.Of!, r.What, r.ObjectId) { Place = r.Is is { } kind ? new(kind, r.EndsOn) : null })], rows.Where(r => r.Kind == 4 && r.Yes).Select(r => r.Of!).ToHashSet(StringComparer.Ordinal), rows.Any(r => r.Kind == 5 && r.Yes), rows.Any(r => r.Kind == 5 && !r.Yes));
     });
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>

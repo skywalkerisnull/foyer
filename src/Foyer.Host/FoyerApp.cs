@@ -127,7 +127,7 @@ public static class FoyerApp
         services.AddHttpClient(Microsoft365Link.Client, Limits(ServerSettings.MicrosoftWait, ServerSettings.MicrosoftSize)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient(GoogleLink.Client, Limits(ServerSettings.MicrosoftWait, ServerSettings.MicrosoftSize)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }).RemoveAllLoggers();
         services.AddHttpClient<IPushTransport, WebPushTransport>((sp, c) => c.Timeout = sp.GetRequiredService<ISettings>().Get(ServerSettings.PushWait)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
-        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
+        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>().AddHostedService<MembershipsOver>();
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
@@ -191,6 +191,8 @@ public static class FoyerApp
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
+        // Before the limits, which count those with a place here apart.
+        app.UseMiddleware<PlaceGate>();
         // Counted first: what the next refuses costs something too.
         if (modules.IsFront) app.UseRequestLimits();
         // Times as whoever is asking has them, in every container.

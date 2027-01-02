@@ -252,6 +252,7 @@ public static class Whose
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "the shared loop, a home at a time",
         ["Foyer.Host.Moving.MovedPartsWatch"] = "the shared loop, a home at a time",
         ["Foyer.Host.Notifications.AfterQuiet"] = "the shared loop, a home at a time",
+        ["Foyer.Host.Home.MembershipsOver"] = "the shared loop, a home at a time",
         ["Foyer.Host.Notifications.HeardBackReader"] = "the shared loop, a home at a time",
         ["Foyer.Host.Notifications.NoticesTidy"] = "the shared loop, a home at a time",
         ["Foyer.Host.Notifications.SentNotificationsTidy"] = "the shared loop, a home at a time",

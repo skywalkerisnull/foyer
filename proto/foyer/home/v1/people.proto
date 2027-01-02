@@ -14,7 +14,7 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // person when there's nobody it could be. When there are people of the same kind, adult or child, without a sign-in, whoever it is says
 // which of them they are, or that they're new. Until then every other method, page and part refuses them with FAILED_PRECONDITION.
 //
-// What someone may do always comes from their sign-in, never from a person's role here.
+// Whoever asks is an adult or a child by the lower of their role here and what their sign-in says. With no role in their sign-in, or no place here any more, they're refused.
 service PeopleService {
   // Lists everyone: adults first, then children, each in the order they were added.
   rpc ListPeople(ListPeopleRequest) returns (ListPeopleResponse) {
@@ -160,7 +160,7 @@ message Person {
   string id = 1;
   // 1 to 40 characters.
   string name = 2;
-  // Describes them; it grants nothing.
+  // What they are here. It can't make more of them than their sign-in does. The last adult can't be made a child.
   HouseholdRole role = 3;
   // 1 to 5, the shell's person colours.
   int32 colour = 4;
@@ -185,6 +185,8 @@ message Person {
   repeated MergeNote merged = 13;
   // While the sign-in is unconfirmed: they said they're nobody here yet, when there was somebody they could have been. Set by the server.
   bool says_new = 14;
+  // An adult here whose latest sign-in was a child's, so that's what they may do. Set by the server.
+  bool signs_in_as_child = 15;
 }
 
 // That someone was made the same person as another.
