@@ -13,12 +13,12 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
 | feeding | 30 | 4 | 0 | 26 | 26 | 31 | 1 |
-| home | 51 | 9 | 5 | 37 | 36 | 41 | 16 |
+| home | 56 | 14 | 5 | 37 | 36 | 41 | 16 |
 | mise | 62 | 1 | 0 | 61 | 61 | 78 | 18 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 9 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 12 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 4 |
-| **All** | **272** | **18** | **5** | **249** | **248** | **330** | **60** |
+| **All** | **277** | **23** | **5** | **249** | **248** | **330** | **60** |
 
 With the home in them and an old key still beside the new: none.
 
@@ -36,6 +36,11 @@ With the home in them and an old key still beside the new: none.
 | home.files_mark | whose the file store is: this installation's |
 | home.households | the list of homes. Reached through functions alone |
 | home.kept_sign_ins | a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for |
+| home.running_parts | which parts are set up here, and which container runs each |
+| home.server_marks | what Foyer notes for itself: which gateway the yeses were for |
+| home.server_setting_changes | the history of those |
+| home.server_setting_values | what the server's files and whoever runs Foyer say of a setting, for every home |
+| home.server_settings_version | moves with each of those |
 | home.setting_trials | trials of the installation's own settings |
 | home.sign_ins | joins an account to the person they are in each home, and is read before a home is known (ADR-0029). Gains the home, in its unique indexes too, and a policy. Across homes it's reached through functions alone |
 | home.vapid_keys | one push key for the installation, or phones would need signing up again |
@@ -470,7 +475,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-340 in all, 272 of them primary keys. 257 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
+346 in all, 277 of them primary keys. 257 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
 These 60 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 36 are primary keys.
 
 <details><summary>feeding: 1</summary>
@@ -577,8 +582,13 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 639 indexes, and 187 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 646 indexes, and 189 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
+- **Trigger** `home.copy_part`: copies to `running_parts` what's the installation's. All five that copy go a release after step 5.
+- **Trigger** `home.copy_setting_value`: copies to `server_setting_values`, and moves their version.
+- **Trigger** `home.copy_setting_change`: copies to `server_setting_changes`.
+- **Trigger** `home.empty_setting_copies`: empties the copies when a test empties the table.
+- **Trigger** `home.copy_mark`: copies to `server_marks`.
 - **Rule of overlap** `prospera.ex_account_offsets_days`: no two stretches for one account: its first column is an account's id, so homes can't meet there.
 - **Views**: none that reads as its owner. One made later needs `security_invoker`.
 - **Indexes a policy puts out of use**, as their operators aren't called leakproof: `IX_ChatMessages_Content` on `feeding.ChatMessages` (gin), `IX_ChatMessages_SearchVector` on `feeding.ChatMessages` (gin), `ex_account_offsets_days` on `prospera.account_offsets` (gist).
