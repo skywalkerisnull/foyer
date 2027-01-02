@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using Feeding.Module.Api;
 using Feeding.Services;
@@ -10,13 +11,16 @@ namespace Feeding.Module;
 /// Which version of a home's records is current. A page carries the one it was drawn from, so it can tell whether it missed a change
 /// while it wasn't listening. Numbers begin at the time they're first asked for: after a restart every open page is behind, and looks again.
 /// </summary>
-public sealed class Live(HomeMemory memory)
+public sealed class Live
 {
     private sealed class Counted
     {
         // Later than any before it, so it never comes back to one a page has.
         public long Changes = DateTime.UtcNow.Ticks;
     }
+
+    /// <summary>Counted and not remembered: a number that came again would hide a change. Each container has its own, until the database has one for all (step 13).</summary>
+    private readonly ConcurrentDictionary<Guid, Counted> homes = new();
 
     /// <summary>Changes that could be any home's.</summary>
     private long everybodys;
@@ -29,7 +33,7 @@ public sealed class Live(HomeMemory memory)
     /// <summary>After one in who knows which: every page of every home is behind.</summary>
     internal void NextOfAll() => Interlocked.Increment(ref everybodys);
 
-    private Counted Mine => memory.Of("feeding.live", () => new Counted());
+    private Counted Mine => homes.GetOrAdd(CurrentHome.Id, _ => new());
     private string Text(long changes) => (changes + Volatile.Read(ref everybodys)).ToString(CultureInfo.InvariantCulture);
 }
 

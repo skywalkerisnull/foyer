@@ -43,7 +43,7 @@ public sealed class LivePagesTests : IAsyncLifetime
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
-        builder.Services.AddSingleton(new HomeMemory(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15)));
+        builder.Services.AddSingleton(new HomeMemory(1 << 20));
         builder.Services.AddSingleton<LivePages>().AddSingleton<ILivePages>(sp => sp.GetRequiredService<LivePages>()).Configure<HubOptions>(o => o.AddFilter<LivePages>());
         builder.Services.AddSingleton<IChangeSignal>(others).AddSingleton<IRealTimeService, ModuleChanges>().AddSingleton<Live>().AddSingleton<LiveChanges>();
         builder.Services.AddAuthorization(o => o.AddPolicy(Policies.Member, p => p.RequireAssertion(_ => true)));

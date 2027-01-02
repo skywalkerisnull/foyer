@@ -3,38 +3,15 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Options;
 using Prospera.Server.Data;
 
 namespace Prospera.Server.Web;
 
-/// <summary>Where the browser went when a form was done. In memory only.</summary>
+/// <summary>Where the browser went when a form was done. Only this is ever forgotten: that a form was done is in the database.</summary>
 /// <param name="Then">Where the browser went; null for back to the form's page.</param>
 /// <param name="Go">The <c>HX-Redirect</c> it had.</param>
 internal sealed record SentAnswer(string? Then = null, string? Go = null);
-
-/// <summary>The latest answers, by the form. Only where the browser went is ever forgotten here: that a form was done is in the database.</summary>
-internal sealed class SentAnswers(ISettings settings, TimeProvider clock)
-{
-    public const string What = "prospera.sent_answers";
-
-    private readonly MemoryCache kept = new(new MemoryCacheOptions());
-
-    public void Keep((Guid Person, Guid Id) form, SentAnswer answer)
-    {
-        // Those used longest ago make room.
-        var (count, most) = (kept.Count, settings.Get(ProsperaSettings.SentAnswers));
-        if (count >= most) kept.Compact((count - most + 1.5) / count);
-        kept.Set(form, (answer, clock.GetUtcNow()));
-    }
-
-    public SentAnswer? Find((Guid Person, Guid Id) form) =>
-        kept.TryGetValue(form, out (SentAnswer Answer, DateTimeOffset At) found) && clock.GetUtcNow() - found.At < TimeSpan.FromHours(settings.Get(ProsperaSettings.SentAnswersFor)) ? found.Answer : null;
-
-    /// <summary>A few thousand bytes each, roughly: where it went and what was said.</summary>
-    public long Bytes => kept.Count * 2_000L;
-}
 
 /// <summary>
 /// Does a form once, however often it is sent. PostForm and PostButton give each form an id of its own (<see cref="Field"/>). The same id from the same
@@ -49,8 +26,9 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
 
     private readonly ConcurrentDictionary<(Guid Home, Guid Person, Guid Id), Task> running = new();
 
-    /// <summary>This home's.</summary>
-    private SentAnswers Answers => memory.Of(SentAnswers.What, () => new SentAnswers(settings, clock));
+    /// <summary>Any container may be asked next, so each has it. Which form and how long are in the key and here: a few hundred bytes of where it went and what was said.</summary>
+    internal Remembered<SentAnswer> Answers => new("prospera.sent_answers", TimeSpan.FromHours(settings.Get(ProsperaSettings.SentAnswersFor)), a => 200 + 2L * ((a.Then?.Length ?? 0) + (a.Go?.Length ?? 0))) { Shared = true };
+    private static string NameOf(Guid person, Guid form) => $"{person:N}/{form:N}";
 
     /// <summary>
     /// Null for a form without an id, from nobody, or with a file in it: an uploaded file is only a draft, and importing it finds what is there already.
@@ -75,7 +53,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
             if (before is not null && before.Content.AsSpan().SequenceEqual(content))
             {
                 claim.IsUnsure = !before.IsDone;
-                claim.Answer = before.IsDone ? Answers.Find((person, id)) ?? new() : null;
+                claim.Answer = before.IsDone ? await memory.LookAsync(Answers, NameOf(person, id)) ?? new() : null;
                 return claim;
             }
 
@@ -119,9 +97,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
     /// <summary>It was done, and answered like this.</summary>
     internal async Task DoneAsync(SentClaim claim, SentAnswer answer)
     {
-        var answers = Answers;
-        answers.Keep((claim.Key.Person, claim.Key.Id), answer);
-        memory.Weighs(SentAnswers.What, answers, answers.Bytes);
+        await memory.KeepAsync(Answers, NameOf(claim.Key.Person, claim.Key.Id), answer);
         await KeepAsync(db => Row(db, claim).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDone, true)));
     }
 

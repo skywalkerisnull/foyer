@@ -33,7 +33,7 @@ public sealed class ChangingPeopleTests(Services services)
         var modules = new ModuleSet([new Alpha()], new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Modules"] = "foyer,alpha" }).Build());
         var two = new NpgsqlConnectionStringBuilder(database) { MaxPoolSize = 2, Timeout = 3 }.ConnectionString;
         return (new ServiceCollection().AddLogging().AddSingleton(_ => ModuleDatabase.Pool(two)).AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddSingleton(modules).AddSingleton<Assets>().AddSingleton<ISettings>(new Chosen())
-            .AddSingleton(TimeProvider.System).AddSingleton(new HomeMemory(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15))).AddSingleton<PartsStore>().BuildServiceProvider(), data);
+            .AddSingleton(TimeProvider.System).AddSingleton(new HomeMemory(1 << 20)).AddSingleton<PartsStore>().BuildServiceProvider(), data);
     }
 
     private static async Task<object?> RunAsync(NpgsqlDataSource data, string sql)

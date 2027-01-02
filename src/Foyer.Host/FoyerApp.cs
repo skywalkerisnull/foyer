@@ -9,6 +9,7 @@ using Foyer.Host.Lumen;
 using Foyer.Host.Models;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
+using Foyer.Host.Remembering;
 using Foyer.Host.Weather;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -43,7 +44,7 @@ public static class FoyerApp
         services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
         services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
         // Asked for late: the settings are remembered by home too.
-        services.AddSingleton(sp => new HomeMemory(sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryMost), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryUnused)));
+        services.AddHomeMemory(builder.Configuration);
         services.AddSingleton<PartsStore>();
         // In front of every part's hub: it gives each connection its home.
         services.AddSingleton<LivePages>();

@@ -8,7 +8,7 @@ public sealed partial class OneWayToTheDatabaseTests
     private static readonly Dictionary<string, string> Opens = new()
     {
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
+        ["Foyer.Shared/ContainersSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 

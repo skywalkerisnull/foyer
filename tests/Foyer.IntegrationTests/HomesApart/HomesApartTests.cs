@@ -172,6 +172,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     public void Shared_caches_channels_and_live_pages_are_known()
     {
         Same(found.In(Cache()), Whose.Caches.Keys, nameof(Whose.Caches));
+        Same(found.In(Shared()), Whose.SharedKinds.Keys, nameof(Whose.SharedKinds));
         Same(found.In(Channel()), Whose.Channels.Keys, nameof(Whose.Channels));
         Same(found.Each(Hub()).Select(h => h.What), Whose.Hubs.Keys, nameof(Whose.Hubs));
         Same(found.In(ToldByHub()), Whose.ToldByHubs.Keys, nameof(Whose.ToldByHubs));
@@ -217,8 +218,11 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [GeneratedRegex(@"\(ExecutionContext\.SuppressFlow\(\)|\.Unsafe(?:QueueUserWorkItem|RegisterWaitForSingleObject|Start)\(")]
     private static partial Regex Leaves();
 
-    [GeneratedRegex(@"\bIMemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b")]
+    [GeneratedRegex(@"\bI?MemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b|\bI?ConnectionMultiplexer\b")]
     private static partial Regex Cache();
+
+    [GeneratedRegex(@"\bShared = true\b")]
+    private static partial Regex Shared();
 
     [GeneratedRegex(@"Channel\.Create")]
     private static partial Regex Channel();

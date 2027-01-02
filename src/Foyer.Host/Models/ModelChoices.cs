@@ -74,11 +74,10 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
 
     public static bool IsOne(string row) => row.StartsWith(Choice, StringComparison.Ordinal) || IsAgreement(row);
 
-    public void TakeUp(IReadOnlyDictionary<string, string> rows) => TakeUp(settings.Mine, rows);
-    public static void TakeUp(HomesSettings mine, IReadOnlyDictionary<string, string> rows) => mine.Models = rows;
+    public void TakeUp(IReadOnlyDictionary<string, string> rows) => settings.TakeUpAll(settings.Mine with { Models = rows });
 
     /// <summary>Lets go of whatever <paramref name="rows"/> doesn't say the same, and takes up nothing new.</summary>
-    public static void Narrow(HomesSettings mine, IReadOnlyDictionary<string, string> rows) => mine.Models = mine.Models.Where(k => rows.TryGetValue(k.Key, out var now) && now == k.Value).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, string> Narrow(IReadOnlyDictionary<string, string> models, IReadOnlyDictionary<string, string> rows) => models.Where(k => rows.TryGetValue(k.Key, out var now) && now == k.Value).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
 
     /// <summary>The row of a choice: of a use, a part or the home.</summary>
     public static string RowOf(string of) => Choice + of;

@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Prospera.Contracts.V1;
 using Prospera.DemoData;
 using Prospera.Server.Auth;
@@ -381,7 +382,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor(), host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor(), host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(1L << 30), NullLogger<HouseholdMemory>.Instance);
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
 
         Assert.Equal("2026-12-26", await DayAsync("day"));
@@ -446,7 +447,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(1L << 30), NullLogger<HouseholdMemory>.Instance);
 
         foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
         {
@@ -470,7 +471,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var (http, alex, sam) = (new HttpContextAccessor(), Guid.Parse(home.Alex.Id), Guid.Parse(home.Sam.Id));
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(1L << 30), NullLogger<HouseholdMemory>.Instance);
 
         http.HttpContext = By(true);
         await Assert.ThrowsAsync<InvalidOperationException>(() => PeopleAsync(null));
@@ -496,7 +497,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(1L << 30), NullLogger<HouseholdMemory>.Instance);
         var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
         using var impatient = new CancellationTokenSource();
@@ -538,7 +539,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(1L << 30), NullLogger<HouseholdMemory>.Instance);
         var go = new TaskCompletionSource();
 
         var assistants = AskAsync("goals", true);

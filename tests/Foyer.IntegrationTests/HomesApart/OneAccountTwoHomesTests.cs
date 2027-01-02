@@ -69,7 +69,7 @@ public sealed class OneAccountTwoHomesTests(Services services)
         var modules = new ModuleSet([new Alpha(), new Beta()], new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Modules"] = "foyer,alpha,beta" }).Build());
         var said = new NpgsqlConnectionStringBuilder(database) { Username = app, Password = "made-up", MaxPoolSize = 2 }.ConnectionString;
         return (new ServiceCollection().AddSingleton(_ => ModuleDatabase.Pool(said)).AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddSingleton(modules).AddSingleton<Assets>().AddSingleton<ISettings>(new Chosen())
-            .AddSingleton<TimeProvider, Clock>().AddSingleton(sp => new HomeMemory(sp.GetRequiredService<TimeProvider>(), () => 1 << 20, () => TimeSpan.FromMinutes(15))).AddSingleton<PartsStore>().BuildServiceProvider(), data);
+            .AddSingleton<TimeProvider, Clock>().AddSingleton(sp => new HomeMemory(1 << 20)).AddSingleton<PartsStore>().BuildServiceProvider(), data);
     }
 
     private static async Task RunAsync(NpgsqlDataSource data, string sql)

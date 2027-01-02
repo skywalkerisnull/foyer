@@ -10,29 +10,12 @@ namespace Prospera.Server.Recurring;
 /// <summary>Something that seems to recur, and the category most of its transactions have.</summary>
 public sealed record FoundSuggestion(Suggestion Suggestion, RecurringKind Kind, Guid? CategoryId);
 
-/// <summary>What was found last, for everyone, and when. Several pages ask for it at each visit, and it takes reading four years of transactions.</summary>
-internal sealed class SuggestionsMemory
-{
-    private const string What = "prospera.suggestions";
-
-    /// <summary>One at a time: after a change every open page asks at once.</summary>
-    internal SemaphoreSlim Turn { get; } = new(1);
-
-    internal (HouseholdMoment Moment, IReadOnlyList<FoundSuggestion> Found)? Last { get; private set; }
-
-    /// <summary>This home's.</summary>
-    internal static SuggestionsMemory Of(HomeMemory memory) => memory.Of(What, () => new SuggestionsMemory());
-
-    internal void Keep(HomeMemory memory, HouseholdMoment moment, IReadOnlyList<FoundSuggestion> found)
-    {
-        Last = (moment, found);
-        memory.Weighs(What, this, 2_000L * found.Count);
-    }
-}
-
 /// <summary>Finds what seems to recur in the household's last 13 months, or for bills that come seldom its last four years, and isn't a recurring item yet.</summary>
 public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdMoments moments, HomeMemory homes, HomeChoices home)
 {
+    /// <summary>For everyone. Several pages ask for it at each visit, and it takes reading four years of transactions.</summary>
+    private static readonly Remembered<IReadOnlyList<FoundSuggestion>> Found = new("prospera.suggestions", TimeSpan.FromHours(1), f => 2_000L * f.Count) { Shared = true };
+
     private const int HistoryMonths = 13;
 
     private sealed record Row(Guid Id, Guid AccountId, DateOnly Date, long AmountCents, string MatchText, Guid? CategoryId, Guid? TransferId, Guid? TransferAccountId);
@@ -51,21 +34,9 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdMoments 
     /// <summary>Income, then bills, then transfers; what comes to the most a week first. Remembered until any record, the date or a setting changes, and shared: never change one.</summary>
     public async Task<IReadOnlyList<FoundSuggestion>> FindAsync(CancellationToken ct)
     {
-        var (now, memory) = (await moments.NowAsync(ct), SuggestionsMemory.Of(homes));
-        if (memory.Last is { } last && last.Moment == now) return last.Found;
-        await memory.Turn.WaitAsync(ct);
-        try
-        {
-            if (memory.Last is { } meanwhile && meanwhile.Moment == now) return meanwhile.Found;
-            var found = await FindAsync(now.Today, ct);
-            // Kept with the moment from before it was read: a change since then has it worked out again.
-            memory.Keep(homes, now, found);
-            return found;
-        }
-        finally
-        {
-            memory.Turn.Release();
-        }
+        // By the moment from before it was read: a change since then has it worked out again. After a change every open page asks at once, and one works it out.
+        var now = await moments.NowAsync(ct);
+        return await homes.OfAsync(Found, now.Name, reading => FindAsync(now.Today, reading), ct);
     }
 
     private async Task<IReadOnlyList<FoundSuggestion>> FindAsync(DateOnly today, CancellationToken ct)

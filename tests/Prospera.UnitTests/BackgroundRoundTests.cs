@@ -72,7 +72,7 @@ public sealed class BackgroundRoundTests
         {
             this.round = round;
             all = new ServiceCollection().AddLogging(l => l.AddProvider(this)).AddSingleton<TimeProvider>(new Hurried()).AddSingleton<ISettings>(new Chosen())
-                .AddSingleton(new FeedRounds(null!, null!, null!, null!, null!, TimeProvider.System, null!, null!)).BuildServiceProvider();
+                .AddSingleton(new FeedRounds(null!, null!, null!, null!, null!, TimeProvider.System, null!)).BuildServiceProvider();
             Worker = (BackgroundService)ActivatorUtilities.CreateInstance(this, typeof(ProsperaModule).Assembly.GetType(worker, throwOnError: true)!);
         }
 

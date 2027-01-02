@@ -30,8 +30,8 @@ public class WeekRuleMemoryTests
     [Fact]
     public void One_that_was_forgotten_is_read_again()
     {
-        // Room for one home.
-        var rule = new WeekRule(new HomeMemory(TimeProvider.System, () => HomeMemory.Little, () => TimeSpan.FromMinutes(15)), () => new(DayOfWeek.Wednesday, 1));
+        // Room for none.
+        var rule = new WeekRule(new HomeMemory(1), () => new(DayOfWeek.Wednesday, 1));
         foreach (var home in Enumerable.Repeat(new[] { Guid.NewGuid(), Guid.NewGuid() }, 2).SelectMany(h => h))
         {
             using var _ = CurrentHome.Be(home);

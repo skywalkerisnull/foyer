@@ -67,7 +67,7 @@ public class ServerSettingsTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:PartsKept=4000", "--Home:PartsMakeDo=00:01:00");
         var clock = new Later();
         // One of its own, so that nothing else asks it first.
-        var parts = ActivatorUtilities.CreateInstance<PartsStore>(foyer.Front.Services, clock, new HomeMemory(clock, () => 1 << 20, () => TimeSpan.FromMinutes(15)));
+        var parts = ActivatorUtilities.CreateInstance<PartsStore>(foyer.Front.Services, clock, new HomeMemory(1 << 20));
         Assert.True(await parts.IsOnAsync("alpha", Ct));
         await SqlAsync(foyer, "UPDATE home.parts SET is_on = false WHERE id = 'alpha'");
         clock.By = TimeSpan.FromSeconds(2);

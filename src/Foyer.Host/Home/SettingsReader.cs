@@ -45,31 +45,27 @@ internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDicti
     }
 }
 
-/// <summary>What one home has chosen and agreed to, as it was last read, and how far that was. Each home's is in <see cref="HomeMemory"/>, and is read again when it has been forgotten.</summary>
-internal sealed class HomesSettings
+/// <summary>
+/// What one home has chosen and agreed to, as it was last read, and how far that was. Each home's is in <see cref="HomeMemory"/>, and is read again when it has been forgotten. Only in this container: it says what people may
+/// do, and whether it's still so is one short question to the database, asked every second.
+/// </summary>
+internal sealed record HomesSettings
 {
-    private volatile KeptSettings kept = KeptSettings.Nothing;
-    private volatile IReadOnlyDictionary<string, string> models = new Dictionary<string, string>();
+    public static HomesSettings Nothing { get; } = new();
 
-    /// <summary>Held while it's read: of two that find it gone one reads it.</summary>
-    public SemaphoreSlim Turn { get; } = new(1, 1);
-
-    public KeptSettings Kept { get => kept; set => (Begun, kept) = (Begun ?? value, value); }
-
-    /// <summary>As it was first read, for what takes effect when Foyer starts.</summary>
-    public KeptSettings? Begun { get; private set; }
+    public KeptSettings Kept { get; init; } = KeptSettings.Nothing;
 
     /// <summary>Which model, and what's agreed to (<see cref="Foyer.Host.Models.ModelChoices"/>).</summary>
-    public IReadOnlyDictionary<string, string> Models { get => models; set => models = value; }
+    public IReadOnlyDictionary<string, string> Models { get; init; } = new Dictionary<string, string>();
 
     /// <summary>What marks who signs in, the models and the old places as they were then, and whether a trial was over.</summary>
-    public string People { get; set; } = "";
-    public string Choices { get; set; } = "";
-    public string Olds { get; set; } = "";
-    public bool Lapsed { get; set; }
+    public string People { get; init; } = "";
+    public string Choices { get; init; } = "";
+    public string Olds { get; init; } = "";
+    public bool Lapsed { get; init; }
 
     /// <summary>When somebody last went to look, whether or not there was anything new.</summary>
-    public long LookedAt { get; set; }
+    public long LookedAt { get; init; }
 }
 
 /// <summary>What's in force, from memory (ADR-0019). <see cref="HouseholdSettings"/> keeps it up to date; until it first has, what the server's files say holds, and then what's usual. What's Foyer's own is the same
@@ -78,14 +74,18 @@ internal sealed class SettingsReader : ISettings
 {
     private readonly FrozenDictionary<string, Setting> declared;
     private readonly FrozenDictionary<string, Said> files;
-    private const string What = "home.settings";
+    // What's worked out from them is about as much again.
+    internal const string What = "home.settings";
+    private static readonly Remembered<HomesSettings> Settings = new(What, TimeSpan.FromDays(1), s => 1_000L * (1 + s.Kept.Rows.Count()));
     private readonly HomeMemory memory;
+    /// <summary>What takes effect when Foyer starts, for each home as it was first read. Only those that say something of such a setting, so it's a few words.</summary>
+    private readonly ConcurrentDictionary<Guid, KeptSettings> homesBegun = new();
     private readonly Lock taking = new();
     private volatile KeptSettings servers = KeptSettings.Nothing;
     private KeptSettings? begun;
 
     /// <summary>Reads a home's that isn't here, while whoever asks waits. Null until Foyer has begun: before that, what the files say holds. A home a request comes for is read before this is ever needed.</summary>
-    public Action<HomesSettings>? Missing { get; set; }
+    public Func<HomesSettings>? Missing { get; set; }
 
     /// <summary>Whether Foyer was started without what's chosen on its pages (<see cref="IgnoreKey"/>).</summary>
     public bool Ignoring { get; }
@@ -99,32 +99,46 @@ internal sealed class SettingsReader : ISettings
     /// <param name="files">What this container's own files say of the settings that are its parts', by id. Others' are in the table, as the containers that have them said.</param>
     public SettingsReader(ModuleSet modules, IReadOnlyDictionary<string, Said>? files = null, bool ignoring = false, HomeMemory? memory = null)
     {
-        this.memory = memory ?? new(TimeProvider.System, () => long.MaxValue, () => TimeSpan.MaxValue);
+        this.memory = memory ?? new(long.MaxValue);
         Ignoring = ignoring;
         declared = modules.Settings.ToFrozenDictionary(s => s.Setting.Id, s => s.Setting, StringComparer.Ordinal);
         this.files = (files ?? new Dictionary<string, Said>()).ToFrozenDictionary(StringComparer.Ordinal);
     }
 
-    /// <summary>This home's, whether or not it has been read.</summary>
-    public HomesSettings Mine => memory.Of(What, () => new HomesSettings());
+    /// <summary>This home's, or nothing when it hasn't been read.</summary>
+    public HomesSettings Mine => memory.Find(Settings) ?? HomesSettings.Nothing;
 
     /// <summary>This home's, read if it wasn't.</summary>
-    public HomesSettings Known
-    {
-        get
-        {
-            var mine = Mine;
-            if (mine.Kept == KeptSettings.Nothing) Missing?.Invoke(mine);
-            return mine;
-        }
-    }
+    public HomesSettings Known => Mine is var mine && mine.Kept == KeptSettings.Nothing ? Missing?.Invoke() ?? mine : mine;
 
     /// <summary>This home's. Where there's no home it's what is Foyer's own.</summary>
     public KeptSettings Kept => CurrentHome.IdOrNone is null ? servers : Known.Kept;
 
-    public void TakeUp(KeptSettings now) => TakeUp(CurrentHome.IdOrNone is null ? null : Mine, now);
+    public void TakeUp(KeptSettings now)
+    {
+        if (CurrentHome.IdOrNone is null) TakeUpServers(now);
+        else TakeUpAll(Mine with { Kept = now });
+    }
 
-    public void TakeUp(HomesSettings? mine, KeptSettings now)
+    /// <summary>Tells the other containers that this home's changed.</summary>
+    internal void TellOthers() => memory.TellOthers(Settings);
+
+    /// <summary>The homes whose are here.</summary>
+    internal IReadOnlyList<Guid> Homes => memory.HomesWith(Settings);
+
+    /// <summary>In place of what this home had.</summary>
+    public void TakeUpAll(HomesSettings now)
+    {
+        if (now.Kept != KeptSettings.Nothing)
+        {
+            TakeUpServers(now.Kept);
+            homesBegun.TryAdd(CurrentHome.Id, new(now.Kept.Rows.Where(r => declared.GetValueOrDefault(r.Setting)?.Takes == Takes.Restart), new Dictionary<string, Guid>()));
+        }
+
+        memory.Keep(Settings, "", now);
+    }
+
+    private void TakeUpServers(KeptSettings now)
     {
         lock (taking)
         {
@@ -135,11 +149,6 @@ internal sealed class SettingsReader : ISettings
                 begun ??= servers;
             }
         }
-
-        if (mine is null) return;
-        mine.Kept = now;
-        // What's worked out from them is about as much again.
-        memory.Weighs(What, mine, 1_000L * (1 + now.Rows.Count()));
     }
 
     public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Of(Work(setting, whom).Value);
@@ -151,6 +160,13 @@ internal sealed class SettingsReader : ISettings
         return whom.Device is { } device && declared[setting.Id].Cookie is { } cookie && device.Cookies.TryGetValue(cookie, out var said)
             ? Work(from, declared[setting.Id], person, "", said, false)
             : Work(from, declared[setting.Id], person, whom.Subject ?? "", null, whom.IsPlatform);
+    }
+
+    /// <summary>What's in force for the home with just this kept.</summary>
+    public Worked Work(Setting setting, KeptSettings kept)
+    {
+        var declared = Declared(setting.Id);
+        return Work(Whom.Home.HomeOf(declared) is not { } home ? InUse(declared, Whom.Home) : declared.Takes == Takes.Restart ? homesBegun.GetValueOrDefault(home) ?? kept : kept, declared, null, "", null, false);
     }
 
     /// <summary>The home's as it would be if Foyer started now, or what it would be without the home's choice.</summary>
@@ -183,8 +199,8 @@ internal sealed class SettingsReader : ISettings
     {
         if (whom.HomeOf(setting) is not { } home) return first ? begun ?? servers : servers;
         using var _ = CurrentHome.IdOrNone == home ? null : CurrentHome.Be(home);
-        var known = Known;
-        return first ? known.Begun ?? known.Kept : known.Kept;
+        var kept = Known.Kept;
+        return first ? homesBegun.GetValueOrDefault(home) ?? kept : kept;
     }
 
     private Setting Declared(string id) => declared.GetValueOrDefault(id) ?? throw new ArgumentException($"There's no setting called '{id}'.", nameof(id));

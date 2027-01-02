@@ -127,6 +127,9 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Services.ServiceStore outside, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
     private static readonly AsyncLocal<bool> Reading = new();
+    /// <summary>Held while a home's are read: of two that find them gone one reads them.</summary>
+    private readonly OneAtATime turns = new();
+    private const string Turn = "home.settings";
 
     /// <summary>The home Foyer started in. Code that still reads configuration reads that one's, as configuration is one for the whole container.</summary>
     private Guid first;
@@ -174,10 +177,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         if (SettingsReader.Ignores(configuration[SettingsReader.IgnoreKey]) is null) log.LogWarning("{Key} is neither true nor false, so it's passed over: Foyer started with what was chosen on its pages", SettingsReader.IgnoreKey);
         await TakeUpAsync(ct);
         // From here on nobody is told what's usual for want of knowing what was chosen.
-        reader.Missing = mine =>
-        {
-            if (!Reading.Value) Task.Run(() => TakeUpAsync(mine, CancellationToken.None)).GetAwaiter().GetResult();
-        };
+        reader.Missing = () => Reading.Value ? reader.Mine : Task.Run(() => TakeUpAsync(nothingYet: true, CancellationToken.None)).GetAwaiter().GetResult();
         // Last, so that nothing given to the container is over it.
         ((IConfigurationBuilder)configuration).Add(live);
         ((IConfigurationBuilder)configuration).Add(outside.Overlay);
@@ -200,7 +200,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     }
 
     /// <summary>Takes up what has changed since last time, here or in another container, one of an older version too. When nothing has, that's one short question.</summary>
-    public Task TakeUpAsync(CancellationToken ct) => TakeUpAsync(reader.Mine, ct);
+    public Task TakeUpAsync(CancellationToken ct) => TakeUpAsync(nothingYet: false, ct);
 
     /// <summary>
     /// What a request begins with: this home's settings are here, and no older than they'd be in any other container. While <see cref="SettingsWatch"/> looks for it that's nothing to do. Without the database, what was
@@ -212,15 +212,15 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         var mine = reader.Mine;
         if (mine.Kept == KeptSettings.Nothing)
         {
-            await TakeUpAsync(mine, ct);
+            await TakeUpAsync(nothingYet: true, ct);
             return;
         }
 
         // Somebody who's looking already is enough.
-        if (clock.GetElapsedTime(mine.LookedAt) < InUseAfter || mine.Turn.CurrentCount == 0) return;
+        if (clock.GetElapsedTime(mine.LookedAt) < InUseAfter || turns.IsTaken(Turn)) return;
         try
         {
-            await TakeUpAsync(mine, ct);
+            await TakeUpAsync(ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -228,13 +228,15 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         }
     }
 
-    private async Task TakeUpAsync(HomesSettings mine, CancellationToken ct)
+    /// <param name="nothingYet">Only when nobody else read them meanwhile.</param>
+    private async Task<HomesSettings> TakeUpAsync(bool nothingYet, CancellationToken ct)
     {
-        await mine.Turn.WaitAsync(ct);
-        try
+        using (await turns.WaitAsync(Turn, ct))
         {
-            (Reading.Value, mine.LookedAt) = (true, clock.GetTimestamp());
-            if (await LookAsync(mine, ct) is not { } news) return;
+            Reading.Value = true;
+            if (nothingYet && reader.Mine is var there && there.Kept != KeptSettings.Nothing) return there;
+            var (mine, news) = await LookAsync(reader.Mine with { LookedAt = clock.GetTimestamp() }, ct);
+            if (news is null) return mine;
             // Written with the version held, as every change is, and looked at again there: another container may have been first.
             await using (var scope = scopes.CreateAsyncScope())
             {
@@ -246,12 +248,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
                 if ((await TakeUpOldAsync(db, now, version, ct)).Count > 0 || back) await transaction.CommitAsync(ct);
             }
 
-            mine.Olds = news;
-            await LookAsync(mine, ct);
-        }
-        finally
-        {
-            mine.Turn.Release();
+            return (await LookAsync(mine with { Olds = news }, ct)).Now;
         }
     }
 
@@ -275,8 +272,8 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         return true;
     }
 
-    /// <returns>Null, or when the old places say something else than what's kept or a trial is over, what marks the old places as they were then.</returns>
-    private async Task<string?> LookAsync(HomesSettings mine, CancellationToken ct)
+    /// <returns>What's so now, which is then taken up already. And null, or when the old places say something else than what's kept or a trial is over, what marks the old places as they were then.</returns>
+    private async Task<(HomesSettings Now, string? News)> LookAsync(HomesSettings mine, CancellationToken ct)
     {
         // Of one moment, or a change between two questions would be missed for good.
         await using var scope = scopes.CreateAsyncScope();
@@ -296,7 +293,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             OldZones = db.People.Where(p => p.TimeZone != null).GroupBy(_ => 1).Select(all => HomeDbContext.Md5(string.Join(",", all.OrderBy(p => p.Id).Select(p => p.Id.ToString() + p.TimeZone)))).SingleOrDefault(),
             Lapsed = db.Set<SettingTrialEntity>().Any(t => t.Until <= DateTimeOffset.UtcNow),
         }).SingleOrDefaultAsync(ct);
-        mine.Lapsed = now?.Lapsed ?? mine.Lapsed;
+        mine = mine with { Lapsed = now?.Lapsed ?? mine.Lapsed };
         var (mark, signIns, chosen) = (now is null ? default : new SettingsMark(now.Version, now.Began, now.Servers, now.ServersBegan), now?.SignIns ?? "", now?.Models ?? "");
         var old = $"{now?.OldSettings}/{now?.OldFeatures}/{now?.OldNotifications}/{now?.OldZones}";
         var before = mine.Kept;
@@ -317,41 +314,35 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             // Each counts for itself, so what's new is after the one for a home's rows and after the other for the installation's.
             var (goesOn, home, servers) = (before.GoesOnTo(mark), before.Mark.Home, before.Mark.Servers);
             var changed = await RowsAsync(db, v => !goesOn || v.Version > (v.Level >= (short)From.Household ? home : servers), ct);
-            reader.TakeUp(mine, goesOn ? before.With(changed, known, mark) : new(changed, known, mark));
-            mine.People = signIns;
             // While the gateway changes under them, only what's chosen and agreed to both before and after holds: no old yes for the new one, and no new one for the old.
-            if (chosenRows is not null) Models.ModelChoices.Narrow(mine, chosenRows);
-            if (CurrentHome.Id == first) live.Apply(InConfiguration());
+            mine = mine with { Kept = goesOn ? before.With(changed, known, mark) : new(changed, known, mark), People = signIns, Models = chosenRows is null ? mine.Models : Models.ModelChoices.Narrow(mine.Models, chosenRows) };
+            reader.TakeUpAll(mine);
+            if (CurrentHome.Id == first) live.Apply(InConfiguration(mine.Kept));
             outside.Overlay.Apply(laid);
         }
 
-        if (chosenRows is not null)
-        {
-            Models.ModelChoices.TakeUp(mine, chosenRows);
-            mine.Choices = chosen;
-        }
-
+        if (chosenRows is not null) mine = mine with { Models = chosenRows, Choices = chosen };
         // An older version knows only the one home, so only what's said there can be news from it. For any other home the old places are empty, and would seem to say that everything was taken back.
-        if (CurrentHome.Id != first) return null;
-        if (mine.Lapsed) return old;
-        if (old == mine.Olds) return null;
+        var ours = CurrentHome.Id == first;
         // One moment for both, and a change here is written to both at once, so any difference is an older version's.
-        if (OldPlaces.Differences(await OldPlaces.ReadAsync(db, ct), mine.Kept, reader).Count > 0) return old;
-        mine.Olds = old;
-        return null;
+        var news = ours && (mine.Lapsed || (old != mine.Olds && OldPlaces.Differences(await OldPlaces.ReadAsync(db, ct), mine.Kept, reader).Count > 0));
+        if (ours && !news) mine = mine with { Olds = old };
+        reader.TakeUpAll(mine);
+        return (mine, news ? old : null);
     }
 
     /// <summary>
     /// The home's values by the keys code still reads. Always said, so that it reads just what the page shows, and not something the container was given that it can't be. What isn't known is left out: a
     /// part's own that hasn't started with this version.
     /// </summary>
-    private Dictionary<string, string?> InConfiguration()
+    /// <param name="kept">As just read, and not looked for again: the memory may have no room for it.</param>
+    private Dictionary<string, string?> InConfiguration(KeptSettings kept)
     {
         var all = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (part, setting) in modules.Settings)
         {
             if (setting.Key is not { } key) continue;
-            var worked = reader.Work(setting, Whom.Home);
+            var worked = reader.Work(setting, kept);
             if (IsOurs(part) || worked.Of > From.Followed || reader.Files(setting.Id) is not null) all[key] = setting.InConfiguration(worked.Value);
         }
 
@@ -565,27 +556,23 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     /// <summary>It's saved by now, so nothing that goes wrong here may say it isn't. What was changed is in use here at once either way, and the next look has the rest.</summary>
     private async Task AfterwardsAsync(IReadOnlyCollection<KeptSetting> changed)
     {
-        var mine = reader.Mine;
+        reader.TellOthers();
         try
         {
-            await TakeUpAsync(mine, CancellationToken.None);
+            await TakeUpAsync(CancellationToken.None);
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "A change was saved, and what's new couldn't be read after it. That's tried again in a moment");
-            await mine.Turn.WaitAsync();
-            try
+            using (await turns.WaitAsync(Turn, CancellationToken.None))
             {
                 // Under the version it had, so that the next look reads them again.
-                if (mine.Kept is var before && before != KeptSettings.Nothing)
+                if (reader.Mine.Kept is var before && before != KeptSettings.Nothing)
                 {
-                    reader.TakeUp(mine, before.With(changed, before.People, before.Mark));
-                    if (CurrentHome.Id == first) live.Apply(InConfiguration());
+                    var kept = before.With(changed, before.People, before.Mark);
+                    reader.TakeUp(kept);
+                    if (CurrentHome.Id == first) live.Apply(InConfiguration(kept));
                 }
-            }
-            finally
-            {
-                mine.Turn.Release();
             }
         }
     }

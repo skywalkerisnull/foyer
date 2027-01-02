@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
@@ -19,7 +20,11 @@ public sealed class PartsStore : IParts
     private readonly TimeProvider clock;
     private readonly HomeMemory memory;
     private readonly Settles silence;
-    private const string Name = "home.parts";
+    /// <summary>Never shared: it decides who may open what, and it's one short question.</summary>
+    internal const string Kept = "home.parts";
+    private static readonly Remembered<Answer<Known>> Parts = new(Kept, TimeSpan.FromHours(1), a => a.Value.Bytes);
+    /// <summary>For each home, whether somebody is asking just now. What was answered is in <see cref="HomeMemory"/>.</summary>
+    private readonly ConcurrentDictionary<Guid, KeptAnswer<Known>> asking = new();
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
 
@@ -84,8 +89,15 @@ public sealed class PartsStore : IParts
     /// <summary>Whether they have only their own word for who they are, as of a moment ago.</summary>
     internal async Task<bool> IsUnconfirmedAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn && (await KnownAsync(ct)).Unconfirmed.Contains(signIn.Subject);
 
-    /// <summary>What was kept of this home is out of date: an adult has just changed something here.</summary>
-    public void Forget() => Mine.Forget();
+    /// <summary>What was kept of this home is out of date: an adult has just changed something here. The other containers are told.</summary>
+    public void Forget()
+    {
+        ForgetHere();
+        memory.TellOthers(Parts);
+    }
+
+    /// <summary>The same, as another container has told this one.</summary>
+    internal void ForgetHere() => Mine.Forget();
 
     public async Task<bool> IsOnAsync(string id, CancellationToken ct = default) => (await AllAsync(ct)).GetValueOrDefault(id) is { On: true };
 
@@ -95,16 +107,20 @@ public sealed class PartsStore : IParts
     private Task<Known> KnownAsync(CancellationToken ct) => Mine.GetAsync(ct);
 
     /// <summary>What's kept of the home this is asked for.</summary>
-    private KeptAnswer<Known> Mine => memory.Of(Name, () =>
+    private KeptAnswer<Known> Mine => asking.GetOrAdd(CurrentHome.Id, static (_, own) => new(own.clock, () => LagOf(own.settings), () => own.settings.Get(ServerSettings.PartsMakeDo), own.ReadAsync, new Place(own.memory)), this);
+
+    private sealed class Place(HomeMemory memory) : IPlace<Answer<Known>>
     {
-        KeptAnswer<Known>? own = null;
-        return own = new(clock, () => LagOf(settings), () => settings.Get(ServerSettings.PartsMakeDo), async ct =>
+        public Answer<Known>? Kept
         {
-            var known = await ReadAsync(ct);
-            memory.Weighs(Name, own!, known.Bytes);
-            return known;
-        });
-    });
+            get => memory.Find(Parts);
+            set
+            {
+                if (value is not null) memory.Keep(Parts, "", value);
+                else memory.Forget(Parts);
+            }
+        }
+    }
 
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {

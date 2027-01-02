@@ -22,7 +22,7 @@ internal static class Asking
         return new(Memory(), () => new(starts, 0));
     }
 
-    public static Foyer.HomeMemory Memory() => new(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15));
+    public static Foyer.HomeMemory Memory() => new(1 << 20);
 
     public static void AddSettings(this IServiceCollection services, ISettings settings) => services.AddSingleton(settings);
 }

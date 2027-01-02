@@ -294,22 +294,36 @@ public sealed class SettingsReaderTests
     [Fact]
     public void One_that_was_forgotten_is_read_again()
     {
-        // Room for one home.
-        var memory = new HomeMemory(TimeProvider.System, () => HomeMemory.Little, () => TimeSpan.FromMinutes(15));
+        var memory = new HomeMemory(1 << 20);
         var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), memory: memory);
         var read = 0;
-        reader.Missing = mine =>
+        reader.Missing = () =>
         {
             read++;
-            reader.TakeUp(mine, new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new("Asia/Tokyo"))], new Dictionary<string, Guid>(), new(1, default)));
+            reader.TakeUp(new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new("Asia/Tokyo"))], new Dictionary<string, Guid>(), new(1, default)));
+            return reader.Mine;
         };
         var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
-        foreach (var home in new[] { a, a, b, b, a })
+        void Ask(Guid home)
         {
             using var _ = CurrentHome.Be(home);
             Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
         }
 
+        foreach (var home in new[] { a, a, b, b }) Ask(home);
+        using (CurrentHome.Be(a)) Assert.True(memory.ForgetHomeAsync().IsCompletedSuccessfully);
+        foreach (var home in new[] { a, a, b }) Ask(home);
         Assert.Equal(3, read);
+    }
+
+    /// <summary>Where the memory has no room it takes longer, and is as right.</summary>
+    [Fact]
+    public void One_that_cant_be_remembered_is_read_each_time()
+    {
+        var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), memory: new(1));
+        reader.Missing = () => new() { Kept = new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new("Asia/Tokyo"))], new Dictionary<string, Guid>(), new(1, default)) };
+        using var _ = CurrentHome.Be(Guid.NewGuid());
+        Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
+        Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
     }
 }

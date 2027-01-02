@@ -49,7 +49,6 @@ public class RecordsSettingsTests
     [InlineData("prospera.drafts_look", "10")]
     [InlineData("prospera.calls_kept", "90")]
     [InlineData("prospera.sent_forms", "60")]
-    [InlineData("prospera.sent_answers", "1000")]
     [InlineData("prospera.sent_answers_for", "12")]
     [InlineData("prospera.exports_at_once", "1")]
     [InlineData("prospera.exports_wait", "30")]
@@ -183,18 +182,12 @@ public class RecordsSettingsTests
         await cleaner.StopAsync(Ct);
     }
 
-    [Fact, Setting("prospera.sent_answers"), Setting("prospera.sent_answers_for")]
-    public void As_many_answers_are_remembered_for_as_long_as_is_set()
+    [Fact, Setting("prospera.sent_answers_for")]
+    public void A_sent_forms_next_page_is_remembered_for_as_long_as_is_set()
     {
-        var clock = new Clock();
-        var answers = new SentAnswers(new Chosen().With(ProsperaSettings.SentAnswers, 100).With(ProsperaSettings.SentAnswersFor, 2), clock);
-        var forms = Enumerable.Range(0, 150).Select(_ => (Guid.NewGuid(), Guid.NewGuid())).ToList();
-        foreach (var form in forms) answers.Keep(form, new("/there"));
-
-        Assert.Equal(100, forms.Count(f => answers.Find(f) is not null));
-        Assert.NotNull(answers.Find(forms[^1]));
-        clock.Now = clock.Now.AddHours(2);
-        Assert.Null(answers.Find(forms[^1]));
+        using var memory = new Foyer.HomeMemory(1 << 20);
+        var forms = new SentForms(null!, TimeProvider.System, null!, new Chosen().With(ProsperaSettings.SentAnswersFor, 2), NullLogger<SentForms>.Instance, memory);
+        Assert.Equal(TimeSpan.FromHours(2), forms.Answers.For);
     }
 
     private static DefaultHttpContext Asking(string query = "", string? cookie = null)
