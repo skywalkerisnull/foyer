@@ -18,8 +18,8 @@ public static class KeepApart
     /// <summary>For a name of up to 63 bytes, which is all PostgreSQL keeps.</summary>
     private static string Named(string name) => $"(CASE WHEN length({name}) > 58 THEN left({name}, 51) || '_' || left(md5({name}), 6) ELSE {name} END || '_home')";
 
-    /// <summary>The names of some of a table's columns, in the order they're given.</summary>
-    private static string Columns(string table, string numbers) => $"(SELECT array_agg(a.attname::text ORDER BY k.i) FROM unnest({numbers}) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = {table} AND a.attnum = k.n)";
+    /// <summary>The names of some of a table's columns, in the order they're given. Cast, or "= ANY" of it would look for an array among its rows.</summary>
+    private static string Columns(string table, string numbers) => $"(SELECT array_agg(a.attname::text ORDER BY k.i) FROM unnest({numbers}) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = {table} AND a.attnum = k.n)::text[]";
 
     private static string List(string names, string row = "%I") => $"(SELECT string_agg(format('{row}', x), ', ' ORDER BY i) FROM unnest({names}) WITH ORDINALITY u(x, i))";
 
