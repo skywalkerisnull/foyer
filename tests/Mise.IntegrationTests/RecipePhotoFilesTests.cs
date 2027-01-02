@@ -73,7 +73,10 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
 
     private static async Task<Guid> AddAsync(HttpClient who, string recipe) => Guid.Parse(S(await OkAsync(await SendAsync(who, recipe)), "id"));
 
-    private string At(string name) => Path.Combine(folder, "mise", name);
+    /// <summary>The folder of this home's photos, as a store calls it.</summary>
+    private string At() => $"homes/{fixture.Factory.Services.GetRequiredService<Homes>().One}/mise";
+
+    private string At(string name) => Path.Combine(folder, At(), name);
     private int There(params Guid[] photos) => photos.SelectMany(RecipePhotoFiles.Both).Count(n => File.Exists(At(n)));
 
     private static async Task<T> DbAsync<T>(WebApplicationFactory<Program> server, Func<MiseDbContext, Task<T>> what)
@@ -176,7 +179,6 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         var first = Guid.NewGuid();
         var (server, client) = await WithAsync(s => s.AddSingleton(new FirstHome(first)));
         var photo = await AddAsync(client, await RecipeAsync());
-        var home = server.Services.GetRequiredService<Homes>().One;
         using var browser = await fixture.PageClientAsync("parent-files", server);
 
         static string[] AddressesOf(Guid id) => [$"/mise/v1/recipe-photos/{id}/file", $"/mise/v1/recipe-photos/{id}/file?size=RECIPE_PHOTO_SIZE_SMALL", $"/mise/recipe-photos/{id}/large", $"/mise/recipe-photos/{id}/small"];
@@ -198,8 +200,8 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         Assert.All(await AnswersAsync(photo), a => Assert.Equal(HttpStatusCode.OK, a.Item1));
         foreach (var name in RecipePhotoFiles.Both(photo))
         {
-            var from = Path.Combine(folder, "homes", home.ToString(), "mise", name);
-            var to = beforeHomes ? At(name) : Path.Combine(folder, "homes", first.ToString(), "mise", name);
+            var from = At(name);
+            var to = beforeHomes ? Path.Combine(folder, "mise", name) : Path.Combine(folder, "homes", first.ToString(), "mise", name);
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
             File.Move(from, to);
         }
@@ -207,7 +209,7 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         var never = await AnswersAsync(Guid.CreateVersion7());
         Assert.All(never, a => Assert.Equal(HttpStatusCode.NotFound, a.Item1));
         Assert.Equal(never, await AnswersAsync(photo));
-        Assert.All(RecipePhotoFiles.Both(photo), n => Assert.True(File.Exists(beforeHomes ? At(n) : Path.Combine(folder, "homes", first.ToString(), "mise", n))));
+        Assert.All(RecipePhotoFiles.Both(photo), n => Assert.True(File.Exists(beforeHomes ? Path.Combine(folder, "mise", n) : Path.Combine(folder, "homes", first.ToString(), "mise", n))));
     }
 
     /// <summary>Between its files and its row a recipe can be deleted by somebody else.</summary>
@@ -335,7 +337,7 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         var picture = await client.GetAsync($"/mise/v1/recipe-photos/{photo}/file", Ct);
         Assert.Equal(await File.ReadAllBytesAsync(At(RecipePhotoFiles.Large(photo)), Ct), await picture.Content.ReadAsByteArrayAsync(Ct));
         await using var home = server.Services.CreateAsyncScope();
-        Assert.True(await home.ServiceProvider.GetRequiredService<HomeDbContext>().Files.AnyAsync(f => f.Name == "mise/" + RecipePhotoFiles.Small(photo), Ct));
+        Assert.True(await home.ServiceProvider.GetRequiredService<HomeDbContext>().Files.AnyAsync(f => f.Name == At() + "/" + RecipePhotoFiles.Small(photo), Ct));
     }
 
     [Fact]
@@ -355,7 +357,7 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         await LongAgoAsync(server, 31, gone);
         await TidyAsync(server);
         List<string> left = [];
-        await foreach (var file in server.Services.GetRequiredService<ChosenStore>().Store!.ListAsync("mise", Ct)) left.Add(file.Name["mise/".Length..]);
+        await foreach (var file in server.Services.GetRequiredService<ChosenStore>().Store!.ListAsync(At(), Ct)) left.Add(file.Name[(At().Length + 1)..]);
         Assert.Equal(RecipePhotoFiles.Both(photo).Order(), left.Order());
 
         await weed.StopAsync(Ct);

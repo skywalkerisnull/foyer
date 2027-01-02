@@ -100,8 +100,7 @@ internal sealed class ChosenStore
 
 /// <summary>One part's files, of the home it's asked in: under the home's name and its own id (<see cref="HomeFolders"/>), and never waited for longer than whoever runs Foyer says.</summary>
 /// <remarks>
-/// A name is looked for in the home's own folder and, for the first home alone, under the part's id, where it was before. For this release a first home's file is still written there, so that the version before
-/// finds it; another home's is never anywhere but in its own folder.
+/// A file is written in the home's own folder. It's looked for there and, for the first home alone, under the part's id, where it was before.
 /// </remarks>
 /// <param name="isOurs">Whether the store is this Foyer's (<see cref="StoreMark"/>). In another's, files are only looked at.</param>
 internal sealed class PartFiles(string part, ChosenStore chosen, ISettings settings, Func<CancellationToken, Task<bool>> isOurs, FirstHome first) : IFiles
@@ -110,13 +109,13 @@ internal sealed class PartFiles(string part, ChosenStore chosen, ISettings setti
 
     public Task PutAsync(string name, Stream content, string type, CancellationToken ct)
     {
-        // Whichever home it is and wherever it goes today, it has to fit in the home's folder.
+        // It has to fit with the folder in front of it.
         FileNames.Check($"{HomeFolders.Of(CurrentHome.Id, part)}/{FileNames.Check(name)}");
         return AskAsync<object?>(name, async (store, places, limited) =>
         {
             await OursAsync(limited);
             await store.PutAsync(places[0], content, type, limited);
-            // One by that name anywhere else would be read in place of this one, by this release or the next.
+            // One by that name where files were before would be read in place of this one, by the release before.
             foreach (var other in places.Skip(1)) await store.RemoveAsync(other, limited);
             return null;
         }, ct);
@@ -143,9 +142,9 @@ internal sealed class PartFiles(string part, ChosenStore chosen, ISettings setti
         var before = $"{part}/{FileNames.Check(name)}";
         var own = $"{HomeFolders.Of(home, part)}/{name}";
         List<string> places = [];
-        if (first.Is(home)) places.Add(before);
         // A name too long to be in a home's folder was never put in one.
         if (FileNames.IsOne(own)) places.Add(own);
+        if (first.Is(home)) places.Add(before);
         return places;
     }
 

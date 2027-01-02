@@ -11,7 +11,7 @@ one wants a single thing to back up. Where files are is hard to change once ther
 
 - **One interface, `IFiles`** in the shared library: put, open, remove. A part asks for its own (`[FromKeyedServices("mise")] IFiles`), under its own id, and can't name another's. It isn't given a list of what's there: its rows say that. A name is small letters, digits,
   hyphens and single dots, with slashes between, so that it means the same in every store and never leaves its folder.
-- **A file is in its home's folder** ([ADR-0028](0028-homes-kept-apart.md)): `homes/{home}/{part}/{name}`, put there by Foyer and never by the part, which asks for `{name}` as before. Files there before are under `{part}/{name}` and stay there; they're the first home's, and no other's. For one release its new files go there too, so that the version before finds them.
+- **A file is in its home's folder** ([ADR-0028](0028-homes-kept-apart.md)): `homes/{home}/{part}/{name}`, put there by Foyer and never by the part, which asks for `{name}` as before. Files there before are under `{part}/{name}` and stay there; they're the first home's, and no other's. A new file is never put there.
 - **Four stores, chosen by one variable,** `Files__Store`. The same tests are run on each.
 
   | Store | What it needs | How it's backed up | Choose it when |
