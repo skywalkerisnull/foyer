@@ -198,7 +198,8 @@ public sealed class DeployRehearsalTests(Services services)
     /// <summary>The one left in Mise is there as they were, nobody has become them, and Foyer knows nothing of them.</summary>
     private static async Task OnlyInMiseAsync(NpgsqlDataSource data, string leftover)
     {
-        Assert.Equal(leftover, await SqlAsync(data, Leftover));
+        // All they had is the same. A newer version may have a column more, and says there that they're nobody Foyer knows.
+        Assert.Equal("true", await SqlAsync(data, $"SELECT (to_jsonb(p) @> '{leftover.Replace("'", "''", StringComparison.Ordinal)}'::jsonb AND to_jsonb(p) ->> 'person_id' IS NULL)::text FROM mise.people p WHERE subject = '{TypedOnce}'"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT (SELECT count(*) FROM home.people WHERE subject = '{TypedOnce}') + (SELECT count(*) FROM home.sign_ins WHERE subject = '{TypedOnce}')"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people h JOIN mise.people m ON m.id = h.id WHERE m.subject = '{TypedOnce}'"));
     }
