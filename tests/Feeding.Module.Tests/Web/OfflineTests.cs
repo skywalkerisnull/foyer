@@ -27,6 +27,50 @@ public class OfflineTests(Containers containers)
         Assert.DoesNotContain("error=", saved.Headers.Location!.ToString());
     }
 
+    /// <summary>
+    /// A container can stop between recording something and saying that it's done, and the next then does it again. A dose recorded twice is two doses to whoever reads it, so each form has an id of its own from
+    /// when its page was made, and is recorded once however often it comes.
+    /// </summary>
+    [Fact]
+    public async Task What_was_recorded_as_a_container_stopped_isnt_recorded_again()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Infant paracetamol", Active = true, IntervalHours = 4 });
+        async Task<int[]> CountAsync() =>
+        [
+            (await api.GetAsync<ListDosesResponse>($"doses?medicine_id={medicine.Id}")).Doses.Count,
+            (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count,
+            (await api.GetAsync<ListNappiesResponse>("nappies")).Nappies.Count,
+        ];
+
+        foreach (var (page, form) in new[] { ($"dose?medicine={medicine.Id}", "log-dose"), ("feed", "log-feed"), ("nappy", "log-nappy") })
+        {
+            var (action, fields) = Browsing.Form(await browser.PageAsync($"/feeding/log/{page}"), form);
+            if (page == "nappy") fields["wet"] = "1";
+            var change = Guid.NewGuid().ToString();
+            for (var time = 0; time < 2; time++)
+            {
+                using var answer = await browser.SendAsync(new(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", change } } }, Ct);
+                // Done by this one too, and not "done before": it can't know.
+                Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
+                Assert.DoesNotContain("error=", answer.Headers.Location!.ToString());
+                await using var data = new Npgsql.NpgsqlConnection(app.Database);
+                await data.OpenAsync(Ct);
+                await using var stopped = new Npgsql.NpgsqlCommand("UPDATE home.sent_changes SET under_way_at = now() - interval '1 minute'", data);
+                Assert.Equal(1, await stopped.ExecuteNonQueryAsync(Ct));
+            }
+
+            await using var clear = new Npgsql.NpgsqlConnection(app.Database);
+            await clear.OpenAsync(Ct);
+            await new Npgsql.NpgsqlCommand("DELETE FROM home.sent_changes", clear).ExecuteNonQueryAsync(Ct);
+        }
+
+        var counted = await CountAsync();
+        Assert.Equal([1, 1, 1], counted);
+    }
+
     [Fact]
     public async Task Awake_ends_the_sleep_when_it_was_pressed()
     {

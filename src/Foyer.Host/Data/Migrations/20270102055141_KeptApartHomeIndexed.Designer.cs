@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102034413_KeptApartHome")]
-partial class _20270102034413_KeptApartHome
+[Migration("20270102055141_KeptApartHomeIndexed")]
+partial class _20270102055141_KeptApartHomeIndexed
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1939,6 +1939,10 @@ partial class _20270102034413_KeptApartHome
                     .HasColumnType("text")
                     .HasColumnName("sent_by");
 
+                b.Property<DateTimeOffset?>("UnderWayAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("under_way_at");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -2411,6 +2415,12 @@ partial class _20270102034413_KeptApartHome
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Issuer")
                     .HasMaxLength(300)
