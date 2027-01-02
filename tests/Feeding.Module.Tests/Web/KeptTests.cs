@@ -40,8 +40,8 @@ public class KeptTests(Containers containers)
         var kept = await api.GetAsync<GetRecordsKeptResponse>("files/kept");
         Assert.Equal([("Feeds and nappies", 1, 1), ("Measurements", 1, 0), ("Foods", 1, 0)], kept.Kinds.Where(k => k.Kept + k.Deleted > 0).Select(k => (k.Name, k.Kept, k.Deleted)));
         Assert.Equal(at, kept.LastWriteTime.ToDateTime());
-        // Every table of its own, and not all of Foyer's database.
-        Assert.InRange(kept.SizeBytes, 100_000, 20_000_000);
+        // Its own rows, and not the tables, which are as large as every home's together.
+        Assert.InRange(kept.SizeBytes, 300, 20_000);
         var page = Browsing.Words(await browser.PageAsync("/feeding/files"));
         Assert.Contains("3 kept, 1 deleted", page);
         Assert.Contains("Last changed 21/12/2026 01:30", page);

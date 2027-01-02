@@ -154,7 +154,7 @@ message KindKept {
 
 message GetRecordsKeptResponse {
   repeated KindKept kinds = 1;
-  // What all of Feeding takes up in the database, the nursery's temperatures and talks with Lumen too.
+  // What this home's own records take up in the database, the nursery's temperatures and talks with Lumen too. Without the indexes that find them.
   int64 size_bytes = 2;
   // When a record was last added, changed or deleted. Left out when there are none.
   google.protobuf.Timestamp last_write_time = 3;

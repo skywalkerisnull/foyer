@@ -208,7 +208,7 @@ public partial class WhoseRecordsTests(Containers containers)
         // Signals touch no table.
         var ofRecords = found.Where(f => !f.Text.Contains("pg_notify", StringComparison.Ordinal)).ToList();
         Assert.Equal(["Clearing.cs", "Kept.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
-        // How much room the tables take is no child's. What's cleared out is every child's, and FileGrpcService says so around it.
+        // How much room the home's rows take is no child's. What's cleared out is every child's, and FileGrpcService says so around it.
         Assert.All(ofRecords.Where(f => f.File is not ("Clearing.cs" or "Kept.cs")), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
     }
 

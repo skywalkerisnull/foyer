@@ -2,8 +2,12 @@ using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using Foyer.Tests;
+using Foyer;
+using Foyer.Host.Data;
 using Feeding.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
@@ -32,8 +36,6 @@ public sealed class Containers : IAsyncLifetime
     private async Task MakeTemplateAsync()
     {
         await postgres.StartAsync();
-        var options = new DbContextOptionsBuilder<FeedingContext>()
-            .UseNpgsql(new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = Template, Pooling = false, SearchPath = "feeding,public" }.ConnectionString, n => n.MigrationsHistoryTable("__EFMigrationsHistory", "feeding")).Options;
         await using (var admin = new NpgsqlConnection(postgres.GetConnectionString()))
         {
             await admin.OpenAsync();
@@ -41,10 +43,29 @@ public sealed class Containers : IAsyncLifetime
             await make.ExecuteNonQueryAsync();
         }
 
-        await using var context = new FeedingContext(options);
-        await context.Database.ExecuteSqlRawAsync("CREATE SCHEMA feeding");
+        var template = new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = Template, Pooling = false }.ConnectionString;
+        await HomeAsync(template);
+        await using var context = Feeding(template);
         await context.Database.MigrateAsync();
     }
+
+    /// <summary>The home every test here is in (InAHome), so that what one does by hand is in the home the server has.</summary>
+    public static readonly Guid Home = Guid.Parse("0199e000-0000-7000-8000-0000000000aa");
+
+    /// <summary>Foyer's own tables, which come first: Feeding's take the home from them.</summary>
+    public static async Task HomeAsync(string database)
+    {
+        await using var home = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", "home")).Options);
+        var all = home.Database.GetMigrations().ToList();
+        await home.GetService<IMigrator>().MigrateAsync(all[all.FindIndex(m => m.EndsWith("_KeptApartHome", StringComparison.Ordinal)) - 1]);
+        await home.Database.ExecuteSqlAsync($"INSERT INTO home.households (id, name, created_at) VALUES ({Home}, 'Home', now())");
+        await home.Database.MigrateAsync();
+        await home.Database.ExecuteSqlRawAsync("CREATE SCHEMA feeding");
+    }
+
+    /// <summary>Feeding's tables where Foyer has them, for a test that brings them up to date itself.</summary>
+    public static FeedingContext Feeding(string database) =>
+        new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(Plainly(database), n => n.MigrationsHistoryTable("__EFMigrationsHistory", "feeding")).Options);
 
     public async ValueTask DisposeAsync()
     {
