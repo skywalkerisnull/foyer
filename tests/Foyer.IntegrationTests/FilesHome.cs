@@ -16,11 +16,13 @@ internal sealed class FilesHome : IAsyncDisposable
     private readonly ServiceProvider services;
     private readonly Later clock = new();
 
+    /// <summary>Its photos are this home's, so a look at the files that says no home finds none of them, and takes every file for nobody's.</summary>
+    private static readonly Guid Home = Guid.Parse("0199e000-0000-7000-8000-0000000000f1");
+
     private FilesHome(string database, FileStore store)
     {
         var homes = new Homes();
-        // The one the test is in, as its rows are that one's.
-        homes.Is(CurrentHome.Id);
+        homes.Is(Home);
         services = new ServiceCollection().AddSingleton(homes).AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
             .AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddModuleDatabase<PhotosDbContext>(Part).AddScoped<IFilesInUse, Photos>()
             .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<Foyer.Host.Parts.Presence>().AddSingleton<FilesWatch>()
@@ -71,6 +73,7 @@ internal sealed class FilesHome : IAsyncDisposable
 
     private async Task<T> InAsync<TContext, T>(Func<TContext, Task<T>> what) where TContext : DbContext
     {
+        using var here = CurrentHome.Be(Home);
         await using var scope = services.CreateAsyncScope();
         return await what(scope.ServiceProvider.GetRequiredService<TContext>());
     }
@@ -90,8 +93,6 @@ internal sealed class FilesHome : IAsyncDisposable
 
     private sealed class PhotosDbContext(DbContextOptions<PhotosDbContext> options) : PartDbContext(options)
     {
-        public override bool HasNoHomeYet(Type row) => true;
-
         protected override void OnPartModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDefaultSchema(Part);
