@@ -10,14 +10,14 @@ namespace Foyer.Tests;
 /// <summary>PostgreSQL and the mock sign-in provider in containers, one of each for a whole run (ARCH-061).</summary>
 public sealed class Services : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").OnTestNetwork().Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
         .WithResourceMapping(Provider(), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
-        .Build();
+        .OnTestNetwork().Build();
 
     // "localhost", so a browser on this machine and the servers in this process both reach it by the one name.
     public string Issuer => $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
