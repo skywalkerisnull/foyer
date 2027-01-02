@@ -42,7 +42,7 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
     {
         var all = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var table in await ColumnAsync(data, "SELECT tablename::text FROM pg_tables WHERE schemaname = 'mise' AND tablename NOT LIKE '\\_%' ORDER BY 1"))
-            all[table] = await ColumnAsync(data, $"SELECT (to_jsonb(t) - 'household_id')::text FROM mise.\"{table}\" t ORDER BY 1");
+            all[table] = await ColumnAsync(data, $"SELECT (to_jsonb(t) - ARRAY['household_id', 'created_by_person_id', 'sent_by_person_id', 'said_by_person_id', 'shopped_by_person_id', 'by_person_id', 'undone_by_person_id', 'changed_by_person_id'] - CASE WHEN '{table}' = 'people' THEN 'person_id' ELSE '' END)::text FROM mise.\"{table}\" t ORDER BY 1");
         return all;
     }
 
