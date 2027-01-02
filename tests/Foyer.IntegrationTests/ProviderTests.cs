@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,7 @@ using Foyer.Host.Auth;
 using Foyer.Host.Data;
 using Foyer.Host.Parts;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -35,6 +37,10 @@ public sealed partial class ProviderTests(Services services)
         private readonly string at;
         public ConcurrentDictionary<string, string> Jar { get; } = [];
         public HttpClient Http { get; }
+        /// <summary>One from before 2023 doesn't.</summary>
+        public bool SaysWhatFor { get; init; } = true;
+
+        private static bool IsStrictly(string path) => new[] { AccountPages.Account, SignInPages.SignIn, FirstPages.Code }.Any(p => path == p || path.StartsWith(p + "/", StringComparison.Ordinal));
 
         public Browser(Arrangement foyer) : base(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
         {
@@ -48,6 +54,15 @@ public sealed partial class ProviderTests(Services services)
             request.Headers.Host = new Uri(at).Authority;
             if (request.RequestUri.Scheme == "https") request.Headers.TryAddWithoutValidation("X-Forwarded-Proto", "https");
             request.RequestUri = new Uri($"http://127.0.0.1:{port}{request.RequestUri.PathAndQuery}");
+            // What a browser says of each thing it asks for. On the strict pages nothing else is taken: a page is opened, a form is sent, and their one script asks.
+            if (SaysWhatFor && !request.Headers.Contains("Sec-Fetch-Dest") && IsStrictly(request.RequestUri.AbsolutePath))
+            {
+                var (get, asks) = (request.Method == HttpMethod.Get, request.RequestUri.AbsolutePath is var path && (path.EndsWith("/ask", StringComparison.Ordinal) || path == SignInPages.Ask));
+                request.Headers.Add("Sec-Fetch-Dest", asks ? "empty" : "document");
+                request.Headers.Add("Sec-Fetch-Mode", asks ? "cors" : "navigate");
+                request.Headers.Add("Sec-Fetch-Site", get ? "none" : "same-origin");
+            }
+
             if (!Jar.IsEmpty) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", Jar.Select(c => $"{c.Key}={c.Value}")));
             var response = await base.SendAsync(request, cancellationToken);
             foreach (var set in response.Headers.TryGetValues("Set-Cookie", out var all) ? all : []) Keep(set);
@@ -75,6 +90,14 @@ public sealed partial class ProviderTests(Services services)
     }
 
     private static string At(Arrangement foyer) => foyer.Front.Services.GetRequiredService<IConfiguration>()["Auth:PublicUrl"]!;
+
+    /// <summary>A second container of the same Foyer, which can read what the first has closed.</summary>
+    private static Task<Arrangement> BesideAsync(Arrangement foyer, Services services) => Arrangement.StartOnAsync(foyer.Database, services, false, null, null, null,
+        Own(Public, "--DataProtection:KeysPath=" + foyer.Front.Services.GetRequiredService<IConfiguration>()["DataProtection:KeysPath"]));
+
+    /// <summary>With letting somebody back in on, which it's nowhere yet.</summary>
+    private static Task<Arrangement> LettingInAsync(Services services, bool split = false, params string[] more) =>
+        Arrangement.StartAsync(services, split, null, null, s => s.AddSingleton(new LetBackIn.Offer(true)), Own(Public, more));
 
     private static async Task<T> InAsync<T>(Arrangement foyer, Func<IServiceProvider, Task<T>> work)
     {
@@ -112,7 +135,9 @@ public sealed partial class ProviderTests(Services services)
         {
             var context = new DefaultHttpContext { RequestServices = s };
             (context.Request.Scheme, context.Request.Host) = ("https", new HostString("foyer.home.example"));
-            await s.GetRequiredService<AccountSessions>().BeginAsync(context, account, ["hwk", "user"], Ct);
+            var (now, id) = (DateTimeOffset.UtcNow, Guid.NewGuid());
+            await s.GetRequiredService<AccountsDbContext>().BulkInsertAsync([new SessionEntity { Id = id, AccountId = account.Id, Methods = ["hwk", "user"], MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now.AddDays(30) }], Ct);
+            await context.SignInAsync(AccountSessions.Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", id.ToString("N"))], AccountSessions.Scheme)));
             foreach (var set in context.Response.Headers.SetCookie) browser.Keep(set!);
             return 0;
         });
@@ -569,7 +594,7 @@ public sealed partial class ProviderTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
         var browser = await BrowserOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult));
         var form = (await browser.GoAsync("/people")).Body.Split("name=\"__RequestVerificationToken\" value=\"")[1].Split('"')[0];
-        foreach (var cookie in browser.Jar.Keys.Where(k => k.StartsWith("foyer.session", StringComparison.Ordinal)).ToList()) browser.Jar.TryRemove(cookie, out _);
+        foreach (var cookie in browser.Jar.Keys.Where(k => k.StartsWith("__Host-foyer.session", StringComparison.Ordinal)).ToList()) browser.Jar.TryRemove(cookie, out _);
         async Task<(HttpStatusCode, string?)> OutAsync(string? origin, string? from)
         {
             using var post = new HttpRequestMessage(HttpMethod.Post, "/signout") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", form)]) };
@@ -634,11 +659,11 @@ public sealed partial class ProviderTests(Services services)
         await using var before = await Arrangement.StartAsync(services, split);
         await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
         Assert.Equal([
-            "GET /connect/authorize", "GET /sign-in", "GET /sign-in/at-home", "GET /sign-in/code", "GET /sign-in/invitation", "GET /sign-in/invitation/passkey", "GET /sign-in/invitation/password", "GET /sign-in/invitation/password/app",
-            "GET /sign-in/invitation/password/none", "GET /sign-in/invitation/password/numbers", "GET /sign-in/invitation/password/square", "GET /sign-in/lost", "GET /sign-in/nothing", "GET /sign-in/numbers", "GET /sign-in/other", "GET /sign-in/password",
+            "GET /connect/authorize", "GET /sign-in", "GET /sign-in/code", 
+            "GET /sign-in/lost", "GET /sign-in/nothing", "GET /sign-in/numbers", "GET /sign-in/other", "GET /sign-in/password",
             "GET /welcome", "GET /welcome/name", "GET /welcome/passkey", "GET /welcome/password", "GET /welcome/password/app", "GET /welcome/password/none", "GET /welcome/password/numbers", "GET /welcome/password/square",
-            "POST /connect/token", "POST /sign-in", "POST /sign-in/code", "POST /sign-in/forget", "POST /sign-in/invitation", "POST /sign-in/invitation/passkey", "POST /sign-in/invitation/passkey/ask", "POST /sign-in/invitation/password",
-            "POST /sign-in/invitation/password/numbers", "POST /sign-in/numbers", "POST /sign-in/passkey", "POST /sign-in/password", "POST /signout", "POST /welcome", "POST /welcome/name", "POST /welcome/passkey",
+            "POST /connect/token", "POST /sign-in", "POST /sign-in/code", "POST /sign-in/forget", 
+            "POST /sign-in/numbers", "POST /sign-in/passkey", "POST /sign-in/password", "POST /signout", "POST /welcome", "POST /welcome/name", "POST /welcome/passkey",
             "POST /welcome/passkey/ask", "POST /welcome/password", "POST /welcome/password/numbers",
         ], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
         Assert.Empty(AccountsWhereverTests.Open(before.Front).Except(AccountsWhereverTests.Open(foyer.Front)));

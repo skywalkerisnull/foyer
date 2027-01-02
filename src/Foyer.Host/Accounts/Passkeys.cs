@@ -29,24 +29,21 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
         return asked.CreationOptionsJson;
     }
 
-    /// <summary>Adds the one the browser made, in the caller's transaction if there is one. False when it isn't good, was made for another account, or they have enough.</summary>
-    public async Task<bool> AddAsync(HttpContext context, Account account, string answer, string? name, CancellationToken ct)
+    /// <summary>Adds the one the browser made, in the caller's transaction, which holds the account or makes it. Its id; null when it isn't good, was made for another account, or they have enough.</summary>
+    public async Task<byte[]?> AddAsync(HttpContext context, Account account, string answer, string? name, CancellationToken ct)
     {
-        if (await TakeAsync(context, Make, ct) is not { } state) return false;
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Added only in the transaction that holds the account.");
+        if (await TakeAsync(context, Make, ct) is not { } state) return null;
         var made = await handler.PerformAttestationAsync(new PasskeyAttestationContext { HttpContext = context, CredentialJson = answer, AttestationState = state });
         if (!made.Succeeded || made.UserEntity.Id != account.Id.ToString())
         {
             Refused(made.Failure);
-            return false;
+            return null;
         }
 
-        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
-        // One at a time, so that two at once can't be the eleventh.
-        if (await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct) is null || await db.Passkeys.CountAsync(p => p.AccountId == account.Id, ct) >= Most) return false;
+        if (await db.Passkeys.CountAsync(p => p.AccountId == account.Id, ct) >= Most) return null;
         made.Passkey.Name = name;
-        if (!(await accounts.AddOrUpdatePasskeyAsync(account, made.Passkey)).Succeeded) return false;
-        if (transaction is not null) await transaction.CommitAsync(ct);
-        return true;
+        return (await accounts.AddOrUpdatePasskeyAsync(account, made.Passkey)).Succeeded ? made.Passkey.CredentialId : null;
     }
 
     /// <summary>What a browser is given to sign in with any passkey it has, as JSON. It names nobody, so there's nothing in it about who has an account.</summary>
@@ -58,12 +55,12 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
     }
 
     /// <summary>Whose it is. Null when the answer isn't good, for whatever reason.</summary>
-    public async Task<Account?> SignInAsync(HttpContext context, string answer, CancellationToken ct)
+    public async Task<Shown?> SignInAsync(HttpContext context, string answer, CancellationToken ct)
     {
         return await TakeAsync(context, In, ct) is { } state ? await AnsweredAsync(context, state, answer, ct) : null;
     }
 
-    private async Task<Account?> AnsweredAsync(HttpContext context, string state, string answer, CancellationToken ct)
+    private async Task<Shown?> AnsweredAsync(HttpContext context, string state, string answer, CancellationToken ct)
     {
         var given = await handler.PerformAssertionAsync(new PasskeyAssertionContext { HttpContext = context, CredentialJson = answer, AssertionState = state });
         if (!given.Succeeded)
@@ -76,7 +73,7 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
         // How often it has been used, which shows up a copied one, and when last. Only on the one that's there: Identity's own way adds it again when it was removed meanwhile, and a stolen phone
         // would have it back. And never to fewer than another sign-in has just written.
         return await db.Passkeys.Where(p => p.Id == id && p.AccountId == given.User.Id && (p.SignCount < count || (p.SignCount == 0 && count == 0)))
-            .ExecuteUpdateAsync(p => p.SetProperty(x => x.SignCount, count).SetProperty(x => x.BackedUp, backedUp).SetProperty(x => x.UsedAt, now), ct) == 1 ? given.User : null;
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.SignCount, count).SetProperty(x => x.BackedUp, backedUp).SetProperty(x => x.UsedAt, now), ct) == 1 ? Shown.ByPasskey(given.User, id) : null;
     }
 
     /// <summary>What a browser is given for somebody to show that it's still them, for one thing they're about to do.</summary>
@@ -92,13 +89,11 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
 
     /// <summary>Whether it is. Once for each time it was asked.</summary>
     public async Task<bool> IsStillAsync(HttpContext context, Account account, string what, string answer, CancellationToken ct) =>
-        await TakeAsync(context, Again, ct) is { } state && state.StartsWith(what + "\n", StringComparison.Ordinal) && await AnsweredAsync(context, state[(what.Length + 1)..], answer, ct) is { } who && who.Id == account.Id;
+        await TakeAsync(context, Again, ct) is { } state && state.StartsWith(what + "\n", StringComparison.Ordinal) && await AnsweredAsync(context, state[(what.Length + 1)..], answer, ct) is { } who && who.Account.Id == account.Id;
 
-    /// <summary>Removes one of theirs, in the caller's transaction. False when it isn't there, or it's their last way in.</summary>
+    /// <summary>Removes one of theirs, in the transaction that holds the account, so that of their last two, removed at once, one stays. False when it isn't there, or it's their last way in.</summary>
     public async Task<bool> RemoveAsync(Account account, byte[] id, CancellationToken ct)
     {
-        // One at a time, so that of their last two, removed at once, one stays.
-        await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct);
         return await db.Accounts.AnyAsync(a => a.Id == account.Id && (a.PasswordHash != null || db.Passkeys.Any(p => p.AccountId == a.Id && p.Id != id)), ct) && await db.Passkeys.Where(p => p.Id == id && p.AccountId == account.Id).ExecuteDeleteAsync(ct) == 1;
     }
 

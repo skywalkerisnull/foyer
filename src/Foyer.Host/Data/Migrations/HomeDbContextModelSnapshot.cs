@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102040743_ChangesUnderWay";
+    public override string LastMigrationId => "20270102071121_EndedSessions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -439,6 +439,21 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_connections_state", "state BETWEEN 1 AND 3");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.EndedSessionEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.HasKey("Id");
+
+                b.ToTable("ended_sessions", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>

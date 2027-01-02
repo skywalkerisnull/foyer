@@ -37,7 +37,9 @@ public sealed partial class ProviderTests
             account = (await s.GetRequiredService<AccountManager>().FindByIdAsync(account.Id.ToString()))!;
             var asked = await s.GetRequiredService<Passkeys>().AskToMakeAsync(ask, account);
             answer.Request.Headers.Cookie = ask.Response.Headers.SetCookie.ToString().Split(';')[0];
-            Assert.True(await s.GetRequiredService<Passkeys>().AddAsync(answer, account, phone.Make(asked, At(foyer)), "Alex's phone", Ct));
+            await using var transaction = await s.GetRequiredService<AccountsDbContext>().Database.BeginTransactionAsync(Ct);
+            Assert.NotNull(await s.GetRequiredService<Passkeys>().AddAsync(answer, account, phone.Make(asked, At(foyer)), "Alex's phone", Ct));
+            await transaction.CommitAsync(Ct);
             return 0;
         });
         return phone;
@@ -152,6 +154,7 @@ public sealed partial class ProviderTests
         Assert.Equal($"default-src 'none'; script-src {Public}/_foyer/js/accounts.js; style-src {Public}/_foyer/css/foyer.css {Public}/_foyer/css/accounts.css; img-src {Public}/_foyer/icons/; font-src {Public}/_foyer/fonts/; "
             + $"connect-src {Public}{asks}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'", policy);
         Assert.Equal(("DENY", true), (got.Headers.GetValues("X-Frame-Options").Single(), got.Headers.CacheControl!.NoStore));
+        Assert.Equal(("same-origin", false), (got.Headers.GetValues("Cross-Origin-Opener-Policy").Single(), got.Headers.Contains("Permissions-Policy")));
         // No style or script in the page: each script tag has its address, and there's no style tag, no style= and no on…=.
         Assert.Equal([StrictPages.Script], Regex.Matches(body, "<script([^>]*)>").Select(m => Regex.Match(m.Groups[1].Value, "src=\"([^\"?]+)").Groups[1].Value));
         Assert.Matches("<script[^>]*></script>", body);
@@ -187,7 +190,7 @@ public sealed partial class ProviderTests
         // From outside: the tests' own address is Foyer's own.
         browser.Http.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.7");
         var (codes, last) = (new List<HttpStatusCode>(), default(HttpStatusCode));
-        for (var n = 0; n < 90; n++)
+        for (var n = 0; n < 150; n++)
         {
             using var got = await browser.Http.GetAsync("/sign-in", Ct);
             codes.Add(last = got.StatusCode);

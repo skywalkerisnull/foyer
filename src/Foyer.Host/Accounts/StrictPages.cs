@@ -1,6 +1,8 @@
 using Foyer.Host.Infrastructure;
-using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Http.HttpResults;
 
 namespace Foyer.Host.Accounts;
 
@@ -27,21 +29,62 @@ internal static class StrictPages
             + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
     }
 
-    public static RouteGroupBuilder MapStrict(this WebApplication app, string asks)
+    /// <summary>On every address of these. <see cref="UseStrictPages"/> goes by it, and so does what a form's token says (<see cref="StrictForms"/>).</summary>
+    /// <param name="Policy">The content security policy of what's answered.</param>
+    /// <param name="Asks">The one address that <see cref="Script"/> asks for itself, and that no browser opens as a page.</param>
+    internal sealed record Strict(string Policy, string Asks);
+
+    public static RouteGroupBuilder MapStrict(this WebApplication app, string asks) => app.MapGroup("").WithMetadata(new Strict(Policy(AccountsSetup.PublicAddress(app.Configuration), asks), asks));
+
+    /// <summary>
+    /// These are only ever opened by somebody, as a page of their own. A script in another of Foyer's pages is at the same address, and would otherwise read them, codes and all, and send their forms. The browser
+    /// says what it's asking for, and no script can have it say otherwise. Before anything is asked of anybody, and of the database.
+    /// </summary>
+    public static void UseStrictPages(this WebApplication app) => app.Use(async (http, next) =>
     {
-        var policy = Policy(AccountsSetup.PublicAddress(app.Configuration), asks);
-        var group = app.MapGroup("");
-        group.AddEndpointFilter(async (context, next) =>
+        if (http.GetEndpoint()?.Metadata.GetMetadata<Strict>() is not { } strict)
         {
-            var http = context.HttpContext;
-            http.Items[Item] = policy;
-            if (!http.Request.Headers.ContainsKey("HX-Request")) return await next(context);
+            await next(http);
+            return;
+        }
+
+        var (request, response) = (http.Request, http.Response);
+        if (request.Headers.ContainsKey("HX-Request"))
+        {
             // Asked for by another page's script, to put inside it. The browser goes there instead.
-            http.Response.Headers["HX-Redirect"] = HttpMethods.IsGet(http.Request.Method) ? http.Request.Path + http.Request.QueryString : "/";
-            return Results.NoContent();
-        });
-        return group;
-    }
+            http.Items[Item] = strict.Policy;
+            response.Headers["HX-Redirect"] = HttpMethods.IsGet(request.Method) ? request.Path + request.QueryString : "/";
+            response.StatusCode = StatusCodes.Status204NoContent;
+            return;
+        }
+
+        var (what, how, from) = (request.Headers["Sec-Fetch-Dest"].ToString(), request.Headers["Sec-Fetch-Mode"].ToString(), request.Headers["Sec-Fetch-Site"].ToString());
+        var mine = request.Path == strict.Asks ? what == "empty" && from == "same-origin" : what == "document" && how == "navigate" && (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || from == "same-origin");
+        if (mine)
+        {
+            http.Items[Item] = strict.Policy;
+            await next(http);
+            return;
+        }
+
+        if (http.Features.Get<IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
+        response.StatusCode = StatusCodes.Status403Forbidden;
+        // Every browser since early 2023 says it. One that doesn't is told why, rather than let past.
+        if (what.Length == 0) await RequestLimitsPipeline.SayAsync(http, "This browser is too old", "Signing in to Foyer needs a newer browser. Update this one, or open Foyer in another.", "", "Try again");
+    });
 
     public static RazorComponentResult<T> Page<T>(object? with = null) where T : IComponent => with is null ? new() : new(with);
+}
+
+/// <summary>
+/// A form's token is good for any form of Foyer's, so a script in an ordinary page has one. Here each says whether it was drawn on a strict page, and the strict pages take no other (<see cref="StrictPages"/>).
+/// There only with Foyer's own accounts.
+/// </summary>
+internal sealed class StrictForms : IAntiforgeryAdditionalDataProvider
+{
+    private const string Word = "strict";
+
+    private static bool IsStrict(HttpContext context) => context.GetEndpoint()?.Metadata.GetMetadata<StrictPages.Strict>() is not null;
+    public string GetAdditionalData(HttpContext context) => IsStrict(context) ? Word : "";
+    public bool ValidateAdditionalData(HttpContext context, string additionalData) => !IsStrict(context) || additionalData == Word;
 }

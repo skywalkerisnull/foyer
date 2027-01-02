@@ -82,7 +82,7 @@ internal static class Pipeline
     /// Only our own files, and no inline script or style element. Style attributes are allowed because tile colours and bar widths
     /// are data, and forms may lead to the sign-in provider because browsers apply <c>form-action</c> to redirects after a post.
     /// </summary>
-    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth, IEnumerable<string> pictures, BuildId build)
+    public static void UseOurHeaders(this WebApplication app, FoyerAuthOptions auth, IEnumerable<string> pictures, BuildId build, bool own)
     {
         var policy = $"default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self'{string.Concat(pictures.Select(p => " https://" + p))}; font-src 'self'; manifest-src 'self'; "
             + $"connect-src 'self'; form-action 'self' {new Uri(auth.Authority).GetLeftPart(UriPartial.Authority)}; base-uri 'none'; frame-ancestors 'none'";
@@ -93,8 +93,17 @@ internal static class Pipeline
             {
                 var headers = context.Response.Headers;
                 headers[Ours] = build.Value;
+                var strict = Accounts.StrictPages.PolicyOf(context);
+                if (own)
+                {
+                    // Opened from another page of Foyer's, a strict one is out of that page's reach, as that one says nothing of the kind: both saying "same-origin" would be together. Firefox has no better word for it.
+                    if (strict is not null) headers["Cross-Origin-Opener-Policy"] = "same-origin";
+                    // And nowhere else is anybody asked for a passkey.
+                    else headers["Permissions-Policy"] = "publickey-credentials-get=(), publickey-credentials-create=()";
+                }
+
                 // A file somebody gave us has a tighter one, from a part here or in another container.
-                if (headers.ContentSecurityPolicy != GivenFile.Policy) headers.ContentSecurityPolicy = Accounts.StrictPages.PolicyOf(context) ?? policy;
+                if (headers.ContentSecurityPolicy != GivenFile.Policy) headers.ContentSecurityPolicy = strict ?? policy;
                 headers.XContentTypeOptions = "nosniff";
                 headers.XFrameOptions = "DENY";
                 headers["Referrer-Policy"] = "same-origin";

@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Foyer.Host.Auth;
 using Foyer.Host.Home;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
@@ -6,12 +7,15 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Accounts;
 
 /// <summary>Each browser signed in with one of Foyer's own accounts, and when it last showed who it was. It lasts as long as a sign-in does in Foyer itself (ADR-0020).</summary>
-internal sealed class AccountSessions(AccountsDbContext db, EndedSessions ended, ISettings settings, TimeProvider clock)
+internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices, EndedSessions ended, ISettings settings, TimeProvider clock)
 {
     public const string Scheme = "foyer.account", Cookie = "__Host-foyer.account";
 
     /// <summary>Let in by a recovery code: it's for making a new way in, and opens nothing else.</summary>
     public const string Recovered = "recovery";
+
+    /// <summary>A whole session that took that one's place. It alone may say what's lost without showing again who it is (<see cref="AgainPages.Lost"/>). In no token.</summary>
+    public const string CameBack = "came-back";
 
     /// <summary>When staying signed in is turned off.</summary>
     private static readonly TimeSpan Short = TimeSpan.FromHours(12);
@@ -20,19 +24,43 @@ internal sealed class AccountSessions(AccountsDbContext db, EndedSessions ended,
 
     /// <summary>They've shown who they are, with a whole method. Whatever this browser was signed in with until now ends.</summary>
     /// <param name="http">Theirs.</param>
-    /// <param name="account">Who they are.</param>
-    /// <param name="methods">How they showed it, in the words of RFC 8176: "hwk", "user", "pwd", "otp". <see cref="Recovered"/> is ours.</param>
+    /// <param name="shown">Who they are, and how they showed it.</param>
     /// <param name="ct">Stops it.</param>
-    /// <param name="knownBy">What their browser is known by from now on (<see cref="KnownDevices"/>).</param>
-    public async Task BeginAsync(HttpContext http, Account account, string[] methods, CancellationToken ct, byte[]? knownBy = null)
+    /// <returns>False when what they showed isn't good any more: removed, changed or recovered while they were signing in. Then there's no session.</returns>
+    public async Task<bool> BeginAsync(HttpContext http, Shown shown, CancellationToken ct)
     {
         await EndAsync(http, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // It was looked at before, and may have been taken away since. With the account held, whoever takes it away is either done, and seen here, or waits and then ends this session with the others.
+        if (await LockAsync(shown.Account.Id, ct) is not { } account || !await IsGoodAsync(shown, account, ct)) return false;
         var (now, (idle, most)) = (clock.GetUtcNow(), Lasts);
-        var session = new SessionEntity { Id = Guid.NewGuid(), AccountId = account.Id, Methods = methods, MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now + (idle < most ? idle : most), Device = DeviceKind.Of(http.Request).Said(http.Request), KnownBy = knownBy };
+        // Never before a recovery it comes after, whatever another container's clock says.
+        if (account.RecoveredAt > now) now = account.RecoveredAt.Value;
+        var session = new SessionEntity { Id = Guid.NewGuid(), AccountId = account.Id, Methods = shown.Methods, MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now + (idle < most ? idle : most), Device = DeviceKind.Of(http.Request).Said(http.Request),
+            KnownBy = shown.IsRecovery ? null : await devices.RememberAsync(http, account, ct) };
         await db.BulkInsertAsync([session], ct);
+        // They're in, so nobody needs to let them in again.
+        await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
+        await transaction.CommitAsync(ct);
         await http.SignInAsync(Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", session.Id.ToString("N"))], Scheme)),
             new AuthenticationProperties { IsPersistent = true, IssuedUtc = now, ExpiresUtc = now + most });
+        return true;
     }
+
+    private async Task<bool> IsGoodAsync(Shown shown, Account account, CancellationToken ct) =>
+        (shown.Recovery is not { } recovery || account.RecoveredAt == recovery)
+        && (shown.IsRecovery || (shown.Passkey is { } key ? await db.Passkeys.AnyAsync(p => p.Id == key && p.AccountId == account.Id, ct) : shown.Password is { } password && password == account.PasswordHash));
+
+    /// <summary>The account as it is now, held until the caller's transaction ends. Signing in and every change to a way in do this first, so each sees what the other did. Null when it's gone.</summary>
+    public async Task<Account?> LockAsync(Guid account, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("Held only as long as a transaction.");
+        return await db.Accounts.AsNoTracking().Where(a => a.Id == account).ForUpdate().FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>The same, for what somebody signed in is about to save: null too when their session has ended since the request began.</summary>
+    public async Task<Account?> HoldAsync(SessionEntity session, CancellationToken ct) =>
+        await LockAsync(session.AccountId, ct) is { } account && await Standing(session.Id, clock.GetUtcNow()).AnyAsync(ct) ? account : null;
 
     /// <summary>Whose this browser's is, and that it still stands.</summary>
     public async Task<(SessionEntity Session, Account Account)?> OfAsync(HttpContext http, CancellationToken ct) =>
@@ -42,17 +70,26 @@ internal sealed class AccountSessions(AccountsDbContext db, EndedSessions ended,
     public async Task<(SessionEntity Session, Account Account)?> StandsAsync(Guid id, CancellationToken ct)
     {
         var (now, (idle, most)) = (clock.GetUtcNow(), Lasts);
-        // What's set now may be less than when it began. Ended between the two, nothing is changed.
-        var found = await db.Sessions.AsNoTracking().Where(s => s.Id == id && s.EndedAt == null && s.EndsAt > now && s.UsedAt > now - idle && s.MadeAt > now - most)
-            .Join(db.Accounts.AsNoTracking(), s => s.AccountId, a => a.Id, (s, a) => new { Session = s, Account = a })
-            // Somebody came back with a code from their paper, and hasn't said yet whether the others are still theirs.
-            .Where(f => f.Account.RecoveredAt == null || f.Session.MadeAt >= f.Account.RecoveredAt).FirstOrDefaultAsync(ct);
+        // Ended between the two, nothing is changed.
+        var found = await Standing(id, now).FirstOrDefaultAsync(ct);
         if (found is null) return null;
         var (until, last) = (now + idle, found.Session.MadeAt + most);
         var ends = until < last ? until : last;
         if (await db.Sessions.Where(s => s.Id == id && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.UsedAt, now).SetProperty(x => x.EndsAt, ends), ct) != 1) return null;
         (found.Session.UsedAt, found.Session.EndsAt) = (now, ends);
         return (found.Session, found.Account);
+    }
+
+    private sealed record Found(SessionEntity Session, Account Account);
+
+    private IQueryable<Found> Standing(Guid id, DateTimeOffset now)
+    {
+        // What's set now may be less than when it began.
+        var (idle, most) = Lasts;
+        return db.Sessions.AsNoTracking().Where(s => s.Id == id && s.EndedAt == null && s.EndsAt > now && s.UsedAt > now - idle && s.MadeAt > now - most)
+            .Join(db.Accounts.AsNoTracking(), s => s.AccountId, a => a.Id, (s, a) => new { Session = s, Account = a })
+            // Somebody came back with a code from their paper, and hasn't said yet whether the others are still theirs.
+            .Where(f => f.Account.RecoveredAt == null || f.Session.MadeAt >= f.Account.RecoveredAt).Select(f => new Found(f.Session, f.Account));
     }
 
     /// <summary>This browser is signed out. A token from it is renewed no more.</summary>
@@ -63,54 +100,75 @@ internal sealed class AccountSessions(AccountsDbContext db, EndedSessions ended,
         await http.SignOutAsync(Scheme);
     }
 
-    private async Task EndAsync(Guid id, CancellationToken ct)
+    public async Task EndAsync(Guid id, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         if (await db.Sessions.Where(s => s.Id == id && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct) == 1) await ended.SayAsync([id]);
     }
 
     /// <summary>One of an account's, from elsewhere, and its browser with it: to sign in there again it's as new.</summary>
-    /// <returns>False when it isn't theirs, or had ended.</returns>
-    public async Task<bool> EndOneAsync(Account account, Guid id, CancellationToken ct)
+    public async Task EndOneAsync(SessionEntity here, Guid id, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            if (await db.Sessions.Where(s => s.Id == id && s.AccountId == account.Id && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct) != 1) return false;
+            if (await HoldAsync(here, ct) is not { } account || await db.Sessions.Where(s => s.Id == id && s.AccountId == account.Id && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct) != 1) return;
             await db.Devices.Where(d => d.AccountId == account.Id && db.Sessions.Any(s => s.Id == id && s.KnownBy == d.Hash)).ExecuteDeleteAsync(ct);
             await transaction.CommitAsync(ct);
         }
 
         await ended.SayAsync([id]);
-        return true;
     }
 
     /// <summary>Those that stand, the newest used first.</summary>
     public Task<List<SessionEntity>> AllAsync(Account account, CancellationToken ct)
     {
+        // Nobody sees the page before they've said what's lost after a recovery, so none waits for that here.
         var (now, (idle, most)) = (clock.GetUtcNow(), Lasts);
         return db.Sessions.AsNoTracking().Where(s => s.AccountId == account.Id && s.EndedAt == null && s.EndsAt > now && s.UsedAt > now - idle && s.MadeAt > now - most).OrderByDescending(s => s.UsedAt).ThenBy(s => s.Id).ToListAsync(ct);
     }
 
     /// <summary>
-    /// Tells every container which of an account's sessions don't stand, now that it's saved: to be called after <see cref="EndOthersAsync"/> and its transaction. Not within it: it's another connection, and this
-    /// container has one for the accounts.
+    /// Tells every container which of an account's sessions don't stand, now that it's saved: to be called after <see cref="OthersOutAsync"/> or <see cref="StopAllAsync"/> and the transaction. Not within it: it's
+    /// another connection. It's said even when whoever asked has gone. Cut short all the same, they're out at the next renewal.
     /// </summary>
-    public async Task SayAsync(Account account, CancellationToken ct)
+    public async Task SayAsync(Account account)
     {
         var since = clock.GetUtcNow().AddHours(-1);
-        await ended.SayAsync(await db.Sessions.Where(s => s.AccountId == account.Id && (s.EndedAt > since || (s.EndedAt == null && db.Accounts.Any(a => a.Id == s.AccountId && a.RecoveredAt > s.MadeAt)))).Select(s => s.Id).ToListAsync(ct));
+        await ended.SayAsync(await db.Sessions.Where(s => s.AccountId == account.Id && (s.EndedAt > since || (s.EndedAt == null && db.Accounts.Any(a => a.Id == s.AccountId && a.RecoveredAt > s.MadeAt)))).Select(s => s.Id).ToListAsync(CancellationToken.None));
     }
 
     /// <summary>After a recovery they've said the others are still theirs.</summary>
     public async Task StandAgainAsync(Account account, CancellationToken ct) =>
         await ended.TakeBackAsync(await db.Sessions.Where(s => s.AccountId == account.Id && s.EndedAt == null).Select(s => s.Id).ToListAsync(ct), ct);
 
-    /// <summary>All of an account's but this one. <see cref="SayAsync"/> tells the others, once it's saved.</summary>
-    public Task EndOthersAsync(Account account, Guid here, CancellationToken ct)
+    /// <summary>
+    /// A way in is gone, or its secret is another: whoever else had it is out. All of the account's sessions and devices but this one, and every code it made for anybody, as a thief may have made one to come
+    /// back by. In the transaction that holds the account.
+    /// </summary>
+    public async Task OthersOutAsync(HttpContext http, Account account, Guid here, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        return db.Sessions.Where(s => s.AccountId == account.Id && s.Id != here && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
+        await db.Sessions.Where(s => s.AccountId == account.Id && s.Id != here && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
+        await devices.ForgetOthersAsync(http, account, ct);
+        await DropCodesOfAsync(account.Id, ct);
+    }
+
+    /// <summary>The codes an account made for others to use.</summary>
+    public Task DropCodesOfAsync(Guid account, CancellationToken ct) => db.OneTimeCodes.Where(c => c.MadeBy == account).ExecuteDeleteAsync(ct);
+
+    /// <summary>
+    /// They came back with a code: none of the account's sessions stands until they've said what's lost (<see cref="AgainPages.Lost"/>), nor any later one that began before this. In the transaction that holds it.
+    /// </summary>
+    /// <returns>When, to go with their own session.</returns>
+    public async Task<DateTimeOffset> StopAllAsync(Guid account, CancellationToken ct)
+    {
+        // As exact as the database keeps it, and after the newest there is, whatever container's clock that one went by.
+        var now = clock.GetUtcNow();
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
+        if (await db.Sessions.Where(s => s.AccountId == account).MaxAsync(s => (DateTimeOffset?)s.MadeAt, ct) is { } newest && newest >= now) now = newest.AddMicroseconds(1);
+        await db.Accounts.Where(a => a.Id == account).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, true).SetProperty(x => x.RecoveredAt, now), ct);
+        return now;
     }
 
     /// <summary>Those that are over, a month on.</summary>
@@ -121,4 +179,23 @@ internal sealed class AccountSessions(AccountsDbContext db, EndedSessions ended,
     }
 
     public static Guid? Id(ClaimsPrincipal? who) => Guid.TryParseExact(who?.FindFirst("sid")?.Value, "N", out var id) ? id : null;
+}
+
+/// <summary>Who somebody showed themselves to be, and by what: looked at again as their session is written (<see cref="AccountSessions.BeginAsync"/>).</summary>
+/// <param name="Account">Who.</param>
+/// <param name="Methods">How, in the words of RFC 8176: "hwk", "user", "pwd", "otp". <see cref="AccountSessions.Recovered"/> and <see cref="AccountSessions.CameBack"/> are ours.</param>
+/// <param name="Passkey">The passkey's id, if it was one.</param>
+/// <param name="Password">The password's hash, if it was that and an app's numbers.</param>
+/// <param name="Recovery">The recovery it comes from or finishes. Good only while there hasn't been another.</param>
+internal sealed record Shown(Account Account, string[] Methods, byte[]? Passkey = null, string? Password = null, DateTimeOffset? Recovery = null)
+{
+    public static Shown ByPasskey(Account account, byte[] id) => new(account, ["hwk", "user"], Passkey: id);
+    public static Shown ByPassword(Account account) => new(account, ["pwd", "otp"], Password: account.PasswordHash);
+    public static Shown ByRecovery(Account account, DateTimeOffset at) => new(account, [AccountSessions.Recovered], Recovery: at);
+
+    /// <summary>By a code from paper alone: it's for making a new way in.</summary>
+    public bool IsRecovery => Methods.Contains(AccountSessions.Recovered);
+
+    /// <summary>With the new way in they made after their code.</summary>
+    public Shown Finishing(DateTimeOffset? recovery) => recovery is null ? this : this with { Methods = [.. Methods, AccountSessions.CameBack], Recovery = recovery };
 }

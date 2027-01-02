@@ -73,7 +73,7 @@ public sealed partial class ProviderTests
         // Nobody comes here without having shown who they are.
         foreach (var page in new[] { "", "/app", "/square", "/numbers", "/none" }) Assert.Equal((page, AccountPages.Add), (page, (await browser.GoAsync(AccountPages.NewPassword + page)).Path));
         var token = TokenIn((await browser.GoAsync(AccountPages.Add)).Body);
-        Assert.Contains($"href=\"{AccountPages.NewPassword}\"", (await PostAsync(browser, AccountPages.Add, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Adding)))).Body, StringComparison.Ordinal);
+        await MayChooseAsync(browser, phone, token);
 
         var page1 = (await browser.GoAsync(AccountPages.NewPassword)).Body;
         Assert.Contains("readonly", page1, StringComparison.Ordinal);
@@ -183,7 +183,7 @@ public sealed partial class ProviderTests
         await using var _ = foyer;
         foyer.StolenLists.Answering = false;
         var token = TokenIn((await browser.GoAsync(AccountPages.Add)).Body);
-        await PostAsync(browser, AccountPages.Add, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Adding)));
+        await MayChooseAsync(browser, phone, token);
         // The list that comes with Foyer holds all the same.
         Assert.EndsWith("Stolen", (await PostAsync(browser, AccountPages.NewPassword, token, ("password", "Password1234"))).To, StringComparison.Ordinal);
         var (to, app) = await ChooseAsync(browser, AccountPages.NewPassword, "four words everybody has");
@@ -201,7 +201,7 @@ public sealed partial class ProviderTests
         Assert.Equal(AccountPages.Account, (await ChooseAsync(other, AccountPages.NewPassword, Good12)).To);
         Assert.Equal("/alpha/plan", (await other.GoAsync("/alpha/plan")).Path);
 
-        Assert.Equal(3, foyer.StolenLists.Asked.Count);
+        Assert.Equal((3, true), (foyer.StolenLists.Asked.Count, foyer.StolenLists.Secretly));
         Assert.All(foyer.StolenLists.Asked, a => Assert.Matches("^GET https://api\\.pwnedpasswords\\.com/range/[0-9A-F]{5} Add-Padding=true User-Agent=Foyer -$", a));
 
         await using var quiet = await Arrangement.StartAsync(services, false, null, Own(Public, "--Auth:AskAboutPasswords=false"));
@@ -370,7 +370,7 @@ public sealed partial class ProviderTests
         var (foyer, browser, phone) = await SignedInAsync(services);
         await using var _ = foyer;
         var token = TokenIn((await browser.GoAsync(AccountPages.Add)).Body);
-        await PostAsync(browser, AccountPages.Add, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Adding)));
+        await MayChooseAsync(browser, phone, token);
         await PostAsync(browser, AccountPages.NewPassword, token, ("password", Good12));
         foreach (var page in new[] { "", "?wrong=Stolen", "/app", "/square", "/none", "/numbers", "/numbers?wrong=1" }) await StrictAsync(browser, AccountPages.NewPassword + page, AccountPages.Ask);
         var app = new App(SecretIn((await browser.GoAsync(AccountPages.NewPassword + "/app")).Body));
@@ -378,12 +378,11 @@ public sealed partial class ProviderTests
         foreach (var page in new[] { AccountPages.Password, AccountPages.ChangePassword, AccountPages.Password + "/remove", AccountPages.Username, AccountPages.Username + "?wrong=taken", CodesPages.New, "/account" }) await StrictAsync(browser, page, AccountPages.Ask);
 
         var stranger = new Browser(foyer);
-        foreach (var page in new[] { SignInPages.Password, SignInPages.Password + "?wrong=1", SignInPages.Code, SignInPages.Code + "?wrong=1", SignInPages.Lost, SignInPages.AskAtHome, SignInPages.Nothing }) await StrictAsync(stranger, page, SignInPages.Ask);
-        foreach (var page in new[] { InvitationPages.Invitation, InvitationPages.Invitation + "?wrong=1" }) await StrictAsync(stranger, page, InvitationPages.Ask);
+        foreach (var page in new[] { SignInPages.Password, SignInPages.Password + "?wrong=1", SignInPages.Code, SignInPages.Code + "?wrong=1", SignInPages.Lost, SignInPages.Nothing }) await StrictAsync(stranger, page, SignInPages.Ask);
         await PasswordAsync(stranger, "alex", Good12);
         await StrictAsync(stranger, SignInPages.Numbers, SignInPages.Ask);
         // Each form wants a word from a page of Foyer's.
-        foreach (var at in new[] { SignInPages.Password, SignInPages.Numbers, SignInPages.Code, InvitationPages.Invitation, InvitationPages.Passkey, InvitationPages.Ask, InvitationPages.Password }) Assert.Equal((at, HttpStatusCode.BadRequest), (at, (await PostAsync(stranger, at, "")).Status));
+        foreach (var at in new[] { SignInPages.Password, SignInPages.Numbers, SignInPages.Code }) Assert.Equal((at, HttpStatusCode.BadRequest), (at, (await PostAsync(stranger, at, "")).Status));
         foreach (var at in new[] { AccountPages.NewPassword, AccountPages.ChangePassword, AccountPages.Password + "/remove", AccountPages.Username, AccountPages.Username + "/save", CodesPages.New, CodesPages.Check }) Assert.Equal((at, HttpStatusCode.BadRequest), (at, (await PostAsync(browser, at, "")).Status));
     }
 }

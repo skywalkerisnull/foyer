@@ -40,7 +40,7 @@ public static class FoyerApp
         services.AddFoyerAuth(builder.Configuration, modules.Known.SelectMany(m => m.Permissions ?? []));
         if (AccountsSetup.AreHere(builder.Configuration, modules.IsFront)) services.AddAccounts(builder.Configuration);
         if (ProviderSetup.IsHere(builder.Configuration, modules.IsFront)) services.AddProvider(builder.Configuration);
-        services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
+        services.AddAntiforgery(o => o.Cookie = new FormsCookie());
 
         services.AddSingleton<Assets>();
         services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
@@ -168,7 +168,7 @@ public static class FoyerApp
 
         var app = builder.Build();
         app.UseForwardedHeaders();
-        app.UseOurHeaders(FoyerAuthOptions.From(builder.Configuration), modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
+        app.UseOurHeaders(FoyerAuthOptions.From(builder.Configuration), modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>(), ProviderSetup.IsHere(app.Configuration, modules.IsFront));
         app.UseOurCompression();
         app.UseOurErrorPages(modules.IsFront);
         var assets = app.Services.GetRequiredService<Assets>();
@@ -188,12 +188,18 @@ public static class FoyerApp
             app.UseStaticFiles(new StaticFileOptions { RequestPath = at, FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
         }
 
+        app.UseOldCookies();
         app.UseRouting();
         // Before anything else of a request: signing in, settings and limits are a home's too.
         app.UseMiddleware<HomeGate>();
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
-        if (ProviderSetup.IsHere(app.Configuration, modules.IsFront)) app.UseProvider();
+        if (ProviderSetup.IsHere(app.Configuration, modules.IsFront))
+        {
+            app.UseStrictPages();
+            app.UseProvider();
+        }
+
         app.UseAuthentication();
         // Before the limits, which count those with a place here apart.
         app.UseMiddleware<PlaceGate>();

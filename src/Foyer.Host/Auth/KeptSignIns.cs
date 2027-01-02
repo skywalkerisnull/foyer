@@ -92,6 +92,8 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
             return;
         }
 
+        // Written again as it is, by its new name.
+        if (OldCookies.HadSession(context.HttpContext)) (context.ShouldRenew, session.IssuedUtc) = (true, now);
         // One of the shorter kind ends by itself.
         if (!session.Items.TryGetValue(IdItem, out var said)) return;
         if (!Guid.TryParse(said, out var key) || !Read(session, AskItem, out var askAt) || !Read(session, GoodItem, out var goodUntil) || context.Principal?.FindFirst("sub")?.Value is not { } subject)

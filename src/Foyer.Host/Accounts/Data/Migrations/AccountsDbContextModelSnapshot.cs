@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102063511_ToFinish";
+    public override string LastMigrationId => "20270102071138_WhereSignedIn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -207,6 +207,11 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(40)")
                     .HasColumnName("purpose");
 
+                b.Property<string>("Replaces")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("replaces");
+
                 b.Property<DateTimeOffset?>("UsedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("used_at");
@@ -328,6 +333,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<string>("Device")
+                    .HasColumnType("text")
+                    .HasColumnName("device");
+
                 b.Property<DateTimeOffset?>("EndedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ended_at");
@@ -335,6 +344,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("EndsAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
+
+                b.Property<byte[]>("KnownBy")
+                    .HasColumnType("bytea")
+                    .HasColumnName("known_by");
 
                 b.Property<DateTimeOffset>("MadeAt")
                     .HasColumnType("timestamp with time zone")

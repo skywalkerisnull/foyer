@@ -5,7 +5,7 @@
             <WithPasskey Does="create" Action="@AccountPages.Passkeys" Options="@Options"><button class="btn big p"><Icon Name="key" /><span>Make my passkey</span></button></WithPasskey>
             @if (MayPassword)
             {
-                <a class="plain" href="@AccountPages.NewPassword">Use a password instead</a>
+                <a class="plain" href="@AccountPages.ChangePassword">Use a password instead</a>
             }
             <a class="plain" href="@AccountPages.Account">Go back without adding one</a>
         </div>

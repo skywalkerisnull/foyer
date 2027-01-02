@@ -65,7 +65,7 @@ public class SignInTests(E2eFixture fixture)
         await page.OpenPanelAsync("Add person", javaScript);
         var form = page.Locator("form[action='/prospera/people/add']");
         await form.GetByLabel("Name").FillAsync("Too late " + username);
-        await page.Context.ClearCookiesAsync(new() { Name = "foyer.session" });
+        await page.Context.ClearCookiesAsync(new() { Name = "__Host-foyer.session" });
 
         await form.GetByRole(AriaRole.Button, new() { Name = "Add person" }).ClickAsync();
         await page.FillAsync("input[name=username]", username);

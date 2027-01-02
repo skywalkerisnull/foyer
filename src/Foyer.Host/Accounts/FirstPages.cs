@@ -31,20 +31,20 @@ internal static class FirstPages
             : StrictPages.Page<FirstPasskey>(new { Device = DeviceKind.Of(http.Request), Wrong = wrong is not null })).AllowAnonymous();
         pages.MapPost(Ask, async ([FromForm(Name = Token)] string? _, HttpContext http, FirstPerson first) =>
             first.Of(http) is { Name.Length: > 0 } begun ? Results.Content(await first.AskAsync(http, begun), "application/json") : Results.Conflict()).AllowAnonymous();
-        pages.MapPost(Passkey, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, FirstPerson first, AccountSessions sessions, KnownDevices devices, CancellationToken ct) =>
+        pages.MapPost(Passkey, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, FirstPerson first, CancellationToken ct) =>
         {
             if (first.Of(http) is not { Name.Length: > 0 } begun) return Results.LocalRedirect(Code);
-            if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await first.MakeAsync(http, begun, answer, DeviceKind.Of(http.Request).Name, ct) is not { } account) return Results.LocalRedirect(Passkey + "?wrong=1");
-            await SignInPages.BeginAsync(http, account, SignInPages.ByPasskey, sessions, devices, ct);
+            if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await first.MakeAsync(http, begun, answer, DeviceKind.Of(http.Request).Name, ct) is not { } shown) return Results.LocalRedirect(Passkey + "?wrong=1");
+            await SignInPages.BeginAsync(http, shown, ct);
             return Results.LocalRedirect("/");
         }).AllowAnonymous();
 
         pages.MapPassword(Password, Passkey, (http, _) => Task.FromResult(http.RequestServices.GetRequiredService<FirstPerson>().Of(http) is { Name.Length: > 0 } begun
             ? new PasswordPages.Chooser(Whose(begun), Usernames.From(begun.Name, _ => false), MayRename: true, MayBegin: true) : null), async (http, chosen, numbers, ct) =>
         {
-            var (first, services) = (http.RequestServices.GetRequiredService<FirstPerson>(), http.RequestServices);
-            if (first.Of(http) is not { } begun || await first.MakeAsync(http, begun, chosen, numbers, ct) is not { } account) return null;
-            await SignInPages.BeginAsync(http, account, SignInPages.ByPassword, services.GetRequiredService<AccountSessions>(), services.GetRequiredService<KnownDevices>(), ct);
+            var first = http.RequestServices.GetRequiredService<FirstPerson>();
+            if (first.Of(http) is not { } begun || await first.MakeAsync(http, begun, chosen, numbers, ct) is not { } shown) return null;
+            await SignInPages.BeginAsync(http, shown, ct);
             return "/";
         });
     }

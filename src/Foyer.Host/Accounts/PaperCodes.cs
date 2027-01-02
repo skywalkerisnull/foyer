@@ -8,7 +8,7 @@ namespace Foyer.Host.Accounts;
 /// The ten codes somebody keeps on paper (docs/design/accounts.md, "The pages"). Until one has been typed back they're only in that browser, closed, and the ones before still work: nobody is left with
 /// codes they never wrote down.
 /// </summary>
-internal sealed class PaperCodes(AccountsDbContext db, AccountManager accounts, IPasswordHasher<Account> hasher, SlowHashes slow, ClosedCookies cookies, Spent spent, TimeProvider clock)
+internal sealed class PaperCodes(AccountsDbContext db, AccountManager accounts, IPasswordHasher<Account> hasher, SlowHashes slow, ClosedCookies cookies, AccountSessions sessions, Spent spent, TimeProvider clock)
 {
     internal const string Cookie = "codes";
 
@@ -47,7 +47,7 @@ internal sealed class PaperCodes(AccountsDbContext db, AccountManager accounts, 
     }
 
     /// <summary>They typed the one that was asked for, so these are their codes from now on, and those before are over. False when it's another.</summary>
-    public async Task<bool> KeepAsync(HttpContext http, Shown shown, Account account, string? typed, CancellationToken ct)
+    public async Task<bool> KeepAsync(HttpContext http, Shown shown, SessionEntity session, Account account, string? typed, CancellationToken ct)
     {
         if (TypedCode.Read(typed) != shown.Codes[shown.Asked - 1]) return false;
         ClosedCookies.Forget(http, Cookie);
@@ -55,7 +55,7 @@ internal sealed class PaperCodes(AccountsDbContext db, AccountManager accounts, 
         if (!await spent.OnceAsync("paper-codes", shown.Id.ToString("N"), Lasts, ct)) return true;
         var (hashes, now) = (await slow.DoAsync(() => shown.Codes.Select(c => hasher.HashPassword(account, c)).ToList(), ct), clock.GetUtcNow());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct);
+        if (await sessions.HoldAsync(session, ct) is null) return false;
         await db.RecoveryCodes.Where(c => c.AccountId == account.Id).ExecuteDeleteAsync(ct);
         await db.BulkInsertAsync(hashes.Select(h => new RecoveryCodeEntity { Id = Guid.CreateVersion7(), AccountId = account.Id, Hash = h, MadeAt = now }).ToList(), ct);
         await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, false).SetProperty(x => x.Version, x => x.Version + 1), ct);

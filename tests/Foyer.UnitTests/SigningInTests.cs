@@ -44,6 +44,14 @@ public class SigningInTests
     [InlineData("", false, "computer", "Computer")]
     public void A_device_is_called_what_people_call_it(string says, bool tablet, string word, string name) => Assert.Equal(new DeviceKind(word, name), DeviceKind.Of(says, tablet));
 
+    [Theory]
+    [InlineData("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile/15E148 Safari/604.1", "iPhone, Safari")]
+    [InlineData("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 CriOS/149.0 Mobile/15E148 Safari/604.1", "iPhone, Chrome")]
+    [InlineData("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36 Edg/149.0.0.0", "Windows computer, Edge")]
+    [InlineData("Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0", "Linux computer, Firefox")]
+    [InlineData("<script>", "Computer")]
+    public void Where_somebody_is_signed_in_says_the_browser_too(string says, string name) => Assert.Equal(name, DeviceKind.Of(says, false).Said(says));
+
     /// <summary>The owner was asked. Ten minutes instead is one line, in <see cref="AskAgain"/>.</summary>
     [Fact]
     public void What_would_give_an_account_away_asks_every_time()

@@ -31,6 +31,6 @@ public class NoRoleJourneyTests(E2eFixture fixture)
         await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
-        Assert.DoesNotContain(await context.CookiesAsync([fixture.BaseUrl]), c => c.Name == "foyer.session");
+        Assert.DoesNotContain(await context.CookiesAsync([fixture.BaseUrl]), c => c.Name == "__Host-foyer.session");
     }
 }

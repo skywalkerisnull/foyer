@@ -7,15 +7,22 @@ namespace Foyer.Host.Accounts;
 /// The first person of a Foyer that runs alone: whoever can type a command on its server (docs/design/accounts.md). Between its pages, what they've said is in a cookie only Foyer can read. Nothing
 /// is saved and the code isn't used until their passkey is made: then it's all done together, or none of it is.
 /// </summary>
-internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, PersonDirectory people, ClosedCookies cookies, IConfiguration configuration, TimeProvider clock)
+internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, PersonDirectory people, ClosedCookies cookies, FirstPerson.Somebody somebody, IConfiguration configuration, TimeProvider clock)
 {
     internal const string Cookie = "first";
 
     /// <summary>Who they'll be. The ids are made once, so that done again after a failure it's the same person and not a second one.</summary>
     internal sealed record Begun(string Code, Guid Id, string Subject, string Name);
 
+    /// <summary>That somebody has an account. Nobody's is ever the last to go, so once it's so it stays so, and every stranger at the sign-in page is a question less for the one connection there is.</summary>
+    internal sealed class Somebody
+    {
+        private volatile bool here;
+        public bool IsHere { get => here; set => here = value; }
+    }
+
     /// <summary>Whether there's still to be one.</summary>
-    public async Task<bool> IsToComeAsync(CancellationToken ct) => !await db.Accounts.AnyAsync(ct);
+    public async Task<bool> IsToComeAsync(CancellationToken ct) => !somebody.IsHere && !(somebody.IsHere = await db.Accounts.AnyAsync(ct));
 
     /// <summary>They typed the code. False when it isn't good.</summary>
     public async Task<bool> BeginAsync(HttpContext http, string? typed, CancellationToken ct)
@@ -39,14 +46,18 @@ internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts,
     public Task<string> AskAsync(HttpContext http, Begun begun) => passkeys.AskToMakeAsync(http, New(begun));
 
     /// <summary>The account, its passkey and their place in the home, as its first adult. Null when the code has been used or is over, somebody has an account by now, or the passkey isn't good.</summary>
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct) => MakeAsync(http, begun, New(begun), a => passkeys.AddAsync(http, a, answer, device, ct), ct);
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct)
+    {
+        byte[]? id = null;
+        return await MakeAsync(http, begun, New(begun), async a => (id = await passkeys.AddAsync(http, a, answer, device, ct)) is not null, ct) is { } account ? Shown.ByPasskey(account, id!) : null;
+    }
 
     /// <summary>The same with a password and an app, and the username they chose with it.</summary>
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct)
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct)
     {
         var account = New(begun);
         account.Username = chosen.Username;
-        return MakeAsync(http, begun, account, a => passwords.SaveAsync(a, chosen, numbers, ct), ct);
+        return await MakeAsync(http, begun, account, a => passwords.SaveAsync(a, chosen, numbers, ct), ct) is { } made ? Shown.ByPassword(made) : null;
     }
 
     private async Task<Account?> MakeAsync(HttpContext http, Begun begun, Account account, Func<Account, Task<bool>> wayIn, CancellationToken ct)

@@ -51,7 +51,7 @@ public sealed class KeptSignInTests(Services services)
         var alex = await foyer.SignInAsync("alex");
         await Task.Delay(Past, Ct);
         using var r = await alex.GetAsync("/", Ct);
-        var cookie = r.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("foyer.session=", StringComparison.Ordinal));
+        var cookie = r.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("__Host-foyer.session=", StringComparison.Ordinal));
         var expires = DateTimeOffset.Parse(cookie.Split("expires=")[1].Split(';')[0], System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(expires - DateTimeOffset.UtcNow, TimeSpan.FromDays(29.9), TimeSpan.FromDays(30.1));
         Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
@@ -186,8 +186,60 @@ public sealed class KeptSignInTests(Services services)
         using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
         using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent([new("username", "alex")]), Ct);
         using var back = new HttpRequestMessage(HttpMethod.Get, login.Headers.Location) { Headers = { { "Cookie", had } } };
-        using (var signedIn = await again.SendAsync(back, Ct)) Assert.Contains("foyer.session=", string.Join(' ', signedIn.Headers.GetValues("Set-Cookie")));
+        using (var signedIn = await again.SendAsync(back, Ct)) Assert.Contains("__Host-foyer.session=", string.Join(' ', signedIn.Headers.GetValues("Set-Cookie")));
         Assert.Equal(1L, await AskAsync(foyer, "SELECT count(*) FROM home.kept_sign_ins"));
+    }
+
+    /// <summary>The cookies had other names until 2027. Whoever has those stays who they are, with the page they had open, and has the new ones from then on.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_cookie_by_its_old_name_is_taken_and_named_anew(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        string had, token;
+        using (var first = await (await foyer.SignInAsync("alex")).GetAsync("/people/new", Ct))
+        {
+            token = System.Text.RegularExpressions.Regex.Match(await first.Content.ReadAsStringAsync(Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+            had = string.Join("; ", [first.RequestMessage!.Headers.GetValues("Cookie").Single(), .. first.Headers.TryGetValues("Set-Cookie", out var set) ? set.Select(c => c.Split(';')[0]) : []]);
+        }
+
+        Assert.Contains("__Host-foyer.session", had, StringComparison.Ordinal);
+        Assert.Contains("__Host-foyer.af=", had, StringComparison.Ordinal);
+        var old = had.Replace("__Host-", "", StringComparison.Ordinal);
+        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = foyer.Address };
+        async Task<(System.Net.HttpStatusCode Status, string[] Set)> SendAsync(HttpMethod how, string path, string cookies, params (string Key, string Value)[] form)
+        {
+            using var ask = new HttpRequestMessage(how, path) { Headers = { { "Cookie", cookies } } };
+            if (how == HttpMethod.Post) ask.Content = new FormUrlEncodedContent(form.Select(f => KeyValuePair.Create(f.Key, f.Value)));
+            using var got = await http.SendAsync(ask, Ct);
+            return (got.StatusCode, got.Headers.TryGetValues("Set-Cookie", out var all) ? [.. all] : []);
+        }
+
+        // Whichever page they open first, in whichever container.
+        foreach (var page in new[] { "/", "/alpha/plan" })
+        {
+            var (status, set) = await SendAsync(HttpMethod.Get, page, old);
+            Assert.Equal((page, System.Net.HttpStatusCode.OK), (page, status));
+            foreach (var name in new[] { "foyer.session", "foyer.af" })
+            {
+                Assert.Contains(set, c => c.StartsWith("__Host-" + name + "=", StringComparison.Ordinal) && c.Contains("; path=/;", StringComparison.Ordinal) && c.Contains("secure", StringComparison.Ordinal) && c.Contains("httponly", StringComparison.Ordinal) && !c.Contains("domain", StringComparison.Ordinal));
+                Assert.Contains(set, c => c.StartsWith(name + "=;", StringComparison.Ordinal) && c.Contains("expires=Thu, 01 Jan 1970", StringComparison.Ordinal));
+            }
+
+            // What they're given holds by itself.
+            var given = string.Join("; ", set.Select(c => c.Split(';')[0]).Where(c => c.StartsWith("__Host-", StringComparison.Ordinal) && !c.EndsWith('=')));
+            var (again, more) = await SendAsync(HttpMethod.Get, page, given);
+            Assert.Equal((System.Net.HttpStatusCode.OK, 0), (again, more.Length));
+        }
+
+        // The form on the page they had open.
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await SendAsync(HttpMethod.Post, "/signout", old)).Status);
+        var (ended, gone) = await SendAsync(HttpMethod.Post, "/signout", old, ("__RequestVerificationToken", token));
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, ended);
+        Assert.Contains(gone, c => c.StartsWith("foyer.session=;", StringComparison.Ordinal));
+        // An old one beside a new one may be anybody's.
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, (await SendAsync(HttpMethod.Get, "/", "__Host-foyer.session=nonsense; " + old)).Status);
     }
 
     private static IDataProtector Protector(Arrangement foyer) => foyer.Front.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("foyer.kept-sign-ins.v1");

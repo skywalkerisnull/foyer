@@ -2,11 +2,16 @@
     <div class="say">
         <h1>Then this account can't be opened</h1>
         <p>Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again.</p>
-        <p><strong>You can still come home.</strong> An adult there can invite you again.</p>
+        @if (LetsIn)
+        {
+            <p><strong>You can still come home.</strong> An adult there can invite you again.</p>
+        }
     </div>
     <div class="does low"><a class="btn big p" href="@SignInPages.Lost">Go back</a></div>
 </Sheet>
 
 @code {
     [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    /// <summary>Whether another adult can let them back in (<see cref="LetBackIn.Offer"/>).</summary>
+    [Parameter] public bool LetsIn { get; set; }
 }

@@ -16,8 +16,8 @@ namespace Foyer.Host.Auth;
 internal static class AuthSetup
 {
     public const string Smart = "smart";
-    /// <summary>Not "foyer.auth", as it was until sessions were kept: a version from then would go by one of these for a month without asking the provider.</summary>
-    public const string SessionCookie = "foyer.session";
+    /// <summary>Not "foyer.auth", as it was until sessions were kept: a version from then would go by one of these for a month without asking the provider. A browser takes "__Host-" only from this address itself, by https.</summary>
+    public const string SessionCookie = "__Host-foyer.session";
     private const string TriedCookie = "foyer.tried";
 
     /// <summary>
@@ -55,6 +55,7 @@ internal static class AuthSetup
             {
                 c.Cookie.Name = SessionCookie;
                 c.Cookie.HttpOnly = true;
+                c.Cookie.Path = "/";
                 c.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 c.Cookie.SameSite = SameSiteMode.Lax;
                 // KeptSignIns says how long it lasts, and asks the provider again meanwhile.

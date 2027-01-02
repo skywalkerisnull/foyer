@@ -19,7 +19,7 @@ internal static class SignInPages
     public static void MapSignIn(this WebApplication app)
     {
         var pages = app.MapStrict(Ask);
-        MapByName(pages);
+        MapByName(pages, app.Services.GetRequiredService<LetBackIn.Offer>().Yes);
         pages.MapGet(SignIn, async (string? to, string? again, string? wrong, HttpContext http, AccountSessions sessions, KnownDevices devices, FirstPerson first, CancellationToken ct) =>
         {
             // Signed in already, in another window perhaps. One let in by a recovery code may have found a passkey after all. Asked who they are again, they still have to say.
@@ -34,11 +34,11 @@ internal static class SignInPages
         // What the browser is to ask its passkey. Asked for as they press, so that it's fresh however long the page has been open. It names nobody.
         pages.MapPost(Ask, async ([FromForm(Name = Token)] string? _, HttpContext http, Passkeys passkeys) => Results.Content(await passkeys.AskToSignInAsync(http), "application/json")).AllowAnonymous();
 
-        pages.MapPost(SignIn, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, [FromForm] string? to, HttpContext http, Passkeys passkeys, AccountSessions sessions, KnownDevices devices, CancellationToken ct) =>
+        pages.MapPost(SignIn, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, [FromForm] string? to, HttpContext http, Passkeys passkeys, CancellationToken ct) =>
         {
             // The same words whatever was wrong with it.
-            if (answer is not { Length: > 0 and < MostAnswer } || await passkeys.SignInAsync(http, answer, ct) is not { } account) return Results.LocalRedirect($"{SignIn}?wrong=1&to={Uri.EscapeDataString(Back(to))}");
-            await BeginAsync(http, account, ByPasskey, sessions, devices, ct);
+            if (answer is not { Length: > 0 and < MostAnswer } || await passkeys.SignInAsync(http, answer, ct) is not { } shown || !await BeginAsync(http, shown, ct))
+                return Results.LocalRedirect($"{SignIn}?wrong=1&to={Uri.EscapeDataString(Back(to))}");
             return Results.LocalRedirect(Back(to));
         }).AllowAnonymous();
 
@@ -50,7 +50,7 @@ internal static class SignInPages
     }
 
     /// <summary>The ways that take a username (<see cref="ByName"/>), and where to go without any.</summary>
-    private static void MapByName(RouteGroupBuilder pages)
+    private static void MapByName(RouteGroupBuilder pages, bool letsIn)
     {
         static IResult Wait(HttpContext http, Waiting wait, string to)
         {
@@ -67,13 +67,12 @@ internal static class SignInPages
 
         pages.MapGet(Numbers, (string? to, string? wrong, HttpContext http, ByName names) => names.HalfOf(http) is null ? Results.LocalRedirect(With(Password, to))
             : StrictPages.Page<NumbersSignIn>(new { Device = DeviceKind.Of(http.Request), To = Back(to), Wrong = wrong is not null })).AllowAnonymous();
-        pages.MapPost(Numbers, async ([FromForm(Name = Token)] string? _, [FromForm] string? numbers, [FromForm] string? to, HttpContext http, ByName names, AccountSessions sessions, KnownDevices devices, CancellationToken ct) =>
+        pages.MapPost(Numbers, async ([FromForm(Name = Token)] string? _, [FromForm] string? numbers, [FromForm] string? to, HttpContext http, ByName names, CancellationToken ct) =>
         {
             if (names.HalfOf(http) is not { } half) return Results.LocalRedirect(With(Password, to));
             var found = await names.NumbersAsync(http, half, numbers, ct);
             if (found.Wait is { } wait) return Wait(http, wait, Back(to));
-            if (found.Who is not { } account) return Results.LocalRedirect(With(Numbers + "?wrong=1", to));
-            await BeginAsync(http, account, ByPassword, sessions, devices, ct);
+            if (found.Who is not { } shown || !await BeginAsync(http, shown, ct)) return Results.LocalRedirect(With(Numbers + "?wrong=1", to));
             return Results.LocalRedirect(Back(to));
         }).AllowAnonymous();
 
@@ -84,26 +83,23 @@ internal static class SignInPages
             return found.Wait is { } wait ? Wait(http, wait, "/") : Results.LocalRedirect(found.Who is null ? Code + "?wrong=1" : AgainPages.Again);
         }).AllowAnonymous();
 
-        pages.MapGet(Lost, (HttpContext http) => StrictPages.Page<LostPage>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
-        pages.MapGet(AskAtHome, (HttpContext http) => StrictPages.Page<Components.SigningIn.AskAtHome>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
-        pages.MapGet(Nothing, (HttpContext http) => StrictPages.Page<NothingLeft>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
+        pages.MapGet(Lost, (HttpContext http) => StrictPages.Page<LostPage>(new { Device = DeviceKind.Of(http.Request), LetsIn = letsIn })).AllowAnonymous();
+        if (letsIn) pages.MapGet(AskAtHome, (HttpContext http) => StrictPages.Page<Components.SigningIn.AskAtHome>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
+        pages.MapGet(Nothing, (HttpContext http) => StrictPages.Page<NothingLeft>(new { Device = DeviceKind.Of(http.Request), LetsIn = letsIn })).AllowAnonymous();
     }
 
     /// <summary>A page of these, and where they're going after it.</summary>
     internal static string With(string page, string? to) => $"{page}{(page.Contains('?', StringComparison.Ordinal) ? '&' : '?')}to={Uri.EscapeDataString(Back(to))}";
 
-    /// <summary>In the words of RFC 8176.</summary>
-    internal static string[] ByPasskey => ["hwk", "user"];
-    internal static string[] ByPassword => ["pwd", "otp"];
-
     /// <summary>More than any passkey's answer has.</summary>
     internal const int MostAnswer = 20_000;
 
-    /// <summary>They've shown who they are, by the whole of a method: this browser is theirs, and nobody else's who was signed in to Foyer in it.</summary>
-    internal static async Task BeginAsync(HttpContext http, Account account, string[] methods, AccountSessions sessions, KnownDevices devices, CancellationToken ct)
+    /// <summary>They've shown who they are, by the whole of a method: this browser is theirs, and nobody else's who was signed in to Foyer in it. False when that way is gone by now.</summary>
+    internal static async Task<bool> BeginAsync(HttpContext http, Shown shown, CancellationToken ct)
     {
-        await sessions.BeginAsync(http, account, methods, ct, await devices.RememberAsync(http, account, ct));
-        if (http.User.FindFirst("sub")?.Value is { } before && before != account.Subject) await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        if (!await http.RequestServices.GetRequiredService<AccountSessions>().BeginAsync(http, shown, ct)) return false;
+        if (http.User.FindFirst("sub")?.Value is { } before && before != shown.Account.Subject) await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return true;
     }
 
     /// <summary>Where they were going: to have their sign-in finished, or to their account. Anything else said is somebody's who'd like to send them elsewhere, and is Home.</summary>
