@@ -131,9 +131,13 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - **Nothing ends a membership yet.** The accounts' "leaving a home" will, and has to ask `SignIns.IsLastAdultAsync`.
 - **Somebody the provider lets in, and who's nobody here yet, still becomes a person,** as before. That's for one home with a provider of its own. With Foyer's own accounts (`TokenSays.LeftToTheHome`) no membership is no place.
 - **An open page's live connection** isn't cut. It only says that something changed, and what the page then asks for is refused.
-- **`deploy/check-people.sh` has five more counts.** Before the deploy, 14 and 16 have to be 0, and 18 at least 1. 17 counts those the page calls one thing and their sign-in another: the page will show what the sign-in says, which is what they could do all along.
+- **It's deployed by itself, last of the three,** once 2a and 2b have been left for a while: going back from it gives people back what an adult took away.
+- **`deploy/check-people.sh` has seven more counts.** Before the deploy, 14 and 16 have to be 0, and 18 at least 1. 17 counts those the page calls one thing and their sign-in another: the page will show what the sign-in says, which is what they could do all along.
 
-**Taken back by:** the version before. It writes the membership by the latest sign-in again, so somebody made a child here is an adult there, and stays one when this version is back.
+**Taken back by:** the version before, **which gives back what an adult took away. Run `deploy/check-people.sh` first, and read the lines that begin GOING BACK:**
+
+- **Somebody put out gets in again** if their sign-in still says adult or child (15). Take their role away with the provider first.
+- **Somebody made a child here is an adult again** if their sign-in says adult (19, and 20 for those whose sign-in was changed since). That version also writes it down, so they stay an adult when this one is back.
 
 ### 3. One way to the database, which says the home
 
