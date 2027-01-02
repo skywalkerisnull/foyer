@@ -1,0 +1,27 @@
+<Sheet Title="Is anything lost?" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Is anything lost?</h1><p>Each of these still opens Foyer. If you've lost your phone, remove it here.</p></div>
+        <section>
+            <div class="sh"><h2>Your ways in</h2></div>
+            @foreach (var way in Ways)
+            {
+                <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span>
+                    @if (Ways.Count > 1 || HasPassword)
+                    {
+                        <form method="post" action="@(AgainPages.Lost + "/remove")"><AntiforgeryToken /><input type="hidden" name="id" value="@way.Id" /><button class="btn" aria-label="Remove @way.Name">Remove</button></form>
+                    }
+                </div>
+            }
+        </section>
+        <form method="post" action="@AgainPages.Lost">
+            <AntiforgeryToken />
+            <label class="pick"><input type="checkbox" name="others" value="1" checked />Sign out everywhere else</label>
+            <div class="does"><button class="btn big p">Done</button></div>
+        </form>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];
+    [Parameter] public bool HasPassword { get; set; }
+}

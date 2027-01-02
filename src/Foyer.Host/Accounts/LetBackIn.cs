@@ -65,28 +65,84 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     public Task<Account?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct) => MakeAsync(http, begun, null, a => passkeys.AddAsync(http, a, answer, device, ct), ct);
     public Task<Account?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct) => MakeAsync(http, begun, chosen.Username, a => passwords.SaveAsync(a, chosen, numbers, ct), ct);
 
-    /// <summary>The account, its way in and their place: all of it or nothing. Null when the code is over or the way in isn't good.</summary>
+    /// <summary>
+    /// The account and its way in, and then their place. The accounts and the home are kept apart, with a connection each and perhaps a database user each, so it can't be one transaction. Instead the account says
+    /// what it has still to do: cut short anywhere, it's done by their next page or by the next start (<see cref="SettleAsync"/>), and until then the home is as it was.
+    /// Null when the code is over, the way in isn't good, or the place can't be theirs.
+    /// </summary>
     private async Task<Account?> MakeAsync(HttpContext http, Begun begun, string? username, Func<Account, Task<bool>> wayIn, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await FindAsync(begun.Code, ct) is not { } found || !await codes.TakeAsync(Purpose, begun.Code, ct)) return null;
-        var account = New(begun);
-        (account.Username, account.NeedsCodes) = (username ?? await UsernameAsync(begun, ct), true);
-        if (!(await accounts.CreateAsync(account)).Succeeded || !await wayIn(account)) return null;
+        Account account;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (await FindAsync(begun.Code, ct) is not { } found || await codes.FindAsync(Purpose, begun.Code, ct) is not { } code || !await codes.TakeAsync(Purpose, begun.Code, ct)) return null;
+            account = New(begun);
+            (account.Username, account.NeedsCodes) = (username ?? await UsernameAsync(begun, ct), true);
+            (account.PlaceToTake, account.PlaceTakenFrom, account.LetInBy) = (found.Who.Id, found.Who.Subject, code.MadeBy);
+            if (!(await accounts.CreateAsync(account)).Succeeded || !await wayIn(account)) return null;
+            await transaction.CommitAsync(ct);
+        }
+
+        ClosedCookies.Forget(http, Cookie);
         try
         {
-            // In the home's own tables, by another connection. Before the account is saved: done without it, the same is done again by the next try, and nobody can sign in meanwhile.
-            await signIns.LetBackInAsync(found.Who.Id, new SignIn(account.Subject, account.Name, false, AccountsSetup.PublicAddress(configuration).AbsoluteUri, null, account.Username), found.Me, found.As, ct);
+            // To the end, though the browser may have gone.
+            return await SettleAsync(account, CancellationToken.None) ? account : null;
+        }
+        catch (Exception e)
+        {
+            log.LogWarning(e, "Somebody was let back in and doesn't have their place yet. It's tried again at their next page, and when Foyer starts.");
+            return account;
+        }
+    }
+
+    /// <summary>Gives an account the place it was made for, if it still has to. Done twice, or by two at once, it's the same.</summary>
+    /// <returns>False when the place can't be theirs any more, as whoever let them in isn't an adult here now: then the account, which has never been anywhere, is gone.</returns>
+    public async Task<bool> SettleAsync(Account account, CancellationToken ct)
+    {
+        if (account is not { PlaceToTake: { } person, PlaceTakenFrom: { } from }) return true;
+        var theirs = await TakePlaceAsync(account, person, from, ct);
+        // Whoever has it is looked at last: another container may have given it to them just before this one was refused.
+        if (!theirs && await home.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct) != account.Subject)
+        {
+            await db.Accounts.Where(a => a.Id == account.Id && a.PlaceToTake != null).ExecuteDeleteAsync(ct);
+            return false;
+        }
+
+        await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.PlaceToTake, (Guid?)null).SetProperty(x => x.PlaceTakenFrom, (string?)null).SetProperty(x => x.LetInBy, (Guid?)null), ct);
+        return true;
+    }
+
+    private async Task<bool> TakePlaceAsync(Account account, Guid person, string from, CancellationToken ct)
+    {
+        // Theirs already: it was cut short after the home had it. Asked first, as whoever let them in may have left since.
+        if (await home.People.AsNoTracking().AnyAsync(p => p.Id == person && p.Subject == account.Subject, ct)) return true;
+        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == account.LetInBy, ct) is not { } maker || (await MayAsync(maker, person, ct)).Yes is not { } may) return false;
+        try
+        {
+            return await signIns.LetBackInAsync(person, from, new SignIn(account.Subject, account.Name, false, AccountsSetup.PublicAddress(configuration).AbsoluteUri, null, account.Username), may.Me, may.As, ct);
         }
         catch (RpcException e)
         {
             log.LogInformation("Somebody couldn't be let back in: {Kind}.", e.StatusCode);
-            return null;
+            return false;
         }
+    }
 
-        await transaction.CommitAsync(ct);
-        ClosedCookies.Forget(http, Cookie);
-        return account;
+    /// <summary>Those that were cut short, as Foyer starts.</summary>
+    public async Task SettleAllAsync(CancellationToken ct)
+    {
+        foreach (var account in await db.Accounts.AsNoTracking().Where(a => a.PlaceToTake != null).ToListAsync(ct))
+        {
+            try
+            {
+                await SettleAsync(account, ct);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                log.LogWarning(e, "Somebody who was let back in still doesn't have their place. It's tried again at their next page.");
+            }
+        }
     }
 
     private Account New(Begun begun) => new() { Id = begun.Id, Subject = begun.Subject, Name = begun.Name, MadeAt = clock.GetUtcNow() };

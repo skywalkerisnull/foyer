@@ -38,6 +38,12 @@ internal static class AccountPages
                 return Results.LocalRedirect(SignInPages.SignIn + "?to=" + Uri.EscapeDataString(Account));
             }
 
+            if (!await http.RequestServices.GetRequiredService<LetBackIn>().SettleAsync(who.Account, http.RequestAborted))
+            {
+                await http.SignOutAsync(AccountSessions.Scheme);
+                return Results.LocalRedirect(SignInPages.SignIn);
+            }
+
             if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first)) return Results.LocalRedirect(first);
             http.Items[Item] = who;
             return await next(context);
@@ -51,9 +57,7 @@ internal static class AccountPages
         pages.MapGet(Account, async (HttpContext http, AccountsDbContext db, Attempts attempts, IZones zones, TimeProvider clock, CancellationToken ct) =>
         {
             var (_, account) = http.Who();
-            var zone = await zones.OfAsync(account.Subject, ct);
-            var ways = await db.Passkeys.AsNoTracking().Where(p => p.AccountId == account.Id).OrderBy(p => p.MadeAt).Select(p => new { p.Id, p.Name, p.UsedAt }).ToListAsync(ct);
-            return StrictPages.Page<YourAccount>(new { account.Username, HasPassword = account.PasswordHash is not null, Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = (IReadOnlyList<WayIn>)[.. ways.Select(w => new WayIn(WebEncoders.Base64UrlEncode(w.Id), w.Name ?? Unnamed, Used(w.UsedAt, zone, clock.GetUtcNow())))] });
+            return StrictPages.Page<YourAccount>(new { account.Username, HasPassword = account.PasswordHash is not null, Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = await WaysAsync(db, zones, clock, account, ct) });
         });
 
         pages.MapGet(Passkeys + "/{id}", async (string id, string? wrong, HttpContext http, AccountsDbContext db, CancellationToken ct) =>
@@ -105,9 +109,18 @@ internal static class AccountPages
         });
     }
 
+    /// <summary>Their passkeys, and when each was last used.</summary>
+    internal static async Task<IReadOnlyList<WayIn>> WaysAsync(AccountsDbContext db, IZones zones, TimeProvider clock, Account account, CancellationToken ct)
+    {
+        var zone = await zones.OfAsync(account.Subject, ct);
+        var ways = await db.Passkeys.AsNoTracking().Where(p => p.AccountId == account.Id).OrderBy(p => p.MadeAt).Select(p => new { p.Id, p.Name, p.UsedAt }).ToListAsync(ct);
+        return [.. ways.Select(w => new WayIn(WebEncoders.Base64UrlEncode(w.Id), w.Name ?? Unnamed, Used(w.UsedAt, zone, clock.GetUtcNow())))];
+    }
+
     /// <summary>What this one has to do before anything else here, or anywhere in Foyer: the address it's at, and those under it. Null when there's nothing.</summary>
     internal static string? Before(SessionEntity session, Account account) => session.Methods.Contains(AccountSessions.Recovered) ? AgainPages.Again
         : account.NeedsCodes ? CodesPages.Codes
+        : account.RecoveredAt is not null ? AgainPages.Lost
         : account.PasswordSays == PasswordSays.Stolen && session.Methods.Contains("pwd") ? Password : null;
 
     internal const string Adding = "add";
@@ -224,7 +237,7 @@ internal static class AccountPages
 
     private const string Unnamed = "A passkey";
 
-    private static byte[]? Read(string id)
+    internal static byte[]? Read(string id)
     {
         try
         {

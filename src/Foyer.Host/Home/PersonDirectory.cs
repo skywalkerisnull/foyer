@@ -86,8 +86,10 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
         await OneAtATimeAsync(db, ct);
         var (people, today) = (await db.People.ToListAsync(ct), Today);
         var adults = await db.Memberships.Where(m => m.Kind == MembershipEntity.Adult && (m.EndsOn == null || m.EndsOn >= today)).Select(m => m.PersonId).ToListAsync(ct);
+        // Nobody has an account yet, so a sign-in by one is from a first try that was cut short before the account was saved: it opens nothing, and its place is for whoever is first now.
+        var cut = await db.SignIns.Where(s => s.Issuer == signIn.Issuer).Select(s => s.PersonId).ToListAsync(ct);
         var person = people.FirstOrDefault(p => p.Subject == signIn.Subject)
-            ?? people.FirstOrDefault(p => p.Subject is null && !p.NeverSignsIn && p.NameKey == PeopleRules.NameKey(signIn.FirstName) && adults.Contains(p.Id))
+            ?? people.FirstOrDefault(p => (p.Subject is null || cut.Contains(p.Id)) && !p.NeverSignsIn && p.NameKey == PeopleRules.NameKey(signIn.FirstName) && adults.Contains(p.Id))
             ?? await AddAsync(signIn.FirstName, true, people, ct);
         (person.Subject, person.SignedInAsAdult, person.UpdatedAt) = (signIn.Subject, true, clock.GetUtcNow());
         await records.WriteAsync(person, signIn, ct);

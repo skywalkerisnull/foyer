@@ -43,7 +43,9 @@ internal sealed class AccountSessions(AccountsDbContext db, ISettings settings, 
         var (now, (idle, most)) = (clock.GetUtcNow(), Lasts);
         // What's set now may be less than when it began. Ended between the two, nothing is changed.
         var found = await db.Sessions.AsNoTracking().Where(s => s.Id == id && s.EndedAt == null && s.EndsAt > now && s.UsedAt > now - idle && s.MadeAt > now - most)
-            .Join(db.Accounts.AsNoTracking(), s => s.AccountId, a => a.Id, (s, a) => new { Session = s, Account = a }).FirstOrDefaultAsync(ct);
+            .Join(db.Accounts.AsNoTracking(), s => s.AccountId, a => a.Id, (s, a) => new { Session = s, Account = a })
+            // Somebody came back with a code from their paper, and hasn't said yet whether the others are still theirs.
+            .Where(f => f.Account.RecoveredAt == null || f.Session.MadeAt >= f.Account.RecoveredAt).FirstOrDefaultAsync(ct);
         if (found is null) return null;
         var (until, last) = (now + idle, found.Session.MadeAt + most);
         var ends = until < last ? until : last;

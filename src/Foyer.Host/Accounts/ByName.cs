@@ -105,10 +105,10 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
             if (await db.RecoveryCodes.Where(c => c.Id == id && c.UsedAt == null).ExecuteUpdateAsync(c => c.SetProperty(x => x.UsedAt, now), ct) != 1) return new(null, one.Wait);
-            await sessions.EndOthersAsync(account, Guid.Empty, ct);
+            // None made before now stands until they've said what's lost (AgainPages.Lost). Another recovery that isn't finished is one of them.
             await db.Devices.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(ct);
             await passwords.DropAsync(account.Id, ct);
-            await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, true), ct);
+            await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, true).SetProperty(x => x.RecoveredAt, now), ct);
             await transaction.CommitAsync(ct);
         }
 

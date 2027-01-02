@@ -292,6 +292,12 @@ public static class FoyerApp
         var parts = app.Services.GetRequiredService<PartsStore>();
         if (modules.IsFront) await parts.InstallAsync(ct);
         await parts.BeatAsync(ct);
+        if (ProviderSetup.IsHere(app.Configuration, modules.IsFront))
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<LetBackIn>().SettleAllAsync(ct);
+        }
+
         await app.StartAsync(ct);
     }
 

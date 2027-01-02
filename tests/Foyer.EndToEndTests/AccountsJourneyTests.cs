@@ -225,6 +225,12 @@ public class AccountsJourneyTests(Services services, Browser browser)
         await FitsAsync(page);
         await Button(page, "Make my passkey").ClickAsync();
         await WriteDownAsync(page);
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Is anything lost?");
+        await FitsAsync(page);
+        await Expect(page.GetByLabel("Sign out everywhere else")).ToBeCheckedAsync();
+        await Button(page, "Remove Android phone").First.ClickAsync();
+        await Expect(page.Locator(".li")).ToHaveCountAsync(1);
+        await Button(page, "Done").ClickAsync();
         await Expect(page.Locator("#me > summary")).ToBeVisibleAsync();
         await lost.GotoAsync(foyer.Address + "account");
         await Expect(lost.Locator("h1")).ToHaveTextAsync("Sign in to Foyer");

@@ -66,17 +66,18 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <param name="me">The adult who invited them.</param>
     /// <param name="user">The same, as they are here now.</param>
     /// <param name="ct">Stops it.</param>
-    internal async Task LetBackInAsync(Guid id, SignIn signIn, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    internal async Task<bool> LetBackInAsync(Guid id, string from, SignIn signIn, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await people.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
-        if (id == me.Id || !await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", First);
         db.ChangeTracker.Clear();
         var person = await db.People.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Person");
-        // Done already, and the account wasn't saved after it.
-        if (person.Subject == signIn.Subject) return;
-        if (person.Subject is null) throw RpcErrors.Invalid("id", $"{person.Name} has no sign-in.");
+        // Done already, by another container or before it was cut short.
+        if (person.Subject == signIn.Subject) return true;
+        // Somebody else has the place by now.
+        if (person.Subject != from) return false;
+        if (id == me.Id || !await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", First);
         var version = await settings.HoldAsync(db, ct);
         await CloseAsync(person, me, "id", $"let {person.Name} back in", ct);
         await settings.ForgetNoticesOfAsync(db, version, person.Id, ct);
@@ -90,6 +91,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();
+        return true;
     }
 
     /// <summary>An adult says it's them.</summary>

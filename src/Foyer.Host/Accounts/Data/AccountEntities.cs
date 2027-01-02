@@ -18,6 +18,14 @@ public sealed class Account
     public bool RunsFoyer { get; set; }
     /// <summary>They have yet to write their recovery codes down. Until they have, signing in leads to them and no further.</summary>
     public bool NeedsCodes { get; set; }
+    /// <summary>When a recovery code last let them in, until they've said what of the old is lost. Meanwhile no session from before it stands (<see cref="AccountSessions"/>).</summary>
+    public DateTimeOffset? RecoveredAt { get; set; }
+    /// <summary>The person in the home whose place this account has still to take, as an adult let them back in: written with the account and taken away once the home has it. <see cref="LetBackIn.SettleAsync"/>.</summary>
+    public Guid? PlaceToTake { get; set; }
+    /// <summary>Whose place it is until then, by subject. Somebody else by now, and it isn't taken.</summary>
+    public string? PlaceTakenFrom { get; set; }
+    /// <summary>The account of the adult who let them in.</summary>
+    public Guid? LetInBy { get; set; }
     /// <summary>What's known of their password.</summary>
     public PasswordSays PasswordSays { get; set; }
     /// <summary>One more at each change, so that of two made at once the second is refused.</summary>

@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102052928_Recovery";
+    public override string LastMigrationId => "20270102063511_ToFinish";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -33,6 +33,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid?>("LetInBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("let_in_by");
 
                 b.Property<DateTimeOffset>("MadeAt")
                     .HasColumnType("timestamp with time zone")
@@ -55,6 +59,18 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("PasswordSays")
                     .HasColumnType("smallint")
                     .HasColumnName("password_says");
+
+                b.Property<string>("PlaceTakenFrom")
+                    .HasColumnType("text")
+                    .HasColumnName("place_taken_from");
+
+                b.Property<Guid?>("PlaceToTake")
+                    .HasColumnType("uuid")
+                    .HasColumnName("place_to_take");
+
+                b.Property<DateTimeOffset?>("RecoveredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recovered_at");
 
                 b.Property<bool>("RunsFoyer")
                     .HasColumnType("boolean")

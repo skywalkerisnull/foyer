@@ -13,6 +13,7 @@ internal static class AccountsSetup
 
     /// <summary>Whether this container looks after the accounts. Only the front does.</summary>
     public static bool AreHere(IConfiguration configuration, bool front) => front && configuration.GetValue<bool>(OwnKey);
+    /// <summary>Not for a real home until step 8 of docs/design/accounts.md is in: before then nobody is told when an account is recovered.</summary>
     public const string OwnKey = "Auth:Own";
 
     /// <summary>The tables alone, for <c>foyer</c> as a command too.</summary>

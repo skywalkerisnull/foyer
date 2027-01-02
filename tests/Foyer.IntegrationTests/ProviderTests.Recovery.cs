@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Foyer.Host.Accounts;
 using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.IntegrationTests;
@@ -127,8 +128,23 @@ public sealed partial class ProviderTests
         Assert.Equal(CodesPages.Codes, (await fresh.GoAsync("/people")).Path);
         Assert.DoesNotContain("Step 3", (await fresh.GoAsync(CodesPages.Codes)).Body, StringComparison.Ordinal);
         await WriteDownAsync(fresh, "/");
-        Assert.Equal(("/people", AccountPages.Account), ((await fresh.GoAsync("/people")).Path, (await fresh.GoAsync(AgainPages.Again)).Path));
-        foreach (var old in codes[3..5]) Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(new Browser(foyer), "alex", old)).To);
+        // And last, what of the old is lost: until that's said, nothing else opens.
+        foreach (var page in new[] { "/", "/people", "/account", CodesPages.New }) Assert.Equal((page, AgainPages.Lost), (page, (await fresh.GoAsync(page)).Path));
+        await StrictAsync(fresh, AgainPages.Lost, AccountPages.Ask);
+        var lost = WebUtility.HtmlDecode((await fresh.GoAsync(AgainPages.Lost)).Body);
+        foreach (var says in new[] { "Is anything lost?", "Alex's phone", "Used today", "aria-label=\"Remove Alex's phone\"", "name=\"others\" value=\"1\" checked" }) Assert.Contains(says, lost, StringComparison.Ordinal);
+        var old = WebEncoders.Base64UrlEncode(await AskAsync<byte[]>(foyer.Database, "SELECT id FROM accounts.passkeys ORDER BY made_at LIMIT 1"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(fresh, AgainPages.Lost + "/remove", "", ("id", old))).Status);
+        Assert.Equal(AgainPages.Lost, (await PostAsync(fresh, AgainPages.Lost + "/remove", token, ("id", old))).To);
+        lost = (await fresh.GoAsync(AgainPages.Lost)).Body;
+        Assert.DoesNotContain("aria-label=\"Remove", lost, StringComparison.Ordinal);
+        // The last one stays, whatever is sent.
+        await PostAsync(fresh, AgainPages.Lost + "/remove", token, ("id", WebEncoders.Base64UrlEncode(await AskAsync<byte[]>(foyer.Database, "SELECT id FROM accounts.passkeys"))));
+        Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"));
+        Assert.Equal("/", (await PostAsync(fresh, AgainPages.Lost, token, ("others", "1"))).To);
+        Assert.Equal(("/people", AccountPages.Account, AccountPages.Account), ((await fresh.GoAsync("/people")).Path, (await fresh.GoAsync(AgainPages.Again)).Path, (await fresh.GoAsync(AgainPages.Lost)).Path));
+        Assert.Equal(SignInPages.SignIn, (await browser.GoAsync("/account")).Path);
+        foreach (var used in codes[3..5]) Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(new Browser(foyer), "alex", used)).To);
         Assert.Equal("/people", (await SignInAsync(new Browser(foyer), made, "/people")).Path);
     }
 
@@ -149,7 +165,10 @@ public sealed partial class ProviderTests
         await RecoverAsync(fresh, "alex", codes[1]);
         Assert.Equal(CodesPages.Codes, (await ChooseAsync(fresh, AgainPages.Password, Good12)).To);
         await WriteDownAsync(fresh, "/");
-        // Or by the passkey they find after all.
+        // Not ticked, what was signed in before is so again, which it wasn't meanwhile; and the codes of a recovery that was left unfinished stay used.
+        Assert.Equal(SignInPages.SignIn, (await browser.GoAsync("/account")).Path);
+        await PostAsync(fresh, AgainPages.Lost, TokenIn((await fresh.GoAsync(AgainPages.Lost)).Body));
+        Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions s WHERE ended_at IS NULL AND 'hwk' = ANY(methods)"));
         var found = new Browser(foyer);
         await RunAsync(foyer.Database, "DELETE FROM accounts.attempts");
         Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(found, "alex", codes[2])).To);
@@ -227,6 +246,79 @@ public sealed partial class ProviderTests
         var lost = new Browser(foyer);
         Assert.Equal(AccountPages.Account, (await SignInAsync(lost, old, "/account")).Path);
         Assert.NotEqual(HttpStatusCode.OK, (await lost.GoAsync("/people")) is var (p, s, _) && p == "/people" ? s : HttpStatusCode.Forbidden);
+    }
+
+    private const string HomeSavesNothing = "CREATE OR REPLACE FUNCTION home.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''cut short''; END'; CREATE TRIGGER no BEFORE UPDATE ON home.sign_ins FOR EACH ROW EXECUTE FUNCTION home.no()";
+
+    /// <summary>The account is saved and then the home, which are two. When the second fails the home is as it was, and the next page, or Foyer's next start, puts it right.</summary>
+    [Theory]
+    [InlineData("page")]
+    [InlineData("start")]
+    [InlineData("half")]
+    [InlineData("refused")]
+    public async Task Let_back_in_and_cut_short_its_put_right_by_itself(string by)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var (alex, sam) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"));
+        var (phone, browser) = (await PasskeyOfAsync(foyer, alex), new Browser(foyer));
+        await SignInAsync(browser, phone, "/");
+        var person = await PersonAsync(foyer, "Sam");
+        var code = await InviteAsync(browser, phone, person);
+        var fresh = new Browser(foyer);
+        var token = TokenIn((await fresh.GoAsync(InvitationPages.Invitation)).Body);
+        await PostAsync(fresh, InvitationPages.Invitation, token, ("code", code));
+        var made = new MadeUpAuthenticator("foyer.home.example");
+        await RunAsync(foyer.Database, HomeSavesNothing);
+        Assert.Equal(CodesPages.Codes, (await PostAsync(fresh, InvitationPages.Passkey, token, ("answer", made.Make((await PostAsync(fresh, InvitationPages.Ask, token)).Body, Public)))).To);
+        Task<string> PlaceAsync() => AskAsync<string>(foyer.Database, $"SELECT CASE p.subject WHEN '{sam.Subject}' THEN 'old' ELSE 'new' END || CASE WHEN a.place_to_take IS NULL THEN '' ELSE ' to do' END FROM home.people p LEFT JOIN accounts.accounts a ON a.username = 'sam2' WHERE p.id = '{person}'");
+        Assert.Equal("old to do", await PlaceAsync());
+        // It fails again, and nothing of Foyer opens meanwhile.
+        Assert.Equal(HttpStatusCode.InternalServerError, (await fresh.GoAsync("/people")).Status);
+        Assert.Equal("old to do", await PlaceAsync());
+        await RunAsync(foyer.Database, "DROP TRIGGER no ON home.sign_ins");
+        switch (by)
+        {
+            case "start":
+                await using (await Arrangement.StartOnAsync(foyer.Database, services, false, null, null, null, Own(Public))) Assert.Equal("new", await PlaceAsync());
+                break;
+            case "half":
+                // The home had it, and the account hadn't heard. Whoever let them in is gone by then, which changes nothing.
+                var from = await AskAsync<string>(foyer.Database, "SELECT place_taken_from FROM accounts.accounts WHERE username = 'sam2'");
+                await fresh.GoAsync("/account");
+                await RunAsync(foyer.Database, $"UPDATE accounts.accounts SET place_to_take = '{person}', place_taken_from = '{from}', let_in_by = NULL WHERE username = 'sam2'");
+                Assert.Equal("new to do", await PlaceAsync());
+                break;
+            case "refused":
+                // Whoever let them in is no adult here by now: the account was never anywhere, and goes.
+                await RunAsync(foyer.Database, "UPDATE home.memberships m SET kind = 2 FROM home.people p WHERE p.id = m.person_id AND p.name = 'Alex'");
+                await Arrangement.SettleAsync();
+                Assert.Equal(SignInPages.SignIn, (await fresh.GoAsync("/account")).Path);
+                Assert.Equal(("old", 2L), (await PlaceAsync(), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts")));
+                return;
+        }
+
+        await WriteDownAsync(fresh, "/");
+        Assert.Equal(("/people", "new"), ((await fresh.GoAsync("/people")).Path, await PlaceAsync()));
+        Assert.Equal((2L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people"), await AskAsync<long>(foyer.Database, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{person}' AND unconfirmed")));
+    }
+
+    /// <summary>The first person is saved in the home and then in the accounts. Cut short between them and begun anew, with another code in another browser, they're still one person.</summary>
+    [Fact]
+    public async Task The_first_person_cut_short_is_one_person_all_the_same()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Alex");
+        // Only as it's all saved at the end.
+        await RunAsync(foyer.Database, "CREATE FUNCTION accounts.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''cut short''; END'; CREATE CONSTRAINT TRIGGER no AFTER INSERT ON accounts.accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounts.no()");
+        var phone = new MadeUpAuthenticator("foyer.home.example");
+        Assert.Equal(HttpStatusCode.InternalServerError, (await PostAsync(browser, FirstPages.Passkey, token, ("answer", phone.Make((await PostAsync(browser, FirstPages.Ask, token)).Body, Public)))).Status);
+        Assert.Equal((0L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
+        await RunAsync(foyer.Database, "DROP TRIGGER no ON accounts.accounts");
+        (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Alex");
+        Assert.Equal("/", (await MakeFirstAsync(browser, token)).To);
+        await WriteDownAsync(browser, "/");
+        Assert.Equal("/people/new", (await browser.GoAsync("/people/new")).Path);
+        Assert.Equal((1L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.sign_ins")));
     }
 
     /// <summary>Nobody but a confirmed adult of this home, about somebody else; and an invitation is worth no more than who made it, when it's used.</summary>

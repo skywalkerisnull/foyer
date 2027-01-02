@@ -173,10 +173,12 @@ internal static class ProviderSetup
     }
 
     /// <summary>OpenIddict has checked the client, its return address and its proof key by now.</summary>
-    private static async Task<IResult> AuthorizeAsync(HttpContext http, AccountSessions sessions, TimeProvider clock, CancellationToken ct)
+    private static async Task<IResult> AuthorizeAsync(HttpContext http, AccountSessions sessions, LetBackIn letting, TimeProvider clock, CancellationToken ct)
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("OpenIddict didn't see this one.");
         var found = await sessions.OfAsync(http, ct);
+        // An account that never got its place is gone, and its session with it.
+        if (found is { } one && !await letting.SettleAsync(one.Account, ct)) found = null;
         var again = request.HasPromptValue(PromptValues.Login) || (request.MaxAge is { } most && found is { } f && clock.GetUtcNow() - f.Session.ProvedAt > TimeSpan.FromSeconds(most));
         if (found is not { } who || again)
         {
