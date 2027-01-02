@@ -150,6 +150,7 @@ public static class Whose
         ["Mise.Server.Coles.SearchToken"] = "the installation's agreement with a search",
         ["Prospera.Server.Feeds.FeedProviders"] = "the kinds of feed there are",
         ["Foyer.AccessTokenHandler.Already"] = "a mark on a request",
+        ["Mise.Server.Data.DoneOnceHandler.Calls"] = "a mark on a request",
         ["Foyer.Wording.Now"] = "the request's own",
         ["Feeding.Data.WhoseRecords.Current"] = "the request's own",
         ["Prospera.Server.ProsperaSettings.all"] = "the settings there are",

@@ -65,6 +65,9 @@ public sealed partial class MovingTests(Services services)
         // A day from long before, that no answer goes back to.
         await DoAsync(foyer, "INSERT INTO home.weather_days (day, max_c, hours, forecast, et0_rough) VALUES (current_date - 40, 31.4, 24, false, false)");
 
+        // Not moving: there's nothing to see before it, and the page says so where a move begins.
+        using (var early = await sam.GetAsync("/moving/preview", Ct)) Assert.Equal((HttpStatusCode.Redirect, "/moving"), (early.StatusCode, new Uri(foyer.Address, early.Headers.Location!).AbsolutePath));
+
         await SendAsync(alex, HttpMethod.Put, "/v1/moving/plan", Fernmere());
         // What it's like there is learned before the day, and nothing else has changed.
         await UntilAsync(foyer, "SELECT count(*) FROM home.homes WHERE climate_to IS NOT NULL AND look_at IS NULL AND name = 'Fernmere'", "1");

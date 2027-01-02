@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.Playwright;
@@ -68,6 +69,32 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     private static ILocator Bar(IPage page) => page.Locator("#offline-bar");
 
     /// <summary>A phone that dropped the page loads it again, by then perhaps with a connection.</summary>
+    /// <summary>It was done and its answer never came, as on a shop's one bar of signal. The phone keeps it, and sends it again with the id it had: with another it would be done twice.</summary>
+    [Fact]
+    public async Task One_portion_less_as_the_signal_goes_is_one_less()
+    {
+        using var api = await fixture.ApiClientAsync("parent");
+        using var made = await api.PostAsJsonAsync("mise/v1/freezer-batches", new { name = "Soup " + Guid.NewGuid().ToString("N")[..8], portions = 6 }, TestContext.Current.CancellationToken);
+        var batch = (string)JsonNode.Parse(await made.Content.ReadAsStringAsync(TestContext.Current.CancellationToken))!["id"]!;
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/freezer");
+        var lost = new TaskCompletionSource();
+        await page.RouteAsync($"**/mise/freezer/{batch}/adjust", async route =>
+        {
+            await route.FetchAsync(new() { MaxRedirects = 0 });
+            await route.AbortAsync();
+            lost.TrySetResult();
+        }, new() { Times = 1 });
+        var less = page.Locator($"form[action='/mise/freezer/{batch}/adjust']:has([name=delta][value='-1'])");
+        await less.Locator("button").First.ClickAsync();
+        await lost.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        var again = await page.RunAndWaitForResponseAsync(() => page.EvaluateAsync("window.dispatchEvent(new Event('online'))"), r => r.Request.Method == "POST" && r.Url.EndsWith("/adjust", StringComparison.Ordinal));
+        Assert.Equal(204, again.Status);
+        await page.WaitForFunctionAsync("() => JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length === 0");
+        var left = JsonNode.Parse(await api.GetStringAsync("mise/v1/freezer-batches", TestContext.Current.CancellationToken))!["batches"]!.AsArray().Single(b => (string?)b!["id"] == batch);
+        Assert.Equal(5, (int)left!["portions"]!);
+    }
+
     [Fact]
     public async Task A_cook_started_offline_can_be_opened_again_online()
     {
