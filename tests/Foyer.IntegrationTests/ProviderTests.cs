@@ -495,6 +495,94 @@ public sealed class ProviderTests(Services services)
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), await ApiAsync(foyer, adult));
     }
 
+    private static Task<string> KindsAsync(Arrangement foyer, string name) =>
+        AskAsync<string>(foyer.Database, $"SELECT m.kind || ' ' || p.role || ' ' || coalesce(p.signed_in_as_adult::text, '-') FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.name = '{name}'");
+
+    private static async Task<HttpStatusCode> SayRoleAsync(Arrangement foyer, string token, string name, string role)
+    {
+        using var http = new Browser(foyer).Http;
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var id = await AskAsync<Guid>(foyer.Database, $"SELECT id FROM home.people WHERE name = '{name}'");
+        using var said = await http.PutAsync("/v1/people/" + id, new StringContent(JsonSerializer.Serialize(new { name, role = "HOUSEHOLD_ROLE_" + role, colour = 3 }), Encoding.UTF8, "application/json"), Ct);
+        return said.StatusCode;
+    }
+
+    /// <summary>No token says it, so what an adult says has to hold: in what they may open, when they're saved again, as Foyer starts, and against a request of theirs that was already under way.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task An_adult_made_a_child_stays_one(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
+        var (alex, sam) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult), await AddAsync(foyer, "Sam", MembershipEntity.Adult));
+        var (alexs, sams) = (await BrowserOfAsync(foyer, alex), await BrowserOfAsync(foyer, sam));
+        var (mine, theirs) = (Access(await TokensAsync(foyer, alexs)), Access(await TokensAsync(foyer, sams)));
+        foreach (var who in new[] { alexs, sams }) Assert.Equal(("/people/new", HttpStatusCode.OK), (await who.GoAsync("/people/new")) is var (p, s, _) ? (p, s) : default);
+        Assert.Equal("1 1 true", await KindsAsync(foyer, "Sam"));
+
+        Assert.Equal(HttpStatusCode.OK, await SayRoleAsync(foyer, mine, "Sam", "CHILD"));
+        Assert.Equal("2 2 false", await KindsAsync(foyer, "Sam"));
+        // One of Sam's own that began while they were an adult.
+        await InAsync(foyer, async s => await s.GetRequiredService<Foyer.Host.Home.PersonDirectory>().FindAsync(new Foyer.Host.Home.SignIn(sam.Subject, "Sam", true) { Issuer = Public + "/" }, false, Ct));
+        Assert.Equal("2 2 false", await KindsAsync(foyer, "Sam"));
+        await Task.Delay(1100, Ct);
+        Assert.Equal("/denied", (await sams.GoAsync("/people/new")).Path);
+        Assert.Equal(HttpStatusCode.Forbidden, await SayRoleAsync(foyer, theirs, "Sam", "ADULT"));
+        // Saved again, with nothing said of it.
+        Assert.Equal(HttpStatusCode.OK, await SayRoleAsync(foyer, mine, "Sam", "CHILD"));
+        Assert.Equal("2 2 false", await KindsAsync(foyer, "Sam"));
+        await using (await Arrangement.StartOnAsync(foyer.Database, services, false, null, null, null, Own(Public))) Assert.Equal("2 2 false", await KindsAsync(foyer, "Sam"));
+
+        // The only adult left stays one.
+        Assert.Equal(HttpStatusCode.BadRequest, await SayRoleAsync(foyer, mine, "Alex", "CHILD"));
+        Assert.StartsWith("1 1", await KindsAsync(foyer, "Alex"), StringComparison.Ordinal);
+        // And back.
+        Assert.Equal(HttpStatusCode.OK, await SayRoleAsync(foyer, mine, "Sam", "ADULT"));
+        await Task.Delay(1100, Ct);
+        Assert.Equal("/people/new", (await sams.GoAsync("/people/new")).Path);
+        Assert.Equal("1 1 true", await KindsAsync(foyer, "Sam"));
+    }
+
+    /// <summary>The browser's cookie was made while they were an adult, and lasts for days.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_the_home_took_away_is_gone_from_a_browser_too(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
+        var browser = await BrowserOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult));
+        foreach (var page in new[] { "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal(page, (await browser.GoAsync(page)).Path);
+        await RunAsync(foyer.Database, "UPDATE home.memberships SET kind = 2");
+        await Task.Delay(1100, Ct);
+        Assert.Equal(("/denied", "/alpha/plan"), ((await browser.GoAsync("/people/new")).Path, (await browser.GoAsync("/alpha/plan")).Path));
+        await RunAsync(foyer.Database, "UPDATE home.memberships SET ends_on = current_date - 3");
+        await Task.Delay(1100, Ct);
+        foreach (var page in new[] { "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal((page, "/denied"), (page, (await browser.GoAsync(page)).Path));
+    }
+
+    /// <summary>Foyer's own cookie can be over before the account's is. Signing out must still be that, and not a way back in.</summary>
+    [Fact]
+    public async Task Signing_out_works_when_Foyers_own_cookie_is_gone()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var browser = await BrowserOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult));
+        var form = (await browser.GoAsync("/people")).Body.Split("name=\"__RequestVerificationToken\" value=\"")[1].Split('"')[0];
+        foreach (var cookie in browser.Jar.Keys.Where(k => k.StartsWith("foyer.session", StringComparison.Ordinal)).ToList()) browser.Jar.TryRemove(cookie, out _);
+        async Task<(HttpStatusCode, string?)> OutAsync(string? origin, string? from)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/signout") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", form)]) };
+            if (origin is not null) post.Headers.TryAddWithoutValidation("Origin", origin);
+            if (from is not null) post.Headers.TryAddWithoutValidation("Sec-Fetch-Site", from);
+            using var answer = await browser.Http.SendAsync(post, Ct);
+            return (answer.StatusCode, answer.Headers.Location?.OriginalString);
+        }
+
+        // Another site can't do it to them, nor can whoever doesn't say where it's from.
+        foreach (var (origin, from) in new (string?, string?)[] { ("https://evil.example", "cross-site"), ("https://other.home.example", "same-site"), ("null", "cross-site"), ("https://evil.example", null), (null, null) })
+            Assert.Equal((origin, HttpStatusCode.BadRequest), (origin, (await OutAsync(origin, from)).Item1));
+        Assert.Contains(AccountSessions.Cookie, browser.Jar.Keys);
+        Assert.Equal((HttpStatusCode.Redirect, "/"), await OutAsync(Public, "same-origin"));
+        Assert.DoesNotContain(AccountSessions.Cookie, browser.Jar.Keys);
+        Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions WHERE ended_at IS NULL"));
+        Assert.Equal("/denied", (await browser.GoAsync("/")).Path);
+    }
+
     [Fact]
     public async Task Who_runs_Foyer_is_a_subject_and_never_a_name()
     {
@@ -535,11 +623,11 @@ public sealed class ProviderTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
-    public async Task Turned_on_there_are_four_new_addresses_and_no_more(bool split)
+    public async Task Turned_on_there_are_four_new_addresses_and_signing_out_and_no_more(bool split)
     {
         await using var before = await Arrangement.StartAsync(services, split);
         await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
-        Assert.Equal(["GET /connect/authorize", "POST /connect/token"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
+        Assert.Equal(["GET /connect/authorize", "POST /connect/token", "POST /signout"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
         Assert.Empty(AccountsWhereverTests.Open(before.Front).Except(AccountsWhereverTests.Open(foyer.Front)));
         if (split) Assert.Equal(AccountsWhereverTests.Open(before.Of("alpha")), AccountsWhereverTests.Open(foyer.Of("alpha")));
         // OpenIddict answers by itself, and not as an endpoint. So whatever it could answer is asked too.

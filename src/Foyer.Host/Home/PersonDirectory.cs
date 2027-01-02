@@ -8,8 +8,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Home;
 
 /// <summary>Finds the person a sign-in is, by <see cref="SignInRules"/>, and keeps what's known of it up to date.</summary>
-public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, PartsStore parts, TimeProvider clock)
+public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, PartsStore parts, IZones zones, IConfiguration configuration, TimeProvider clock)
 {
+    private readonly bool own = Auth.FoyerAuthOptions.IsOwnProvider(configuration);
+
     /// <summary>Until the transaction ends, so two first sign-ins can't take the same person or the same new name. Asked for before reading who there is.</summary>
     internal static Task OneAtATimeAsync(HomeDbContext db, CancellationToken ct) => db.TakeTurnAsync("home.people", ct);
 
@@ -39,7 +41,14 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
         await OneAtATimeAsync(db, ct);
         var (answer, id, people) = await WhoseAsync(signIn, db.People, ct);
         if (answer is SignInAnswer.Asks or SignInAnswer.Refused || answer == SignInAnswer.Moved && !signingIn) return null;
-        var changed = false;
+        var (changed, adult) = (false, signIn.IsAdult);
+        // With Foyer's own accounts, as it's saved now: what the request knew of it may be a moment old.
+        if (own && answer != SignInAnswer.New && await db.Memberships.AsNoTracking().FirstOrDefaultAsync(m => m.PersonId == id, ct) is { } place)
+        {
+            if (place.EndsOn < DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime)) return null;
+            adult = place.Kind == MembershipEntity.Adult;
+        }
+
         var person = answer == SignInAnswer.New ? await AddAsync(signIn.FirstName, signIn.IsAdult, people, ct) : people.First(p => p.Id == id);
         if (person.Subject != signIn.Subject)
         {
@@ -51,10 +60,10 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             changed = true;
         }
 
-        if (person.SignedInAsAdult != signIn.IsAdult)
+        if (person.SignedInAsAdult != adult)
         {
             var before = person.SignedInAsAdult is not null;
-            person.SignedInAsAdult = signIn.IsAdult;
+            person.SignedInAsAdult = adult;
             await db.SaveChangesAsync(ct);
             // Let in as an adult, they aren't as a child, nor the other way: someone says so again.
             if (before) await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
@@ -128,8 +137,9 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             // Null for one who'll be asked who they are, on the page they're sent to next (WhoGate).
             if (await services.GetRequiredService<PersonDirectory>().FindAsync(signIn, signingIn, ct) is not { } person) return;
             // What their phones may be told goes by the latest sign-in.
-            await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
-                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), ct);
+            var adult = person.SignedInAsAdult == true;
+            await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != adult)
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, adult), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

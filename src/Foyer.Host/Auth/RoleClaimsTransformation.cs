@@ -12,17 +12,21 @@ internal sealed class RoleClaimsTransformation(IOptionsMonitor<FoyerAuthOptions>
 {
     public async Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
     {
-        if (principal.Identity is not ClaimsIdentity { IsAuthenticated: true } identity || identity.HasClaim(c => c.Type == Roles.ClaimType))
+        if (principal.Identity is not ClaimsIdentity { IsAuthenticated: true } identity )
         {
             return principal;
         }
 
         if (ours is not null)
         {
-            // Foyer's own accounts: whatever a claim says, only the home decides.
-            if (identity.FindFirst("sub")?.Value is { } subject && await ours.OfAsync(subject) is { } role) identity.AddClaim(new Claim(Roles.ClaimType, role));
+            // Foyer's own accounts: whatever a claim says, only the home decides, and what it says now. The one in a browser's cookie is from when that was made.
+            var role = identity.FindFirst("sub")?.Value is { } subject ? await ours.OfAsync(subject) : null;
+            foreach (var who in principal.Identities) foreach (var claim in who.FindAll(Roles.ClaimType).ToList()) who.RemoveClaim(claim);
+            if (role is not null) identity.AddClaim(new Claim(Roles.ClaimType, role));
             return principal;
         }
+
+        if (identity.HasClaim(c => c.Type == Roles.ClaimType)) return principal;
 
         var o = options.CurrentValue;
         var values = principal.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);

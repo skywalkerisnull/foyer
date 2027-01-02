@@ -1,6 +1,8 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
+using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +12,7 @@ using Npgsql;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, HouseholdRecords records, PersonDirectory directory, SignIns signIns, TimeProvider clock) : PeopleService.PeopleServiceBase
+internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, HouseholdRecords records, PersonDirectory directory, SignIns signIns, ChangingPeople changing, PartsStore parts, IConfiguration configuration, TimeProvider clock) : PeopleService.PeopleServiceBase
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
@@ -41,12 +43,42 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     [Authorize(Policy = Policies.Adult)]
     public override async Task<UpdatePersonResponse> UpdatePerson(UpdatePersonRequest request, ServerCallContext context)
     {
+        if (FoyerAuthOptions.IsOwnProvider(configuration)) return await UpdateInTurnAsync(request, context);
         var entity = await FindAsync(request.Person?.Id ?? "", context.CancellationToken);
         var colour = entity.Colour;
         Apply(entity, request.Person);
         if (entity.Colour == 0) entity.Colour = colour;
         await records.WriteAsync(entity, null, context.CancellationToken);
         await SaveAsync(entity.Name, context.CancellationToken);
+        return new UpdatePersonResponse { Person = await SayAsync(entity, context) };
+    }
+
+    /// <summary>With Foyer's own accounts, where an adult here is what says who's an adult.</summary>
+    private async Task<UpdatePersonResponse> UpdateInTurnAsync(UpdatePersonRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var me = await directory.EnsureAsync(SignInOf(context), ct);
+        // In turn with whatever else says who's who, or two adults could each make the other a child.
+        await using var turn = await changing.BeginAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        db.ChangeTracker.Clear();
+        var entity = await FindAsync(request.Person?.Id ?? "", ct);
+        var (colour, role) = (entity.Colour, entity.Role);
+        Apply(entity, request.Person);
+        if (entity.Colour == 0) entity.Colour = colour;
+        if (entity.Role != role)
+        {
+            // It says what they may do.
+            NotAnAssistant(context);
+            await signIns.MustSayAsync(me, context.GetHttpContext().User, ct);
+            await signIns.SayKindAsync(entity, entity.Role, me, ct);
+        }
+
+        await records.WriteAsync(entity, null, ct);
+        await SaveAsync(entity.Name, ct);
+        await transaction.CommitAsync(ct);
+        if (entity.Role != role) parts.Forget();
         return new UpdatePersonResponse { Person = await SayAsync(entity, context) };
     }
 
@@ -178,10 +210,10 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
 
     private static SignIn SignInOf(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household.");
 
-    /// <summary>Whose a sign-in is, is for people to say.</summary>
+    /// <summary>Whose a sign-in is, and who's an adult, is for people to say.</summary>
     private static void NotAnAssistant(ServerCallContext context)
     {
-        if (context.GetHttpContext().User.IsAssistant()) throw RpcErrors.PermissionDenied("Open Foyer in a browser to say whose a sign-in is.");
+        if (context.GetHttpContext().User.IsAssistant()) throw RpcErrors.PermissionDenied("Open Foyer in a browser to say who's who.");
     }
 
     private static Guid IdOf(string id) => Guid.TryParse(id, out var key) ? key : throw RpcErrors.NotFound("Person");

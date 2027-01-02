@@ -1,4 +1,5 @@
 using Foyer.Contracts.Home.V1;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authorization;
 using Foyer.Host.Auth;
 using Foyer.Host.Calendar;
@@ -17,6 +18,13 @@ namespace Foyer.Host.Home;
 /// <summary>Foyer's own small form posts: each saves, then goes to a page. A person's form is its page's own (PersonEdit).</summary>
 internal static class HomeEndpoints
 {
+    private static async Task SignOutAsync(HttpContext http)
+    {
+        http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
+        await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
+    }
+
     public static void MapHomeEndpoints(this WebApplication app)
     {
         // Someone with no part in the household yet still has a theme, and a way out.
@@ -385,12 +393,18 @@ internal static class HomeEndpoints
             return Results.LocalRedirect(ComeBack.To(http));
         }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
 
-        app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
+        if (FoyerAuthOptions.IsOwnProvider(app.Configuration))
         {
-            http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
-            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
+            // Public on purpose: Foyer's own cookie may be over while the account's isn't, and asked to sign in first, they'd be signed straight back in. A form's token is for whoever had that cookie, so
+            // by itself it can't be asked for.
+            var at = Accounts.AccountsSetup.PublicAddress(app.Configuration).GetLeftPart(UriPartial.Authority);
+            app.MapPost("/signout", async (HttpContext http, IAntiforgery antiforgery) =>
+            {
+                if (http.Request.Headers["Sec-Fetch-Site"] == "same-origin" || http.Request.Headers.Origin == at || await antiforgery.IsRequestValidAsync(http)) await SignOutAsync(http);
+                else http.Response.StatusCode = StatusCodes.Status400BadRequest;
+            }).AllowAnonymous().WithMetadata(new BeforeSayingWhoAttribute());
+        }
+        else app.MapPost("/signout", ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) => SignOutAsync(http)).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
 
         // The number on the bell: what the page behind it lists. The page doesn't wait for it.
         app.MapGet("/attention/count", async (HomeClient api, HttpContext http, CancellationToken ct) =>
