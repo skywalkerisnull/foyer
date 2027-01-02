@@ -138,6 +138,7 @@ public partial class ShellTests(Services services)
 
         async Task<int> RunAsync()
         {
+            using var home = foyer.InItsHome();
             await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
             return await scope.ServiceProvider.GetRequiredService<ReadyNotices>().RunOnceAsync(Ct);
         }
@@ -172,6 +173,7 @@ public partial class ShellTests(Services services)
         await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
         await using var command = data.CreateCommand(before);
         await command.ExecuteNonQueryAsync(Ct);
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
     }

@@ -1,6 +1,9 @@
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.EntityFrameworkCore;
+using Potager.Data;
 
 [assembly: AssemblyFixture(typeof(Services))]
 
@@ -13,6 +16,21 @@ internal static class Garden
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) =>
         Arrangement.StartAsync(services, split, parts ?? ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds, extra);
+
+    /// <summary>A database with Foyer's own tables in it and a home, and none of the garden's yet.</summary>
+    public static async Task<string> WithAHomeAsync(this Services services)
+    {
+        var database = await services.NewDatabaseAsync();
+        await using var home = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", HomeDbContext.Schema)).Options);
+        await home.Database.MigrateAsync(Ct);
+        return database;
+    }
+
+    /// <summary>The garden's tables by themselves, for a test that brings them up to date a step at a time.</summary>
+    public static PotagerDbContext TablesOn(string database) =>
+        new(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(database, n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
+
+    public static Task<Guid> HomeThereAsync(this PotagerDbContext db) => db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM home.households").SingleAsync(Ct);
 
     /// <summary>Says where home is and waits for its weather, with no rain.</summary>
     public static async Task DryAsync(this Arrangement foyer, HttpClient api)

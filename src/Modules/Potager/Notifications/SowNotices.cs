@@ -10,7 +10,7 @@ namespace Potager.Notifications;
 /// Once a week, on the day the home chose, tells whoever wants to know what has come up to sow or plant since they were last told: from the family's list, and whatever there's good seed for. Each is named once
 /// when it can go in, once in its last weeks, and once each time it's to be sown again.
 /// </summary>
-public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, GardenConditions conditions, ISettings settings, IFeatures features)
+public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, GardenConditions conditions, ISettings settings, IFeatures features, SignInRows signIns)
 {
     public static NotificationKind Kind { get; } = new("plant", "Time to plant", "What can go in now, once a week, when there's something new.", Lead: new(0, new TimeOnly(8, 0)), GoodFor: TimeSpan.FromHours(12));
 
@@ -26,20 +26,21 @@ public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenCl
         if (jobs.Count == 0) return 0;
         // Long past its season: nothing's said of it again.
         await db.SowNotices.Where(n => n.FromOn < today.AddYears(-1)).ExecuteDeleteAsync(ct);
-        var told = (await db.SowNotices.AsNoTracking().ToListAsync(ct)).Select(n => (n.PlantId, n.Subject, n.FromOn, n.LastWeeks)).ToHashSet();
+        var told = (await db.SowNotices.AsNoTracking().ToListAsync(ct)).Select(n => (n.PlantId, n.PersonId, n.FromOn, n.LastWeeks)).ToHashSet();
         var sent = 0;
         foreach (var to in due)
         {
-            var news = jobs.Where(j => !told.Contains((j.Key.About, to.Subject, j.From, j.Pressing))).ToList();
+            var news = jobs.Where(j => !told.Contains((j.Key.About, to.PersonId, j.From, j.Pressing))).ToList();
             if (news.Count == 0) continue;
             if (!await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, About, new DateTimeOffset(today, TimeOnly.MinValue, TimeSpan.Zero), Say(news, today), ct)) continue;
             sent++;
             // Held until it's kept: one removed meanwhile has nothing to keep.
             await using var held = await db.Database.BeginTransactionAsync(ct);
+            await signIns.BeforeWritingAsync(to.Subject, to.PersonId, ct);
             Guid[] about = [.. news.Select(j => j.Key.About)];
             var there = await db.Plants.Where(p => about.Contains(p.Id)).OrderBy(p => p.Id).ForKeyShare().Select(p => p.Id).ToListAsync(ct);
             // First heard of in its last weeks, it needn't be said to be open as well.
-            await db.InsertAllMissingAsync(news.Where(j => there.Contains(j.Key.About)).SelectMany(j => (j.Pressing ? (bool[])[false, true] : [false]).Select(last => new SowNoticeEntity { PlantId = j.Key.About, Subject = to.Subject, FromOn = j.From, LastWeeks = last })), ct);
+            await db.InsertAllMissingAsync(news.Where(j => there.Contains(j.Key.About)).SelectMany(j => (j.Pressing ? (bool[])[false, true] : [false]).Select(last => new SowNoticeEntity { PlantId = j.Key.About, PersonId = to.PersonId, Subject = to.Subject, FromOn = j.From, LastWeeks = last })), ct);
             await held.CommitAsync(ct);
         }
 

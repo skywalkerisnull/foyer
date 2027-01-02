@@ -44,13 +44,13 @@ public partial class PeopleForPartsTests
         Assert.Empty(offenders);
     }
 
-    /// <summary>A row may point at a person: that's a foreign key, which needs the id and nothing else.</summary>
+    /// <summary>A row may point at a person: that's a foreign key, which needs the id, and the home that every row has, and nothing else.</summary>
     [Fact]
-    public void Potagers_model_has_a_persons_id_and_no_more()
+    public void Potagers_model_has_a_persons_id_and_home_and_no_more()
     {
         using var db = new Potager.Data.PotagerDbContext(new DbContextOptionsBuilder<Potager.Data.PotagerDbContext>().UseNpgsql("Host=nowhere").Options);
         var person = Assert.Single(db.Model.GetEntityTypes(), e => e.GetSchema() == "home" && e.ClrType != typeof(TakenBackEntity));
-        Assert.Equal(["Id"], person.GetProperties().Select(p => p.Name));
+        Assert.Equal(["Id", "HouseholdId"], person.GetProperties().Select(p => p.Name));
     }
 
     [GeneratedRegex("""\bhome\.(people|memberships|sign_ins|households)\b""")]

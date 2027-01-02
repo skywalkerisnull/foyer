@@ -108,6 +108,9 @@ public sealed class FillEntity
 public sealed class FillNoticeEntity
 {
     public Guid FillId { get; set; }
+    /// <summary>Who was told. Null for a sign-in that's nobody's.</summary>
+    public Guid? PersonId { get; set; }
+    /// <summary>The sign-in that was theirs, for the version before, which knows nothing of <see cref="PersonId"/>. Goes in step 14 of docs/design/homes-apart.md.</summary>
     public string Subject { get; set; } = "";
     /// <summary>That it's probably empty, rather than low.</summary>
     public bool Empty { get; set; }
@@ -117,6 +120,9 @@ public sealed class FillNoticeEntity
 public sealed class SowNoticeEntity
 {
     public Guid PlantId { get; set; }
+    /// <summary>Who was told. Null for a sign-in that's nobody's.</summary>
+    public Guid? PersonId { get; set; }
+    /// <summary>The sign-in that was theirs, for the version before, which knows nothing of <see cref="PersonId"/>. Goes in step 14 of docs/design/homes-apart.md.</summary>
     public string Subject { get; set; } = "";
     /// <summary>When this run of its months began, or when it was time for the next lot.</summary>
     public DateOnly FromOn { get; set; }
@@ -128,6 +134,9 @@ public sealed class SowNoticeEntity
 public sealed class FrostNightEntity
 {
     public DateOnly Night { get; set; }
+    /// <summary>Who was told. Null for a sign-in that's nobody's.</summary>
+    public Guid? PersonId { get; set; }
+    /// <summary>The sign-in that was theirs, for the version before, which knows nothing of <see cref="PersonId"/>. Goes in step 14 of docs/design/homes-apart.md.</summary>
     public string Subject { get; set; } = "";
     /// <summary>It's been taken back.</summary>
     public bool CalledOff { get; set; }
@@ -568,7 +577,9 @@ public sealed class SprayWaitEntity
     /// <summary>Null for anything.</summary>
     public Guid? ProductId { get; set; }
     public SprayProductEntity? Product { get; set; }
-    /// <summary>The sign-in that asked, which is who's told.</summary>
+    /// <summary>Who asked, which is who's told. Null for a sign-in that's nobody's yet.</summary>
+    public Guid? PersonId { get; set; }
+    /// <summary>The sign-in that was theirs, for the version before, which knows nothing of <see cref="PersonId"/>. Goes in step 14 of docs/design/homes-apart.md.</summary>
     public string Subject { get; set; } = "";
     public DateTimeOffset Until { get; set; }
 }

@@ -24,6 +24,7 @@ public sealed class ChoreTests(Services services)
 
     private static async Task<int> TellAsync(Arrangement foyer)
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ChoreNotices>().RunOnceAsync(Ct);
     }

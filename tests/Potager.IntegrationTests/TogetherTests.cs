@@ -37,6 +37,7 @@ public partial class TogetherTests(Services services)
     /// <summary>Holds a change open, so what's asked meanwhile has read the old row and must wait for the new one.</summary>
     private static async Task<HttpStatusCode> MeanwhileAsync(Arrangement foyer, Func<PotagerDbContext, Task> change, Func<Task<HttpResponseMessage>> ask)
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PotagerDbContext>();
         await using var held = await db.Database.BeginTransactionAsync(Ct);
@@ -380,6 +381,7 @@ public partial class TogetherTests(Services services)
         using var ask = new HttpRequestMessage(HttpMethod.Post, "/potager/jobs/undo") { Content = new FormUrlEncodedContent(form) };
         if (later) ask.Headers.Add("X-Foyer-Change", Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.Redirect, (await alex.SendAsync(ask, Ct)).StatusCode);
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var left = Assert.Single(await scope.ServiceProvider.GetRequiredService<PotagerDbContext>().JobTicks.ToListAsync(Ct));
         Assert.Equal(Garden.Day(0), left.DoneOn.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
