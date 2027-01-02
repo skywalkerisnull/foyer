@@ -58,7 +58,9 @@ Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land befor
 - **Foreign keys and unique indexes need no list.** A table on no list has to be kept apart already: it has the home, and so has each key that two homes could meet in. That rule has a test of its own, on tables that break it one way each.
 - **A key that's the same in every home is on a list, `Whose.FixedKeys`.** A check or a default with the value written out tells. Three tables have one: `home.weather_place`, `prospera.assumptions` and `prospera.budgets`. A second home couldn't have its row, and a uuid alone looks like somebody's own id.
 - **Settings need none either:** each declares who may set it.
-- **`Whose.NotYet`** has the home's tables that aren't kept apart. Each part's share of step 6 takes its own off, and the test says when one can go. Step 10 needs it empty.
+- **A home's table goes through two lists,** and the tests say when it can go from one to the next:
+  - **`Whose.NotYet`: no home in it yet,** or not in each key and index. Each part's share of step 6 takes its own off. **Empty before step 10:** the policies need the column and the new keys, and the old ones aren't in their way.
+  - **`Whose.OldKeys`: an old key or index is still beside the new,** for the version before. Step 6 puts it there, and step 14 takes it off. **Empty before a second home may be begun,** which would be refused what the first has.
 - In the same way, lines move from "has to change" to "is fine" as steps 2, 3, 4, 7 and 8 are done.
 
 **Taken back by:** reverting. Nothing was deployed.
@@ -129,9 +131,13 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - **Nothing ends a membership yet.** The accounts' "leaving a home" will, and has to ask `SignIns.IsLastAdultAsync`.
 - **Somebody the provider lets in, and who's nobody here yet, still becomes a person,** as before. That's for one home with a provider of its own. With Foyer's own accounts (`TokenSays.LeftToTheHome`) no membership is no place.
 - **An open page's live connection** isn't cut. It only says that something changed, and what the page then asks for is refused.
-- **`deploy/check-people.sh` has five more counts.** Before the deploy, 14 and 16 have to be 0, and 18 at least 1. 17 counts those the page calls one thing and their sign-in another: the page will show what the sign-in says, which is what they could do all along.
+- **It's deployed by itself, last of the three,** once 2a and 2b have been left for a while: going back from it gives people back what an adult took away.
+- **`deploy/check-people.sh` has seven more counts.** Before the deploy, 14 and 16 have to be 0, and 18 at least 1. 17 counts those the page calls one thing and their sign-in another: the page will show what the sign-in says, which is what they could do all along.
 
-**Taken back by:** the version before. It writes the membership by the latest sign-in again, so somebody made a child here is an adult there, and stays one when this version is back.
+**Taken back by:** the version before, **which gives back what an adult took away. Run `deploy/check-people.sh` first, and read the lines that begin GOING BACK:**
+
+- **Somebody put out gets in again** if their sign-in still says adult or child (15). Take their role away with the provider first.
+- **Somebody made a child here is an adult again** if their sign-in says adult (19, and 20 for those whose sign-in was changed since). That version also writes it down, so they stay an adult when this one is back.
 
 ### 3. One way to the database, which says the home
 
@@ -193,7 +199,7 @@ For each table of a home's, in this order:
 | `sign_ins` (issuer, subject) and (issuer, `object_id`) | The home with each | The same |
 | `sign_ins.person_id` | **As it is** | Someone in two homes is two rows in `people`, so each still has one sign-in |
 
-The old ones stop a second home from having a Sam until step 14 drops them. In the tests of step 9 they're dropped already.
+The old ones stop a second home from having a Sam until step 14 drops them, so each table goes to `Whose.OldKeys` here. In the tests of step 9 they're dropped already.
 
 **Then who did it, by person (6b),** a pull request for each part, after its column. Many columns say who by the raw subject of a sign-in: most of Mise's "by" columns, `meal_votes.voter_subject`, the garden's notices, spray waits and frost nights. `PersonColumnsTests` lists them as "a sign-in".
 
@@ -251,7 +257,7 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
 
-**Needs:** "not yet" empty. The two-household test whole. The rehearsal.
+**Needs:** `Whose.NotYet` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 
@@ -283,7 +289,7 @@ What the inventory lists under "once two containers run the same part" goes to t
 
 ### 14. What was only for going back is taken away
 
-A release or more after step 10, a pull request for each part. Old unique indexes and primary keys go, and the default becomes the home that's been said, in place of the first home's id.
+A release or more after step 10, a pull request for each part. Old unique indexes, primary keys and foreign keys go, and the default becomes the home that's been said, in place of the first home's id. **`Whose.OldKeys` is empty then,** and has to be before a second home may be begun.
 
 **From here, no version before step 9 can run on these tables.** The release notes say so, and `rehearse-deploy.sh` refuses.
 
@@ -319,7 +325,7 @@ On a throwaway machine, with what it will have: two containers of half a process
 
 **It's done when:** nothing of one home is seen in another. Nothing is done twice. Never more than 32 connections. An hour of quiet costs less than the idle limits.
 
-Then a second home may be begun by whoever runs Foyer. **Signing up by oneself waits for the accounts' steps 14 and 15**, which include people from outside trying to break it.
+Then, with `Whose.OldKeys` empty, a second home may be begun by whoever runs Foyer. **Signing up by oneself waits for the accounts' steps 14 and 15**, which include people from outside trying to break it.
 
 ## The two-household test
 

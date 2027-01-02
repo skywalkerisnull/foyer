@@ -26,14 +26,19 @@ WITH asked (n, says, wants, needs, query) AS (VALUES
   -- What somebody's membership says holds from ADR-0028's step 2c on, if their sign-in says no less. The first two shut somebody out.
   (14, 'People with no membership: they couldn''t get in. Each start fills in what''s missing', '0', 'home.memberships',
       'SELECT count(*) AS c FROM home.people p WHERE NOT EXISTS (SELECT FROM home.memberships m WHERE m.person_id = p.id)'),
-  (15, 'People who sign in, and whose membership is over', NULL, 'home.memberships',
+  (15, 'GOING BACK to a version before step 2c: people who have been put out, and could get in again', NULL, 'home.memberships',
       'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL AND m.ends_on < current_date'),
   (16, 'People who last signed in as an adult and are a child by their membership, or the other way: an adult says which on their page', '0', 'home.memberships',
       'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.signed_in_as_adult IS NOT NULL AND (m.kind = 1) <> p.signed_in_as_adult'),
   (17, 'People shown as an adult or a child who are the other by their membership: from step 2c on the page shows that', NULL, 'home.memberships',
       'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE m.kind IN (1, 2) AND m.kind <> p.role'),
   (18, 'Adults who have signed in as one: with none, nobody could manage the home', NULL, 'home.memberships',
-      'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL AND p.signed_in_as_adult AND m.kind = 1 AND (m.ends_on IS NULL OR m.ends_on >= current_date)'))
+      'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL AND p.signed_in_as_adult AND m.kind = 1 AND (m.ends_on IS NULL OR m.ends_on >= current_date)'),
+  (19, 'GOING BACK to a version before step 2c: people who were made a child, and are adults again if their sign-in says so', NULL, 'home.memberships',
+      'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL AND m.kind = 2 AND m.updated_at > m.created_at'),
+  -- What a sign-in said isn't kept when it's more than they are here, so these can only be looked at with the provider.
+  (20, 'GOING BACK to a version before step 2c: all children who sign in. Look with the provider that none of their sign-ins says adult', NULL, 'home.memberships',
+      'SELECT count(*) AS c FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL AND m.kind = 2'))
 SELECT says, CASE WHEN EXISTS (SELECT FROM unnest(string_to_array(needs, ',')) t WHERE to_regclass(t) IS NULL) THEN 'not known yet' ELSE (xpath('/row/c/text()', query_to_xml(query, false, true, '')))[1]::text END AS count,
   CASE WHEN wants IS NULL THEN '' ELSE 'should be ' || wants END AS should
 FROM asked ORDER BY n;
