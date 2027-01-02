@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 
 namespace Foyer;
 
@@ -21,7 +23,15 @@ public abstract class PartDbContext(DbContextOptions options) : DbContext(option
     public virtual bool HasNoHomeYet(Type row) => false;
 
     /// <summary>The home that's asking. On the context, as EF Core keeps the filter for every context there is but reads this for each question.</summary>
-    internal Guid? HomeAsking => CurrentHome.IdOrNone;
+    internal Guid? HomeAsking
+    {
+        get
+        {
+            // It finds nothing, and that's somebody's empty page: said here too, as no policy holds whoever owns the tables.
+            if (CurrentHome.IdOrNone is null) HomePolicies.AskedForNoHome(this.GetService<ILoggerFactory>().CreateLogger("Foyer.HomePolicies"), GetType().Name);
+            return CurrentHome.IdOrNone;
+        }
+    }
 
     /// <summary>The part's own tables, as <c>OnModelCreating</c> would have them. The home is added to them after it.</summary>
     protected abstract void OnPartModelCreating(ModelBuilder model);

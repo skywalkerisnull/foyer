@@ -10,6 +10,7 @@ internal sealed class Homes
     private readonly ConcurrentDictionary<Guid, bool> more = [];
     private Func<HttpRequest, Guid?>? told;
     private Guid? one;
+    private bool unheld;
 
     /// <summary>The one home there is, which every address leads to.</summary>
     public Guid One => one ?? throw new InvalidOperationException("Foyer hasn't started yet: it isn't known which home is here.");
@@ -25,9 +26,20 @@ internal sealed class Homes
     /// <summary>The home that what comes from outside is for. Until the sign-in says (step 15 of docs/design/homes-apart.md), that's the one there is.</summary>
     public Guid For(HttpRequest request) => told?.Invoke(request) is { } said && Has(said) ? said : One;
 
+    /// <summary>Why there can be no more than one: the database doesn't keep homes apart for whoever Foyer is connected as (ADR-0028, section 3). Null when it does.</summary>
+    public string? WhyOne { get; private set; } = "Foyer hasn't started yet.";
+
+    /// <summary>Looked at each time Foyer starts, once the tables are as they should be.</summary>
+    public async Task MayHoldMoreAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await using var asking = await services.GetRequiredService<Npgsql.NpgsqlDataSource>().OpenConnectionAsync(ct);
+        WhyOne = await HomePolicies.WhyOneHomeAsync(asking, services.GetRequiredService<HomesTables>().BySchema, ct);
+    }
+
     /// <summary>For tests alone, so that what keeps homes apart can be tried before Foyer may hold two: a unit test fails if anything of Foyer's own calls this.</summary>
     /// <param name="by">Which home a request is for. Null, or one that isn't here, is the first.</param>
-    internal void HoldMoreInTests(Func<HttpRequest, Guid?> by) => told = by;
+    /// <param name="unheld">Even where no policy holds Foyer, to try the filter by itself.</param>
+    internal void HoldMoreInTests(Func<HttpRequest, Guid?> by, bool unheld = true) => (told, this.unheld) = (by, unheld);
 
     /// <summary>Makes a home, with the first rows of each part that runs here. Until it has them all nothing is answered for it. Refused, except in tests.</summary>
     public async Task<Guid> BeginAsync(IServiceProvider services, string name, CancellationToken ct)
@@ -62,5 +74,6 @@ internal sealed class Homes
     private void OnlyInTests()
     {
         if (told is null) throw new InvalidOperationException("There's a home here already, and Foyer can't hold a second yet.");
+        if (WhyOne is { } why && !unheld) throw new InvalidOperationException("There can be only one home here. " + why);
     }
 }

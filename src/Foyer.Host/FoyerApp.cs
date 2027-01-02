@@ -270,12 +270,23 @@ public static class FoyerApp
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
         app.CheckFeatures();
+        await app.BringUpToDateAsync(ct);
+        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. The loop that does what's due (ADR-0030) leaves it behind and opens
+        // each row's own. Once the parts' last jobs are in that loop this goes: with a second home there's no such thing as the home Foyer starts in.
+        using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);
+        var parts = app.Services.GetRequiredService<PartsStore>();
+        if (app.Services.GetRequiredService<ModuleSet>().IsFront) await parts.InstallAsync(ct);
+        await parts.BeatAsync(ct);
+        await app.StartAsync(ct);
+    }
+
+    /// <summary>The tables as this version has them, what keeps homes apart on them, and what every part sees to before it answers. All that <c>foyer migrate</c> does.</summary>
+    internal static async Task BringUpToDateAsync(this WebApplication app, CancellationToken ct)
+    {
         // Made before the tables are, which containers take turns at: the one that made them is then first to write what its files say, where the others read it.
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
-        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. The loop that does what's due (ADR-0030) leaves it behind and opens
-        // each row's own. Once the parts' last jobs are in that loop this goes: with a second home there's no such thing as the home Foyer starts in.
         using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
@@ -289,10 +300,7 @@ public static class FoyerApp
         }
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);
-        var parts = app.Services.GetRequiredService<PartsStore>();
-        if (modules.IsFront) await parts.InstallAsync(ct);
-        await parts.BeatAsync(ct);
-        await app.StartAsync(ct);
+        await app.Services.GetRequiredService<Homes>().MayHoldMoreAsync(app.Services, ct);
     }
 
     /// <summary>Ready means the database answers. It says nothing else: Foyer is on the internet.</summary>

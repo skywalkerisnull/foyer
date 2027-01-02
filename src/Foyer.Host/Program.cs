@@ -16,6 +16,8 @@ IModule[] catalogue =
 
 if (args is ["files", ..]) return await Foyer.Host.Files.FilesCommand.RunAsync(args[1..], Console.Out);
 
+if (args is ["migrate" or "policies", ..]) return await Foyer.Host.Infrastructure.DatabaseCommand.RunAsync(args, catalogue, Console.Out);
+
 var app = FoyerApp.Create(args, catalogue);
 await app.StartFoyerAsync();
 await app.WaitForShutdownAsync();

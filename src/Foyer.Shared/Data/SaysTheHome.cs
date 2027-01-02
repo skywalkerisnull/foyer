@@ -1,8 +1,11 @@
 using System.Data.Common;
+using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace Foyer;
 
@@ -15,6 +18,7 @@ public static class CommandsOfItsOwn
         var says = db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<SaysTheHome>().SingleOrDefault()
             ?? throw new InvalidOperationException($"{db.GetType().Name} wasn't added by ModuleDatabase, so nothing says which home it's for.");
         var command = db.Database.GetDbConnection().CreateCommand();
+        says.Hear(command.Connection);
         (command.Transaction, command.CommandText) = (db.Database.CurrentTransaction?.GetDbTransaction(), says.InFrontOf(sql));
         return command;
     }
@@ -29,10 +33,23 @@ public static class CommandsOfItsOwn
 /// let go of without a word, a savepoint of somebody's own SQL. Nor does a connection that's kept open notice that the home is another now.
 /// </remarks>
 /// <param name="schemas">As <c>search_path</c> has them.</param>
-public sealed class SaysTheHome(string schemas) : DbCommandInterceptor
+/// <param name="log">Where it's said when something was asked for no home.</param>
+public sealed class SaysTheHome(string schemas, ILogger? log = null) : DbCommandInterceptor
 {
     /// <summary>What the policies read.</summary>
     public const string Setting = "foyer.household";
+
+    private static readonly ConditionalWeakTable<DbConnection, object> Listening = [];
+
+    /// <summary>With no home said, a policy that's asked says so (<see cref="HomePolicies"/>). What's the installation's has none, and may be asked for nobody.</summary>
+    internal void Hear(DbConnection? connection)
+    {
+        if (log is null || CurrentHome.IdOrNone is not null || connection is not NpgsqlConnection asked || !Listening.TryAdd(asked, this)) return;
+        asked.Notice += (_, said) =>
+        {
+            if (said.Notice.SqlState == HomePolicies.NoHome) HomePolicies.AskedForNoHome(log, said.Notice.MessageText["Foyer asked ".Length..^" for no home".Length]);
+        };
+    }
 
     private string Words => $"SET {Setting} TO '{CurrentHome.IdOrNone?.ToString("D")}'; SET search_path TO {schemas};\n";
 
@@ -81,6 +98,7 @@ public sealed class SaysTheHome(string schemas) : DbCommandInterceptor
 
     private void InFront(DbCommand command, CommandEventData of)
     {
+        Hear(command.Connection);
         // The owner's, for every home at once, on a connection that looks in the right schema by itself (ModuleDatabase.MigrateAsync). Some can't have anything beside them in a message.
         if (of.CommandSource != CommandSource.Migrations) command.CommandText = Words + command.CommandText;
     }
@@ -88,6 +106,7 @@ public sealed class SaysTheHome(string schemas) : DbCommandInterceptor
     /// <summary>EF Core counts the answers to a save, so nothing can go in front of it.</summary>
     private DbCommand Before(DbCommand save)
     {
+        Hear(save.Connection);
         var command = save.Connection!.CreateCommand();
         (command.Transaction, command.CommandTimeout, command.CommandText) = (save.Transaction, save.CommandTimeout, Words);
         return command;
