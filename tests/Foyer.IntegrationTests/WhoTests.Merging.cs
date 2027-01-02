@@ -530,7 +530,11 @@ public sealed partial class WhoTests
     [Fact]
     public async Task What_someone_was_told_and_is_yet_to_be_goes_with_them()
     {
-        await using var foyer = await StartAsync(services, split: false);
+        // Without the round that tells people what quiet hours held back: it isn't quiet, so it may be there first.
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, () => [new StandIns.Alpha(), new StandIns.Beta()], s =>
+        {
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(Foyer.Host.Due.DueLoop)).ToList()) s.Remove(own);
+        }, "--Home:FirstIn=alex");
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         var alex = await foyer.SignInAsync("alex");
         await foyer.SignInAsync("gran");
