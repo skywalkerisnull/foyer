@@ -30,7 +30,7 @@ internal readonly record struct Place(short Kind, DateOnly? EndsOn)
 /// What whoever asks is in the home that's asked for (ADR-0014, step 7): an adult, a child or nobody. The lower of their membership and what their sign-in says holds, so a mistake in either can only
 /// take away. It's worked out for each request. Nothing of it is in the session's cookie, and a <see cref="Roles.ClaimType"/> that came from outside counts for nothing.
 /// </summary>
-internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, IConfiguration configuration, PartsStore parts, IZones zones, TimeProvider clock)
+internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, IConfiguration configuration, PartsStore parts, IZones zones, TimeProvider clock, Accounts.Runners? runners = null)
 {
     private readonly bool own = FoyerAuthOptions.IsOwnProvider(configuration);
 
@@ -71,7 +71,9 @@ internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, IConf
         var (bare, said) = Bare(user);
         if (said == TokenSays.Nobody || PeopleRules.Read(bare) is not { } read) return bare;
         var (known, place) = await parts.PlaceAsync(read with { IsAdult = said == TokenSays.Adult }, ct);
-        return With(bare, RoleOf(said, known, place, Today));
+        var role = RoleOf(said, known, place, Today);
+        if (role == Roles.Adult && runners is not null && await runners.AreAsync(read.Subject, ct)) ((ClaimsIdentity)bare.Identity!).AddClaim(new Claim(RunsFoyer.ClaimType, "true"));
+        return With(bare, role);
     }
 
     /// <summary>What their sign-in alone says, for the page that says something's wrong and for the way out, while nobody can say what they are here.</summary>
@@ -87,7 +89,7 @@ internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, IConf
         var said = Said(user);
         // Cloned as a whole it would share its identities with what was given.
         var bare = new ClaimsPrincipal(user.Identities.Select(i => i.Clone()));
-        foreach (var identity in bare.Identities) foreach (var claim in identity.FindAll(Roles.ClaimType).ToList()) identity.RemoveClaim(claim);
+        foreach (var identity in bare.Identities) foreach (var claim in identity.FindAll(c => c.Type is Roles.ClaimType or RunsFoyer.ClaimType).ToList()) identity.RemoveClaim(claim);
         return (bare, said);
     }
 

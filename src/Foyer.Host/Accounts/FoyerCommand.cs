@@ -18,6 +18,9 @@ internal static class FoyerCommand
 
     private const string How = """
         foyer first-code     a code for the first person, when nobody has an account yet
+        foyer runners        who runs Foyer, besides those Foyer:RunBy names
+        foyer runners add <username>
+        foyer runners remove <username>
         foyer new-keys       if a key that signs Foyer's tokens may have got out: a new one at once, and everyone signs in again
         foyer files copy --from <store> --to <store>
         foyer files claim    the files in the store in use are this Foyer's own
@@ -31,6 +34,12 @@ internal static class FoyerCommand
                 return await FilesCommand.RunAsync(args[1..], say, ct);
             case ["first-code"]:
                 return await WithAccountsAsync(FirstCodeAsync, say, ct);
+            case ["runners"]:
+                return await WithAccountsAsync(RunnersAsync, say, ct);
+            case ["runners", "add", var username]:
+                return await WithAccountsAsync((services, to, stop) => RunsAsync(services, username, true, to, stop), say, ct);
+            case ["runners", "remove", var username]:
+                return await WithAccountsAsync((services, to, stop) => RunsAsync(services, username, false, to, stop), say, ct);
             case ["new-keys"]:
                 return await WithAccountsAsync(NewKeysAsync, say, ct);
             default:
@@ -74,6 +83,64 @@ internal static class FoyerCommand
             var code = await services.GetRequiredService<OneTimeCodes>().MakeAsync(OneTimeCodes.First, OneTimeCodes.FirstLasts, ct);
             await say.WriteLineAsync($"{code}\n\nType it on Foyer's first page. It's good once, for {OneTimeCodes.FirstLasts.TotalMinutes:0} minutes. One made before it isn't good any more.");
             return 0;
+        }
+        catch (Exception e) when (Unanswered(e))
+        {
+            await say.WriteLineAsync(NoDatabase);
+            return 1;
+        }
+    }
+
+    internal static async Task<int> RunnersAsync(IServiceProvider services, TextWriter say, CancellationToken ct)
+    {
+        if (!FoyerAuthOptions.IsOwnProvider(services.GetRequiredService<IConfiguration>()))
+        {
+            await say.WriteLineAsync("People sign in to this Foyer with another provider (Auth:Authority), so only Foyer:RunBy says who runs it. Nothing was done.");
+            return 2;
+        }
+
+        try
+        {
+            var all = await services.GetRequiredService<AccountsDbContext>().Accounts.Where(a => a.RunsFoyer).OrderBy(a => a.Username).Select(a => new { a.Username, a.Name }).ToListAsync(ct);
+            foreach (var one in all) await say.WriteLineAsync($"{one.Username}  {one.Name}");
+            if (all.Count == 0) await say.WriteLineAsync("Nobody is marked as running Foyer.");
+            return 0;
+        }
+        catch (Exception e) when (Unanswered(e))
+        {
+            await say.WriteLineAsync(NoDatabase);
+            return 1;
+        }
+    }
+
+    /// <summary>Gives the mark, or takes it. The last one stays, as otherwise nobody would have the Running Foyer page.</summary>
+    internal static async Task<int> RunsAsync(IServiceProvider services, string username, bool runs, TextWriter say, CancellationToken ct)
+    {
+        if (!FoyerAuthOptions.IsOwnProvider(services.GetRequiredService<IConfiguration>()))
+        {
+            await say.WriteLineAsync("People sign in to this Foyer with another provider (Auth:Authority), so only Foyer:RunBy says who runs it. Nothing was done.");
+            return 2;
+        }
+
+        try
+        {
+            var (db, key) = (services.GetRequiredService<AccountsDbContext>(), username.Trim().ToUpperInvariant());
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // So that the last two can't each be taken at once.
+            await db.TakeTurnAsync("accounts.runners", ct);
+            var account = await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.UsernameKey == key, ct);
+            var (done, says) = account is null ? (false, "Nobody has that username. Nothing was done.")
+                : account.RunsFoyer == runs ? (false, runs ? $"{account.Name} runs Foyer already. Nothing was done." : $"{account.Name} isn't marked as running Foyer. Nothing was done.")
+                : !runs && !await db.Accounts.AnyAsync(a => a.RunsFoyer && a.Id != account.Id, ct) ? (false, $"{account.Name} is the last one marked. Add another first. Nothing was done.")
+                : (true, runs ? $"{account.Name} runs Foyer now, in a few seconds, wherever they're an adult." : $"{account.Name} doesn't run Foyer any more, in a few seconds, unless Foyer:RunBy names them.");
+            if (done)
+            {
+                await db.Accounts.Where(a => a.Id == account!.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.RunsFoyer, runs).SetProperty(x => x.Version, x => x.Version + 1), ct);
+                await transaction.CommitAsync(ct);
+            }
+
+            await say.WriteLineAsync(says);
+            return done ? 0 : 1;
         }
         catch (Exception e) when (Unanswered(e))
         {

@@ -63,6 +63,8 @@ internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts,
         await db.TakeTurnAsync("accounts.first", ct);
         if (!await IsToComeAsync(ct) || !await codes.TakeAsync(OneTimeCodes.First, begun.Code, ct)) return null;
         var account = New(begun);
+        // Whoever can type on the server runs Foyer.
+        account.RunsFoyer = true;
         if (!(await accounts.CreateAsync(account)).Succeeded || !await passkeys.AddAsync(http, account, answer, device, ct)) return null;
         // In the home's own tables, by another connection. Before the other is saved: a person nobody can sign in as yet is found again the next time, and an account with no place would be the first one for good.
         await people.FirstAsync(new SignIn(account.Subject, account.Name, true, AccountsSetup.PublicAddress(configuration).AbsoluteUri), ct);

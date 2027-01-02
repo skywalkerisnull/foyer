@@ -41,6 +41,7 @@ internal static class ProviderSetup
         services.AddScoped<AccountSessions>();
         services.AddScoped<KnownDevices>();
         services.AddScoped<FirstPerson>();
+        services.AddSingleton<Runners>();
         services.AddSingleton<SigningKeys>();
         services.AddSingleton<Tidying>();
         // Its own lines name clients and addresses for every question (IDN-051).

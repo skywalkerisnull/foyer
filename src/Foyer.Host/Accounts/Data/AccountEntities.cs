@@ -14,6 +14,8 @@ public sealed class Account
     public string? UsernameKey { get; set; }
     public string? PasswordHash { get; set; }
     public DateTimeOffset MadeAt { get; set; }
+    /// <summary>They run Foyer, beside those <c>Foyer:RunBy</c> names. Given by the server's first code and its <c>foyer</c> command, and by no page. <see cref="Runners"/>.</summary>
+    public bool RunsFoyer { get; set; }
     /// <summary>One more at each change, so that of two made at once the second is refused.</summary>
     public int Version { get; set; }
 }

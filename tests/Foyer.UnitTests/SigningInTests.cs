@@ -4,6 +4,17 @@ namespace Foyer.UnitTests;
 
 public class SigningInTests
 {
+    /// <summary>The mark of who runs Foyer is given by the server's first code and the server's command. A page that gave it would be a way for an adult to take the whole of Foyer.</summary>
+    [Fact]
+    public void Nothing_else_says_who_runs_Foyer()
+    {
+        var root = AppContext.BaseDirectory[..AppContext.BaseDirectory.IndexOf($"{Path.DirectorySeparatorChar}tests{Path.DirectorySeparatorChar}", StringComparison.Ordinal)];
+        var gives = Directory.EnumerateFiles(Path.Combine(root, "src", "Foyer.Host"), "*.*", SearchOption.AllDirectories)
+            .Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal)).Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(f => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(f), @"(?<!Policies)\.RunsFoyer(\s*=[^=>]|,)")).Select(f => Path.GetFileName(f)).Order();
+        Assert.Equal(["FirstPerson.cs", "FoyerCommand.cs"], gives);
+    }
+
     [Theory]
     [InlineData("Alex", "alex")]
     [InlineData("Zoë", "zoe")]

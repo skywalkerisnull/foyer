@@ -231,8 +231,11 @@ public sealed partial class ProviderTests
         Assert.Equal((0L, 0L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
         var (to, phone) = await MakeFirstAsync(browser, token);
         Assert.Equal("/", to);
-        foreach (var page in new[] { "/", "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal((page, HttpStatusCode.OK), (await browser.GoAsync(page)) is var (p, s, _) ? (p, s) : default);
+        async Task<(string, HttpStatusCode)> At(string page) { var (p, s, _) = await browser.GoAsync(page); return (p, s); }
+        foreach (var page in new[] { "/", "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal((page, HttpStatusCode.OK), await At(page));
         Assert.Equal("1 1 true", await KindsAsync(foyer, "Zoë"));
+        // And runs Foyer, by the mark alone: no file names them.
+        Assert.Equal(("/running", HttpStatusCode.OK), await At("/running"));
         Assert.Equal("Zoë zoe iPhone false", await AskAsync<string>(foyer.Database, "SELECT a.name || ' ' || a.username || ' ' || p.name || ' ' || s.unconfirmed FROM accounts.accounts a JOIN accounts.passkeys p ON p.account_id = a.id JOIN home.sign_ins s ON s.subject = a.subject AND s.issuer = 'https://foyer.home.example/'"));
         // The passkey opens it the next time, and nothing is left of the first pages.
         await PostAsync(browser, "/signout", TokenIn((await browser.GoAsync("/people")).Body));
@@ -242,6 +245,53 @@ public sealed partial class ProviderTests
         token = TokenIn((await late.GoAsync(SignInPages.SignIn)).Body);
         foreach (var page in new[] { FirstPages.Code, FirstPages.Name, FirstPages.Ask, FirstPages.Passkey }) Assert.Equal((page, SignInPages.SignIn), (page, (await PostAsync(late, page, token, ("code", code), ("name", "Sam"), ("answer", "{}"))).To));
         Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"));
+    }
+
+    /// <summary>Who runs Foyer is given and taken at the server alone, and there's always somebody.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Who_runs_Foyer_is_said_at_the_server(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
+        var (alex, sam, robin) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"), await AddAsync(foyer, "Robin", MembershipEntity.Child, "robin"));
+        await RunAsync(foyer.Database, "UPDATE accounts.accounts SET runs_foyer = true WHERE username = 'alex'");
+        var browsers = new Dictionary<string, Browser>();
+        foreach (var who in new[] { alex, sam, robin }) browsers[who.Name] = await BrowserOfAsync(foyer, who);
+        async Task<string> RunningAsync()
+        {
+            // As long as it's used again, and a little.
+            await Task.Delay(TimeSpan.FromSeconds(2.5), Ct);
+            var may = new List<string>();
+            foreach (var (name, browser) in browsers)
+            {
+                var (page, settings) = (await browser.GoAsync("/running"), await browser.GoAsync("/settings"));
+                Assert.Equal(page is ("/running", HttpStatusCode.OK, _), settings.Body.Contains("href=\"/running", StringComparison.Ordinal));
+                if (page is ("/running", HttpStatusCode.OK, _)) may.Add(name);
+            }
+
+            return string.Join(", ", may);
+        }
+
+        async Task<(int, string)> SayAsync(string username, bool runs)
+        {
+            using var said = new StringWriter();
+            return (await InAsync(foyer, s => FoyerCommand.RunsAsync(s, username, runs, said, Ct)), said.ToString());
+        }
+
+        Assert.Equal("Alex", await RunningAsync());
+        Assert.True(await SayAsync("alex", false) is (1, var last) && last.Contains("last one", StringComparison.Ordinal));
+        Assert.True(await SayAsync("nobody", true) is (1, var none) && none.Contains("Nobody has that username", StringComparison.Ordinal));
+        Assert.Equal(0, (await SayAsync(" Sam ", true)).Item1);
+        // A child stays one, marked or not.
+        Assert.Equal(0, (await SayAsync("robin", true)).Item1);
+        Assert.Equal("Alex, Sam", await RunningAsync());
+        Assert.Equal(0, (await SayAsync("alex", false)).Item1);
+        Assert.Equal("Sam", await RunningAsync());
+        using var listed = new StringWriter();
+        Assert.Equal(0, await InAsync(foyer, s => FoyerCommand.RunnersAsync(s, listed, Ct)));
+        Assert.Equal(["robin  Robin", "sam  Sam"], listed.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries));
+        // Of the last two, taken at once, one stays.
+        await Task.WhenAll(SayAsync("sam", false), SayAsync("robin", false));
+        Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts WHERE runs_foyer"));
     }
 
     /// <summary>Two who each got as far as the last page, with a code each had when it was good.</summary>

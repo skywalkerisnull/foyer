@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102035451_KnownDevices";
+    public override string LastMigrationId => "20270102051243_RunsFoyer";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -47,6 +47,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text")
                     .HasColumnName("password_hash");
+
+                b.Property<bool>("RunsFoyer")
+                    .HasColumnType("boolean")
+                    .HasColumnName("runs_foyer");
 
                 b.Property<string>("Subject")
                     .IsRequired()
