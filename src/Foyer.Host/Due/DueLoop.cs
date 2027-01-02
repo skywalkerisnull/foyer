@@ -91,7 +91,7 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
         mine = [.. work.Select(KeyOf)];
         if (mine.Length == 0) return;
         var homes = await db.Households.Select(h => h.Id).ToListAsync(ct);
-        await db.InsertAllMissingAsync(work.SelectMany(w => w.OfInstallation ? new Guid?[] { null } : homes.Select(h => (Guid?)h), (w, h) => new DueEntity { Id = Guid.CreateVersion7(), HouseholdId = h, Part = w.Part, Job = w.Name, Tidy = w.IsTidy, At = now }), ct);
+        await due.AddAsync(db, work, homes, ct);
         string[] tidy = [.. work.Where(w => w.IsTidy).Select(KeyOf)];
         await db.Due.Where(d => mine.Contains(d.Part + "/" + d.Job) && d.Tidy != tidy.Contains(d.Part + "/" + d.Job)).ExecuteUpdateAsync(d => d.SetProperty(x => x.Tidy, x => !x.Tidy), ct);
         await DueTimes.ForwardAsync(db, db.Due.Where(d => mine.Contains(d.Part + "/" + d.Job)), now, ct);

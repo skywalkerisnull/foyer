@@ -50,6 +50,14 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
         await db.Due.Where(d => d.HouseholdId == its && d.Part == part && d.Job == job && (d.At > at || d.TakenUntil != null)).ExecuteUpdateAsync(d => d.SetProperty(x => x.At, x => x.At < at ? x.At : at).SetProperty(x => x.Turn, x => x.Turn + 1), ct);
     }
 
+    /// <summary>Each piece of work has its row in each of these homes, and one of the installation's own has one. What's new is due now.</summary>
+    public async Task AddAsync(HomeDbContext db, IEnumerable<IDueWork> work, IReadOnlyList<Guid> homes, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        await db.InsertAllMissingAsync(work.SelectMany(w => w.OfInstallation ? new Guid?[] { null } : homes.Select(h => (Guid?)h), (w, h) => new DueEntity { Id = Guid.CreateVersion7(), HouseholdId = h, Part = w.Part, Job = w.Name, Tidy = w.IsTidy, At = now }), ct);
+        Ring();
+    }
+
     /// <summary>In one order, so two at once wait for each other and don't lock each other out.</summary>
     internal static async Task ForwardAsync(HomeDbContext db, IQueryable<DueEntity> which, DateTimeOffset at, CancellationToken ct)
     {
