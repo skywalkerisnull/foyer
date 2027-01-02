@@ -77,7 +77,7 @@ public class ByPersonTests(MiseFixture fixture)
         var nan = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people", new { name = "Nan", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergies = new[] { "peanut" }, dislikes = new[] { "olives" } }, Ct)));
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3).ToString("yyyy-MM-dd");
         await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/absences", new { personId = nan, date = day, slot = "MEAL_SLOT_LUNCH" }, Ct));
-        var option = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = day, slot = "MEAL_SLOT_DINNER", title = "Soup", kind = "MEAL_KIND_NOTE", asOption = true }, Ct)));
+        var option = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = day, slot = "MEAL_SLOT_DINNER", note = "Soup", kind = "MEAL_KIND_NOTE", asOption = true }, Ct)));
         await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{option}:vote", new { }, Ct));
 
         await using var data = NpgsqlDataSource.Create(connection);
