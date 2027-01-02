@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """The tests on GitHub's machines (.github/workflows/tests.yml): shares the built suites out, runs one share, and says how they went.
 
-  share FOLDER         lists every test of every suite in tests/ and shares them out by class: a list for each share, and the matrix on stdout
+  share FOLDER [ONLY]  lists every test of every suite in tests/ and shares them out by class: a list for each share, and the matrix on stdout.
+                       ONLY is for some of the suites: "mise" is all of Mise's, "mise+foyer.e2e" Mise's and Foyer's in a browser, "unit" all of the quick ones
   run FOLDER SHARE     runs one share, and fails if a test of its list didn't run
   say FOLDER RESULTS   every suite's counts and what failed, as Markdown; fails unless every listed test ran and passed
 """
-import collections, glob, json, os, re, subprocess, sys
+import collections, concurrent.futures, glob, json, os, re, subprocess, sys
 import xml.etree.ElementTree as ET
 
 # How many shares a suite is run as, where one would take too long. A new suite is found by itself, and run as one.
@@ -34,13 +35,23 @@ def read(path):
         return f.read().splitlines()
 
 
-def share(folder):
+def wanted(suite, only):
+    """Whether a suite is one of those asked for: every word between the dots of one of them is in its name."""
+    name = suite.lower().replace("endtoend", "e2e").replace("feeding.module.tests", "feeding.integration")
+    return not only or any(all(word in name for word in one.split(".")) for one in only.lower().split("+"))
+
+
+def share(folder, only=""):
     os.makedirs(folder, exist_ok=True)
     took = {c: float(s) for s, c in (line.split() for line in read(SECONDS))} if os.path.exists(SECONDS) else {}
     jobs = []
-    for project in sorted(glob.glob("tests/*Tests/*.csproj")):
-        suite = os.path.basename(project)[:-len(".csproj")]
-        said = subprocess.run(["dotnet", "test", suite_dll(suite), "--list-tests"], capture_output=True, text=True)
+    suites = sorted(os.path.basename(project)[:-len(".csproj")] for project in glob.glob("tests/*Tests/*.csproj"))
+    if not all(one and any(wanted(suite, one) for suite in suites) for one in only.split("+") if only):
+        sys.exit(f"Not every part of '{only}' is a suite. There are: " + ", ".join(suites))
+    suites = [suite for suite in suites if wanted(suite, only)]
+    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
+        lists = list(pool.map(lambda suite: subprocess.run(["dotnet", "test", suite_dll(suite), "--list-tests"], capture_output=True, text=True), suites))
+    for suite, said in zip(suites, lists):
         tests = [line.strip() for line in said.stdout.splitlines() if line.startswith("    ")]
         if said.returncode or not tests:
             sys.exit(f"{suite}: its tests can't be listed.\n{said.stdout[-3000:]}{said.stderr[-3000:]}")
