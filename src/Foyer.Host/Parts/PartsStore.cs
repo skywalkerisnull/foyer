@@ -204,6 +204,7 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
             }
             catch (Exception ex) when (!stopping.IsCancellationRequested)
             {
+                beats.Missed();
                 log.LogWarning(ex, "Couldn't record that these parts are running. Trying again shortly.");
             }
         }

@@ -98,6 +98,23 @@ public class ServerSettingsTests
         }
     }
 
+    /// <summary>A part is taken to be stopped until it has said that it's running, so one whose first word is lost doesn't keep it to itself until the next is due.</summary>
+    [Fact]
+    public void One_that_couldnt_say_its_running_tries_again_soon()
+    {
+        var clock = new Clock();
+        var beats = new Beats(new Chosen(), clock);
+        List<int> said = [];
+        for (var second = 0; second < 100; second++, clock.Now += Seconds(1))
+        {
+            if (!beats.IsDue()) continue;
+            said.Add(second);
+            if (said.Count < 3) beats.Missed();
+        }
+
+        Assert.Equal([0, 5, 10, 40, 70], said);
+    }
+
     [Fact]
     public void What_deletes_says_so_before_its_saved()
     {
