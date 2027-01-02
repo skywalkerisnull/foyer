@@ -23,6 +23,14 @@ public static class CurrentHome
         return before;
     }
 
+    /// <summary>For work that's the installation's own, begun where there may be a home.</summary>
+    public static IDisposable None()
+    {
+        var before = new Back(Now.Value);
+        Now.Value = null;
+        return before;
+    }
+
     private sealed class Back(Guid? was) : IDisposable
     {
         public void Dispose() => Now.Value = was;

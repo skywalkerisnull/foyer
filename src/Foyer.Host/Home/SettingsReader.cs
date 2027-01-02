@@ -80,7 +80,7 @@ internal sealed class SettingsReader : ISettings
 
     public Worked Work(Setting setting, Whom whom)
     {
-        var from = InUse(Declared(setting.Id));
+        var from = InUse(Declared(setting.Id), whom);
         Guid? person = whom.SignIn is { } signIn && from.People.TryGetValue(signIn, out var id) ? id : null;
         return whom.Device is { } device && declared[setting.Id].Cookie is { } cookie && device.Cookies.TryGetValue(cookie, out var said)
             ? Work(from, declared[setting.Id], person, "", said, false)
@@ -88,19 +88,19 @@ internal sealed class SettingsReader : ISettings
     }
 
     /// <summary>The home's as it would be if Foyer started now, or what it would be without the home's choice.</summary>
-    public Worked WorkNext(Setting setting, bool withoutHome = false) => Work(kept, Declared(setting.Id), null, "", null, withoutHome);
+    public Worked WorkNext(Setting setting, bool withoutHome = false) => Work(Of(kept, Declared(setting.Id), default), declared[setting.Id], null, "", null, withoutHome);
 
     /// <summary>What's in force for the home or a subject, and what would be if this were chosen for it.</summary>
     /// <param name="value">Null for putting it back.</param>
     public (string Now, string Then) Change(Setting setting, string? value, string? subject)
     {
-        var (now, at, whose) = (kept, subject is null ? F.Household : F.Subject, subject ?? "");
+        var (now, at, whose) = (Of(kept, Declared(setting.Id), default), subject is null ? F.Household : F.Subject, subject ?? "");
         var row = new KeptSetting(setting.Id, at, null, whose, (now.Says(setting.Id, at, null, whose) ?? new()) with { Value = value });
         return (Work(now, Declared(setting.Id), null, whose, null, false).Value, Work(now.With([row], now.People, now.Version), Declared(setting.Id), null, whose, null, false).Value);
     }
 
     /// <summary>For someone who isn't here, by who they are.</summary>
-    public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id)), declared[setting.Id], person, "", null, false);
+    public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id), default), declared[setting.Id], person, "", null, false);
 
     public T Get<T>(Setting<T> setting, Guid person) => setting.Of(Work(setting, person).Value);
 
@@ -109,7 +109,14 @@ internal sealed class SettingsReader : ISettings
     /// <summary>What the server's files say: this container's own, or what the one that has the part last wrote down. Null when that hasn't started with this version.</summary>
     public Said? Files(string id, KeptSettings? of = null) => files.GetValueOrDefault(id) ?? (of ?? kept).Says(id, F.Files);
 
-    private KeptSettings InUse(Setting setting) => setting.Takes == Takes.Restart ? begun ?? kept : kept;
+    private KeptSettings InUse(Setting setting, Whom whom) => Of(setting.Takes == Takes.Restart ? begun ?? kept : kept, setting, whom);
+
+    /// <summary>What's kept for the home it's asked in. There's only one home's here yet (ADR-0028's steps 5 and 7 keep each by itself), but a home that isn't said gets nothing already.</summary>
+    private static KeptSettings Of(KeptSettings all, Setting setting, Whom whom)
+    {
+        _ = whom.HomeOf(setting);
+        return all;
+    }
 
     private Setting Declared(string id) => declared.GetValueOrDefault(id) ?? throw new ArgumentException($"There's no setting called '{id}'.", nameof(id));
 

@@ -82,6 +82,12 @@ public sealed class ShopTodayPageTests
         builder.Services.AddSingleton<ISettings>(new Chosen()).AddSingleton<WeekRule>().AddSingleton<IZones>(new Brisbane()).AddSingleton<TimeProvider>(new Clock(today));
         builder.Services.AddSingleton(new MiseApiClient(new HttpClient(new Api()) { BaseAddress = new Uri("http://mise.test/") }));
         await using var app = builder.Build();
+        // As Foyer's own gate does.
+        app.Use(async (http, next) =>
+        {
+            using var home = Foyer.CurrentHome.Be(Guid.NewGuid());
+            await next(http);
+        });
         app.UseAuthorization();
         app.UseAntiforgery();
         app.MapRazorComponents<Shell>().AddAdditionalAssemblies(typeof(MiseSettings).Assembly).AllowAnonymous();

@@ -80,6 +80,7 @@ public sealed class Arrangement : IAsyncDisposable
         // All at once, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
         // The front writes down what its files say, such as that there's a gateway for Lumen. A part that started sooner has it at its next look, two seconds later at most.
+        using var home = a.InItsHome();
         if (split) foreach (var part in a.parts) await a.Of(part).Services.GetRequiredService<HouseholdSettings>().TakeUpAsync(CancellationToken.None);
         return a;
     }

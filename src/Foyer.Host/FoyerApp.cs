@@ -196,7 +196,8 @@ public static class FoyerApp
         // Times as whoever is asking has them, in every container.
         app.Use(async (context, next) =>
         {
-            using var _ = Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
+            // The health checks are no home's, and say nothing in anyone's words.
+            using var _ = CurrentHome.IdOrNone is null ? null : Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
             await next(context);
         });
         app.UseMiddleware<WhoGate>();
@@ -264,6 +265,9 @@ public static class FoyerApp
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
+        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. Once one loop does what's due (ADR-0030) each job says its own,
+        // and this goes: with a second home there's no such thing as the home Foyer starts in.
+        using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);

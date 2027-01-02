@@ -67,7 +67,7 @@ Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land befor
 Three pull requests.
 
 - **2a.** `CurrentHome`, for the length of a request or a job. The front sets it, to the one home there is. `OwnCall` and `FrontProof` carry it inside, signed. That's the calls a page makes to `localhost`, YARP to a part in another container, `/_models`, `_parts` and `/mcp`. [As built](#2a-as-built).
-- **2b.** `Whom` gains the home. `Whom.Home`, `Whom.Person` and `Whom.For` must be given it, so the compiler finds each place.
+- **2b.** `Whom` gains the home, and a home's setting asked for where nobody has said the home has no answer. [As built](#2b-as-built).
 - **2c. `home.memberships` decides.** This is step 7 of ADR-0014, and it's written but not read until now. Once the home is known, whoever asks is looked up in it: no membership, or one that has ended, is not being in this home. With a provider from outside, the lower of the membership and the token's role holds, as ADR-0014 says. With Foyer's own accounts the token has no role, and the membership alone does. The role leaves the cookie.
 
 It comes here, as the accounts' step 3 and the two-household test both need it. Before it's deployed, `deploy/check-people.sh` counts who has no membership or another kind than their role: an adult puts those right first, or somebody would be shut out.
@@ -96,11 +96,21 @@ It comes here, as the accounts' step 3 and the two-household test both need it. 
 
 Nothing is saved in the wrong place or lost, and it ends when the last container is replaced. A front of the *same* version that forgot the home is refused. The leniency is one method, `HomeGate.IsFromTheVersionBefore`: it goes in the release after, and has to be gone before a second home (step 15). In one container, as Foyer is installed, none of this happens.
 
-**What 2a needs from the loop** (step 4). Background jobs have no home yet, and none of them calls inside, so none needs one until step 3. The loop then has three things to do, all where it opens a home:
+**What 2a needs from the loop** (step 4). None of today's background jobs calls inside. Since 2b they're all begun in the one home, as they read its settings. The loop then has three things to do, all where it opens a home:
 
-1. `using var _ = CurrentHome.Be(row.HouseholdId)` around the job, before its scope is made, and nothing set for a row without a home. The home is the row's, never looked up.
+1. `using var _ = CurrentHome.Be(row.HouseholdId)` around the job, before its scope is made, and `CurrentHome.None()` for a row without a home. The home is the row's, never looked up.
 2. A new row takes `CurrentHome.Id`, in a request and in a job alike.
 3. If a job is begun with no flow of its context, from a timer or a queue, that line goes inside what's begun. `CurrentHome` goes along with what's awaited and nothing else.
+
+#### 2b, as built
+
+- **`Whom` takes its home from `CurrentHome`** as it's made. `Whom.Platform` has none, and a setting that's Foyer's alone needs none. Anything else without a home fails, by every way there is to ask. Nothing falls back to the one home.
+- **The plan had each place hand the home over, for the compiler to find.** There are some 400 of them, and each could only have handed over `CurrentHome.Id`: no check, and a clash with every other branch. So it's refused when asked, in the one place every answer comes from.
+- **Today's background jobs are begun in the one home,** by one line in `StartFoyerAsync`, and stay in it. None of them was changed. A request doesn't get a home that way: only `HomeGate` gives it one.
+- **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15). Until then a job the loop opens for the installation's own work would find the one home there, so it says it has none.
+- The answers themselves are still kept once for the whole installation. Steps 5 and 7 keep them by home, in `SettingsReader.Of`.
+
+**Taken back by:** the version before. No tables change.
 
 ### 3. One way to the database, which says the home
 
