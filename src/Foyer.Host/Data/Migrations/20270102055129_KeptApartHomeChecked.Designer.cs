@@ -2416,6 +2416,12 @@ partial class _20270102055129_KeptApartHomeChecked
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Issuer")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)")

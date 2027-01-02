@@ -101,7 +101,6 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
     {
         [typeof(HouseholdEntity)] = "the list of homes",
-        [typeof(SignInEntity)] = "who an account is in each home, and read before a home is known. The table has the home, by its default",
         [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
         [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
         [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
