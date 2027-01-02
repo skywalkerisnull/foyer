@@ -491,9 +491,11 @@ public class ArrangementTests(Services services)
         await ReadAsync(db, "INSERT INTO prospera.assistant_agreements (person_id, agreed_at, ends_at) SELECT id, now(), now() + interval '90 days' FROM prospera.people RETURNING ''");
         using var helper = await foyer.AssistantAsync("parent");
         var token = helper.DefaultRequestHeaders.Authorization!.Parameter!;
-        using var straight = new HttpClient { BaseAddress = new(foyer.Of("prospera").Urls.First()), DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+        using var straight = Straight(foyer);
+        straight.DefaultRequestHeaders.Authorization = new("Bearer", token);
         straight.DefaultRequestHeaders.Add(Foyer.AssistantCall.Header, AssistantDoor.Proof(foyer.Of("prospera").Services, token));
-        using var adult = new HttpClient { BaseAddress = straight.BaseAddress, DefaultRequestHeaders = { Authorization = parent.DefaultRequestHeaders.Authorization } };
+        using var adult = Straight(foyer);
+        adult.DefaultRequestHeaders.Authorization = parent.DefaultRequestHeaders.Authorization;
 
         foreach (var (address, body) in new (string, Google.Protobuf.IMessage)[]
         {
@@ -511,6 +513,20 @@ public class ArrangementTests(Services services)
         // The same address answers a person.
         using var asked = await adult.CallRawAsync(HttpMethod.Post, "/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString() });
         Assert.Equal(HttpStatusCode.BadRequest, asked.StatusCode);
+        // But not in a container of its own, when it isn't the front that passes them on: there's nothing there, whoever they are.
+        adult.DefaultRequestHeaders.Remove(Foyer.OwnCall.Header);
+        using var unsaid = await adult.CallRawAsync(HttpMethod.Post, "/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString() });
+        Assert.Equal(split ? HttpStatusCode.NotFound : HttpStatusCode.BadRequest, unsaid.StatusCode);
+    }
+
+    /// <summary>
+    /// Past the front, to the server Prospera is in, with the word the front sends along (AsItCame). Without it a part's own container says that there's nothing there, and what it refuses
+    /// by itself would never be seen.
+    /// </summary>
+    private static HttpClient Straight(Arrangement foyer)
+    {
+        var server = foyer.Of("prospera");
+        return new(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new(server.Urls.First()), DefaultRequestHeaders = { { Foyer.OwnCall.Header, server.Services.GetRequiredService<Foyer.OwnCall>().Word() } } };
     }
 
     /// <summary>Foyer can be reached from the internet: somebody signed out learns nothing of what was cleared or by whom, and changes nothing. Nor does a token that is for something else.</summary>
@@ -529,7 +545,7 @@ public class ArrangementTests(Services services)
         var body = await Pages.FormRequest(await signedIn.ReadPageAsync(StartAgainPage), put).Content!.ReadAsStringAsync(Ct);
         var before = await StartedAsync(db);
         using var front = foyer.NewBrowser();
-        using var straight = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new(foyer.Of("prospera").Urls.First()) };
+        using var straight = Straight(foyer);
 
         foreach (var (who, isFront) in new[] { (front, true), (straight, false) })
         {
@@ -578,7 +594,8 @@ public class ArrangementTests(Services services)
         foreach (var foyer in (Arrangement[])[whole, split])
         {
             var front = new HttpClient { BaseAddress = foyer.Address, DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
-            var straight = new HttpClient { BaseAddress = new(foyer.Of("prospera").Urls.First()), DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+            var straight = Straight(foyer);
+            straight.DefaultRequestHeaders.Authorization = new("Bearer", token);
             var db = NpgsqlDataSource.Create(foyer.Database);
             // It is good to begin with.
             var cleared = await ClearedAsync(front);

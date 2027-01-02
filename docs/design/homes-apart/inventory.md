@@ -16,9 +16,11 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 | home | 49 | 8 | 5 | 36 | 36 | 41 | 16 |
 | mise | 60 | 1 | 0 | 59 | 59 | 77 | 17 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 9 |
-| prospera | 74 | 1 | 0 | 73 | 73 | 95 | 10 |
+| prospera | 74 | 1 | 0 | 73 | 73 | 95 | 12 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 4 |
-| **All** | **268** | **17** | **5** | **246** | **246** | **329** | **57** |
+| **All** | **268** | **17** | **5** | **246** | **246** | **329** | **59** |
+
+With the home in them and an old key still beside the new: none.
 
 ### The installation's
 
@@ -78,6 +80,16 @@ Each home needs its own, given as it begins and not by a migration.
 | prospera.budgets | 1 | the house's own budget |
 | prospera.categories | 33 | the categories to begin with |
 | prospera.household_version | 32 | one row for each kind of thing that changes |
+
+### Keys that are the same in every home
+
+A second home couldn't have its row until the key has the household.
+
+| Table | Key | Held by | Then |
+|---|---|---|---|
+| home.weather_place | id | `CHECK ((id = 1))` | one row. Step 6, with home's tables, puts one with the home beside it, and step 14 drops this one |
+| prospera.assumptions | id | `CHECK ((id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'::uuid))` | one row, held to one id by `ck_assumptions_one_row`. Step 6, with Prospera's tables, puts one with the home beside it, and step 14 drops this one. The check may stay |
+| prospera.budgets | id | `CHECK ((id = COALESCE(person_id, 'b0d6e7a0-5a0e-4c3e-9f5b-6a6f696e7400'::uuid)))` | the house's own budget has one id, by `ck_budgets_id_says_whose`. Step 6, with Prospera's tables, puts a key with the home beside it and in what points at it, and step 14 drops this one. The check may stay |
 
 ## Foreign keys
 
@@ -456,8 +468,8 @@ Each home needs its own, given as it begins and not by a migration.
 
 ## Unique indexes
 
-334 in all, 268 of them primary keys. 256 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
-These 57 are only of what people say, a date or a fixed number, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 33 are primary keys.
+334 in all, 268 of them primary keys. 254 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
+These 59 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 35 are primary keys.
 
 <details><summary>feeding: 1</summary>
 
@@ -530,13 +542,15 @@ These 57 are only of what people say, a date or a fixed number, or have an id th
 
 </details>
 
-<details><summary>prospera: 10</summary>
+<details><summary>prospera: 12</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
 | account_number_keys | PK_account_number_keys | (id) | primary key |
+| assumptions | PK_assumptions | (id) | primary key |
 | bank_categories | PK_bank_categories | (name) | primary key |
 | budgets | IX_budgets_person_id | (person_id) |  |
+| budgets | PK_budgets | (id) | primary key |
 | feed_paces | PK_feed_paces | (limited_by) | primary key |
 | household_version | household_version_pkey | (slot) | primary key |
 | movement_words | PK_movement_words | (word) | primary key |
