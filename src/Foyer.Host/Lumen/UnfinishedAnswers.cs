@@ -44,8 +44,9 @@ internal sealed class UnfinishedAnswers(HomeDbContext db, Notifier notifier, Ans
 
             var path = $"/lumen/{question.Talk}";
             await notifier.SendOnceAsync(question.PersonId, Kind, About(question.Talk), at, new("Lumen didn't finish", $"{Stopped} Open it to ask again.", path, About(question.Talk), About(question.Talk)), ct);
-            // Told first: if this stops in between, the next look only writes this. And it may have been answered after all, asked again or deleted meanwhile.
-            if (await Open.Where(m => m.Id == question.Id && db.LumenConversations.Any(c => c.Id == question.Talk && c.AskedAt == question.AskedAt)).ExecuteUpdateAsync(m => m.SetProperty(x => x.Problem, Stopped), ct) == 0)
+            // Told first: if this stops in between, the next look only writes this. And it may have been answered after all, asked again or deleted meanwhile: but not if all that happened is that another look was first to write it.
+            if (await Open.Where(m => m.Id == question.Id && db.LumenConversations.Any(c => c.Id == question.Talk && c.AskedAt == question.AskedAt)).ExecuteUpdateAsync(m => m.SetProperty(x => x.Problem, Stopped), ct) == 0
+                && !await db.LumenMessages.AnyAsync(m => m.Id == question.Id && m.Problem == Stopped && db.LumenConversations.Any(c => c.Id == question.Talk && c.AskedAt == question.AskedAt), ct))
             {
                 await notifier.WithdrawAsync(ModuleSet.Home, About(question.Talk), ct: CancellationToken.None);
             }
