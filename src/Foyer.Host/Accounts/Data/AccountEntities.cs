@@ -1,0 +1,77 @@
+namespace Foyer.Host.Accounts;
+
+/// <summary>Somebody who can sign in, whichever homes they're in (ADR-0029). It says nothing of any home, and no part reads it.</summary>
+public sealed class Account
+{
+    /// <summary>Inside the accounts alone. It's also what a passkey keeps of whose it is, so it says nothing of them.</summary>
+    public Guid Id { get; set; }
+    /// <summary>What a token calls them, in every home and for good. Random for a new account; one that came from another provider keeps what it had there.</summary>
+    public required string Subject { get; set; }
+    public required string Name { get; set; }
+    /// <summary>Only for those who sign in with a password, or whose home made their account.</summary>
+    public string? Username { get; set; }
+    /// <summary>The same, as Identity looks it up.</summary>
+    public string? UsernameKey { get; set; }
+    public string? PasswordHash { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    /// <summary>One more at each change, so that of two made at once the second is refused.</summary>
+    public int Version { get; set; }
+}
+
+/// <summary>A passkey: its public half, which opens nothing.</summary>
+public sealed class PasskeyEntity
+{
+    public required byte[] Id { get; set; }
+    public Guid AccountId { get; set; }
+    public required byte[] PublicKey { get; set; }
+    /// <summary>What its owner calls it.</summary>
+    public string? Name { get; set; }
+    /// <summary>What kind of device or password manager made it. Looked at by nobody: it's for showing.</summary>
+    public byte[]? Aaguid { get; set; }
+    public long SignCount { get; set; }
+    public string[]? Transports { get; set; }
+    public bool UserVerified { get; set; }
+    /// <summary>Whether it can be on more than one device. One that can't goes with its phone.</summary>
+    public bool BackupEligible { get; set; }
+    public bool BackedUp { get; set; }
+    public required byte[] AttestationObject { get; set; }
+    public required byte[] ClientData { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+/// <summary>What an authenticator app and Foyer both know, encrypted with Foyer's keys.</summary>
+public sealed class AuthenticatorKeyEntity
+{
+    public Guid AccountId { get; set; }
+    public required string Secret { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+}
+
+/// <summary>One of the codes somebody wrote down, hashed as a password is.</summary>
+public sealed class RecoveryCodeEntity
+{
+    public Guid Id { get; set; }
+    public Guid AccountId { get; set; }
+    public required string Hash { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+/// <summary>A code somebody is given to type, good once and until an hour: its hash. <see cref="OneTimeCodes"/>.</summary>
+public sealed class OneTimeCodeEntity
+{
+    public Guid Id { get; set; }
+    public required string Purpose { get; set; }
+    public required byte[] Hash { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
+}
+
+/// <summary>What was used and mustn't be again, for as long as it would still be good: its hash. <see cref="Spent"/>.</summary>
+public sealed class SpentEntity
+{
+    public required byte[] Hash { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+}

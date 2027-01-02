@@ -1,3 +1,4 @@
+using Foyer.Host.Accounts;
 using Foyer.Host.Assistants;
 using Foyer.Host.Auth;
 using Foyer.Host.Components;
@@ -37,6 +38,7 @@ public static class FoyerApp
         services.AddForwardedHeaders(builder.Configuration);
         services.AddSessionKeys(builder.Configuration);
         services.AddFoyerAuth(builder.Configuration, modules.Known.SelectMany(m => m.Permissions ?? []));
+        if (AccountsSetup.AreHere(builder.Configuration, modules.IsFront)) services.AddAccounts(builder.Configuration);
         services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
@@ -262,6 +264,7 @@ public static class FoyerApp
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
+        if (AccountsSetup.AreHere(app.Configuration, app.Services.GetRequiredService<ModuleSet>().IsFront)) await app.MigrateAccountsAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();

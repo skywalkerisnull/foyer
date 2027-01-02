@@ -1,0 +1,80 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace Foyer.Host.Accounts;
+
+/// <summary>The schema <c>accounts</c>: who can sign in, and how. The installation's and no home's (ADR-0029), so only the front opens it, with one connection of its own (<see cref="AccountsSetup"/>).</summary>
+public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
+{
+    public const string Schema = "accounts";
+
+    public DbSet<Account> Accounts => Set<Account>();
+    public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
+    public DbSet<AuthenticatorKeyEntity> AuthenticatorKeys => Set<AuthenticatorKeyEntity>();
+    public DbSet<RecoveryCodeEntity> RecoveryCodes => Set<RecoveryCodeEntity>();
+    public DbSet<OneTimeCodeEntity> OneTimeCodes => Set<OneTimeCodeEntity>();
+    public DbSet<SpentEntity> Spent => Set<SpentEntity>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.HasDefaultSchema(Schema);
+        model.Entity<Account>(e =>
+        {
+            e.ToTable("accounts");
+            e.Property(a => a.Id).ValueGeneratedNever();
+            e.Property(a => a.Subject).HasMaxLength(200);
+            e.Property(a => a.Name).HasMaxLength(AccountRules.NameMax);
+            e.Property(a => a.Username).HasMaxLength(AccountRules.UsernameMax);
+            e.Property(a => a.UsernameKey).HasMaxLength(AccountRules.UsernameMax);
+            e.Property(a => a.Version).IsConcurrencyToken();
+            e.HasIndex(a => a.Subject).IsUnique();
+            e.HasIndex(a => a.UsernameKey).IsUnique();
+        });
+        model.Entity<PasskeyEntity>(e =>
+        {
+            e.ToTable("passkeys");
+            e.Property(p => p.Id).ValueGeneratedNever();
+            e.Property(p => p.Name).HasMaxLength(AccountRules.NameMax);
+            e.HasIndex(p => p.AccountId);
+            e.HasOne<Account>().WithMany().HasForeignKey(p => p.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<AuthenticatorKeyEntity>(e =>
+        {
+            e.ToTable("authenticator_keys");
+            e.HasKey(k => k.AccountId);
+            e.HasOne<Account>().WithOne().HasForeignKey<AuthenticatorKeyEntity>(k => k.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<RecoveryCodeEntity>(e =>
+        {
+            e.ToTable("recovery_codes");
+            e.Property(c => c.Id).ValueGeneratedNever();
+            e.HasIndex(c => c.AccountId);
+            e.HasOne<Account>().WithMany().HasForeignKey(c => c.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<OneTimeCodeEntity>(e =>
+        {
+            e.ToTable("one_time_codes");
+            e.Property(c => c.Id).ValueGeneratedNever();
+            e.Property(c => c.Purpose).HasMaxLength(40);
+            e.HasIndex(c => c.Hash).IsUnique();
+        });
+        model.Entity<SpentEntity>(e =>
+        {
+            e.ToTable("spent");
+            e.HasKey(s => s.Hash);
+            e.HasIndex(s => s.EndsAt);
+        });
+        foreach (var column in model.Model.GetEntityTypes().SelectMany(t => t.GetProperties())) column.SetColumnName(Capital().Replace(column.Name, "_$0").ToLowerInvariant());
+    }
+
+    [GeneratedRegex("(?<!^)[A-Z]")]
+    private static partial Regex Capital();
+}
+
+/// <summary>For <c>dotnet ef</c> only: it writes migrations and never connects.</summary>
+internal sealed class AccountsDesignTime : IDesignTimeDbContextFactory<AccountsDbContext>
+{
+    public AccountsDbContext CreateDbContext(string[] args) =>
+        new(new DbContextOptionsBuilder<AccountsDbContext>().UseNpgsql("Host=unused", n => n.MigrationsHistoryTable("__migrations", AccountsDbContext.Schema)).Options);
+}

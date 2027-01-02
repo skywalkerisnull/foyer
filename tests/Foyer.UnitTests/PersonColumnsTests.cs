@@ -22,6 +22,8 @@ public sealed partial class PersonColumnsTests
         // Their people are their own until they're linked, and nobody can be made one there yet (ADR-0014, steps 5 and 6 of its order).
         [typeof(Prospera.Server.Data.ProsperaDbContext)] = db => db.PersonColumns<Prospera.Server.Data.PersonEntity>(),
         [typeof(Feeding.Data.FeedingContext)] = _ => [],
+        // Who can sign in, of every home: nobody here is one of a home's people (ADR-0029).
+        [typeof(Foyer.Host.Accounts.AccountsDbContext)] = _ => [],
     };
 
     /// <summary>Columns of an id that isn't a person's, or a name that is one and may stay as it was written: what each is, by column or by table and column.</summary>
@@ -40,7 +42,7 @@ public sealed partial class PersonColumnsTests
         ["imports.batch_id"] = "an import", ["imports.group_id"] = "an import", ["start_agains.copy_of"] = "a copy", ["scenario_changes.subject_name"] = "what a plan is about", ["transactions.settled_by"] = "a payment", ["transactions.settled_for"] = "a budget", ["transactions.transfer_id"] = "a transfer",
         ["scenario_changes.from_account_id"] = "an account", ["scenario_changes.to_account_id"] = "an account", ["scenario_changes.paid_from_account_id"] = "an account", ["scenario_changes.super_account_id"] = "an account", ["scenario_changes.subject_id"] = "what a plan is about",
         // The rest are kept by a sign-in's subject, which goes to whoever is kept.
-        ["people.subject"] = "the sign-in itself", ["people.subject_name"] = "a sign-in's", ["sign_ins.subject"] = "the sign-in itself", ["kept_sign_ins.subject"] = "a sign-in",
+        ["people.subject"] = "the sign-in itself", ["accounts.subject"] = "the sign-in itself", ["people.subject_name"] = "a sign-in's", ["sign_ins.subject"] = "the sign-in itself", ["kept_sign_ins.subject"] = "a sign-in",
         ["fill_notices.subject"] = "a sign-in", ["frost_nights.subject"] = "a sign-in", ["sow_notices.subject"] = "a sign-in", ["spray_waits.subject"] = "a sign-in",
         ["absences.created_by"] = "a sign-in", ["coles_sends.sent_by"] = "a sign-in", ["cook_once.said_by"] = "a sign-in", ["meal_entries.created_by"] = "a sign-in", ["meal_votes.voter_subject"] = "a sign-in", ["meal_votes.voter_name"] = "as they were called then",
         ["shopped_weeks.shopped_by"] = "a sign-in", ["shopping_got.by"] = "a sign-in", ["shopping_home.by"] = "a sign-in", ["shopping_sends.by"] = "a sign-in", ["shopping_starts.by"] = "a sign-in", ["shopping_starts.undone_by"] = "a sign-in",
