@@ -45,9 +45,15 @@ public class KeptAnswerTests
 
     private readonly Clock clock = new();
     private readonly Database database = new();
+    private readonly Place place = new();
     private readonly KeptAnswer<string> kept;
 
-    public KeptAnswerTests() => kept = new(clock, () => TimeSpan.FromSeconds(1), () => TimeSpan.FromSeconds(30), database.ReadAsync);
+    private sealed class Place : IPlace<Answer<string>>
+    {
+        public Answer<string>? Kept { get; set; }
+    }
+
+    public KeptAnswerTests() => kept = new(clock, () => TimeSpan.FromSeconds(1), () => TimeSpan.FromSeconds(30), database.ReadAsync, place);
 
     /// <summary>What makes do without the database knows it's away by this, whoever asked: Npgsql's own way of running queries would call it an InvalidOperationException.</summary>
     [Fact]

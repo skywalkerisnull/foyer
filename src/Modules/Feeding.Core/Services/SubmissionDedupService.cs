@@ -1,3 +1,4 @@
+using Foyer;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Feeding.Services;
@@ -60,6 +61,6 @@ public class SubmissionDedupService
     }
 
     private static string MakeKey(string operation, Guid submissionKey) =>
-        // Whose it is as well: the same key sent for another child isn't answered with this one's record.
-        $"dup:{operation}:{Data.WhoseRecords.BabyOrNull}:{submissionKey:N}";
+        // Whose it is as well: the same key sent for another child, or in another home, isn't answered with this one's record.
+        $"dup:{operation}:{CurrentHome.Id:N}:{Data.WhoseRecords.BabyOrNull}:{submissionKey:N}";
 }

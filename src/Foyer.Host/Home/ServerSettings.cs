@@ -25,6 +25,10 @@ internal static class ServerSettings
     public static Setting<TimeSpan> PartsMakeDo { get; } = Runs(Home, Setting.Duration("home.parts_make_do", "Home:PartsMakeDo", "How long to go on without the database",
         "On what was last known of the parts. After that pages say that Foyer isn't available.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(2)));
 
+    /// <summary>For all homes together, in each container.</summary>
+    public static Setting<int> MemoryMost { get; } = Runs(Home, Setting.Size("home.memory_most", "Home:MemoryMost", "How much is remembered of homes",
+        "So that it needn't be read or worked out again. Over this, what's longest unused is forgotten first, and the next page that needs it takes a little longer.", 128 << 20, 16 << 20, 1 << 30));
+
     /// <summary>Ten seconds at most, as a change that's tried first can be kept only once every container has it.</summary>
     public static Setting<TimeSpan> SettingsLook { get; } = Runs(Home, Setting.Duration("home.settings_look", "Home:SettingsLook", "How often to look for changed settings",
         "Each container looks by itself.", TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)), takes: Takes.NextRound);
@@ -187,7 +191,7 @@ internal static class ServerSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        .. PartSettings.All, PartsKept, PartsMakeDo, SettingsLook, LogLevel, SignedInIdle, SignedInMost,
+        .. PartSettings.All, PartsKept, PartsMakeDo, MemoryMost, SettingsLook, LogLevel, SignedInIdle, SignedInMost,
         CalendarRefresh, CalendarLate, WebCalendarRefresh, WebCalendarLate, CalendarWait, WebCalendarsEach, WebCalendarSize, WebCalendarEvents,
         WeatherRefresh, HouseWeatherRefresh, WeatherKept,
         HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait, FilesWait,

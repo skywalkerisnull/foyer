@@ -99,6 +99,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
             return;
         }
 
+        context.HttpContext.Items[IdItem] = key;
         // Whoever wants out is let out, whatever the provider would say, and whether or not it can.
         if (now < askAt || (HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/signout")) return;
         var answer = await OnceAsync(key, subject);
@@ -141,6 +142,10 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         (await options.ConfigurationManager!.GetConfigurationAsync(ct)).ScopesSupported.Contains(OpenIdConnectScope.OfflineAccess) && !options.Scope.Contains(OpenIdConnectScope.OfflineAccess) ? OpenIdConnectScope.OfflineAccess : null;
 
     private static Guid IdOf(AuthenticationProperties session) => session.Items.TryGetValue(IdItem, out var said) && Guid.TryParse(said, out var key) ? key : Guid.Empty;
+
+    /// <summary>Which session a request's cookie is of, when it's one that's kept.</summary>
+    /// <remarks>Looked for, as a live connection that asks over and over has a copy of its request, and that copy fails for what isn't there.</remarks>
+    internal static Guid? SessionOf(HttpContext? http) => http is not null && http.Items.TryGetValue(IdItem, out var key) ? key as Guid? : null;
 
     private TimeSpan Idle => TimeSpan.FromDays(settings.Get(ServerSettings.SignedInIdle));
 

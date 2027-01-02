@@ -28,7 +28,7 @@ public class ServerSettingsTests
     {
         Assert.Equal(
         [
-            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
+            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "memory_most 128 MB", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
             "calendar_refresh 15m", "calendar_late 40m", "web_calendar_refresh 60m", "web_calendar_late 210m", "calendar_wait 4s", "web_calendars_each 10", "web_calendar_size 5 MB", "web_calendar_events 4200",
             "weather_refresh 240m", "house_weather_refresh 60m", "weather_kept 40",
             "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s", "files_wait 20s",
@@ -191,6 +191,26 @@ public class ServerSettingsTests
         Assert.Equal((23, 3), Of(OpenMeteo.Client));
         Assert.Equal((24, 9), Of(Microsoft365Link.Client));
         Assert.Equal(25, Of("IPushTransport").Item1);
+    }
+
+    [Fact]
+    [Setting("home.memory_most")]
+    public async Task How_much_is_remembered_of_homes_is_what_was_said_last()
+    {
+        await using var app = App();
+        // The one Foyer has.
+        var (reader, memory) = (app.Services.GetRequiredService<SettingsReader>(), app.Services.GetRequiredService<HomeMemory>());
+        var heavy = new Remembered<string>("a.heavy", TimeSpan.FromHours(1), _ => 20 << 20);
+        int Hold()
+        {
+            var homes = Enumerable.Range(0, 20).Select(_ => Guid.NewGuid()).ToList();
+            foreach (var home in homes) using (CurrentHome.Be(home)) memory.Keep(heavy, "", "much");
+            return homes.Count(home => { using var _ = CurrentHome.Be(home); return memory.Find(heavy) is not null; });
+        }
+
+        Assert.InRange(Hold(), 1, 6);
+        Say(reader, ("home.memory_most", $"{1 << 30}"));
+        Assert.Equal(20, Hold());
     }
 
     private sealed class Lines : ILoggerProvider, ILogger

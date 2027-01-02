@@ -106,6 +106,8 @@ public class PageSentTests
         Assert.Equal(30, Go(one));
         // One's own are no one else's.
         Assert.Equal(30, Go(other));
+        // Nor in another home.
+        using (Foyer.CurrentHome.Be(Guid.NewGuid())) Assert.Equal(30, Go(one));
         clock.Now += TimeSpan.FromMinutes(59);
         Assert.Equal(0, Go(one));
         clock.Now += TimeSpan.FromMinutes(1);

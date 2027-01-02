@@ -8,7 +8,7 @@ public sealed partial class OneWayToTheDatabaseTests
     private static readonly Dictionary<string, string> Opens = new()
     {
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
+        ["Foyer.Shared/ContainersSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 
@@ -17,6 +17,7 @@ public sealed partial class OneWayToTheDatabaseTests
     {
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/Upserts.cs"] = "for the types of its values alone: the command itself is never sent",
+        ["Modules/Feeding.Module/Api/Turns.cs"] = "handed on to other contexts of the same part, which each say it",
     };
 
     /// <summary>Files kept in the database are the installation's, as another store's are: no filter and no policy is on them, and only a file's name says whose it is (<c>PartFiles</c>).</summary>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
@@ -17,8 +18,8 @@ internal sealed class FeedRounds(
     /// <summary>What is wrong with a whole connection until somebody has typed another key.</summary>
     private static readonly FeedTrouble[] NeedKey = [FeedTrouble.KeyRefused, FeedTrouble.KeyTooWeak, FeedTrouble.KeyLost];
 
-    /// <summary>When the last round looked at the home's time of day.</summary>
-    private DateTimeOffset? lookedAt;
+    /// <summary>When the last round looked at each home's time of day. Once the rounds go by home, each asks the database instead (step 4).</summary>
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> looked = new();
 
     /// <summary>Everything that is due, one connection after another.</summary>
     /// <returns>How many were asked.</returns>
@@ -38,14 +39,15 @@ internal sealed class FeedRounds(
     {
         await using var scope = scopes.CreateAsyncScope();
         var (db, now, at) = (Db(scope), clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
+        DateTimeOffset? before = looked.TryGetValue(CurrentHome.Id, out var last) ? last : null;
         foreach (var turn in await db.FeedTurns.AsNoTracking().Where(t => !db.FeedConnections.Any(c => c.Id == t.ConnectionId && c.IsPaused)).ToListAsync(ct))
         {
-            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, lookedAt);
+            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, before);
             // Unless it became another turn meanwhile, such as when somebody asked for it.
             if (due != turn.DueAt) await db.FeedTurns.Where(t => t.ConnectionId == turn.ConnectionId && t.DueAt == turn.DueAt && t.ClaimedBy == turn.ClaimedBy && t.Failures == 0).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, due), ct);
         }
 
-        lookedAt = now;
+        looked[CurrentHome.Id] = now;
     }
 
     /// <summary>A turn as it was when a round claimed it.</summary>

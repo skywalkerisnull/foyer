@@ -61,7 +61,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     {
         services.AddModuleDatabaseOfItsOwn<MiseDbContext>(Id);
         services.Configure<ColesOptions>(configuration.GetSection(ColesOptions.Section));
-        services.AddSingleton<WeekRule>();
+        services.AddSingleton(s => new WeekRule(s.GetRequiredService<HomeMemory>(), s.GetRequiredService<IServiceScopeFactory>()));
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
         services.AddScoped<PersonDirectory>();
         services.AddScoped<MealServings>();

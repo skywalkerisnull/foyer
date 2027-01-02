@@ -18,7 +18,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
     {
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
-        await RemoveHereAsync(id, me, ct);
+        await RemoveHereAsync(id, me, turn, ct);
     }
 
     /// <summary>
@@ -28,12 +28,12 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
     public async Task<PersonEntity> MoveSignInAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         await using var turn = await changing.BeginAsync(ct);
-        var (to, wasNew) = await signIns.MoveInTurnAsync(fromId, toId, me, user, ct);
+        var (to, wasNew) = await signIns.MoveInTurnAsync(fromId, toId, me, user, turn, ct);
         if (!wasNew || toId is null) return to;
         db.ChangeTracker.Clear();
         try
         {
-            if (!await db.People.AnyAsync(p => p.Id == fromId && p.BirthYear != null, CancellationToken.None)) await RemoveHereAsync(fromId, me, CancellationToken.None);
+            if (!await db.People.AnyAsync(p => p.Id == fromId && p.BirthYear != null, CancellationToken.None)) await RemoveHereAsync(fromId, me, turn, CancellationToken.None);
         }
         catch (Grpc.Core.RpcException)
         {
@@ -48,7 +48,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
         return to;
     }
 
-    private async Task RemoveHereAsync(Guid id, PersonEntity me, CancellationToken ct)
+    private async Task RemoveHereAsync(Guid id, PersonEntity me, ChangingTurn turn, CancellationToken ct)
     {
         var person = await FindAsync(id, ct);
         if (id == me.Id) throw RpcErrors.Invalid("id", "You can't remove yourself.");
@@ -58,6 +58,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
         if (MergeRules.StopsRemoving(person.Name, await about.StillHoldsAsync(id, ct)) is { } since) throw RpcErrors.Invalid("id", since);
         if (await letting.RemovalStoppedByAsync(id, me.Subject, ct) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {person.Name}.");
         await GoAsync(id, person.Name, ct);
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
     }
@@ -71,12 +72,13 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
     {
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
-        if (await Unfinished().AnyAsync(m => m.PersonId == keepId && m.OtherId == otherId, ct) || !SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, ct);
+        if (await Unfinished().AnyAsync(m => m.PersonId == keepId && m.OtherId == otherId, ct) || !SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, turn, ct);
         await CheckAsync(keepId, otherId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.MergeRequests.Where(m => m.AskedBy == me.Id).ExecuteDeleteAsync(ct);
         db.MergeRequests.Add(new() { Id = Guid.CreateVersion7(), KeepId = keepId, OtherId = otherId, AskedBy = me.Id, AskedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         return null;
     }
@@ -87,12 +89,12 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
         await using var turn = await changing.BeginAsync(ct);
         await signIns.MustSayAsync(me, user, ct);
         // Begun and failed half way: it was agreed to then.
-        if (await Unfinished().FirstOrDefaultAsync(m => m.Id == id, ct) is { } begun) return await MergeHereAsync(begun.PersonId, begun.OtherId, me, user, ct);
+        if (await Unfinished().FirstOrDefaultAsync(m => m.Id == id, ct) is { } begun) return await MergeHereAsync(begun.PersonId, begun.OtherId, me, user, turn, ct);
         // Pressed twice, or by two of them: it's done. A question that was agreed to gave the note its id.
         if (await db.Merges.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) is { } done) return await FindAsync(done.PersonId, ct);
         var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
         if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
-        return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct, asked.Id);
+        return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, turn, ct, asked.Id);
     }
 
     /// <summary>Another adult says they aren't, or whoever asked takes it back. Nothing had changed.</summary>
@@ -128,7 +130,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
     }
 
     /// <summary>If a part fails half way both are still here, and the adults are shown it to finish (<see cref="UnfinishedAsync"/>).</summary>
-    private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, Guid? asked = null)
+    private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, ChangingTurn turn, CancellationToken ct, Guid? asked = null)
     {
         var (keep, other) = await CheckAsync(keepId, otherId, ct);
         var closed = new HashSet<string>(StringComparer.Ordinal);
@@ -146,7 +148,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
 
         // Noted as the first thing moves and not before, as until then it can still be refused. From there it's seen through, though whoever asked has gone: a phone
         // that lost its connection mustn't leave them half one.
-        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true, () => NoteAsync(asked, keepId, other, me, user, ct));
+        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, turn, ct, same: true, () => NoteAsync(asked, keepId, other, me, user, ct));
         else await NoteAsync(asked, keepId, other, me, user, ct);
         ct = CancellationToken.None;
         foreach (var part in about.Installed)
@@ -172,6 +174,7 @@ internal sealed partial class Merging(HomeDbContext db, HouseholdSettings settin
             // Whoever became the second is part of the first now.
             await db.Merges.Where(m => m.PersonId == otherId && m.OtherId != keepId).ExecuteUpdateAsync(m => m.SetProperty(x => x.PersonId, keepId), ct);
             await GoAsync(otherId, other.Name, ct);
+            await turn.StillMineAsync(db, ct);
             await transaction.CommitAsync(ct);
         }
 

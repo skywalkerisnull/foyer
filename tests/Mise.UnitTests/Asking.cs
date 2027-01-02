@@ -10,10 +10,19 @@ internal static class Asking
 
     public static HttpContext With(ISettings settings, DayOfWeek weekStarts, string? cookie = null, string? value = null)
     {
-        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(settings).AddSingleton(new Mise.Server.Plans.WeekRule(weekStarts)).BuildServiceProvider() };
+        var http = new DefaultHttpContext { RequestServices = new ServiceCollection().AddSingleton(settings).AddSingleton(Weeks(weekStarts)).BuildServiceProvider() };
         if (cookie is not null && value is not null) http.Request.Headers.Cookie = $"{cookie}={value}";
         return http;
     }
+
+    /// <summary>The day weeks start on, as it's read from the database: in whichever home asks, or else in one begun here.</summary>
+    public static Mise.Server.Plans.WeekRule Weeks(DayOfWeek starts = DayOfWeek.Saturday)
+    {
+        if (Foyer.CurrentHome.IdOrNone is null) Foyer.CurrentHome.Be(Guid.NewGuid());
+        return new(Memory(), () => new(starts, 0));
+    }
+
+    public static Foyer.HomeMemory Memory() => new(1 << 20);
 
     public static void AddSettings(this IServiceCollection services, ISettings settings) => services.AddSingleton(settings);
 }

@@ -79,7 +79,7 @@ public sealed class ShopTodayPageTests
         builder.Services.AddAuthentication();
         builder.Services.AddAuthorization();
         builder.Services.AddCascadingAuthenticationState();
-        builder.Services.AddSingleton<ISettings>(new Chosen()).AddSingleton<WeekRule>().AddSingleton<IZones>(new Brisbane()).AddSingleton<TimeProvider>(new Clock(today));
+        builder.Services.AddSingleton<ISettings>(new Chosen()).AddSingleton(Asking.Weeks()).AddSingleton<IZones>(new Brisbane()).AddSingleton<TimeProvider>(new Clock(today));
         builder.Services.AddSingleton(new MiseApiClient(new HttpClient(new Api()) { BaseAddress = new Uri("http://mise.test/") }));
         await using var app = builder.Build();
         // As Foyer's own gate does.

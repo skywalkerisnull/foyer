@@ -38,14 +38,16 @@ internal sealed class Answering
 internal sealed partial class Answers(IServiceScopeFactory scopes, IHostApplicationLifetime life, ILogger<Answers> log)
 {
     private static readonly TimeSpan Longest = TimeSpan.FromMinutes(10);
-    private readonly ConcurrentDictionary<int, Answering> underWay = new();
+    private readonly ConcurrentDictionary<(Guid Home, int Conversation), Answering> underWay = new();
 
-    public Answering? Of(int conversation) => underWay.GetValueOrDefault(conversation);
+    private static (Guid, int) Mine(int conversation) => (CurrentHome.Id, conversation);
+
+    public Answering? Of(int conversation) => underWay.GetValueOrDefault(Mine(conversation));
 
     /// <summary>Takes the conversation, for <see cref="Start"/> or <see cref="Release"/>. False when it's being answered.</summary>
-    public bool Take(int conversation) => underWay.TryAdd(conversation, new());
+    public bool Take(int conversation) => underWay.TryAdd(Mine(conversation), new());
 
-    public void Release(int conversation) => underWay.TryRemove(conversation, out _);
+    public void Release(int conversation) => underWay.TryRemove(Mine(conversation), out _);
 
     public void Start(int conversation, int question, TimeZoneInfo zone)
     {
@@ -62,7 +64,7 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHostApplicat
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(life.ApplicationStopping);
             limit.CancelAfter(Longest);
-            var answering = underWay[conversation];
+            var answering = underWay[Mine(conversation)];
             await Telemetry.RoundAsync("feeding", "answer", async () =>
             {
                 await using var scope = scopes.CreateAsyncScope();

@@ -51,6 +51,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDatabaseFactoryOfItsOwn<FeedingContext>(Id, Schemas);
+        services.AddSingleton<IDbContextFactory<FeedingContext>, TurnContexts>();
         services.AddFeedingCore();
         services.AddSingleton(sp => new SubmissionDedupService(sp.GetRequiredService<IMemoryCache>()) { TimeToLive = () => TimeSpan.FromMinutes(sp.GetRequiredService<Ways>().Get(FeedingSettings.SameRecord)) });
         services.AddChangeSignal();

@@ -96,7 +96,7 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
     public async Task<T> ChangeAsync<T>(int id, string what, Func<T, bool> isOne, Func<FeedingContext, T, Task<bool>> change, CancellationToken ct, bool evenDeleted = false) where T : class, IRecord
     {
         await using (var db = await contexts.CreateDbContextAsync(ct))
-        await using (var held = await db.Database.BeginTransactionAsync(ct))
+        await using (var held = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null) // During a turn it's the turn's.
         {
             await HoldAsync<T>(db, id, ct);
             // Read once it's held: whoever had it may have changed it.
@@ -106,7 +106,7 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
             if (!await change(db, row)) return row;
             row.UpdatedAt = After(row, Now);
             await db.SaveChangesAsync(ct);
-            await held.CommitAsync(ct);
+            if (held is not null) await held.CommitAsync(ct);
         }
 
         await changes.NotifyDataChanged();

@@ -140,7 +140,7 @@ public class WeekStartApiTests(MiseFixture fixture)
         await using (var other = await OpenAsync())
         await using (var tx = await other.BeginTransactionAsync(Ct))
         {
-            await RunAsync(other, "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))", "mise.week");
+            await RunAsync(other, "SELECT pg_advisory_xact_lock_shared(hashtextextended((SELECT replace(id::text, '-', '') FROM home.households) || $1, 0))", "/mise.week");
             var busy = await ChangeAsync(parent, preview);
             Assert.Equal(HttpStatusCode.BadRequest, busy.StatusCode);
             Assert.Contains("Try again in a moment", await busy.Content.ReadAsStringAsync(Ct));

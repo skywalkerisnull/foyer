@@ -48,7 +48,7 @@ public class WhoGateTests
         await using var nowhere = new ServiceCollection().AddDbContext<HomeDbContext>(o => o.UseNpgsql("Host=127.0.0.1;Port=1;Timeout=1")).BuildServiceProvider();
         var modules = new ModuleSet([new StandIns.Alpha()], new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Modules"] = "foyer,alpha" }).Build());
         var through = false;
-        var gate = new WhoGate(_ => { through = true; return Task.CompletedTask; }, new PartsStore(nowhere.GetRequiredService<IServiceScopeFactory>(), modules, new Assets(modules), new Foyer.Tests.Chosen(), TimeProvider.System));
+        var gate = new WhoGate(_ => { through = true; return Task.CompletedTask; }, new PartsStore(nowhere.GetRequiredService<IServiceScopeFactory>(), modules, new Assets(modules), new Foyer.Tests.Chosen(), new HomeMemory(1 << 20), TimeProvider.System));
         await Assert.ThrowsAsync<PartsUnknownException>(() => gate.InvokeAsync(Request("GET", "/people"), null!));
         Assert.False(through);
     }

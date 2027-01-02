@@ -52,6 +52,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         var (itself, username, isNew, added) = (Fit(signIn.FirstName, PeopleRules.NameMax), Fit(signIn.Username, 320), chosen is null, person.CreatedAt);
         await db.SignIns.Where(s => s.PersonId == person.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, true).SetProperty(x => x.LinkedBy, itself).SetProperty(x => x.Username, username)
             .SetProperty(x => x.LinkedAt, x => isNew ? added : x.LinkedAt), ct);
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();
@@ -67,6 +68,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         if (!await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", id == me.Id ? "Another adult has to say it's you." : First);
         var person = await db.People.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Person");
         await db.SignIns.Where(s => s.PersonId == id && s.Unconfirmed).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, false).SetProperty(x => x.LinkedBy, me.Name).SetProperty(x => x.Username, (string?)null), ct);
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         return person;
     }
@@ -115,10 +117,10 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// what anyone new can, doesn't. What's closed to the first is closed to the second as well. Their own, to somebody here, waits for another adult to confirm.
     /// </summary>
     /// <returns>Who has it now, and whether the first was only there for it: added as someone new, and confirmed by nobody.</returns>
-    internal async Task<(PersonEntity To, bool WasNew)> MoveInTurnAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    internal async Task<(PersonEntity To, bool WasNew)> MoveInTurnAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, ChangingTurn turn, CancellationToken ct)
     {
         var before = await db.SignIns.AsNoTracking().Where(s => s.PersonId == fromId && s.Unconfirmed).Join(db.People, s => s.PersonId, p => p.Id, (s, p) => new { p.CreatedAt, s.LinkedAt }).FirstOrDefaultAsync(ct);
-        var to = await MoveHereAsync(fromId, toId, me, user, ct);
+        var to = await MoveHereAsync(fromId, toId, me, user, turn, ct);
         await ForgetMergesAsync(ct, fromId, to.Id);
         return (to, before is not null && SignInRules.IsNew(before.CreatedAt, before.LinkedAt));
     }
@@ -129,7 +131,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <summary>The same, for one who has the turn (<see cref="ChangingPeople"/>).</summary>
     /// <param name="same">The two are being made one, so what the second chose is their own and holds.</param>
     /// <param name="also">Saved with it or not at all: nothing here can refuse any more when it's called.</param>
-    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, bool same = false, Func<Task>? also = null)
+    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, ChangingTurn turn, CancellationToken ct, bool same = false, Func<Task>? also = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
@@ -178,6 +180,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         foreach (var person in new[] { from, to }) await records.WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
         if (also is not null) await also();
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();

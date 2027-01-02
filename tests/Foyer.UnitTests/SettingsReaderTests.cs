@@ -243,4 +243,87 @@ public sealed class SettingsReaderTests
     [InlineData("Australia/Perth", "Mars/Olympus", null, "Australia/Perth")]
     public void Their_own_zone_then_their_browsers_then_the_homes(string? home, string? own, string? device, string zone) =>
         Assert.Equal(zone, Zones.Of(Reader(Home("home.time_zone", home), Of(Alex, "home.time_zone", own)).Work(HomeSettings.TimeZone, Alex), device).Id);
+
+    /// <summary>What one home chose, its people and the companies it agreed to are nothing to another. What's Foyer's own is the same for both.</summary>
+    [Fact]
+    public void Each_home_has_its_own_choices()
+    {
+        var modules = new ModuleSet([new Alpha()], new ConfigurationBuilder().Build());
+        var (reader, a, b, most) = (new SettingsReader(modules), Guid.NewGuid(), Guid.NewGuid(), Foyer.Host.Notifications.PagesSent.AnHour);
+        var models = new Foyer.Host.Models.ModelChoices(modules, new ConfigurationBuilder().Build(), reader);
+        T In<T>(Guid home, Func<T> what)
+        {
+            using var _ = CurrentHome.Be(home);
+            return what();
+        }
+
+        foreach (var (home, zone, sent) in new[] { (a, "Europe/Oslo", "50"), (b, "Asia/Tokyo", "60") })
+        {
+            In(home, () =>
+            {
+                reader.TakeUp(new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new(zone)), new(most.Id, From.Platform, null, "", new(sent))], new Dictionary<string, Guid>(), new(1, default, Servers: sent == "50" ? 1 : 2)));
+                models.TakeUp(new Dictionary<string, string> { [Foyer.Host.Models.ModelChoices.RowOf(Foyer.Host.Models.ModelChoices.Home)] = zone });
+                return true;
+            });
+        }
+
+        foreach (var (home, zone) in new[] { (a, "Europe/Oslo"), (b, "Asia/Tokyo"), (a, "Europe/Oslo") })
+        {
+            Assert.Equal((zone, zone), In(home, () => (reader.Get(HomeSettings.TimeZone, Whom.Home), models.ChosenFor(Foyer.Host.Models.ModelChoices.Home))));
+            Assert.Equal(zone, In(home == a ? b : a, () =>
+            {
+                // Asked for the one home, in the middle of something of the other's.
+                var whom = In(home, () => Whom.Home);
+                return reader.Get(HomeSettings.TimeZone, whom);
+            }));
+        }
+
+        // The latest that anybody has read, in any home or none.
+        using var nowhere = CurrentHome.None();
+        Assert.Equal(60, reader.Get(most));
+        // One who read before that change, and only now gets here, doesn't put it back.
+        In(a, () =>
+        {
+            reader.TakeUp(new([new(most.Id, From.Platform, null, "", new("50"))], new Dictionary<string, Guid>(), new(1, default, Servers: 1)));
+            return true;
+        });
+        Assert.Equal(60, reader.Get(most));
+    }
+
+    /// <summary>A home that isn't here is read, by whoever asks first. Nobody is told what's usual for want of knowing what was chosen.</summary>
+    [Fact]
+    public void One_that_was_forgotten_is_read_again()
+    {
+        var memory = new HomeMemory(1 << 20);
+        var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), memory: memory);
+        var read = 0;
+        reader.Missing = () =>
+        {
+            read++;
+            reader.TakeUp(new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new("Asia/Tokyo"))], new Dictionary<string, Guid>(), new(1, default)));
+            return reader.Mine;
+        };
+        var (a, b) = (Guid.NewGuid(), Guid.NewGuid());
+        void Ask(Guid home)
+        {
+            using var _ = CurrentHome.Be(home);
+            Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
+        }
+
+        foreach (var home in new[] { a, a, b, b }) Ask(home);
+        using (CurrentHome.Be(a)) Assert.True(memory.ForgetHomeAsync().IsCompletedSuccessfully);
+        foreach (var home in new[] { a, a, b }) Ask(home);
+        Assert.Equal(3, read);
+    }
+
+    /// <summary>Where the memory has no room it takes longer, and is as right.</summary>
+    [Fact]
+    public void One_that_cant_be_remembered_is_read_each_time()
+    {
+        var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), memory: new(1));
+        reader.Missing = () => new() { Kept = new([new(HomeSettings.TimeZone.Id, From.Household, null, "", new("Asia/Tokyo"))], new Dictionary<string, Guid>(), new(1, default)) };
+        using var _ = CurrentHome.Be(Guid.NewGuid());
+        Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
+        Assert.Equal("Asia/Tokyo", reader.Get(HomeSettings.TimeZone));
+    }
 }
