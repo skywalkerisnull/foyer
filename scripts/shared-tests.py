@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The tests on GitHub's machines (.github/workflows/tests.yml): shares the built suites out, runs one share, and says how they went.
 
-  share FOLDER [ONLY]  lists every test of every suite in tests/ and shares them out by class: a list for each share, and the matrix on stdout.
+  share FOLDER [ONLY]  lists every test of every suite in tests/ and shares them out by class (a long one by method): a list for each share, and the matrix on stdout.
                        ONLY is for some of the suites: "mise" is all of Mise's, "mise+foyer.e2e" Mise's and Foyer's in a browser, "unit" all of the quick ones
   run FOLDER SHARE     runs one share, and fails if a test of its list didn't run
   say FOLDER RESULTS   every suite's counts and what failed, as Markdown; fails unless every listed test ran and passed
@@ -16,6 +16,8 @@ SHARE_SECONDS = 720
 # How long each class takes there, the tests beside it counted in. It only makes the shares even: a class that isn't in it counts as its suite's
 # others do. Made again from a run's results with "learn".
 SECONDS = "tests/seconds.txt"
+# A class's tests run one after another, so one that takes longer than this is shared out by its methods: otherwise all would wait for it.
+LONG_CLASS = 180
 
 
 def suite_dll(suite):
@@ -61,17 +63,24 @@ def share(folder, only=""):
             classes[owner(test)].append(test)
         known = [c for c in classes if c in took]
         each = sum(took[c] for c in known) / sum(len(classes[c]) for c in known) if known else 1
-        cost = {c: took.get(c, each * len(t)) for c, t in classes.items()}
-        parts = min(len(classes), math.ceil(sum(cost.values()) / SHARE_SECONDS) or 1)
+        cost, units = {}, collections.defaultdict(list)   # a unit is a class, or a method of a long one
+        for c, mine in classes.items():
+            seconds = took.get(c, each * len(mine))
+            for test in mine:
+                unit = method(test) if seconds > LONG_CLASS else c
+                units[unit].append(test)
+                cost[unit] = cost.get(unit, 0) + seconds / len(mine)
+        parts = min(len(units), math.ceil(sum(cost.values()) / SHARE_SECONDS) or 1)
         shares = [[0.0, []] for _ in range(parts)]
-        # The longest class first, each to the one with least to do.
-        for c in sorted(classes, key=lambda c: (-cost[c], c)):
+        # The longest first, each to the one with least to do.
+        for unit in sorted(units, key=lambda u: (-cost[u], u)):
             least = min(shares, key=lambda s: (s[0], len(s[1])))
-            least[0] += cost[c]
-            least[1] += classes[c]
+            least[0] += cost[unit]
+            least[1] += units[unit]
         if sum(len(s[1]) for s in shares) != len(tests) or not all(s[1] for s in shares):
             sys.exit(f"{suite}: {len(tests)} tests don't go into {parts} shares.")
-        pieces += [(seconds, suite, n if parts > 1 else 0, mine) for n, (seconds, mine) in enumerate(shares, 1)]
+        whole = collections.Counter(owner(t) for t in tests)
+        pieces += [(seconds, suite, n if parts > 1 else 0, mine, whole) for n, (seconds, mine) in enumerate(shares, 1)]
 
     # The longest first, and the short ones where there's room. Those with a browser keep to themselves: it takes a while to fetch.
     jobs = []
@@ -89,6 +98,11 @@ def share(folder, only=""):
         os.makedirs(f"{folder}/{number}", exist_ok=True)
         with open(f"{folder}/{number}/{piece[1]}.txt", "w", encoding="utf-8") as f:
             f.write("\n".join(piece[3]) + "\n")
+        # Whole classes by their name, and of one that's shared out each method by its own.
+        here = collections.Counter(owner(t) for t in piece[3])
+        names = {f"FullyQualifiedName~{owner(t)}." if here[owner(t)] == piece[4][owner(t)] else f"FullyQualifiedName={method(t)}" for t in piece[3]}
+        with open(f"{folder}/{number}/{piece[1]}.filter", "w", encoding="utf-8") as f:
+            f.write("|".join(sorted(names)))
     print(json.dumps({"include": [{"share": n, "name": ", ".join(j["names"]), "browser": j["browser"], "minutes": round(j["seconds"] / 60, 1)} for n, j in enumerate(jobs, 1)]}))
 
 
@@ -113,7 +127,7 @@ def run(folder, number):
         suite, listed = os.path.basename(path)[:-4], read(path)
         trx = f"results/{number}/{suite}.trx"
         command = ["dotnet", "test", suite_dll(suite), "--results-directory", f"results/{number}", "--logger", f"trx;LogFileName={suite}.trx", "--logger", "console;verbosity=normal",
-                   "--filter", "|".join(f"FullyQualifiedName~{c}." for c in sorted({owner(t) for t in listed}))]
+                   "--filter", read(path[:-4] + ".filter")[0]]
         if suite == "Prospera.IntegrationTests":
             # Its own setting is half the processors, for a machine with many.
             command += ["--", f"xUnit.MaxParallelThreads={os.cpu_count()}"]
@@ -174,7 +188,7 @@ def learn(results_folder):
         for c, seconds in mine.items():
             took[c] += seconds * long / (sum(mine.values()) or 1)
     with open(SECONDS, "w", encoding="utf-8") as f:
-        f.writelines(f"{seconds:.1f} {c}\n" for c, seconds in sorted(took.items()))
+        f.writelines(f"{seconds:.0f} {c}\n" for c, seconds in sorted(took.items()))
 
 
 if __name__ == "__main__":
