@@ -307,6 +307,13 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 **Changes:** `Homes.BeginAsync`, which makes a home, and `IBeginsAHome`, by which each part gives it its first rows (roast guides, starting plants, categories). 9 of a home's tables have rows before anyone signs in. From outside tests it refuses.
 
+#### 9, as built so far
+
+- **A part that gives a home its first rows** registers an `IBeginsAHome`, as scoped. It's asked with the home said, and writes through the part's own context, with new ids. It may be asked again after stopping half way, so it adds what's missing. The rows come from the part's code and never from the first home, who have changed theirs.
+- **Which parts need one** is in `Whose.BeginsWith`: Mise (roast guides, when the shop's list began), Potager (plants and their months), Prospera (categories, the house's budget, one row for each kind of thing that changes) and Feeding (a first child without a name). `TwoHomesTests` compares them with what the first home began with, ids and times aside. **It looks at a part from the day its tables have the home,** so each part writes it with its share of step 6. What a later home shouldn't get goes on `Whose.BeginsWithout`, with why.
+- **In a test,** `SecondHome.BeginAsync` takes the old keys away as step 14 will, and begins a home in every container. `client.In(home)` has all a client asks be for that home, where step 15 will have the sign-in say it. Nothing in `src` can switch this on, and a unit test holds to that.
+- What's kept in memory isn't by home before step 7. So the test below, through pages and the API, needs that too.
+
 Both homes have a Sam, and one account is a person in both: an adult in A, a child in B.
 
 [The two-household test](#the-two-household-test) below is written here, with the policies on in its own database.

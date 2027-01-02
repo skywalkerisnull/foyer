@@ -39,6 +39,9 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>The server a part runs in: the front when whole.</summary>
     public WebApplication Of(string part) => InIts(running[split ? part : "foyer"]);
 
+    /// <summary>Every server there is, the front first. What's asked of them is in no home until a test says one.</summary>
+    internal IReadOnlyList<WebApplication> Servers => [running["foyer"], .. running.Where(r => r.Key != "foyer").OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => r.Value)];
+
     private static WebApplication InIts(WebApplication server)
     {
         server.Services.InTheirHome();
