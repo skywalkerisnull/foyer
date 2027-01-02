@@ -18,7 +18,7 @@ internal static class FileServers
     {
         var azurite = new ContainerBuilder("mcr.microsoft.com/azure-storage/azurite:3.38.0").WithPortBinding(10000, true)
             .WithCommand("azurite-blob", "--blobHost", "0.0.0.0", "--inMemoryPersistence", "--skipApiVersionCheck", "--disableTelemetry")
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("successfully listen")).Build();
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("successfully listen")).OnTestNetwork().Build();
         await azurite.StartAsync();
         return new($"http://{azurite.Hostname}:{azurite.GetMappedPublicPort(10000)}/devstoreaccount1");
     });
@@ -36,7 +36,7 @@ internal static class FileServers
             .WithCommand("server", "-dir=/data", "-ip=127.0.0.1", "-ip.bind=127.0.0.1", "-s3", "-s3.ip.bind=0.0.0.0", "-s3.port.iceberg=0", "-s3.port.lance=0",
                 "-master.telemetry=false", "-master.volumePreallocate=false", "-master.volumeSizeLimitMB=100", "-volume.max=0")
             // It answers a stranger with a refusal.
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(8333).ForStatusCode(System.Net.HttpStatusCode.Forbidden))).Build();
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(8333).ForStatusCode(System.Net.HttpStatusCode.Forbidden))).OnTestNetwork().Build();
         await weed.StartAsync();
         return weed;
     }

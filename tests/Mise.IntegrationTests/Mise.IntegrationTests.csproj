@@ -18,7 +18,7 @@
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs;../Support/TestPhotos.cs;../Support/Folders.cs;../Support/MockGateway.cs;../Foyer.IntegrationTests/FileServers.cs" LinkBase="Support" />
+    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs;../Support/TestPhotos.cs;../Support/Folders.cs;../Support/MockGateway.cs;../Support/TestNetwork.cs;../Foyer.IntegrationTests/FileServers.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
