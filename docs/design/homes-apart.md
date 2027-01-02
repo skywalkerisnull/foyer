@@ -109,7 +109,7 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - **Today's background jobs are begun in the one home,** by one line in `StartFoyerAsync`, and stay in it. None of them was changed. A request doesn't get a home that way: only `HomeGate` gives it one.
 - **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15). Until then a job the loop opens for the installation's own work would find the one home there, so it says it has none.
 - **The line can't be forgotten.** As long as it's there, `Homes` takes no second home, and Foyer doesn't start on a database with two. `CurrentHomeTests` and `HouseholdRecordsTests` check both, and say what to take out first.
-- **What a test asks of a server's services itself** is done in the home that server has. `tests/Support/TheirHome.cs` sees to it wherever a test reaches for them. A test that's to have none says `CurrentHome.None()`, after it has reached.
+- **What a test asks of a server's services itself** is done in the home that server has. `tests/Support/TheirHome.cs` sees to it wherever a test reaches for them. That would hide a job or a call that forgets its home. So for each part, and for Foyer's own, a test without any (`TheirHome.Nobody()`) asks for a page and waits for a round of background work, begun by Foyer itself (`KnowsItsHomeTests`). The tests of step 4's loop say it too.
 - The answers themselves are still kept once for the whole installation. Steps 5 and 7 keep them by home, in `SettingsReader.Of`.
 
 **Taken back by:** the version before. No tables change.

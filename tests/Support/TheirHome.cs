@@ -9,13 +9,32 @@ namespace Foyer.Tests;
 /// What a test asks of a server's services itself has no request or job to say which home it's for. So it's put in the home that server has, here and nowhere else, each time it reaches for them:
 /// by <c>Arrangement.Front</c> and <c>Of</c>, and by <c>Services</c> of FeedingApp, MiseFactory, ProsperaFactory and E2eHost.
 /// It holds for the method that reached for them and what it calls. A service handed back by an async helper comes without it.
+/// It hides a job or a call that forgets to say its home, so a test about that says <see cref="Nobody"/>.
 /// </summary>
 internal static class TheirHome
 {
     private static readonly ConcurrentDictionary<Guid, bool> Real = [];
+    private static readonly AsyncLocal<bool> Left = new();
+
+    /// <summary>No home for the rest of the method, whatever it reaches for: what the product does then, it does by itself.</summary>
+    public static IDisposable Nobody()
+    {
+        Left.Value = true;
+        return new Back(CurrentHome.None());
+    }
+
+    private sealed class Back(IDisposable home) : IDisposable
+    {
+        public void Dispose()
+        {
+            Left.Value = false;
+            home.Dispose();
+        }
+    }
 
     public static IServiceProvider InTheirHome(this IServiceProvider services)
     {
+        if (Left.Value) return services;
         var home = services.GetRequiredService<Homes>().One;
         Real[home] = true;
         // One the test said itself is left alone, such as another than there is. The home of another server it reached for before isn't.

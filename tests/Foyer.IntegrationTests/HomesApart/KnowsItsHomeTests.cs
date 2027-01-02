@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -65,14 +66,15 @@ public sealed class KnowsItsHomeTests(Services services)
         }
     }
 
-    private Task<Arrangement> StartAsync(Seen seen, bool split, bool real) => Arrangement.StartAsync(services, split, real ? Parts : null, real ? () =>
+    private Task<Arrangement> StartAsync(Seen seen, bool split, bool real, string[]? parts = null, TimeProvider? clock = null, params string[] extra) => Arrangement.StartAsync(services, split, real ? parts ?? Parts : null, real ? () =>
         [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()] : null, s =>
     {
         s.AddSingleton(seen);
         s.AddTransient<IPolicyEvaluator, Looks>();
         s.AddSingleton<InHub>();
         s.Configure<HubOptions>(o => o.AddFilter<InHub>());
-    }, real ? Arrangement.WithLumen : []);
+        if (clock is not null) s.AddSingleton(clock);
+    }, [.. real ? Arrangement.WithLumen : [], .. extra]);
 
     private static List<RouteEndpoint> AddressesOf(WebApplication app) => [.. ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()];
 
@@ -209,6 +211,87 @@ public sealed class KnowsItsHomeTests(Services services)
         var about = foyer.Front.Services.GetRequiredService<PartsAboutPeople>();
         using (foyer.InItsHome()) await SaidAsync(async () => Assert.All(await about.HoldsAsync(Guid.NewGuid(), Ct), a => Assert.NotNull(a.Answer)), "/_about-people/alpha", "/_about-people/beta");
         using (CurrentHome.Be(Guid.NewGuid())) Assert.All(await about.HoldsAsync(Guid.NewGuid(), Ct), a => Assert.Null(a.Answer));
+    }
+
+    /// <summary>A page of a part in a container of its own, and a round of its background work, begun by Foyer as it always is. The test has no home it could lend them, as most others do (TheirHome).</summary>
+    [Theory]
+    [InlineData("mise", "/mise/cook", "due notifications")]
+    [InlineData("prospera", "/prospera/accounts", "bill reminders")]
+    [InlineData("potager", "/potager/garden", "ready notices")]
+    [InlineData("tablinum", "/tablinum/things", "upkeep reminders")]
+    [InlineData("feeding", "/feeding/baby", "room readings")]
+    [InlineData("home", "/people", "after quiet hours")]
+    public async Task A_part_says_its_home_itself_when_nobody_around_it_does(string part, string page, string job)
+    {
+        using var nobody = TheirHome.Nobody();
+        // Of other tests' servers, running meanwhile, nothing is looked at.
+        var (ours, rounds, seen) = (new object(), new ConcurrentQueue<(string Part, string Job, Guid? Home, string? Failed)>(), new Seen());
+        BegunBy.Value = ours;
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = s => s.Name == Telemetry.Name,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = a =>
+            {
+                if (BegunBy.Value == ours) rounds.Enqueue(((string?)a.GetTagItem(Telemetry.PartTag) ?? "", a.OperationName, CurrentHome.IdOrNone, a.Status == ActivityStatusCode.Error ? a.StatusDescription ?? "failed" : null));
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        // Feeding's only looks where there are sensors.
+        await using var sensors = WebApplication.CreateSlimBuilder().Build();
+        sensors.Urls.Add("http://127.0.0.1:0");
+        sensors.MapGet("/get_livedata_info", () => Results.Text("""{"wh25":[{"intemp":"21.4","unit":"C","inhumi":"51%"}]}""", "application/json"));
+        await sensors.StartAsync(Ct);
+
+        await using var foyer = await StartAsync(seen, split: true, real: true, [part == "home" ? "tablinum" : part], new Hurried(), "--Ecowitt:Enabled=true", "--Ecowitt:BaseUrl=" + sensors.Urls.First());
+        Assert.Null(CurrentHome.IdOrNone);
+        if (part == "prospera")
+        {
+            // It starts closed.
+            await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+            await using var open = data.CreateCommand("UPDATE home.parts SET let_in_only = false WHERE id = 'prospera'");
+            Assert.Equal(1, await open.ExecuteNonQueryAsync(Ct));
+            await Arrangement.SettleAsync();
+        }
+
+        using var alex = await foyer.SignInAsync("alex");
+        seen.All.Clear();
+        using (var answer = await alex.GetAsync(page, Ct)) Assert.True((int)answer.StatusCode < 400, $"{page} answered {(int)answer.StatusCode}.");
+        Assert.Contains(seen.All, h => h.Server == (part == "home" ? "foyer" : part));
+        Assert.All(seen.All, h => Assert.Equal((h.Path, foyer.Home), (h.Path, h.Home)));
+
+        for (var i = 0; i < 300 && !rounds.Any(r => r.Part == part && r.Job == job); i++) await Task.Delay(100, Ct);
+        Assert.Contains(rounds, r => r == (part, job, foyer.Home, null));
+        Assert.All(rounds.Where(r => r.Part == part), r => Assert.Equal((r.Job, foyer.Home), (r.Job, r.Home)));
+        Assert.Null(CurrentHome.IdOrNone);
+    }
+
+    /// <summary>Goes along with what a test begins, and its servers' background work with that.</summary>
+    private static readonly AsyncLocal<object?> BegunBy = new();
+
+    /// <summary>The real time, but what's done every so often is done every second.</summary>
+    private sealed class Hurried : TimeProvider
+    {
+        private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
+        private static (TimeSpan Due, TimeSpan Period) Sooner(TimeSpan due, TimeSpan period) => period <= Second ? (due, period) : (due < Second ? due : Second, Second);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var (due, every) = Sooner(dueTime, period);
+            return new Each(base.CreateTimer(callback, state, due, every));
+        }
+
+        private sealed class Each(ITimer timer) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                var (due, every) = Sooner(dueTime, period);
+                return timer.Change(due, every);
+            }
+
+            public void Dispose() => timer.Dispose();
+            public ValueTask DisposeAsync() => timer.DisposeAsync();
+        }
     }
 
     /// <summary>A live page is one long request, or many short ones, and hears and asks in the home it was opened in either way.</summary>
