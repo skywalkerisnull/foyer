@@ -10,7 +10,7 @@ namespace Foyer.Host.Data.Migrations;
 /// The installation's own rows get tables of their own (ADR-0028, step 5). For one release every version writes the old tables, and the database copies what's the installation's to the new, which this one reads. So
 /// the version before can run on them, and this one after it, with nothing lost. A later migration takes the copying away, and what it copied from.
 /// </summary>
-public partial class _20270102030335_SplitInTwo : Migration
+public partial class _20270102055035_SplitInTwo : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102030335_SplitInTwo")]
-partial class _20270102030335_SplitInTwo
+[Migration("20270102055035_SplitInTwo")]
+partial class _20270102055035_SplitInTwo
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1764,6 +1764,10 @@ partial class _20270102030335_SplitInTwo
                 b.Property<string>("SentBy")
                     .HasColumnType("text")
                     .HasColumnName("sent_by");
+
+                b.Property<DateTimeOffset?>("UnderWayAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("under_way_at");
 
                 b.HasKey("Id");
 
