@@ -198,7 +198,8 @@ public sealed class DeployRehearsalTests(Services services)
     /// <summary>The one left in Mise is there as they were, nobody has become them, and Foyer knows nothing of them.</summary>
     private static async Task OnlyInMiseAsync(NpgsqlDataSource data, string leftover)
     {
-        Assert.Equal(leftover, await SqlAsync(data, Leftover));
+        // All they had is the same. A newer version may have a column more, and says there that they're nobody Foyer knows.
+        Assert.Equal("true", await SqlAsync(data, $"SELECT (to_jsonb(p) @> '{leftover.Replace("'", "''", StringComparison.Ordinal)}'::jsonb AND to_jsonb(p) ->> 'person_id' IS NULL)::text FROM mise.people p WHERE subject = '{TypedOnce}'"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT (SELECT count(*) FROM home.people WHERE subject = '{TypedOnce}') + (SELECT count(*) FROM home.sign_ins WHERE subject = '{TypedOnce}')"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people h JOIN mise.people m ON m.id = h.id WHERE m.subject = '{TypedOnce}'"));
     }
@@ -299,8 +300,13 @@ public sealed class DeployRehearsalTests(Services services)
         // So may its words for what can be allowed. What it is, and whether it's allowed, stay.
         if (path == TheirAccess) (saw, sees) = (LessSaid(saw), LessSaid(sees));
 
+        // Who each of Prospera's people is in Foyer is written beside them as a version that knows of it starts, and as they next open it. The row's version moves with that, and nothing else of it does.
+        if (path is "/prospera/v1/me" or "/prospera/v1/people") (saw, sees) = (LessVersion(saw), LessVersion(sees));
+
         Assert.Equal(path + " " + InBoth(saw, sees, Grows(path)), path + " " + InBoth(sees, saw, Grows(path)));
     }
+
+    private static string LessVersion(string people) => System.Text.RegularExpressions.Regex.Replace(people, "\"version\": ?[0-9]+", "\"version\":0");
 
     private const string TheirSettings = "/v1/people/me/settings", TheirAccess = "/v1/people/me/access";
 

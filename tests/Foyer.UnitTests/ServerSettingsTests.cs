@@ -357,7 +357,8 @@ public class ServerSettingsTests
 
         Task Answer()
         {
-            answered++;
+            // Two are answered at once below.
+            Interlocked.Increment(ref answered);
             Assert.Equal(Seconds(2), presence.Keep(Seconds(2)));
             return Task.CompletedTask;
         }

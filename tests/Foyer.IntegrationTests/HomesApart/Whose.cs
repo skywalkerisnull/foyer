@@ -61,8 +61,9 @@ public static class Whose
     {
         ["feeding"] =
         [
-            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "Events", "FeedingEntries", "FoodPlans", "FoodReactionFoods", "FoodReactions", "MealComponents", "MealLogs", "Meals",
-            "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy", "SolidFoodLogs", "SolidFoods",
+            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "Events", "FeedingEntries", "FoodPlans", "FoodReactionFoods", "FoodReactions",
+            "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
+            "SolidFoodLogs", "SolidFoods",
         ],
         ["home"] =
         [
