@@ -39,6 +39,7 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
     private NpgsqlDataSource owner = null!;
 
     public Guard Guard => guard;
+    public string Issuer => services.Issuer;
     public Arrangement Foyer { get; private set; } = null!;
 
     /// <summary>The same home in a Foyer where the other has nothing: what every answer should be.</summary>
@@ -54,6 +55,9 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
 
     /// <summary>The other home's words in a log or a trace, while it was written for the first or for none.</summary>
     public ConcurrentQueue<string> Said { get; } = new();
+
+    /// <summary>What went wrong inside, for whoever reads why a test failed.</summary>
+    public ConcurrentQueue<string> Failed => log.Failed;
 
     public async ValueTask InitializeAsync()
     {
@@ -238,6 +242,7 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
     private sealed class HeardLog : ILoggerProvider
     {
         public Action<string>? Heard { get; set; }
+        public ConcurrentQueue<string> Failed { get; } = new();
 
         public ILogger CreateLogger(string categoryName) => new Logger(this, categoryName);
 
@@ -251,6 +256,7 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 var line = formatter(state, exception) + exception;
+                if (logLevel >= LogLevel.Error) of.Failed.Enqueue($"{category}: {(line.Length > 1500 ? line[..1500] : line)}");
                 // An id may be one it was asked with.
                 if (line.Contains(Theirs.Mark, StringComparison.OrdinalIgnoreCase)) of.Heard?.Invoke($"{category}: {(line.Length > 300 ? line[..300] : line)}");
             }

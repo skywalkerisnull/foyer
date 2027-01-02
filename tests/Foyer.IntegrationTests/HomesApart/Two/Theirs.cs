@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Foyer.IntegrationTests.HomesApart;
@@ -11,12 +12,19 @@ public static partial class Theirs
     /// <summary>In the other home's words, where a person could have written something.</summary>
     public const string Mark = "Theirsonly";
 
-    private const string Start = "b0b0b0b0", NobodysStart = "0b0d0b0d";
+    private const string Start = "b0b0b0b0", NobodysStart = "0b0d";
+    /// <summary>A number by itself, though an address may have it after a %20.</summary>
+    private const string NotInside = "(?:(?<![0-9])|(?<=%[0-9A-F][0-9A-F]))";
     private const long Numbers = 730_000_000, NobodysNumbers = 910_000_000;
 
     public static string IdOf(string own) => Changed(own, Start, Numbers);
 
-    public static string NobodysOf(string own) => Changed(own, NobodysStart, NobodysNumbers);
+    public static string NobodysOf(string own, int nth) => Changed(own, $"{NobodysStart}{nth % 0x10000:x4}", NobodysNumbers + (nth % 900 * 10_000));
+
+    /// <summary>For a question of its own: what was asked about once may have been made by it.</summary>
+    public static int Another() => Interlocked.Increment(ref nobody);
+
+    private static int nobody;
 
     private static string Changed(string own, string start, long numbers) => long.TryParse(own, out var number) ? $"{numbers + number}" : start + own[8..];
 
@@ -37,14 +45,17 @@ public static partial class Theirs
         .Select(m => text[Math.Max(0, m.Index - 60)..Math.Min(text.Length, m.Index + m.Length + 40)].ReplaceLineEndings(" ")).Distinct().Take(3);
 
     /// <summary>An answer about a thing of theirs, and the same about a thing nobody has, read alike: the ids asked with are the one difference there may be.</summary>
-    public static string Alike(string answer) => NobodysNumber().Replace(answer.Replace(NobodysStart, Start, StringComparison.OrdinalIgnoreCase), m => "73" + m.Value[2..]);
+    public static string Alike(string answer) => NobodysNumber().Replace(NobodysId().Replace(answer, Start), m => $"{Numbers + (long.Parse(m.Value, CultureInfo.InvariantCulture) % 10_000)}");
 
     [GeneratedRegex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")]
     public static partial Regex Id();
 
-    [GeneratedRegex($"(?i:{Mark})|{Start}-?[0-9a-f]{{4}}-?[0-9a-f]{{4}}-?[0-9a-f]{{4}}-?[0-9a-f]{{12}}|\\b730[0-9]{{6}}\\b")]
+    [GeneratedRegex($"(?i:{Mark})|{Start}-?[0-9a-f]{{4}}-?[0-9a-f]{{4}}-?[0-9a-f]{{4}}-?[0-9a-f]{{12}}|{NotInside}730[0-9]{{6}}(?![0-9])")]
     private static partial Regex Anything();
 
-    [GeneratedRegex("\\b910[0-9]{6}\\b")]
+    [GeneratedRegex(NotInside + "91[0-8][0-9]{6}(?![0-9])")]
     private static partial Regex NobodysNumber();
+
+    [GeneratedRegex(NobodysStart + "[0-9a-f]{4}(?=-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12})", RegexOptions.IgnoreCase)]
+    private static partial Regex NobodysId();
 }

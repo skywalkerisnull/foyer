@@ -17,8 +17,18 @@ public static partial class Answers
     public static async Task<Answer> AskAsync(HttpClient client, HttpRequestMessage request, CancellationToken ct)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(60));
-        using var answer = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        HttpResponseMessage sent;
+        try
+        {
+            sent = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new(HttpStatusCode.GatewayTimeout, "It never answered.", "");
+        }
+
+        using var answer = sent;
         var kind = answer.Content.Headers.ContentType?.MediaType ?? "";
         string text;
         if (kind == "text/event-stream")
@@ -61,19 +71,33 @@ public static partial class Answers
     /// <summary>Without what's another each time it's asked: tokens, the moment, and how long it took.</summary>
     public static string Steady(string text) => Passing().Replace(text, "~");
 
-    public static bool IsAlike(Answer one, Answer other) => one.Code == other.Code && Steady(Theirs.Alike(one.Text)) == Steady(Theirs.Alike(other.Text));
+    public static bool IsAlike(Answer one, Answer other) => one.Code == other.Code && Both(one, other) is var (a, b) && (a == b || InAnyOrder(a) == InAnyOrder(b));
+
+    /// <summary>Two at the same minute come in whichever order the database has them, which is another in a copy.</summary>
+    private static string InAnyOrder(string text) => string.Join('\n', Regex.Split(text, "[][<>,{}]|\\\\u0022").Order(StringComparer.Ordinal));
+
+    /// <summary>What's left to compare. An id that only one of them has was made for the answer, as a form's is, or is in a row that the other hasn't: then there's more that differs than the id.</summary>
+    private static (string One, string Other) Both(Answer one, Answer other)
+    {
+        var (a, b) = (Steady(Theirs.Alike(one.Text)), Steady(Theirs.Alike(other.Text)));
+        var both = Theirs.Id().Matches(a).Select(m => m.Value).ToHashSet();
+        both.IntersectWith(Theirs.Id().Matches(b).Select(m => m.Value));
+        return (Theirs.Id().Replace(a, Only), Theirs.Id().Replace(b, Only));
+
+        string Only(Match m) => both.Contains(m.Value) ? m.Value : "~";
+    }
 
     /// <summary>Where two answers part.</summary>
     public static string Parting(Answer one, Answer other)
     {
         if (one.Code != other.Code) return $"{(int)one.Code} {Cut(one.Text, 0)} and {(int)other.Code} {Cut(other.Text, 0)}";
-        var (a, b) = (Steady(Theirs.Alike(one.Text)), Steady(Theirs.Alike(other.Text)));
+        var (a, b) = Both(one, other);
         var at = a.Zip(b).TakeWhile(c => c.First == c.Second).Count();
         return $"{(int)one.Code} …{Cut(a, at)}… and …{Cut(b, at)}…";
     }
 
     private static string Cut(string text, int at) => Regex.Replace(text[Math.Max(0, at - 60)..Math.Min(text.Length, at + 140)], "\\s+", " ");
 
-    [GeneratedRegex("""CfDJ8[\w-]+|nonce-?[="'\w+/]+|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*(Z|\+\d\d:?\d\d)?|(?<="requestId":")[^"]+|(?<=ETag: )\S+""")]
+    [GeneratedRegex("""CfDJ8[\w-]+|nonce-?[="'\w+/]+|[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}|\d{4}-\d\d-\d\dT\d\d:\d\d[\d:.]*(Z|\+\d\d:?\d\d)?|(?<=//(localhost|127\.0\.0\.1):)\d+|(?<=name="version" value=")\d+|(?<="version":"?)\d+|(?<![\d.])(1[78]\d{11}(\d{3})?|6[34]\d{16})(?!\d)|(?<="publicKey":")[^"]+|(?<=data-(key|left)=")[^"]+|(?<="requestId":")[^"]+|(?<=ETag: )\S+""")]
     private static partial Regex Passing();
 }

@@ -25,7 +25,6 @@ public abstract class ReadingTests(TwoHomes homes, ITestOutputHelper output)
         var (checks, methods) = await AskTheApiAsync(homes, _ => true, Ct);
         output.WriteLine($"{methods.All.Count} methods, {methods.All.Count(m => m.OnlyLooks)} that only look.");
         output.WriteLine("Unknown: " + string.Join(", ", methods.Unknown));
-        output.WriteLine("Never looked: " + string.Join(", ", checks.Looked.Where(l => !l.Value).Select(l => l.Key).Order()));
         Report(checks);
     }
 
@@ -40,7 +39,7 @@ public abstract class ReadingTests(TwoHomes homes, ITestOutputHelper output)
         {
             await Parallel.ForEachAsync(methods.All.Where(m => m.OnlyLooks && which(m)), AtOnce, async (method, _) =>
             {
-                for (var nth = 0; nth < (last ? 3 : 1); nth++)
+                for (var nth = 0; nth < (last ? 12 : 1); nth++)
                 {
                     if (nth > 0 && checks.Looked.GetValueOrDefault(method.Name, true)) break;
                     foreach (var ask in methods.For(method, nth))
@@ -48,7 +47,7 @@ public abstract class ReadingTests(TwoHomes homes, ITestOutputHelper output)
                         var ours = await checks.OursAsync(ask);
                         if (ours.IsFine) methods.Learn(method, ours.Text);
                         if (!last) continue;
-                        await checks.TheirsAsync(ask);
+                        await checks.TheirsAsync(ask, (int)ours.Code == 302);
                         await checks.AsAloneAsync(ask, ours, alone);
                     }
                 }
@@ -67,23 +66,35 @@ public abstract class ReadingTests(TwoHomes homes, ITestOutputHelper output)
         var checks = new Checks(browser, Ct);
         var looks = pages.All.Where(a => a.Verb == "GET").ToList();
         await Parallel.ForEachAsync(looks, AtOnce, async (address, _) => { foreach (var ask in pages.Of(address, 0)) await EachAsync(ask); });
-        while (!pages.Links.IsEmpty)
+        await FollowAsync();
+        // Some are only there for a loan, or for what's shared: others are tried until one is.
+        for (var nth = 1; nth < 12; nth++)
         {
-            var now = new List<Ask>();
-            while (pages.Links.TryDequeue(out var link)) now.Add(link);
-            await Parallel.ForEachAsync(now, AtOnce, async (ask, _) => await EachAsync(ask));
+            var left = looks.Where(a => !checks.Looked.GetValueOrDefault(a.Name, true)).ToList();
+            await Parallel.ForEachAsync(left, AtOnce, async (address, _) => { foreach (var ask in pages.Of(address, nth).Where(a => a.Ids.Count > 0)) await EachAsync(ask); });
         }
+
+        await FollowAsync();
 
         output.WriteLine($"{pages.All.Count} addresses, {looks.Count} that only look; {pages.Forms.Count} forms.");
         output.WriteLine("Not asked: " + string.Join(", ", looks.Where(l => !pages.Asked.ContainsKey(l.Name)).Select(l => l.Name)));
-        output.WriteLine("Never looked: " + string.Join(", ", checks.Looked.Where(l => !l.Value).Select(l => l.Key).Order()));
         Report(checks);
+
+        async Task FollowAsync()
+        {
+            while (!pages.Links.IsEmpty)
+            {
+                var now = new List<Ask>();
+                while (pages.Links.TryDequeue(out var link)) now.Add(link);
+                await Parallel.ForEachAsync(now, AtOnce, async (ask, _) => await EachAsync(ask));
+            }
+        }
 
         async Task EachAsync(Ask ask)
         {
             var ours = await checks.OursAsync(ask);
             if (ours.Kind == "text/html") pages.Read(ask.With(i => i).Path, ours.Text);
-            await checks.TheirsAsync(ask);
+            await checks.TheirsAsync(ask, (int)ours.Code == 302);
             await checks.AsAloneAsync(ask, ours, alone);
         }
     }
@@ -98,25 +109,27 @@ public abstract class ReadingTests(TwoHomes homes, ITestOutputHelper output)
         var looks = tools.All.Where(t => t.OnlyLooks).ToList();
         await Parallel.ForEachAsync(looks, AtOnce, async (tool, _) =>
         {
-            for (var nth = 0; nth < 3 && (nth == 0 || !checks.Looked.GetValueOrDefault("tool " + tool.Name, true)); nth++)
+            for (var nth = 0; nth < 12 && (nth == 0 || !checks.Looked.GetValueOrDefault("tool " + tool.Name, true)); nth++)
             {
                 foreach (var ask in tools.Of(tool, nth))
                 {
                     var ours = await checks.OursAsync(ask);
-                    await checks.TheirsAsync(ask);
+                    await checks.TheirsAsync(ask, (int)ours.Code == 302);
                     await checks.AsAloneAsync(ask, ours, alone);
                 }
             }
         });
         output.WriteLine($"{tools.All.Count} tools, {looks.Count} that only look.");
         output.WriteLine("Unknown: " + string.Join(", ", tools.Unknown));
-        output.WriteLine("Never looked: " + string.Join(", ", checks.Looked.Where(l => !l.Value).Select(l => l.Key).Order()));
         Report(checks);
     }
 
     private void Report(Checks checks)
     {
+        foreach (var (name, _) in checks.Looked.Where(l => !l.Value).OrderBy(l => l.Key)) output.WriteLine($"NEVER {name}: {checks.Told.GetValueOrDefault(name)}");
+        output.WriteLine("Slow: " + string.Join(", ", checks.Slow.Distinct()));
         foreach (var said in homes.Said.Distinct().Take(40)) output.WriteLine("SAID " + said);
+        foreach (var failed in homes.Failed.DistinctBy(f => f[..Math.Min(f.Length, 250)]).Take(25)) output.WriteLine("FAILED " + failed);
         foreach (var wrong in checks.Wrong) output.WriteLine("WRONG " + wrong);
         Assert.Empty(checks.Wrong);
         Assert.Empty(homes.Said);

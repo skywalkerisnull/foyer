@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Text.RegularExpressions;
 
 namespace Foyer.IntegrationTests.HomesApart;
 
@@ -10,16 +12,30 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
     /// <summary>Those that asked with an id, and whether any answer ever differed between what the first home has and what nobody has. Without that it isn't known that they look.</summary>
     public ConcurrentDictionary<string, bool> Looked { get; } = new();
 
-    private Task<Answer> SayAsync(Ask ask, Func<string, string> id) => Answers.AskAsync(client, ask.Request(id), ct);
+    /// <summary>What the first home was last told about its own things, for whoever wonders why one never looked.</summary>
+    public ConcurrentDictionary<string, string> Told { get; } = new();
+
+    /// <summary>What took long enough to make these tests slow.</summary>
+    public ConcurrentQueue<string> Slow { get; } = new();
+
+    private async Task<Answer> SayAsync(Ask ask, Func<string, string> id)
+    {
+        var begun = Stopwatch.StartNew();
+        var said = await Answers.AskAsync(client, ask.Request(id), ct);
+        if (begun.Elapsed > TimeSpan.FromSeconds(2)) Slow.Enqueue($"{ask.Name} {begun.Elapsed.TotalSeconds:0} s");
+        return said;
+    }
 
     private void Say(Ask ask, string what) => Wrong.Enqueue($"{ask.Name}: {what}\n      {ask}");
 
     /// <summary>With the other home's ids, and with what nobody has: the same has to be said. All of them, and one at a time beside the first home's own.</summary>
-    public async Task TheirsAsync(Ask ask)
+    /// <param name="ask">What to ask.</param>
+    /// <param name="leads">It only leads somewhere else, so there's nothing it looked up.</param>
+    public async Task TheirsAsync(Ask ask, bool leads = false)
     {
         var ids = ask.Ids;
         if (ids.Count == 0) return;
-        Looked.TryAdd(ask.Name, false);
+        if (!leads) Looked.TryAdd(ask.Name, false);
         await OneAsync(ask, _ => true, "their ids");
         if (ids.Count > 1) foreach (var one in ids.Take(8)) await OneAsync(ask, i => i == one, "one of theirs beside ours");
     }
@@ -29,7 +45,8 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
         for (var go = 0; ; go++)
         {
             var theirs = await SayAsync(ask, i => changed(i) ? Theirs.IdOf(i) : i);
-            var nobodys = await SayAsync(ask, i => changed(i) ? Theirs.NobodysOf(i) : i);
+            var other = Theirs.Another();
+            var nobodys = await SayAsync(ask, i => changed(i) ? Theirs.NobodysOf(i, other) : i);
             var (path, body) = ask.With(i => changed(i) ? Theirs.IdOf(i) : i);
             foreach (var leak in Theirs.FoundIn(theirs.Text, path + body)) Say(ask, $"{what}, shows theirs: {leak}");
             if ((int)theirs.Code >= 500) Say(ask, $"{what}: {(int)theirs.Code} {theirs.Text[..Math.Min(200, theirs.Text.Length)]}");
@@ -45,11 +62,16 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
     public async Task<Answer> OursAsync(Ask ask)
     {
         var ours = await SayAsync(ask, i => i);
+        if (ask.Ids.Count > 0 || !Told.ContainsKey(ask.Name)) Told[ask.Name] = $"{(int)ours.Code} {ask} {Regex.Replace(ours.Text[..Math.Min(300, ours.Text.Length)], "\\s+", " ")}";
+        if ((int)ours.Code >= 500) Say(ask, $"ours: {(int)ours.Code}");
         foreach (var leak in Theirs.FoundIn(ours.Text)) Say(ask, $"ours, shows theirs: {leak}");
+        // Somebody who came to a form's address by typing it is only led back to where the form is.
+        if (ask.Verb == "GET" && (int)ours.Code == 302) return ours;
         if (ask.Ids.Count > 0 && !Looked.GetValueOrDefault(ask.Name))
         {
-            var nobodys = await SayAsync(ask, Theirs.NobodysOf);
-            if (ours.Code != nobodys.Code || Answers.Steady(ours.Text) != Answers.Steady(ask.Ids.Aggregate(nobodys.Text, (text, id) => text.Replace(Theirs.NobodysOf(id), id, StringComparison.OrdinalIgnoreCase)))) Looked[ask.Name] = true;
+            var other = Theirs.Another();
+            var nobodys = await SayAsync(ask, i => Theirs.NobodysOf(i, other));
+            if (ours.Code != nobodys.Code || Answers.Steady(ours.Text) != Answers.Steady(ask.Ids.Aggregate(nobodys.Text, (text, id) => text.Replace(Theirs.NobodysOf(id, other), id, StringComparison.OrdinalIgnoreCase)))) Looked[ask.Name] = true;
         }
 
         return ours;

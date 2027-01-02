@@ -112,6 +112,14 @@ public sealed partial class Rows(NpgsqlDataSource data, Catalogue catalogue, IRe
             }
         }
 
+        // A file is found by a name that has its thing's id in it, and is no home's by itself.
+        await using (var named = new NpgsqlCommand("SELECT name FROM home.files", connection, transaction))
+        {
+            var names = new List<string>();
+            await using (var reader = await named.ExecuteReaderAsync(ct)) while (await reader.ReadAsync(ct)) names.Add(reader.GetString(0));
+            foreach (var name in names.Where(n => Theirs.In(n, same) != n)) await DoAsync($"INSERT INTO home.files (name, type, size, bytes, kept_at) SELECT '{Theirs.In(name, same)}', type, size, bytes || '{Theirs.Mark}'::bytea, kept_at FROM home.files WHERE name = '{name}'");
+        }
+
         if (refused.Count > 0) throw new InvalidOperationException("The other home couldn't have what the first has:\n" + string.Join('\n', refused));
         await transaction.CommitAsync(ct);
         return untold;
@@ -146,6 +154,14 @@ public sealed partial class Rows(NpgsqlDataSource data, Catalogue catalogue, IRe
                 refused[table] = why;
             }
         }
+
+        // What's counted goes on from the highest there is.
+        foreach (var table in Tables)
+            foreach (var c in ColumnsOf(table).Where(c => c.Type is "integer" or "bigint"))
+            {
+                await using var counted = data.CreateCommand($"SELECT setval(s, greatest((SELECT max(\"{c.Name}\") FROM {Quoted(table)}), 1)) FROM pg_get_serial_sequence('{Quoted(table)}', '{c.Name}') s WHERE s IS NOT NULL");
+                await counted.ExecuteNonQueryAsync(ct);
+            }
 
         return [.. empty.Select(t => $"{t}: {refused[t]}")];
     }

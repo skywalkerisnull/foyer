@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Components.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -32,6 +33,7 @@ public sealed partial class Pages : IDisposable
     private readonly ConcurrentDictionary<string, int> seen = [];
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> values = [];
     private readonly IDisposable listening;
+    private readonly (string Verb, string Name, TemplateMatcher Matcher, decimal Order)[] matchers;
 
     public IReadOnlyList<Address> All { get; }
 
@@ -46,9 +48,10 @@ public sealed partial class Pages : IDisposable
     {
         (this.own, this.same) = (own, same);
         All = [.. foyer.Front.Services.GetServices<EndpointDataSource>().SelectMany(s => s.Endpoints).OfType<RouteEndpoint>()
-            .Where(e => e.Metadata.GetMetadata<GrpcMethodMetadata>() is null && e.Metadata.GetMetadata<HubMetadata>() is null && e.Metadata.GetMetadata<Foyer.Host.Home.NoHomeAttribute>() is null && !StaticFile().IsMatch(e.RoutePattern.RawText!) && !e.RoutePattern.RawText!.TrimStart('/').StartsWith("mcp", StringComparison.Ordinal))
+            .Where(e => e.Metadata.GetMetadata<GrpcMethodMetadata>() is null && e.Metadata.GetMetadata<HubMetadata>() is null && e.Metadata.GetMetadata<Foyer.Host.Home.NoHomeAttribute>() is null && !e.RoutePattern.RawText!.Contains("{unimplemented", StringComparison.Ordinal) && !StaticFile().IsMatch(e.RoutePattern.RawText!) && !e.RoutePattern.RawText!.TrimStart('/').StartsWith("mcp", StringComparison.Ordinal))
             .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Where(v => v is not ("HEAD" or "OPTIONS") && (v != "POST" || e.Metadata.GetMetadata<ComponentTypeMetadata>() is not { Type: var page } || TakesAForm(page))).Select(v => new Address(v, NameOf(e), PartOf(NameOf(e)), e)))
             .GroupBy(a => a.Name).Select(g => g.First()).OrderBy(a => a.Name, StringComparer.Ordinal)];
+        matchers = [.. All.Select(a => (a.Verb, a.Name, new TemplateMatcher(TemplateParser.Parse(a.Route.TrimStart('/')), []), RoutePrecedence.ComputeInbound(TemplateParser.Parse(a.Route.TrimStart('/')))))];
         listening = DiagnosticListener.AllListeners.Subscribe(new Matches(this));
     }
 
@@ -83,7 +86,13 @@ public sealed partial class Pages : IDisposable
         {
             var name = m.Groups[1].Value.TrimStart('*').Split(':', '=', '?')[0];
             if (picked.TryGetValue(name, out var id)) return Ask.Marked(id);
-            if (values.TryGetValue($"{address.Route}/{name}", out var had) && had.TryPeek(out var one)) return one;
+            // As a link had it, to here or to what this is a piece of.
+            var before = address.Route[..(m.Index + m.Length)];
+            foreach (var route in values.Keys.Where(k => k.StartsWith(before, StringComparison.OrdinalIgnoreCase) && k.EndsWith("/" + name, StringComparison.OrdinalIgnoreCase)))
+                if (values[route].Distinct().ElementAtOrDefault(nth) is { } one) return address.Part == "feeding" && m.Value.Contains(":int", StringComparison.Ordinal) ? Ask.Marked(one) : one;
+            if (m.Value.Contains(":bool", StringComparison.Ordinal)) return "true";
+            if (m.Value.Contains(":int", StringComparison.Ordinal) && name == "index") return "0";
+            if (name is "due" or "from") return Today;
             return name.ToUpperInvariant() is var n && (n.Contains("DATE", StringComparison.Ordinal) || n.Contains("DAY", StringComparison.Ordinal) || n.Contains("WEEK", StringComparison.Ordinal) || n.Contains("NIGHT", StringComparison.Ordinal)) ? Today : n.Contains("PART", StringComparison.Ordinal) ? "mise" : m.Value.Contains("guid", StringComparison.Ordinal) ? Guid.NewGuid().ToString() : "1";
         });
         if (address.Verb == "GET")
@@ -112,9 +121,16 @@ public sealed partial class Pages : IDisposable
     private string? TableOf(Address address, string name, Type? page, Type? type = null)
     {
         type ??= page?.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.PropertyType;
-        if (!name.Equals("id", StringComparison.OrdinalIgnoreCase)) return own.TableOf(address.Part, name);
-        // /recipes/{id}, /plan/entries/{id}/move
-        foreach (Match before in Regex.Matches(address.Route, @"([\w-]+)(?=/\{[iI]d\b)")) if (own.TableOf(address.Part, before.Groups[1].Value) is { Length: > 0 } table) return table;
+        if (type is not null && (Nullable.GetUnderlyingType(type.GetElementType() ?? type) ?? type.GetElementType() ?? type) is var one && one != typeof(string) && one != typeof(Guid) && (one != typeof(int) || address.Part != "feeding")) return null;
+        if (!name.Equals("id", StringComparison.OrdinalIgnoreCase))
+        {
+            var of = own.TableOf(address.Part, name);
+            // A change of a what-if's isn't one of what was done.
+            return address.Route.Contains("/whatif/", StringComparison.Ordinal) && name == "change" ? own.TableOf(address.Part, "scenario_change") : of;
+        }
+
+        // /recipes/{id}, /plan/entries/{id}/move, /bank-feeds/accounts/{id}
+        foreach (Match before in Regex.Matches(address.Route, @"((?:/[\w-]+)+)(?=/\{[iI]d\b)")) if (own.TableOf(address.Part, before.Groups[1].Value.Trim('/').Replace('/', '_')) is { Length: > 0 } table) return table;
         return address.Route.Split('/', StringSplitOptions.RemoveEmptyEntries).Where(s => !s.StartsWith('{')).Reverse().Select(s => own.TableOf(address.Part, s)).FirstOrDefault(t => !string.IsNullOrEmpty(t));
     }
 
@@ -193,10 +209,19 @@ public sealed partial class Pages : IDisposable
         var part = PartOf(to);
         var path = Marked(part, to);
         var body = fields is null ? null : string.Join('&', fields.Select(f => f.Name + "=" + Uri.EscapeDataString(f.Value)).Select(f => Marked(part, "&" + f)[1..]));
-        // What's alike: the same address and questions, whatever's asked about.
-        var kind = verb + Figures().Replace(path.Split('?')[0], "#") + "?" + string.Join('&', Question().Matches(path + "&" + body).Select(q => q.Groups[1].Value).Distinct().Order(StringComparer.Ordinal));
-        if (seen.AddOrUpdate(kind, 1, (_, n) => n + 1) > 2) return;
-        into.Enqueue(new(kind, verb, path, body, "application/x-www-form-urlencoded"));
+        // What's alike: the same address, whatever's asked about. Again when it's asked with something it wasn't asked with yet, and not for every mixture of them.
+        var at = verb + " " + Figures().Replace(path.Split('?')[0], "#");
+        var isNew = false;
+        foreach (Match q in Question().Matches(path + "&" + body)) isNew |= seen.TryAdd($"{at}?{q.Groups[1].Value}", 1);
+        if (seen.AddOrUpdate(at, 1, (_, n) => n + 1) > 2 && !isNew) return;
+        into.Enqueue(new(NameFor(verb, path) ?? at, verb, path, body, "application/x-www-form-urlencoded"));
+    }
+
+    /// <summary>The endpoint a link leads to, by its pattern: of those that fit, the one that says most.</summary>
+    private string? NameFor(string verb, string path)
+    {
+        var at = new PathString(Uri.UnescapeDataString(path.Split('?')[0]));
+        return matchers.Where(m => m.Verb == verb && m.Matcher.TryMatch(at, [])).OrderBy(m => m.Order).Select(m => m.Name).FirstOrDefault();
     }
 
     private string Marked(string part, string text)

@@ -43,7 +43,7 @@ public sealed class Methods
     private static Method Of(RouteEndpoint at, GrpcMethodMetadata of)
     {
         var service = of.ServiceType;
-        while (service.GetCustomAttribute<BindServiceMethodAttribute>() is null) service = service.BaseType!;
+        while (service.GetCustomAttribute<BindServiceMethodAttribute>(false) is null) service = service.BaseType!;
         var proto = ((Google.Protobuf.Reflection.ServiceDescriptor)service.DeclaringType!.GetProperty("Descriptor", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!).FindMethodByName(of.Method.Name);
         var rule = proto.GetOptions().GetExtension(Google.Api.AnnotationsExtensions.Http);
         var route = "/" + at.RoutePattern.RawText!.TrimStart('/');
@@ -76,7 +76,7 @@ public sealed class Methods
             for (var i = 0; i < many.Count; i++)
             {
                 if (field.FieldType == FieldType.Message) Walk(part, field.MessageType, many[i]);
-                else if (many[i] is { } one) many[i] = Word(part, field, one);
+                else if (many[i] is { } one && Word(part, field, one) is var held && !ReferenceEquals(held, one)) many[i] = held;
             }
         }
         else if (field.FieldType == FieldType.Message) Walk(part, field.MessageType, said);
@@ -110,9 +110,13 @@ public sealed class Methods
         var body = method.Rule.Body;
         var ways = method.Proto.InputType.Oneofs.Where(o => !o.IsSynthetic).SelectMany(o => o.Fields.Skip(1)).Select(f => f.Name).Prepend("");
         foreach (var way in ways) yield return Made(method, nth, f => body.Length > 0 || f.Name == way, way);
+        // A time that has to be said, with all it may be narrowed by.
+        if (body.Length == 0 && all.Any(f => IsTime(f)) && all.Any(IsId)) yield return Made(method, nth, f => IsTime(f) || (IsId(f) && f.RealContainingOneof is null), "");
         // What a question that only looks may be narrowed by.
         if (body.Length == 0) foreach (var field in all.Where(f => IsId(f) && !InRoute(method, f.Name) && f.RealContainingOneof is null)) yield return Made(method, nth, f => f == field, field.Name);
     }
+
+    private static bool IsTime(FieldDescriptor f) => f.Name is "from" or "to" or "date" or "year" or "month" or "since" or "until" or "day" or "week" || Regex.IsMatch(f.Name, "_(date|week|day)$");
 
     private static bool InRoute(Method method, string path) => Regex.IsMatch(method.Route, $@"\{{{Regex.Escape(path)}[}}=]");
 
@@ -146,7 +150,7 @@ public sealed class Methods
             foreach (var (name, value) in Flat("", said)) path += $"{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{name}={Escaped(value)}";
         return new(method.Name, method.Verb, path, inBody?.ToJsonString(Plain));
 
-        bool Has(FieldDescriptor f, string at, int depth) => depth > 0 || InRoute(method, at + f.Name) || f.MessageType is not null && method.Route.Contains($"{{{at}{f.Name}.", StringComparison.Ordinal)
+        bool Has(FieldDescriptor f, string at, int depth) => depth > 0 || InRoute(method, at + f.Name) || f.FieldType == FieldType.Message && method.Route.Contains($"{{{at}{f.Name}.", StringComparison.Ordinal)
             || (f.RealContainingOneof is { } one ? one.Fields.Any(o => o.Name == way) ? f.Name == way : one.Fields[0] == f && method.Rule.Body.Length > 0 : wanted(f) || (f.Name == "baby_id"));
 
         void Collect(MessageDescriptor of, string at, int depth)
@@ -200,7 +204,7 @@ public sealed class Methods
             {
                 FieldType.Bool => false, FieldType.Bytes => Convert.ToBase64String([1, 2, 3]),
                 FieldType.Enum => f.EnumType.Values.Skip(1).FirstOrDefault()?.Name ?? f.EnumType.Values[0].Name,
-                FieldType.String => Known(f), FieldType.Double or FieldType.Float => 1.5, _ => 1,
+                FieldType.String => Known(f), FieldType.Double or FieldType.Float => 1.5, _ when f.Name == "year" => Today.Year, _ when f.Name == "month" => Today.Month, _ => 1,
             };
         }
 
