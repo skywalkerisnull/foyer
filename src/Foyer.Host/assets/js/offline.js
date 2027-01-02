@@ -127,6 +127,14 @@
     }
     details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);
     el.append(details);
+    // Made under another sign-in: someone else's, or one's own from before Foyer was registered afresh. It never goes from this one, and holds up the rest.
+    if (!user || !changes.some(c => c.user && c.user !== user)) return;
+    el.append(Object.assign(document.createElement('p'), { textContent: "Some of these were made with another sign-in, so they can't be sent from yours. They're kept for whoever made them. If that was you, remove them and do them again." }));
+    el.append(button('Remove those', () => {
+      if (!confirm("What was made with another sign-in hasn't been sent. If you remove it, it's lost. Remove it anyway?")) return;
+      setList(OUTBOX, list(OUTBOX).filter(c => !c.user || c.user === user));
+      location.reload();
+    }));
   }
 
   // One that was refused was pressed some time ago, perhaps far down another page: the person is brought to why, once.

@@ -21,6 +21,17 @@ public static class TurnTaking
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({name}, 0))", ct);
     }
 
+    /// <summary>Whether someone has taken it now.</summary>
+    public static async Task<bool> IsTurnTakenAsync(this DbContext db, string name, CancellationToken ct)
+    {
+        // PostgreSQL shows a turn's number in two halves.
+        var taken = db.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                AND (classid::bigint << 32 | objid::bigint) = hashtextextended({name}, 0)) AS "Value"
+            """);
+        return await taken.SingleAsync(ct);
+    }
+
     /// <summary>Holds a whole table until the transaction ends: others still read it, and nobody writes to it. For a rule about every row, where the row that would break it isn't there yet to hold.</summary>
     public static Task HoldTableAsync<T>(this DbContext db, CancellationToken ct) where T : class
     {

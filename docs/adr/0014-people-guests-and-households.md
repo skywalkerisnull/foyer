@@ -1,6 +1,6 @@
 # ADR-0014: People, guests and households
 
-28 December 2026. Accepted, and built as far as step 3 of stage 1's order. The four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
+28 December 2026. Accepted, and built as far as step 4 of stage 1's order. The four questions at the end are settled. Replaces Mise's ADR-0003 (one household) for Foyer, and changes ADR-0007 on where adult and child come from.
 *(Inferred)* marks what I concluded rather than read or measured.
 
 ## Context
@@ -74,11 +74,21 @@ Decided: one Foyer and one database, kept apart by row-level security; one recor
   - **One that includes whoever asks moves nothing until another adult agrees.** The request names both, and so does the question: "Are Pat and Sam the same person?" "No" drops it, with nothing to put back. Marking their
     sign-in unconfirmed instead would have asked only "Is this Pat?", after Sam's records had gone. With no other confirmed adult it says so and waits; someone the server's settings name needs nobody.
   - **Someone whose sign-in isn't confirmed** is confirmed first, whoever asks.
+  - **An adult nobody has confirmed can't merge, agree, drop, remove or link** (whoever asked may still take it back). It's asked as the request arrives, and again once they have the turn, of who their sign-in is by then: it may
+    have been moved while they waited. Moving, confirming, what someone may do and who can open a part ask twice as well.
   - **Each merge is noted**: who went into whom, when, and who did it, by the name and the sign-in they had then. Wherever an adult is asked who someone is, they're told: "Sam was made the same person as Pat by Alex on 28 December.
     Saying yes gives them both histories." If the sign-in asking is the one that did it, that's said first, even if it was somebody else's in between. The note goes along if Pat is merged in turn.
     **Why not a second adult for every merge:** tidying two entries that are neither one's own is ordinary, and gives whoever does it nothing. What matters is who then takes the place, and that's always asked of another adult. Someone
     could step aside to a new person, merge Sam into their old entry and come back; the adult who's asked then knows it.
-  - **If a part fails half way** both are still there, and doing it again finishes it.
+  - **If a part fails half way** both are still there, and the adults see it in "Needs a look" and on the page, with "Finish it". It was agreed to when it began, so any of them may, one of the two as well.
+    Pressed twice, it's done. It isn't shown while somebody has the turn, as it may still be running. Until it's finished neither of the two is listed in "Who are you?".
+  - **Someone new who turns out to be somebody here** goes when their sign-in is given to that person, if no part has anything of theirs. Otherwise there'd be an empty second one of them to choose.
+  - **Once something has moved it's seen through**, though whoever asked has gone: a phone that lost its connection mustn't leave two half one. It's noted as the first thing moves, so one that's refused leaves no note.
+  - **The page says which parts it moves** (`ModuleInfo.AboutPeople`) and which stay as they are. Today those are Mise, Prospera and Feeding: their people are their own until they're linked (below), and someone who's in one
+    twice is made one there. Removing someone names them too, as they can't say whether they have anything of theirs.
+  - **What the second had been let do** beyond what anyone new can goes with them, and the page says so. What was closed to either stays closed.
+  - **What's moved is found by the model**, so a column added later goes too: every foreign key to people in Foyer's own tables, the garden's and Mise's. The house's are listed, as its model doesn't know people. Where only one row may say
+    something of a person, such as a turn with the bins or being out on a day, the kept one's holds. A test goes through every part's columns, and fails for one that could name somebody and is neither moved nor said to be something else.
   - **A closed part that has something of the second** stops an adult who isn't in it: it would show those records to someone, on the word of one who can't see them.
 - **What they'd each chosen** (`home.setting_values`, `docs/adr/0019`) becomes the kept person's, in the transaction that removes the second. Where both chose, the kept one's holds; what they never chose is the second's.
   - **What was chosen for the second as a child** follows as well, since those rows go by the person's id. A part that still has an id of its own for a child keeps it through a merge, so its rows stay right as they are.
@@ -131,6 +141,7 @@ One page, **"Are these the same people?"**, for every part. Until someone is lin
 - **`deploy/check-people.sh`, before and after.** It counts, and only reads: whether anybody is here twice by subject, lasting id or first name, and whether a part knows a subject Foyer doesn't.
 - **Before: nobody is in `home.people` twice.** `SELECT id, name, subject IS NOT NULL AS signs_in, created_at FROM home.people ORDER BY name` is read by someone who knows them, as two entries for one person needn't have the same
   name. Afterwards someone new could be asked if they're the spare one, and only another adult can make one's own two entries one.
+- **Before step 3 goes live: `check-people.sh` says 0 sign-ins not seen since the deploy.** Everyone who signs in has opened Foyer once on step 2 by then, so their lasting id is written down and Prospera's line can be read.
 - **After: try one assistant that's connected already.** If its token has another subject than the browser's session for the same `oid`, it's now refused as one from before Foyer was registered afresh, and signing in again won't help. It
   should be the same, as both are for the one registration *(inferred)*.
 
@@ -204,6 +215,8 @@ a link that works once, for seven days, and only for a sign-in with that email. 
 **We'd think again** if guests want most of a part: they may really be members. **Left out:** groups of guests, public links, guests changing what they didn't log.
 
 ## Stage 3: several households
+
+**Brought up to date by [ADR-0028](0028-homes-kept-apart.md)** for homes that don't know each other. Where the two differ, that one holds.
 
 ### In the database
 

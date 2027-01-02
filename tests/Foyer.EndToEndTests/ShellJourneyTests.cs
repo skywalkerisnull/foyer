@@ -734,6 +734,10 @@ public class ShellJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, "alex");
         // As one that's stuck: made by somebody else, so it isn't sent.
         await page.EvaluateAsync("() => localStorage.setItem('foyer.outbox', JSON.stringify([{ id: crypto.randomUUID(), url: '/alpha/notes/add', fields: [['text', 'x']], label: 'Note', user: 'robin' }]))");
+        // It says why it's still there, and what can be done.
+        await page.EvaluateAsync("() => foyer.refresh()");
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("made with another sign-in");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove those" })).ToBeVisibleAsync();
         var said = new List<string>();
         var agree = false;
         page.Dialog += async (_, d) => { said.Add(d.Message); await (agree ? d.AcceptAsync() : d.DismissAsync()); };

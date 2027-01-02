@@ -13,13 +13,14 @@
         <div class="head"><h1>@today</h1></div>
         <div class="col">
             <SignInsToCheck People="toCheck" OnHome="true" />
+            <MergesToCheck Merges="merges" OnHome="true" />
             <AssistantsWaiting Asks="asks" />
             @if (setup is not null) { <SetupCard Of="setup" /> }
             @Cards(true)
             @* What's left out may be all there was, so the kept page doesn't say that nothing needs a look. *@
             @if (!kept || attention.Items.Count > 0)
             {
-                <AttentionList Found="attention" OnHome="true" Kept="kept" Zone="zone" Asked="asks.Count > 0 || toCheck.Count > 0" />
+                <AttentionList Found="attention" OnHome="true" Kept="kept" Zone="zone" Asked="asks.Count > 0 || toCheck.Count > 0 || merges.Count > 0" />
             }
 
             <AroundLine Of="around" />
@@ -42,6 +43,7 @@
     private ListAttentionResponse attention = new();
     private IReadOnlyList<AssistantAsk> asks = [];
     private IReadOnlyList<Person> toCheck = [];
+    private IReadOnlyList<Merge> merges = [];
     private string today = "";
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
     /// <summary>The card came, and something else of the part's didn't: each is asked for by itself.</summary>
@@ -75,6 +77,7 @@
         if (kept) around = AroundLine.ToKeep(around, Modules.Known);
 
         toCheck = Context.User.IsAdult() ? SignInsToCheck.For(await Api.PeopleAsync(Context.RequestAborted)) : [];
+        merges = Context.User.IsAdult() ? await Api.MergesToAnswerAsync(Context.RequestAborted) : [];
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         if (toSettle is not null) setup = await toSettle;
         cards = [.. Modules.InOrder(await asked, c => c.Part.Id, Settings, Whom.Person(Context.User))];
