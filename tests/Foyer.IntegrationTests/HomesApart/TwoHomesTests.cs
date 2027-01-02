@@ -50,6 +50,11 @@ public sealed class TwoHomesTests(Services services)
         }
 
         Assert.Equal(2, found.Distinct().Count());
+
+        // What's done without being asked for is done for the later one too.
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var due = data.CreateCommand($"SELECT string_agg(part || '/' || job, ' ' ORDER BY part, job) FILTER (WHERE household_id = '{a}') = string_agg(part || '/' || job, ' ' ORDER BY part, job) FILTER (WHERE household_id = '{b}') FROM home.due");
+        Assert.Equal(true, await due.ExecuteScalarAsync(Ct));
     }
 
     /// <summary>What a migration gave the first home, each part gives a later one. A part whose tables haven't the home yet isn't looked at; it is from the day they have.</summary>

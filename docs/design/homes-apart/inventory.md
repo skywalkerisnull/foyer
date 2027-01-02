@@ -13,12 +13,12 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
 | feeding | 30 | 4 | 0 | 26 | 26 | 31 | 1 |
-| home | 49 | 8 | 5 | 36 | 36 | 41 | 16 |
+| home | 50 | 9 | 5 | 36 | 36 | 41 | 16 |
 | mise | 60 | 1 | 0 | 59 | 59 | 77 | 17 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 9 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 12 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 4 |
-| **All** | **268** | **17** | **5** | **246** | **246** | **329** | **59** |
+| **All** | **269** | **18** | **5** | **246** | **246** | **329** | **59** |
 
 With the home in them and an old key still beside the new: none.
 
@@ -31,6 +31,7 @@ With the home in them and an old key still beside the new: none.
 | feeding.SeedHistory | which seeds ran, in the app Feeding was |
 | feeding.__EFMigrationsHistory | which migrations have run |
 | home.__migrations | which migrations have run |
+| home.due | when each piece of work is next due, the homes' and the installation's own: whose, which and when, and nothing of what. The loop asks for every home at once, and opens one at a time |
 | home.files | the file store, when it's the database: as in any other store, a file's name says whose it is, and only the store reads it |
 | home.files_looked_at | when each part's folder was last tidied: one round over the store |
 | home.files_mark | whose the file store is: this installation's |
@@ -93,7 +94,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Foreign keys
 
-331 in all. 329 join two tables of a household's and take the household. They point at 72 different keys, each of which needs a unique index with the household first. 82 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
+332 in all. 329 join two tables of a household's and take the household. They point at 72 different keys, each of which needs a unique index with the household first. 82 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
 
 <details><summary>feeding: 31</summary>
 
@@ -468,7 +469,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-334 in all, 268 of them primary keys. 254 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
+336 in all, 269 of them primary keys. 254 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
 These 59 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 35 are primary keys.
 
 <details><summary>feeding: 1</summary>
@@ -573,7 +574,7 @@ These 59 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 629 indexes, and 183 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 632 indexes, and 184 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Rule of overlap** `prospera.ex_account_offsets_days`: no two stretches for one account: its first column is an account's id, so homes can't meet there.
 - **Views**: none that reads as its owner. One made later needs `security_invoker`.
@@ -636,9 +637,8 @@ Every singleton and background service of ours with something in it that can cha
 | `Feeding.Services.ChangeSignal` | listening (Boolean), Received (Func<Task>) | the home's id goes with the notice |
 | `Feeding.Services.SleepStateSingleton` | _asleepSince (Dictionary<Int32, DateTime>), OnSleepStateChanged (EventHandler) | household in the key: by child today, from all rows |
 | `Feeding.Services.SubmissionDedupService` | _cache (IMemoryCache) | household in the key |
-| `Foyer.Host.Calendar.CalendarWatch` | tried (ConcurrentDictionary<Guid, DateTimeOffset>) | the shared loop; by calendar, a random id |
-| `Foyer.Host.Calendar.WebCalendarWatch` | tried (Dictionary<Guid, DateTimeOffset>) | the shared loop; by calendar, a random id |
 | `Foyer.Host.Connections.AccessTokens` | certificate (Lazy<X509Certificate2>), kept (ConcurrentDictionary<Guid, ValueTuple<String, DateTimeOffset>>), waits (ConcurrentDictionary<Guid, ValueTuple<DateTimeOffset, Int32>>) | household in the key: outside tokens by connection |
+| `Foyer.Host.Due.DueTimes` | turn (Lock), rung (TaskCompletionSource), home (Nullable<Guid>), used (Nullable<DateTimeOffset>) | the one home there is, and when it was last noted as used: both by home. The bell only wakes the loop |
 | `Foyer.Host.Home.HouseholdSettings` | turn (SemaphoreSlim), people (String), choices (String), olds (String), lapsed (Boolean) | by home: who signs in by which subject, what's been chosen |
 | `Foyer.Host.Home.SettingsReader` | declared (FrozenDictionary<String, Setting>), files (FrozenDictionary<String, Said>), kept (KeptSettings), begun (KeptSettings) | by home: every chosen value |
 | `Foyer.Host.Infrastructure.RequestLimits` | counts (PartitionedRateLimiter<Counted>), saying (Lock), said (DateTimeOffset), since (Int64) | a limit for a home beside each person's |
@@ -672,6 +672,9 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.About.Libraries.<Unsaid>k__BackingField` | Library | a list Foyer comes with |
 | `Foyer.Host.Assistants.ToolSet` | tools (Dictionary<String, ToolFacts>) | which tools there are |
 | `Foyer.Host.Auth.KeptSignIns` | asking (ConcurrentDictionary<Guid, Lazy<Task<Answer>>>), pausedUntil (ConcurrentDictionary<Guid, DateTimeOffset>) | by the session's id, which is random |
+| `Foyer.Host.Calendar.CalendarWatch` | tried (ConcurrentDictionary<Guid, DateTimeOffset>) | by calendar, a random id |
+| `Foyer.Host.Calendar.WebCalendarWatch` | tried (ConcurrentDictionary<Guid, DateTimeOffset>) | by calendar, a random id |
+| `Foyer.Host.Due.DueLoop` | mine (String[]) | which work there is in this container |
 | `Foyer.Host.Files.FilesWatch` | said (Dictionary<String, ValueTuple<String, String, Int32, Boolean>>), missing (Dictionary<String, Int32>), tidied (Nullable<DateTimeOffset>) | one round over the store; rows are asked for home by home |
 | `Foyer.Host.Files.StoreMark` | ours (Boolean), searched (Nullable<DateTimeOffset>) | whose the file store is: this installation's |
 | `Foyer.Host.Home.HouseholdFeatures` | all (FrozenDictionary<String, Setting<Boolean>>) | what the parts declare |
@@ -680,18 +683,19 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Lumen.Gateway` | held (Lock), known (Nullable<ValueTuple<Int64, IReadOnlySet<String>>>), last (IReadOnlySet<String>), asking (Task<IReadOnlySet<String>>), looks (ConcurrentDictionary<String, ValueTuple<Int64, Nullable<Boolean>>>), Checked (Func<Task>) | which models the gateway has |
 | `Foyer.Host.Models.ModelProof` | used (ConcurrentDictionary<Guid, DateTimeOffset>) | single-use, random |
 | `Foyer.Host.Models.StrictJson.Faults` | ConcurrentDictionary<Type, String> | by type |
-| `Foyer.Host.Notifications.HeardBackBell` | rung (Dictionary<String, SemaphoreSlim>) | only wakes a reader |
 | `Foyer.Host.Notifications.VapidKeys` | gate (SemaphoreSlim), keys (VapidKeyPair) | the installation's |
 | `Foyer.Host.Parts.ModuleSet` | Settings (IReadOnlyList<ValueTuple<String, Setting>>), Features (IReadOnlyDictionary<String, ValueTuple<String, Feature>>), Here (IReadOnlyList<IModule>), Remote (IReadOnlyDictionary<String, Uri>), Known (IReadOnlyList<ModuleInfo>), Order (Setting<IReadOnlyList<String>>), ModelUses (IReadOnlyList<ModelUse>), wide (HashSet<String>) | the parts there are |
+| `Foyer.Host.Parts.Presence` | turn (Lock), here (Int32), last (Int64), woken (Task) | whether anybody at all is using this container, and nothing of who |
 | `Foyer.Host.Weather.Towns.All` | Lazy<IReadOnlyList<KnownTown>> | a list Foyer comes with |
 | `Foyer.Wording.Now` | AsyncLocal<Way> | the request's own |
 | `Mise.Server.Coles.SearchToken` | Value (String), Partner (String), Store (String) | the installation's agreement with a search |
+| `Mise.Server.Data.DoneOnceHandler.Calls` | Object | a mark on a request |
 | `Prospera.Server.Feeds.FeedProviders` | All (IReadOnlyList<IBankFeedProvider>) | the kinds of feed there are |
 | `Prospera.Server.ProsperaSettings.all` | IReadOnlyList<Setting> | the settings there are |
 | `Prospera.Server.Web.AppPages.matchers` | List<ValueTuple<TemplateMatcher, Type>> | the pages there are |
 | `Prospera.Server.Web.AppPages.routes` | HashSet<String> | the pages there are |
 
-Left out: 56 static lists of words and figures that are only read, and what has nothing that changes.
+Left out: 57 static lists of words and figures that are only read, and what has nothing that changes.
 
 ### Wrong, or only looser, once two containers run the same part
 
@@ -704,6 +708,7 @@ Left out: 56 static lists of words and figures that are only read, and what has 
 | `Foyer.Host.Models.ModelProof` | a proof is good once in each container. Good once is the database's to say, or it names the container it's for |
 | `Foyer.Host.Infrastructure.RequestLimits` | each container counts by itself, so a limit is as many times larger. Let be: it's against floods |
 | `Foyer.Host.Notifications.PagesSent` | the same |
+| `Foyer.Host.Parts.Presence` | each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5. Let be |
 | `Mise.Server.Notifications.NotificationQueue` | what waits in it goes with its container. It becomes work that's due, in the database |
 | `Feeding.Module.Web.CameraWatchers` | each container closes only what it opened. Let be |
 | `Prospera.Server.Infrastructure.HouseholdMemory` | each works an answer out for itself. Let be: it goes by the home's version |
@@ -744,7 +749,7 @@ Left out: 56 static lists of words and figures that are only read, and what has 
 
 ## Background services
 
-26 run. In the code and never started: `EcowittCaptureService`.
+18 run. In the code and never started: `EcowittCaptureService`.
 
 ### Has to change
 
@@ -752,14 +757,7 @@ Left out: 56 static lists of words and figures that are only read, and what has 
 |---|---|
 | `Feeding.Module.Web.CameraSource` | one home's: the camera in the server's files |
 | `Feeding.Module.Api.RoomReadings` | one home's: the station in the server's files |
-| `Foyer.Host.Calendar.CalendarWatch` | the shared loop, a home at a time |
-| `Foyer.Host.Calendar.WebCalendarWatch` | the shared loop, a home at a time |
-| `Foyer.Host.Moving.MovedPartsWatch` | the shared loop, a home at a time |
-| `Foyer.Host.Notifications.AfterQuiet` | the shared loop, a home at a time |
-| `Foyer.Host.Notifications.HeardBackReader` | the shared loop, a home at a time |
-| `Foyer.Host.Notifications.NoticesTidy` | the shared loop, a home at a time |
-| `Foyer.Host.Notifications.SentNotificationsTidy` | the shared loop, a home at a time |
-| `Foyer.Host.Weather.WeatherWorker` | the shared loop, a home at a time |
+| `Foyer.Host.Due.DueLoop` | the shared loop: it opens the home that the row names, in the one place where it opens one |
 | `Mise.Server.Cooking.Help.CookHelpTidy` | the shared loop, a home at a time |
 | `Mise.Server.Notifications.NotificationWorker` | the shared loop, a home at a time |
 | `Potager.Notifications.NoticeWorker` | the shared loop, a home at a time |
@@ -778,7 +776,6 @@ Left out: 56 static lists of words and figures that are only read, and what has 
 |---|---|
 | `Foyer.Host.Parts.Heartbeat` | the installation's: what's running |
 | `Foyer.Host.Home.SettingsWatch` | the installation's: one question for every home's version, then only those that changed |
-| `Foyer.Host.Files.FilesWatch` | the installation's: one round over the store, asking rows home by home |
 | `Feeding.Services.ChangeSignal` | the installation's: one connection that listens, and each notice names its home |
 | `Feeding.Module.Web.CameraWatchers` | the installation's: closes what nobody watches |
 
@@ -833,10 +830,10 @@ Besides: PostgreSQL, the sign-in provider (ASP.NET Core's own client), and trace
 
 ## Settings
 
-459 are declared. Each says itself who may set it. 133 are the platform's alone. The other 326 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
+460 are declared. Each says itself who may set it. 134 are the platform's alone. The other 326 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
 
 - **feeding** (16): `ages_refresh`, `button_rest`, `camera_stuck`, `camera_unwatched`, `camera_wait`, `camera_watching`, `file_held`, `file_size`, `page_refresh`, `room_every`, `room_old`, `room_refresh`, `same_press`, `same_record`, `sensor_wait`, `timeline_longest`
-- **home** (73): `ask_lasts`, `asks_waiting`, `assistant_acts_kept`, `between_asks`, `calendar_late`, `calendar_refresh`, `calendar_wait`, `devices_each`, `fetch_ahead`, `fetched_fresh`, `files_kept`, `files_wait`, `form_too_big`, `heard_back`, `house_list_size`, `house_size`, `house_wait`, `house_weather_refresh`, `log_level`, `lumen_answer`, `lumen_at_once`, `lumen_drafts`, `lumen_found`, `lumen_history`, `lumen_history_letters`, `lumen_names_wait`, `lumen_question`, `lumen_quiet`, `lumen_tools`, `microsoft_size`, `microsoft_wait`, `model_answer`, `model_letters`, `model_tokens`, `models_listed`, `new_build_look`, `no_lasts`, `noes_until_pause`, `notices_sent_kept`, `offline_again`, `offline_form`, `offline_save`, `offline_send`, `pages_sent`, `part_answer`, `part_connect`, `parts_beat`, `parts_kept`, `parts_make_do`, `parts_silence`, `push_life`, `push_wait`, `rate_assistants`, `rate_requests`, `rate_sign_in`, `rate_signed_out`, `saved_page_after`, `search_longest`, `sent_changes_kept`, `settings_look`, `signed_in_idle`, `signed_in_most`, `weather_kept`, `weather_refresh`, `weather_size`, `weather_wait`, `web_calendar_events`, `web_calendar_late`, `web_calendar_refresh`, `web_calendar_size`, `web_calendar_wait`, `web_calendars_each`, `yes_lasts`
+- **home** (74): `ask_lasts`, `asks_waiting`, `assistant_acts_kept`, `between_asks`, `calendar_late`, `calendar_refresh`, `calendar_wait`, `devices_each`, `fetch_ahead`, `fetched_fresh`, `files_kept`, `files_wait`, `form_too_big`, `heard_back`, `house_list_size`, `house_size`, `house_wait`, `house_weather_refresh`, `log_level`, `lumen_answer`, `lumen_at_once`, `lumen_drafts`, `lumen_found`, `lumen_history`, `lumen_history_letters`, `lumen_names_wait`, `lumen_question`, `lumen_quiet`, `lumen_tools`, `microsoft_size`, `microsoft_wait`, `model_answer`, `model_letters`, `model_tokens`, `models_listed`, `new_build_look`, `no_lasts`, `noes_until_pause`, `notices_sent_kept`, `offline_again`, `offline_form`, `offline_save`, `offline_send`, `pages_sent`, `part_answer`, `part_connect`, `parts_beat`, `parts_kept`, `parts_make_do`, `parts_silence`, `push_life`, `push_wait`, `rate_assistants`, `rate_requests`, `rate_sign_in`, `rate_signed_out`, `saved_page_after`, `search_longest`, `sent_changes_kept`, `settings_look`, `signed_in_idle`, `signed_in_most`, `unused_look`, `weather_kept`, `weather_refresh`, `weather_size`, `weather_wait`, `web_calendar_events`, `web_calendar_late`, `web_calendar_refresh`, `web_calendar_size`, `web_calendar_wait`, `web_calendars_each`, `yes_lasts`
 - **mise** (18): `coles_search_page`, `coles_search_pages`, `coles_search_tries`, `coles_search_wait`, `cook_photo_file`, `early_steps_worth`, `import_size`, `import_tags`, `import_wait`, `most_packs`, `nothing_kept`, `notices_look`, `products_kept`, `recipes_page`, `recipes_page_most`, `start_by_worth`, `thaw_worth`, `timers_worth`
 - **potager** (3): `forecast_days`, `notices_look`, `pantry_wait`
 - **prospera** (17): `calls_kept`, `changes_page`, `drafts_kept`, `drafts_look`, `exports_at_once`, `exports_wait`, `forecast_memory`, `forecasts_at_once`, `forecasts_remembered`, `import_accounts`, `import_rows`, `import_size`, `own_api_tries`, `page_most`, `sent_answers`, `sent_answers_for`, `sent_forms`

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Calendar;
@@ -137,37 +138,21 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
     internal static string Cut(string text, int most) => CalendarLink.Cut(text, most);
 }
 
-/// <summary>Reads everyone's again every so often (<see cref="ServerSettings.CalendarRefresh"/>); a new connection's within half a minute, and one whose choice has changed within two.</summary>
-internal sealed class CalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<CalendarWatch> log) : BackgroundService
+/// <summary>Reads everyone's again every so often (<see cref="ServerSettings.CalendarRefresh"/>); a new connection's at once, and one whose choice has changed within two minutes.</summary>
+internal sealed class CalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<CalendarWatch> log) : IDueWork
 {
-    private static readonly TimeSpan Unread = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Unread = TimeSpan.FromMinutes(2), Forgotten = TimeSpan.FromDays(1);
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> tried = new();
 
-    protected override async Task ExecuteAsync(CancellationToken stopping)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), clock);
-        try
-        {
-            do
-            {
-                try
-                {
-                    await RoundAsync(stopping);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-                {
-                    log.LogWarning(ex, "Couldn't read the calendars; trying again soon.");
-                }
-            }
-            while (await timer.WaitForNextTickAsync(stopping));
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
-    }
+    public string Part => ModuleSet.Home;
+    public string Name => "calendars";
+    /// <summary>Everybody's in turn, each from somebody who may be slow.</summary>
+    public TimeSpan Longest => TimeSpan.FromMinutes(30);
 
-    internal async Task RoundAsync(CancellationToken ct)
+    public async Task RunAsync(Moments moments, CancellationToken ct) => moments.LookAgainAt(await RoundAsync(ct));
+
+    /// <returns>When one is to be read next.</returns>
+    internal async Task<DateTimeOffset?> RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
@@ -183,24 +168,24 @@ internal sealed class CalendarWatch(IServiceScopeFactory scopes, ISettings setti
 
         var now = clock.GetUtcNow();
         var due = all.Where(c => !tried.TryGetValue(c.Id, out var last) || now - last >= (c.Waiting ? Unread : settings.Get(ServerSettings.CalendarRefresh))).ToList();
-        foreach (var gone in tried.Keys.Except(all.Select(c => c.Id))) tried.TryRemove(gone, out _);
-        if (due.Count == 0) return;
-        await Telemetry.RoundAsync("home", "read calendars", async () =>
+        foreach (var gone in tried.Where(t => now - t.Value > Forgotten).Select(t => t.Key).ToList()) tried.TryRemove(gone, out _);
+        DateTimeOffset? Next() => all.Min(c => tried.TryGetValue(c.Id, out var last) ? last + (c.Waiting ? Unread : settings.Get(ServerSettings.CalendarRefresh)) : (DateTimeOffset?)null);
+        if (due.Count == 0) return Next();
+        foreach (var one in due)
         {
-            foreach (var one in due)
+            tried[one.Id] = now;
+            await using var each = scopes.CreateAsyncScope();
+            try
             {
-                tried[one.Id] = now;
-                await using var each = scopes.CreateAsyncScope();
-                try
-                {
-                    await each.ServiceProvider.GetRequiredService<CalendarReader>().ReadAsync(one.Person, ct, service: one.Service);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-                {
-                    // One person's trouble isn't the next one's.
-                    log.LogWarning(ex, "Couldn't keep someone's calendars; trying again in {Minutes} minutes.", settings.Get(ServerSettings.CalendarRefresh).TotalMinutes);
-                }
+                await each.ServiceProvider.GetRequiredService<CalendarReader>().ReadAsync(one.Person, ct, service: one.Service);
             }
-        });
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                // One person's trouble isn't the next one's.
+                log.LogWarning(ex, "Couldn't keep someone's calendars; trying again in {Minutes} minutes.", settings.Get(ServerSettings.CalendarRefresh).TotalMinutes);
+            }
+        }
+
+        return Next();
     }
 }

@@ -99,18 +99,19 @@ It comes here, as the accounts' step 3 and the two-household test both need it. 
 
 Nothing is saved in the wrong place or lost, and it ends when the last container is replaced. A front of the *same* version that forgot the home is refused. The leniency is one method, `HomeGate.IsFromTheVersionBefore`: it goes in the release after, and has to be gone before a second home (step 15). In one container, as Foyer is installed, none of this happens.
 
-**What 2a needs from the loop** (step 4). None of today's background jobs calls inside. Since 2b they're all begun in the one home, as they read its settings. The loop then has three things to do, all where it opens a home:
+**The loop that does what's due** (step 4) opens the home its row names, in one place, and goes by nothing else: not the home Foyer was started in.
 
-1. `using var _ = CurrentHome.Be(row.HouseholdId)` around the job, before its scope is made, and `CurrentHome.None()` for a row without a home. The home is the row's, never looked up.
-2. A new row takes `CurrentHome.Id`, in a request and in a job alike.
-3. If a job is begun with no flow of its context, from a timer or a queue, that line goes inside what's begun. `CurrentHome` goes along with what's awaited and nothing else.
+1. `CurrentHome.Be(row.HouseholdId)` is said around the job, before its scope is made, and `CurrentHome.None()` for a row without a home.
+2. What's changed has only the work of the home it's changed in looked at again, by `CurrentHome.Id`, in a request and in a job alike.
+3. **Work of the whole installation is in no home, and has to ask each by itself.** There's one, which looks after the files: it reads what every home's rows name before it takes a file for nobody's. A home that was left out would lose its photos.
+4. If a job is begun with no flow of its context, from a timer or a queue, the home is said inside what's begun. `CurrentHome` goes along with what's awaited and nothing else.
 
 #### 2b, as built
 
 - **`Whom` takes its home from `CurrentHome`** as it's made. `Whom.Platform` has none, and a setting that's Foyer's alone needs none. Anything else without a home fails, by every way there is to ask. Nothing falls back to the one home.
 - **The plan had each place hand the home over, for the compiler to find.** There are some 400 of them, and each could only have handed over `CurrentHome.Id`: no check, and a clash with every other branch. So it's refused when asked, in the one place every answer comes from.
-- **Today's background jobs are begun in the one home,** by one line in `StartFoyerAsync`, and stay in it. None of them was changed. A request doesn't get a home that way: only `HomeGate` gives it one.
-- **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15). Until then a job the loop opens for the installation's own work would find the one home there, so it says it has none.
+- **Today's background jobs are begun in the one home,** by one line in `StartFoyerAsync`, and stay in it. Foyer's own are in the loop by now; the parts' follow. A request doesn't get a home that way: only `HomeGate` gives it one.
+- **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15).
 - **The line can't be forgotten.** As long as it's there, `Homes` takes no second home, and Foyer doesn't start on a database with two. `CurrentHomeTests` and `HouseholdRecordsTests` check both, and say what to take out first.
 - **What a test asks of a server's services itself** is done in the home that server has. `tests/Support/TheirHome.cs` sees to it wherever a test reaches for them. That would hide a job or a call that forgets its home. So for each part, and for Foyer's own, a test without any (`TheirHome.Nobody()`) asks for a page and waits for a round of background work, begun by Foyer itself (`KnowsItsHomeTests`). The tests of step 4's loop say it too.
 - The answers themselves are still kept once for the whole installation. Step 7 keeps them by home, in `SettingsReader.Of`.
