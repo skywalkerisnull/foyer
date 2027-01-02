@@ -23,13 +23,21 @@ public static class Whose
         ["home.setting_trials"] = "trials of the installation's own settings",
         ["home.files_mark"] = "whose the file store is: this installation's",
         ["home.files_looked_at"] = "when each part's folder was last tidied: one round over the store",
+        ["home.running_parts"] = "which parts are set up here, and which container runs each",
+        ["home.server_setting_values"] = "what the server's files and whoever runs Foyer say of a setting, for every home",
+        ["home.server_setting_changes"] = "the history of those",
+        ["home.server_settings_version"] = "moves with each of those",
+        ["home.server_marks"] = "what Foyer notes for itself: which gateway the yeses were for",
         ["feeding.DataProtectionKeys"] = "keys of the app Feeding was. Nothing writes it now",
         ["feeding.DistributedCache"] = "a cache of the app Feeding was. Nothing writes it now",
         ["feeding.SeedHistory"] = "which seeds ran, in the app Feeding was",
         ["potager.plant_figures"] = "the figures as each release shipped them, to tell what a home has changed. Nothing in it is a home's",
     };
 
-    /// <summary>Tables that hold both kinds of row today. Each becomes two (step 5).</summary>
+    /// <summary>
+    /// Tables that hold both kinds of row. The installation's are read from tables of their own, and are still here for the version before (step 5). A release later they go, with the copying, and each of these goes on
+    /// to <see cref="NotYet"/>: step 10 needs this list empty too.
+    /// </summary>
     public static readonly Dictionary<string, string> Both = new()
     {
         ["home.parts"] = "what's running is the installation's; on or off, and who may open it, is a household's",
@@ -121,6 +129,11 @@ public static class Whose
     public static readonly Dictionary<string, string> Triggers = new()
     {
         ["prospera.household_moved"] = "moves rows of `household_version`, of which each home needs its own",
+        ["home.copy_part"] = "copies to `running_parts` what's the installation's. All five that copy go a release after step 5",
+        ["home.copy_setting_value"] = "copies to `server_setting_values`, and moves their version",
+        ["home.copy_setting_change"] = "copies to `server_setting_changes`",
+        ["home.empty_setting_copies"] = "empties the copies when a test empties the table",
+        ["home.copy_mark"] = "copies to `server_marks`",
     };
 
     /// <summary>Rules that no two rows overlap.</summary>

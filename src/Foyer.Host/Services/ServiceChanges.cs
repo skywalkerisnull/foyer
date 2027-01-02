@@ -116,7 +116,7 @@ internal sealed class ServiceChanges(ServiceStore store, HouseholdSettings setti
     private static async Task<(string? Before, bool Moved)> NoteGatewayAsync(HomeDbContext db, string address, CancellationToken ct)
     {
         var mark = address.Length == 0 ? "none" : ModelChoices.KeyOf(ServiceKind.Place(address));
-        var before = await db.Set<SettingEntity>().Where(s => s.Id == GatewayFor).Select(s => s.Value).FirstOrDefaultAsync(ct);
+        var before = await db.Set<ServerMarkEntity>().Where(s => s.Id == GatewayFor).Select(s => s.Value).FirstOrDefaultAsync(ct);
         if (before == mark) return (before, false);
         await db.UpsertAsync(new SettingEntity { Id = GatewayFor, Value = mark, ChangedBy = null, ChangedAt = DateTimeOffset.UtcNow }, ct, change: s => new { s.Value, s.ChangedBy, s.ChangedAt });
         return (before, true);

@@ -156,7 +156,7 @@ public sealed class HomeSettingsTests
     public void The_emergency_number_holds_when_the_rest_is_ignored()
     {
         var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), null, true);
-        reader.TakeUp(new([new(HouseSettings.Emergency.Id, From.Household, null, "", new("111")), new(HouseSettings.Currency.Id, From.Household, null, "", new("€"))], new Dictionary<string, Guid>(), 1));
+        reader.TakeUp(new([new(HouseSettings.Emergency.Id, From.Household, null, "", new("111")), new(HouseSettings.Currency.Id, From.Household, null, "", new("€"))], new Dictionary<string, Guid>(), new(1, default)));
         Assert.Equal(("111", "$"), (reader.Get(HouseSettings.Emergency), reader.Get(HouseSettings.Currency)));
     }
 
@@ -205,7 +205,7 @@ public sealed class HomeSettingsTests
         var rows = new List<KeptSetting>();
         if (home is not null) rows.Add(new(LumenSettings.TalksKept.Id, From.Household, null, "", new(home)));
         if (running is not null) rows.Add(new(LumenSettings.TalksKept.Id, From.Platform, null, "", new(running, Locked: true)));
-        reader.TakeUp(new(rows, new Dictionary<string, Guid>(), 1));
+        reader.TakeUp(new(rows, new Dictionary<string, Guid>(), new(1, default)));
         Assert.Equal(days, LumenKeeping.InForce(reader));
     }
 
@@ -216,7 +216,7 @@ public sealed class HomeSettingsTests
     {
         var alex = Guid.NewGuid();
         var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()));
-        reader.TakeUp(new([new(HouseSettings.Theme.Id, From.Person, alex, "", new("dark"))], new Dictionary<string, Guid> { ["alex"] = alex }, 1));
+        reader.TakeUp(new([new(HouseSettings.Theme.Id, From.Person, alex, "", new("dark"))], new Dictionary<string, Guid> { ["alex"] = alex }, new(1, default)));
         Microsoft.AspNetCore.Http.DefaultHttpContext On(string? cookie)
         {
             var http = new Microsoft.AspNetCore.Http.DefaultHttpContext { User = new(new System.Security.Claims.ClaimsIdentity([new("sub", "alex")], "test")) };
