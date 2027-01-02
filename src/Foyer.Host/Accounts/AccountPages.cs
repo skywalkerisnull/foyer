@@ -18,7 +18,7 @@ internal static class AccountPages
     public const string Policy = "foyer.account", Account = SignInPages.AccountPage, Add = Account + "/add", Passkeys = Account + "/passkeys", Ask = Account + "/ask";
 
     private const string Token = "__RequestVerificationToken";
-    private static readonly object Item = new();
+    private const string Item = "foyer.account.who";
 
     /// <summary>Who it is, found by the filter below.</summary>
     private static (SessionEntity Session, Account Account) Who(this HttpContext http) => ((SessionEntity, Account))http.Items[Item]!;
