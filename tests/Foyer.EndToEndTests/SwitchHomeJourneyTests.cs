@@ -76,6 +76,9 @@ public class SwitchHomeJourneyTests(Services services, Browser browser)
         await Expect(says).ToContainTextAsync("You're in The Shack now. This page is from Home, so nothing was saved.");
         await Expect(first.GetByLabel("Note")).ToHaveValueAsync("Typed at home");
         Assert.Empty(await NotesAsync(foyer));
+        // A page it looks for by itself, and isn't given either, doesn't take the button away.
+        Assert.Equal(409, await first.EvaluateAsync<int>("async () => (await fetch('/alpha/plan', { headers: { 'X-Foyer-Live': '1' } })).status"));
+        await first.WaitForTimeoutAsync(200);
 
         await says.GetByRole(AriaRole.Button, new() { Name = "Switch back to Home and save" }).ClickAsync();
         await Expect(first.Locator("#main")).ToContainTextAsync("Typed at home");
@@ -156,6 +159,25 @@ public class SwitchHomeJourneyTests(Services services, Browser browser)
         await SwitchAsync(page, "Home");
         await page.WaitForFunctionAsync("() => (localStorage.getItem('foyer.outbox') ?? '[]') === '[]'");
         Assert.Equal(["Kept at home"], await NotesAsync(foyer));
+    }
+
+    /// <summary>Another tab may switch between two of the questions that sending asks.</summary>
+    [Fact]
+    public async Task A_change_refused_as_another_home_opens_just_then_goes_on_waiting()
+    {
+        var (foyer, page, second) = await MadeAsync();
+        await using var __ = foyer;
+        var asked = 0;
+        await page.Context.RouteAsync(Add, r =>
+        {
+            Interlocked.Increment(ref asked);
+            return r.FulfillAsync(new() { Status = 409, ContentType = "application/json", Headers = new Dictionary<string, string> { ["X-Foyer"] = "1", ["X-Foyer-Other-Home"] = "1" }, Body = $"{{\"now\":{{\"id\":\"{second}\",\"name\":\"The Shack\"}},\"page\":null}}" });
+        });
+        await page.EvaluateAsync("() => { foyer.queue('/alpha/notes/add', [['text', 'Kept at home']], 'A note'); window.dispatchEvent(new Event('online')); }");
+        await Expect(page.Locator("#other-home")).ToBeVisibleAsync();
+        Assert.NotEqual(0, asked);
+        Assert.Equal(1, await page.EvaluateAsync<int>(Waiting));
+        await Expect(page.Locator("#sync-bar")).Not.ToContainTextAsync("Couldn't save");
     }
 
     [Fact]

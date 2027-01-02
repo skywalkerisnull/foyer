@@ -64,7 +64,8 @@
   function otherHome({ now, page }, saving) {
     const again = saving && sent?.form.isConnected && Date.now() - sent.at < 60000 ? sent : null;
     let el = document.getElementById('other-home');
-    if (el?.dataset.saving && !again) return;
+    // What was typed comes before a page that was only looked for.
+    if (el && 'saving' in el.dataset && !again) return;
     el?.remove();
     el = Object.assign(document.createElement('div'), { id: 'other-home', className: 'notice', popover: 'manual' });
     el.setAttribute('role', 'alert');
@@ -304,7 +305,8 @@
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
     // Too much at once isn't a no: what waits is kept, and goes later. Nor is that it's still being done, from a page that was left (SentChanges.cs).
-    if (response.headers.has('X-Foyer-Not-Yet') || response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
+    // Nor is that another home has been opened meanwhile.
+    if (response.headers.has('X-Foyer-Not-Yet') || response.status === 429 || response.headers.has(OTHER)) throw Object.assign(new Error('not now'), { busy: true });
     return { response, text: await response.text() };
   }
 
