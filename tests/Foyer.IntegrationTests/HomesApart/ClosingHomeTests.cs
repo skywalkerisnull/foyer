@@ -45,10 +45,9 @@ public sealed partial class ClosingHomeTests(Services services) : IDisposable
     private static async Task<string?> SentToAsync(HttpClient browser, string address) => (await browser.GetAsync(address, Ct)).Headers.Location?.OriginalString;
 
     [Fact]
-    [Setting("home.closed_kept")]
     public async Task While_its_closed_nothing_works_but_a_copy_and_opening_it_again()
     {
-        await using var foyer = await StartAsync(false, Some, null, "--Home:ClosedKept=45");
+        await using var foyer = await StartAsync(false, Some);
         using var sam = await foyer.SignInAsync("sam");
         using var alex = await foyer.SignInAsync("alex");
         using var robin = await foyer.SignInAsync("child-robin");
@@ -68,11 +67,12 @@ public sealed partial class ClosingHomeTests(Services services) : IDisposable
 
         Assert.Equal("/closed", await CloseAsync(sam));
         await Arrangement.SettleAsync();
-        Assert.Equal(45.0, Convert.ToDouble(await AskAsync(data, "SELECT extract(epoch FROM deletes_at - closed_at) / 86400 FROM home.households"), null), 3);
+        Assert.Equal(DBNull.Value, await AskAsync(data, "SELECT deletes_at FROM home.households"));
 
         // The other adults are told, and nobody else.
         var told = Assert.Single(foyer.Pushes.Sent, s => s.Notice.Path == "/closed");
         Assert.EndsWith("alex", told.Endpoint, StringComparison.Ordinal);
+        Assert.EndsWith("You can open it again.", told.Notice.Body, StringComparison.Ordinal);
 
         foreach (var each in (HttpClient[])[sam, alex, robin])
             foreach (var address in (string[])["/", "/people", "/mise/", "/tablinum/", "/setup", "/settings/close", "/assistants"]) Assert.Equal("/closed", await SentToAsync(each, address));
@@ -130,6 +130,40 @@ public sealed partial class ClosingHomeTests(Services services) : IDisposable
         Assert.Equal(DBNull.Value, await AskAsync(data, "SELECT coalesce(closed_at, deletes_at) FROM home.households"));
     }
 
+    [Fact]
+    public async Task One_thats_closed_while_homes_arent_deleted_is_told_its_kept_and_is_when_thats_turned_on()
+    {
+        var database = await services.NewDatabaseAsync();
+        await using (var foyer = await StartAsync(false, Some, database))
+        {
+            using var sam = await foyer.SignInAsync("sam");
+            var page = WebUtility.HtmlDecode(await sam.GetStringAsync("/settings/close", Ct));
+            Assert.Contains("It’s kept.", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("deleted", page, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("/closed", await CloseAsync(sam));
+            await KeptAsync(sam);
+        }
+
+        await using (var foyer = await StartAsync(false, Some, database, Deleting))
+        {
+            using var sam = await foyer.SignInAsync("sam");
+            await KeptAsync(sam);
+            await using var data = NpgsqlDataSource.Create(database);
+            await GiveTheHomeAsync(data, foyer.Home);
+            await DoAsync(data, "UPDATE home.households SET closed_at = now() - interval '2 years'");
+            await foyer.Front.Services.GetRequiredService<HomeDeleting>().RoundAsync(Ct);
+            Assert.Equal(0L, await AskAsync(data, "SELECT count(*) FROM home.deleted_homes"));
+            Assert.Equal("/", await PressAsync(sam, "/closed", "/closed/open"));
+        }
+
+        static async Task KeptAsync(HttpClient who)
+        {
+            var page = WebUtility.HtmlDecode(await who.GetStringAsync("/closed", Ct));
+            Assert.Contains("Everything is still here, and it’s kept.", page, StringComparison.Ordinal);
+            Assert.DoesNotContain("deleted", page, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
     /// <summary>Until step 6 is done in every part, and what's both is split, there's always a table that can't say whose its rows are. So nothing can be deleted yet.</summary>
     [Fact]
     public async Task With_one_table_that_doesnt_say_whose_its_rows_are_nothing_is_deleted_anywhere()
@@ -158,15 +192,18 @@ public sealed partial class ClosingHomeTests(Services services) : IDisposable
     }
 
     [Theory, InlineData(false), InlineData(true)]
+    [Setting("home.closed_kept")]
     public async Task Once_its_days_are_up_nothing_of_it_is_left_in_any_table_or_file(bool split)
     {
         var parts = split ? Some : All;
-        await using var foyer = await StartAsync(split, parts, null, Deleting);
+        await using var foyer = await StartAsync(split, parts, null, [.. Deleting, "--Home:ClosedKept=45"]);
         using var sam = await foyer.SignInAsync("sam");
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         var home = foyer.Home;
         await GiveTheHomeAsync(data, home);
+        Assert.Contains("After 45 days it’s deleted for good", System.Net.WebUtility.HtmlDecode(await sam.GetStringAsync("/settings/close", Ct)), StringComparison.Ordinal);
         await CloseAsync(sam);
+        Assert.Equal(45.0, Convert.ToDouble(await AskAsync(data, "SELECT extract(epoch FROM deletes_at - closed_at) / 86400 FROM home.households"), null), 3);
         await Planted.InAsync(data, home, await TablesAsync(data), Values, Ct);
         var photo = (Guid)(await AskAsync(data, "SELECT id FROM mise.recipe_photos"))!;
         using (foyer.InItsHome()) await foyer.Of("mise").Services.GetRequiredKeyedService<IFiles>("mise").PutAsync($"recipe-photos/{photo}/large.jpg", new MemoryStream("zqphoto"u8.ToArray()), "image/jpeg", Ct);

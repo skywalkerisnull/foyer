@@ -29,8 +29,7 @@
                 <h2>Your copy is ready</h2>
                 <p role="status">Made @On(ready.MadeAt), @Size(ready.SizeBytes). It’s deleted here on @On(ready.GoesAt).</p>
                 <p class="n">It has your family’s records in it. Keep it somewhere only you can open.</p>
-                <div class="btns"><a class="btn p" href="@TakingHomeEndpoints.File" hx-boost="false" download>Download it</a></div>
-                <form method="post" action="/settings/export/delete"><AntiforgeryToken /><div class="btns"><button class="btn">Delete it here now</button></div></form>
+                <div class="btns"><a class="btn p" href="@TakingHomeEndpoints.File" hx-boost="false" download>Download it</a><form method="post" action="/settings/export/delete"><AntiforgeryToken /><button class="btn">Delete it here now</button></form></div>
             }
             else
             {

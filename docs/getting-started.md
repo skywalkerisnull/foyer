@@ -356,9 +356,9 @@ Without a connection, pages you've opened lately still open, and much of what yo
 
 ## Closing a home, and deleting it
 
-An adult can close the home in **Setup**. Then nothing works but signing in, taking a copy of everything and opening it again. Every adult is told, and any of them can open it for 30 days.
+An adult can close the home in **Setup**. Then nothing works but signing in, taking a copy of everything and opening it again. Every adult is told, and any of them can open it again.
 
-After that it's deleted only if you've turned that on, with `FOYER_DELETING_ON=true` in `.env`. It can't be undone. **It isn't ready yet:** until every app's records say whose they are, Foyer refuses, and the log says why.
+It's kept until you turn deleting on, with `FOYER_DELETING_ON=true` in `.env`. A home that's closed after that is deleted 30 days later, and that can't be undone. One that was closed before stays. **It isn't ready yet:** until every app's records say whose they are, Foyer refuses, and the log says why.
 
 Foyer remembers which homes were deleted in two places: the database, and the Docker volume `foyer-deleted`. So if you put back a backup from before, the home is deleted again before anybody can open it. That only works if the second place isn't put back with the first:
 

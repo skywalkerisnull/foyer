@@ -415,7 +415,7 @@ An adult asks for it at `/settings/export`, and it's made in the background by `
 
 #### Closing, as built
 
-- **Where it's said:** `home.households` has `closed_at`, `closed_by` (a name) and `deletes_at`. `deletes_at` is written as it's closed, `home.closed_kept` days on (30), so a promise made isn't changed by a setting later. `ClosedHomes` asks as often as which parts are on, one question for all homes.
+- **Where it's said:** `home.households` has `closed_at`, `closed_by` (a name) and `deletes_at`. `deletes_at` is written as it's closed, `home.closed_kept` days on (30), so a promise made isn't changed by a setting later. While deleting is off none is written: the home was told that it's kept, and turning deleting on doesn't reach it. `ClosedHomes` asks as often as which parts are on, one question for all homes.
 - **Who:** an adult, in a browser, at `/settings/close`, which says what will happen and offers the export first. The other adults are told on their phones. They can't turn that off.
 - **What works then:** `ClosedGate`, in the front, lets through signing in and out, `/closed`, the export and opening again: what's marked `[WhileClosed]`. Every other page goes to `/closed`; the API, live pages and assistants are refused. What a phone did offline stays on it. Parts are only reached through the front, so nothing in them changed.
 - **Nobody is told anything of a closed home,** and what fell due meanwhile isn't told late: `Notifier` sees to both.

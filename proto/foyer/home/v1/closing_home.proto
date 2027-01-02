@@ -42,7 +42,7 @@ message Closing {
   // For one that's closed: when, and by whom.
   google.protobuf.Timestamp closed_at = 2;
   string closed_by = 3;
-  // When it's deleted. It was said as it was closed, and doesn't move.
+  // When it's deleted. It was said as it was closed, and doesn't move. Not there for one that was closed while homes weren't deleted here: it's kept, whatever is turned on later.
   google.protobuf.Timestamp deletes_at = 4;
   // Whether homes are deleted here at all. Without it, one that's closed is kept until whoever runs Foyer sees to it.
   bool is_deleted_here = 5;

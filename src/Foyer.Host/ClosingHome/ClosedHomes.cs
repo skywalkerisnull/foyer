@@ -5,8 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.ClosingHome;
 
+/// <param name="DeletesAt">None for one that was closed while homes weren't deleted here.</param>
 /// <param name="IsDeleted">It's marked: it's being deleted or has been, and can't be opened again.</param>
-internal sealed record ClosedHome(DateTimeOffset At, string By, DateTimeOffset DeletesAt, bool IsDeleted);
+internal sealed record ClosedHome(DateTimeOffset At, string By, DateTimeOffset? DeletesAt, bool IsDeleted);
 
 /// <summary>Which homes are closed or deleted (ADR-0028, section 11), asked of the database as often as which parts are on, and kept in between: every request goes by it.</summary>
 internal sealed class ClosedHomes
@@ -30,7 +31,7 @@ internal sealed class ClosedHomes
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-        var closed = await db.Households.AsNoTracking().Where(h => h.ClosedAt != null).ToDictionaryAsync(h => h.Id, h => new ClosedHome(h.ClosedAt!.Value, h.ClosedBy ?? "", h.DeletesAt ?? DateTimeOffset.MaxValue, false), ct);
+        var closed = await db.Households.AsNoTracking().Where(h => h.ClosedAt != null).ToDictionaryAsync(h => h.Id, h => new ClosedHome(h.ClosedAt!.Value, h.ClosedBy ?? "", h.DeletesAt, false), ct);
         foreach (var gone in await db.DeletedHomes.AsNoTracking().ToListAsync(ct)) closed[gone.Home] = new(gone.At, "", gone.At, true);
         return closed;
     }

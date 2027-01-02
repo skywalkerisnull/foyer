@@ -30,7 +30,8 @@ internal sealed class ClosingHomeGrpcService(HomeDbContext db, ClosedHomes close
         var (me, ct) = (await MeAsync(context), context.CancellationToken);
         if (!request.Sure) throw RpcErrors.Invalid("sure", "Tick that you know what closing does.");
         var (home, now) = (CurrentHome.Id, clock.GetUtcNow());
-        var until = now.AddDays(settings.Get(ServerSettings.ClosedKept));
+        // Closed while homes aren't deleted here, it's told that it's kept, and turning that on later doesn't change it.
+        DateTimeOffset? until = deleting.IsOn ? now.AddDays(settings.Get(ServerSettings.ClosedKept)) : null;
         // Two who press it at once: the first has closed it, and the second finds it so.
         var done = await db.Households.Where(h => h.Id == home && h.ClosedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(h => h.ClosedAt, now).SetProperty(h => h.ClosedBy, me.Name).SetProperty(h => h.DeletesAt, until), ct) == 1;
@@ -61,19 +62,19 @@ internal sealed class ClosingHomeGrpcService(HomeDbContext db, ClosedHomes close
     {
         var said = await closed.OfAsync(CurrentHome.Id, ct);
         var answer = new Closing { State = said switch { null => ClosingState.Open, { IsDeleted: true } => ClosingState.Deleted, _ => ClosingState.Closed }, IsDeletedHere = deleting.IsOn, KeptDays = settings.Get(ServerSettings.ClosedKept) };
-        if (said is { IsDeleted: false }) (answer.ClosedAt, answer.ClosedBy, answer.DeletesAt) = (said.At.ToTimestamp(), said.By, said.DeletesAt.ToTimestamp());
+        if (said is { IsDeleted: false }) (answer.ClosedAt, answer.ClosedBy, answer.DeletesAt) = (said.At.ToTimestamp(), said.By, said.DeletesAt?.ToTimestamp());
         return answer;
     }
 
     /// <summary>It's closed already, so nothing that goes wrong here may say that it isn't, and nor may whoever pressed it leaving the page.</summary>
-    private async Task TellAsync(PersonEntity me, DateTimeOffset until)
+    private async Task TellAsync(PersonEntity me, DateTimeOffset? until)
     {
         try
         {
             foreach (var other in await db.People.AsNoTracking().Where(p => p.Id != me.Id && p.Subject != null && p.SignedInAsAdult == true).ToListAsync(CancellationToken.None))
             {
-                var day = TimeZoneInfo.ConvertTime(until, await zones.OfAsync(other.Subject!, CancellationToken.None)).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"));
-                await notifier.SendAsync(other.Id, ModuleSet.Home, Told, new Notice("Your home in Foyer is closed", $"{me.Name} closed it. You can open it again until {day}.", ClosedGate.Page, "home-closed"), null, true, CancellationToken.None);
+                var day = until is { } last ? " until " + TimeZoneInfo.ConvertTime(last, await zones.OfAsync(other.Subject!, CancellationToken.None)).ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU")) : "";
+                await notifier.SendAsync(other.Id, ModuleSet.Home, Told, new Notice("Your home in Foyer is closed", $"{me.Name} closed it. You can open it again{day}.", ClosedGate.Page, "home-closed"), null, true, CancellationToken.None);
             }
         }
         catch (Exception e)

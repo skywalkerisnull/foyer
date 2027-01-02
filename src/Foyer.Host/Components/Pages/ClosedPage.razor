@@ -8,7 +8,7 @@
 <PageTitle>This home is closed</PageTitle>
 @if (said is { State: ClosingState.Deleted })
 {
-    <div class="wrap narrow setup"><section class="empty"><h1>This home was deleted</h1><p>It was closed, and its days are up. It can’t be opened again.</p>@Out</section></div>
+    <div class="wrap narrow setup"><section class="empty"><h1>This home was deleted</h1><p>It was closed, and its days are up. It can’t be opened again.</p><div class="btns">@Out</div></section></div>
 }
 else if (said is not null)
 {
@@ -16,13 +16,12 @@ else if (said is not null)
         <div class="head"><h1>This home is closed</h1><p class="lead">@said.ClosedBy closed it on @On(said.ClosedAt).</p></div>
         @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
         <section>
-            <p>@(said.IsDeletedHere ? $"Everything is still here until {On(said.DeletesAt)}. Then it’s deleted for good." : "Everything is still here. This Foyer doesn’t delete homes by itself.")</p>
+            <p>@(said.DeletesAt is { } last ? $"Everything is still here until {On(last)}. Then it’s deleted for good." : "Everything is still here, and it’s kept.")</p>
             @if (Context.User.IsAdult())
             {
-                <form method="post" action="/closed/open" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p">Open it again</button><a class="btn" href="/settings/export">Take a copy of everything</a></div></form>
+                <div class="btns"><form method="post" action="/closed/open" hx-boost="false"><AntiforgeryToken /><button class="btn p">Open it again</button></form><a class="btn" href="/settings/export">Take a copy of everything</a>@Out</div>
             }
-            else { <p>An adult at home can open it again.</p> }
-            @Out
+            else { <p>An adult at home can open it again.</p><div class="btns">@Out</div> }
         </section>
     </div>
 }
@@ -41,7 +40,7 @@ else if (said is not null)
         else said = now;
     }
 
-    private static RenderFragment Out => @<form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn">Sign out</button></div></form>;
+    private static RenderFragment Out => @<form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><button class="btn">Sign out</button></form>;
 
     private string On(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
 }
