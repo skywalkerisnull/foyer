@@ -124,7 +124,7 @@ public sealed partial class ProviderTests
         var second = await OnAPhoneAsync(foyer);
         Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(second, "alex", codes[0])).To);
         Assert.Equal(AgainPages.Again, (await RecoverAsync(second, "alex", paper[1])).To);
-        Assert.Equal(SignInPages.SignIn, (await back.GoAsync("/account")).Path);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await back.GoAsync("/account")).Status);
     }
 
     /// <summary>An invitation isn't good while whoever made it is getting back in, and is again if that's never finished.</summary>
@@ -292,5 +292,114 @@ public sealed partial class ProviderTests
         var page = await browser.GoAsync(AccountPages.ChangePassword);
         Assert.Contains("Is it still you", page.Body, StringComparison.Ordinal);
         Assert.Equal(AccountPages.NewPassword, (await PostAsync(browser, AccountPages.ChangePassword, TokenIn(page.Body), ("answer", await StillAsync(browser, phone, TokenIn(page.Body), AccountPages.Changing)))).To);
+    }
+
+    /// <summary>A browser that was signed in says how long it has to wait, and is signed in again afterwards: also the one the code was typed in.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_browser_that_was_signed_in_is_again_when_nobody_finishes(bool twice)
+    {
+        var (foyer, browser, phone, paper, _) = await WithPaperAsync(services);
+        await using var foyers = foyer;
+        var typed = await OnAPhoneAsync(foyer, phone);
+        var second = await OnAPhoneAsync(foyer, phone);
+        Assert.Equal(AgainPages.Again, (await RecoverAsync(typed, "alex", paper[0])).To);
+        await NewWayAsync(typed);
+        // Another code, in the same browser or in another that's signed in.
+        if (twice) foreach (var (at, code) in new[] { (typed, paper[1]), (second, paper[2]) }) Assert.Equal(AgainPages.Again, (await RecoverAsync(at, "alex", code)).To);
+        foreach (var page in new[] { "/account", AccountPages.SignedIn })
+        {
+            var told = await browser.GoAsync(page);
+            Assert.Equal(HttpStatusCode.TooManyRequests, told.Status);
+            Assert.Contains("Wait 30 minutes, then try again", told.Body, StringComparison.Ordinal);
+        }
+
+        await AgoAsync(foyer, 31);
+        foreach (var one in new[] { browser, typed, second })
+        {
+            Assert.Equal("/account", (await one.GoAsync("/account")).Path);
+            Assert.Equal("/people", (await one.GoAsync("/people")).Path);
+        }
+
+        Assert.Equal(3L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions s WHERE ended_at IS NULL"));
+    }
+
+    /// <summary>Finished, the one it had before is over, whether or not the others stand. Later it's a browser like any other.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Once_its_finished_the_browser_has_one_session(bool othersGo)
+    {
+        var (foyer, browser, phone, paper, _) = await WithPaperAsync(services);
+        await using var foyers = foyer;
+        var typed = await OnAPhoneAsync(foyer, phone);
+        await RecoverAsync(typed, "alex", paper[0]);
+        await NewWayAsync(typed);
+        var codes = await WriteDownAsync(typed, "/");
+        var done = TokenIn((await typed.GoAsync(AgainPages.Lost)).Body);
+        Assert.Equal("/", (await (othersGo ? PostAsync(typed, AgainPages.Lost, done, ("others", "1")) : PostAsync(typed, AgainPages.Lost, done))).To);
+        Assert.Equal(othersGo ? SignInPages.SignIn : "/account", (await browser.GoAsync("/account")).Path);
+        Assert.Equal(othersGo ? 1L : 2L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions WHERE ended_at IS NULL"));
+        // And once more, begun in it and not finished.
+        Assert.Equal(AgainPages.Again, (await RecoverAsync(typed, "alex", codes[0])).To);
+        await AgoAsync(foyer, 31);
+        Assert.Equal("/account", (await typed.GoAsync("/account")).Path);
+        // Signed out, neither is left.
+        await RecoverAsync(typed, "alex", codes[1]);
+        await AgoAsync(foyer, 31);
+        await typed.GoAsync("/account");
+        Assert.Equal(othersGo ? 1L : 2L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions WHERE ended_at IS NULL"));
+    }
+
+    /// <summary>An adult made them an invitation. It's there for as long as they haven't finished getting back in by themselves.</summary>
+    [Fact]
+    public async Task An_invitation_for_them_stays_until_theyve_finished()
+    {
+        await using var foyer = await LettingInAsync(services);
+        var (alex, _) = await WithPasswordAsync(foyer, "Alex", Sentence);
+        var sam = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"));
+        var phone = await PasskeyOfAsync(foyer, alex);
+        var paper = await PaperOfAsync(foyer, await OnAPhoneAsync(foyer, phone), phone);
+        await InviteAsync(await OnAPhoneAsync(foyer, sam), sam, await PersonAsync(foyer, "Alex"));
+        Task<long> LeftAsync() => AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.one_time_codes WHERE used_at IS NULL");
+        var back = await OnAPhoneAsync(foyer);
+        await RecoverAsync(back, "alex", paper[0]);
+        await NewWayAsync(back);
+        await WriteDownAsync(back, "/");
+        Assert.Equal(1L, await LeftAsync());
+        Assert.Equal("/", (await PostAsync(back, AgainPages.Lost, TokenIn((await back.GoAsync(AgainPages.Lost)).Body))).To);
+        Assert.Equal(0L, await LeftAsync());
+    }
+
+    /// <summary>The invitation was used, and the place not taken yet, when whoever made it gets back in to their own account: they're told to wait, and it goes on by itself.</summary>
+    [Fact]
+    public async Task Whoever_waits_for_a_place_is_told_while_its_maker_gets_back_in()
+    {
+        await using var foyer = await LettingInAsync(services);
+        var (alex, _) = await WithPasswordAsync(foyer, "Alex", Sentence);
+        await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam");
+        var phone = await PasskeyOfAsync(foyer, alex);
+        var browser = await OnAPhoneAsync(foyer, phone);
+        var paper = await PaperOfAsync(foyer, browser, phone);
+        var code = await InviteAsync(browser, phone, await PersonAsync(foyer, "Sam"));
+        var fresh = new Browser(foyer);
+        var token = TokenIn((await fresh.GoAsync(InvitationPages.Invitation)).Body);
+        await PostAsync(fresh, InvitationPages.Invitation, token, ("code", code));
+        await RunAsync(foyer.Database, HomeSavesNothing);
+        Assert.Equal(CodesPages.Codes, (await PostAsync(fresh, InvitationPages.Passkey, token, ("answer", new MadeUpAuthenticator("foyer.home.example").Make((await PostAsync(fresh, InvitationPages.Ask, token)).Body, Public)))).To);
+        await RunAsync(foyer.Database, "DROP TRIGGER no ON home.sign_ins");
+        await RecoverAsync(await OnAPhoneAsync(foyer), "alex", paper[0]);
+        foreach (var page in new[] { "/account", "/people" })
+        {
+            var told = await fresh.GoAsync(page);
+            Assert.Equal(HttpStatusCode.TooManyRequests, told.Status);
+            Assert.Contains("Wait 30 minutes, then try again", told.Body, StringComparison.Ordinal);
+            Assert.Contains("Whoever let you back in", told.Body, StringComparison.Ordinal);
+        }
+
+        await AgoAsync(foyer, 31);
+        await WriteDownAsync(fresh, "/");
+        Assert.Equal("/people", (await fresh.GoAsync("/people")).Path);
     }
 }

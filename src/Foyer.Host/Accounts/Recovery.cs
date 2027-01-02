@@ -51,6 +51,8 @@ internal sealed class Recovery(AccountsDbContext db, NewPasswords passwords, End
     {
         await db.RecoveryCodes.Where(c => c.AccountId == account.Id && c.MadeAt < account.RecoveryBegan).ExecuteDeleteAsync(ct);
         await db.PasswordsAside.Where(p => p.AccountId == account.Id).ExecuteDeleteAsync(ct);
+        // They're in, so nobody needs to let them in again.
+        await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
         await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.RecoveredAt, (DateTimeOffset?)null).SetProperty(x => x.RecoveryBegan, (DateTimeOffset?)null), ct);
     }
 

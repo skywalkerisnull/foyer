@@ -49,7 +49,7 @@ internal static class SignInPages
         }).AllowAnonymous();
     }
 
-    private static IResult Wait(HttpContext http, Waiting wait, string to)
+    internal static IResult Wait(HttpContext http, Waiting wait, string to)
     {
         http.Response.Headers.RetryAfter = ((int)Math.Ceiling(wait.Lasts.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
         return new RazorComponentResult<WaitFirst>(new { Device = DeviceKind.Of(http.Request), Waiting = wait, To = to }) { StatusCode = StatusCodes.Status429TooManyRequests };
