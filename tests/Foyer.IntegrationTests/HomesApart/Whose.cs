@@ -132,6 +132,7 @@ public static class Whose
     /// <summary>Kept in memory, and right as it is with many homes.</summary>
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
+        ["Foyer.Host.Auth.EndedSessions"] = "the installation's: which sessions of its accounts have ended, by an id nobody guesses",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
