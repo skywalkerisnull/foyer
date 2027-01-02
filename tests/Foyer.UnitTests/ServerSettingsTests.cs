@@ -326,10 +326,12 @@ public class ServerSettingsTests
     {
         var clock = new Clock();
         var presence = new Presence(new Chosen().With(ServerSettings.UnusedLook, Seconds(45)), clock);
-        var (woken, answered, asked) = (0, 0, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        var (woken, answered) = (0, 0);
+        var (asking, asked) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         Task Wake(CancellationToken ct)
         {
             woken++;
+            asking.TrySetResult();
             return asked.Task.WaitAsync(ct);
         }
 
@@ -348,7 +350,7 @@ public class ServerSettingsTests
         Assert.Equal((Seconds(45), Seconds(50)), (presence.Keep(Seconds(2)), presence.Keep(Seconds(50))));
 
         Task[] two = [presence.WhileAsync(Wake, Answer), presence.WhileAsync(Wake, Answer)];
-        await Task.Delay(50, Ct);
+        await asking.Task.WaitAsync(Ct);
         Assert.Equal((1, 1), (woken, answered));
         asked.SetResult();
         await Task.WhenAll(two);
