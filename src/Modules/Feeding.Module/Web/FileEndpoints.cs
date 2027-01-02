@@ -76,7 +76,7 @@ internal static class FileEndpoints
     public static ImportRecordsResponse? Told(IMemoryCache held, ClaimsPrincipal person, string? id) =>
         id is not null && held.TryGetValue((Key(person), "told"), out (string Id, ImportRecordsResponse Brought) told) && told.Id == id ? told.Brought : null;
 
-    private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
+    private static object Key(ClaimsPrincipal person) => ("feeding.file", CurrentHome.Id, SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 
     /// <summary>A name as part of a file's, whatever is in it.</summary>
     public static string InAFile(string child) => child.Length == 0 ? "" : string.Join('-', new string([.. child.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries)) + "-";

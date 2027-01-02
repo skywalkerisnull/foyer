@@ -147,6 +147,9 @@ public static class Whose
         ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
         ["Mise.Server.Notifications.NotificationQueue"] = "each names its home, and is sent in it",
         ["Mise.Server.Infrastructure.PhotoMaker.Turn"] = "homes in turn",
+        ["Feeding.Module.Api.Answers"] = "by home and conversation",
+        ["Feeding.Module.Web.CameraWatchers"] = "by home and picture",
+        ["Feeding.Services.SubmissionDedupService"] = "by home, in the cache's key",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
         ["Feeding.Module.Api.Turns"] = "who's at something now, by home and name. Nothing is kept of one that's over",
@@ -187,11 +190,8 @@ public static class Whose
     /// <summary>Kept in memory, and wrong with two homes (step 7, and step 4 for what the shared loop takes over).</summary>
     public static readonly Dictionary<string, string> MemoryHasToChange = new()
     {
-        ["Feeding.Module.Api.Answers"] = "by conversation, of a chat that's off for good; goes with it",
-        ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: a home's own, or absent",
-        ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: the first home's, and absent for others",
-        ["Feeding.Module.Web.CameraWatchers"] = "household in the key",
-        ["Feeding.Services.SubmissionDedupService"] = "household in the key",
+        ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: not offered where there are many homes (step 12)",
+        ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: not offered where there are many homes (step 12)",
         ["Foyer.Host.Calendar.CalendarWatch"] = "the shared loop; by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "the shared loop; by calendar, a random id",
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
