@@ -112,6 +112,23 @@ public sealed partial class PlaceTests(Services services)
     }
 
     [Fact]
+    public async Task Planted_in_a_bed_that_has_gone_the_form_comes_back_and_says_so()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await BoxAsync(api);
+        await BoxAsync(api, "Box 2");
+        using var alex = await foyer.SignInAsync("alex");
+        var form = Fields(await alex.GetStringAsync("/potager/plantings/new?bed=" + bed, Ct), "planting");
+        (form["Form.Plant"], form["Form.X"], form["Form.Y"], form["Form.Wide"], form["Form.Long"]) = (await api.PlantAsync("Basil"), "0", "0", "1", "1");
+        (await api.DeleteAsync("/potager/v1/beds/" + bed, Ct)).EnsureSuccessStatusCode();
+        using var answer = await alex.PostAsync(new Uri("/potager/plantings/new", UriKind.Relative), new FormUrlEncodedContent(form), Ct);
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        Assert.Contains("id=\"bed-error\">It", await answer.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Empty((await api.ReadAsync("/potager/v1/plantings")).All("plantings"));
+    }
+
+    [Fact]
     public async Task An_overlap_is_said_and_allowed()
     {
         await using var foyer = await Garden.StartAsync(services, false);
