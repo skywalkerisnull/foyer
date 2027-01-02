@@ -111,12 +111,13 @@ People are in each home and the account is above them, as [ADR-0028](0028-homes-
 
 A passkey belongs to one domain name for good.
 
-- **Many homes:** the accounts have one address of their own, `accounts.foyer.example`, and passkeys belong to exactly that. Homes are somewhere else, such as `maple.homes.example`, and go there to sign in. So one passkey opens every home a person is in, and a
-  home's address can never ask for one. **That address can never change.**
+- **Many homes:** one address for everything, decided by the owner on 2 January 2027: none for each home, and none for the accounts. Passkeys belong to it, so one opens every home a person is in, and Foyer is one client of its own provider. **That address can never change.** A browser then no longer keeps other pages away from signing in, as an address for the accounts alone would have.
+  A strict content security policy on signing in and the account's pages, no uploaded file ever shown as a page, and asking again for what's sensitive make up for it ([the plan](../design/accounts.md#addresses)).
 - **One home:** its own address. If that changes, its passkeys stop working. The guide and the moving steps say so, and a code for each person is made before the change.
 
 ### 7. Sessions
 
+- **A session is for one home, and so is every token under it**: the home is a signed claim in both, and what somebody is there is in neither. Switching home makes a new session and ends the old one on the server, for that browser only. Access tokens from the old one stop then too, without waiting to run out.
 - ADR-0020 stays: 30 days and 180 at most, asked again meanwhile. Foyer's own accounts are asked every ten minutes instead of every hour, as that costs nothing.
 - **Everyone sees where they're signed in, and can end one or all.** An ended one is refused within a second or two.
 - **Sensitive things ask again** who you are, when you last showed it more than ten minutes ago. The list is in the design.

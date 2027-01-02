@@ -24,7 +24,7 @@
 ## Words
 
 - **Alone:** one home runs Foyer for itself.
-- **Shared:** one Foyer with many homes, each at its own address ([ADR-0014](../adr/0014-people-guests-and-households.md), stage 3, and [ADR-0028](../adr/0028-homes-kept-apart.md)). [Its plan](homes-apart.md) has the steps named here.
+- **Shared:** one Foyer with many homes, all at one address ([ADR-0014](../adr/0014-people-guests-and-households.md), stage 3, and [ADR-0028](../adr/0028-homes-kept-apart.md)). [Its plan](homes-apart.md) has the steps named here.
 - **A method:** one way to show who you are. A passkey is a whole one. So is a password with an authenticator app. Neither half of that is.
 - **Fresh:** they showed who they are in the last ten minutes, with a method of Foyer's own.
 
@@ -59,7 +59,7 @@ Whoever runs it gets the first account by a link that `foyer first-code` prints 
 4. The pages call the API with the access token, and `AddJwtBearer` checks it against Foyer's published keys.
 
 - **A container needn't reach its own public address.** Many home routers can't send a request back in. So Foyer's calls to its own provider go to the front directly (`Self:FrontUrl`), while the address in them stays the public one. The spike did this in one process. Across containers it still has to be tried.
-- **The token says** the subject, the name, the session (`sid`), when and how they last showed who they are (`auth_time`, `amr`), and the home it's for, as its audience. It never says adult or child. One home's token is refused by another's (IDN-033).
+- **The token says** the subject, the name, the session (`sid`), when and how they last showed who they are (`auth_time`, `amr`), and the home it's for, as `home`. It never says adult, child or guest: the membership does, at each request. A token is for one home and opens nothing of another's (IDN-033).
 - **`preferred_username` isn't put in Foyer's tokens**, as `ServersOwn.Names` would believe it.
 - **Settings:** `Auth:Own` turns it on. With `Auth:Authority` set as well, people go on signing in there, and who runs Foyer is offered the change-over (below). With neither, Foyer doesn't start, as today.
 
@@ -135,6 +135,9 @@ Near the codes it also says where to keep them, and what's lost without them: "W
 | `/account` | Your account. *Your ways in:* each with when it was last used, and Recovery codes (9 of 10 left) | Change · New ones · Add another way · Where you're signed in · What has happened · A copy of what Foyer keeps · Close my account |
 | Where you're signed in | Where you're signed in. Don't know one of these? End it. *Each device and assistant, and "You're using this one"* | End, on each · Sign out everywhere else |
 | Ending one | Sign out the Android tablet? Foyer closes there in a second or two. Whoever has it can't open it again without your passkey or a code. If it was lost or stolen, also remove its passkey if it has one of its own. | **Yes, sign it out** · Leave it |
+| Which home? | Which home? You can change it at any time, from your picture at the top. *Each home they're in, by name, with what they are there* | The home itself |
+| The account menu | *Alex, The Maple house* | Switch home, when they're in several, then what the menu has now |
+| Switching | Switch to another home. Only here. Your other devices stay where they are. *The others, and "You're here"* | The home itself · Stay in the Maple house |
 | Asking again | Is it still you, Alex? You're about to connect a bank, so Foyer checks first. After this it won't ask again for ten minutes. | **Yes, it's me** (Use your face, finger or PIN) · Another way · Go back without connecting |
 
 **Locked out**
@@ -222,7 +225,22 @@ Google, Microsoft and Apple go through OpenIddict's client, which knows each one
 | Everywhere | "Sign out everywhere" ends every session and token, this one too if they like, and assistants unless they untick that |
 | By itself | A changed password, a removed method or a recovery ends every other session |
 
-Signing out of one home in a shared Foyer signs out of that home. The account's own session stays unless they choose "and everywhere on this device". The sign-in page says whose session it's using.
+### The home in a session
+
+**The home is a signed claim, `home`, in the session and in every token** given under it: access, identity and refresh. A session is for one home, and so is a token. What somebody is there, an adult, a child or a guest, is never in either. Nothing else says which home it is: not the address, a header, a form or a parameter.
+
+- **In one home**, it's put in as they sign in, and nobody is asked anything. So it is for a home that runs alone.
+- **In several, they go to the home they used last on that device.** What the device remembers is a hint and decides nothing: their place there is looked up. **"Which home?"** is asked only when it remembers none, or one they've left. It lists the homes they have a place in, by name.
+- **Until they've answered, the session has no home.** What that may open is a short list, kept in one place: "Which home?", `/account` and signing out. `HomeGate` reads it from there, and refuses everything else.
+- **Switching** is in the account menu, and is a form like any other. In one transaction Foyer checks their place there, makes a new session and ends the old one on the server. The browser gets a new cookie. It's for that browser only: their phone stays in the home it was in.
+- **A late answer never brings the old session back.** It has ended on the server, so its cookie is refused even if it returns. And no answer to a request that came with a session that has ended or been replaced since may set a cookie at all. That's looked at as the answer begins, not as the request came in. The test: a slow request begun before the switch, with its renewal due, is answered after it, and the browser is still in the new home.
+- **Access tokens given under the session that ended stop too**, in the second or two it takes every container to hear of it, and not when their ten minutes are over. Its refresh token is ended in the same transaction.
+- **Switching proves nothing.** When and how they last showed who they are goes along as it was, so what asks "Is it still you?" goes on asking by the same clock.
+- **A page that was open from before** says which home it's for. What it sends after a switch is refused, and never done in the other home. What a phone keeps to use without a connection is kept apart by person and by home.
+- **Put out of the home a session is for**, they're nobody there at once. At their next page they go to "Which home?", or straight to the only one left, or are told they've none.
+- **Assistants, the phone app and API tokens have sessions of their own**, each for one home. A switch in a browser doesn't touch them.
+
+Signing out ends this browser's session, whichever home it's for.
 
 **What asks again.** When it isn't fresh, Foyer sends them to the provider with `prompt=login`, and comes back to what they were doing. A form that's posted is kept and shown again to press: it's never sent by itself.
 
@@ -323,19 +341,24 @@ Somebody pleading, in a hurry, or with convincing papers is who these rules are 
 
 A passkey belongs to a domain name, the relying party's id. A page may use it if its address is that name or one under it. It can't be an IP address, nor a name under which anyone can register, and apart from `localhost` the page must be `https`.
 
-**Shared.** Three choices:
+**Shared: one address for everything**, decided by the owner on 2 January 2027. Homes have no addresses of their own, and neither have the accounts. The id is that address's name, set by name (`ServerDomain`) and never taken from the request, and only that exact origin is accepted: Identity by itself also takes those under it.
 
-| Id | For | Against |
-|---|---|---|
-| Each home's own, `maple.homes.example` | Homes fully apart | A passkey for each home. One person in two homes signs up twice |
-| The name above all homes, `homes.example` | One passkey | Any home's address may ask for it, so one bad page in one home is everyone's trouble |
-| **The accounts' own, `accounts.foyer.example`** | One passkey, and no home's address can ask for it | Signing in goes to another address and back. It does today, to Microsoft |
+- **One passkey opens every home** a person is in, and signing in goes nowhere else and back.
+- **Foyer is one client of its own provider**, with one return address. There's no list of clients to keep in step with the homes.
+- **The address may never change**, or everyone's passkeys stop. It should be a name that will be kept whatever Foyer is called.
+- Nothing else is ever served at it or under it: no site about Foyer, no help pages, nothing of anybody else's.
 
-The third. It's set by name (`ServerDomain`), never taken from the request, and only that exact origin is accepted: Identity by itself also takes those under it.
+**What's lost by it.** With the accounts at an address of their own, a browser itself would have kept every other page away from signing in. Now a fault that lets somebody's script into any page, of any part, is on the same origin as signing in and `/account`. Such a script can't read the cookies or copy a passkey. But while the page is open it can do what the person can, and put up a
+"Sign in" that the browser takes for real. And nothing in a browser keeps one home's pages from another's: only the server does, by the `home` in the session and by row-level security (ADR-0028).
 
-- **The homes' name isn't under the accounts' name, nor the other way round.** The homes' name can then be put on the Public Suffix List, and browsers keep one home's cookies from another's.
-- Each home is a client of its own, with exact return addresses. The list comes from `households`, and no wildcard is ever taken.
-- **A home may change its address** and nobody's passkey notices. **The accounts' address may never change.** It should be a name that will be kept whatever Foyer is called.
+**What makes up for it**, each with a test:
+
+- **A strict content security policy on signing in and `/account`:** only the scripts those pages need, by name and none written into the page; no part's scripts or styles, no Lumen, no pictures from elsewhere; forms only to Foyer; never in a frame. They're loaded as whole pages, never swapped into another, or they'd run under that one's policy.
+- **No file that somebody uploaded is ever shown as a page from that origin.** A picture of the few kinds Foyer knows may be shown. Everything else is a download (`Content-Disposition: attachment`, `nosniff`), with a policy that allows nothing should a browser open it all the same (`GivenFile.Policy`, there now). That's also so for what comes from a mailbox, a feed or a shop.
+- **"Is it still you?"** for what's sensitive, in the table above. What they're shown and agree to is for that act. A script can begin one, but not put a finger on the phone.
+- **The same policy as now on every other page**, which allows no script written into it.
+
+What's left is a script that waits in the ten minutes after somebody has shown who they are. **Proposed:** adding or removing a way in, new recovery codes and closing an account ask every time, with no ten minutes, and the answer counts for that act alone. Those are what would give an account away for good.
 
 **Alone.** The id is the name in `Auth:PublicUrl`. Foyer shows its sign-in only there. Opened by IP address or another name, it says where to go.
 
@@ -385,7 +408,7 @@ A home on **Keycloak** has all the same choices.
 
 **Assistants**
 
-- `/mcp` names Foyer as its authorization server. The scope is `assistant`, as now. A token is for one home's `/mcp` (RFC 8707) and no other.
+- `/mcp` names Foyer as its authorization server. The scope is `assistant`, as now. A token is for `/mcp` alone (RFC 8707), and for one home by its `home`. Which home is asked as they agree.
 - **Foyer shows its own page to agree**: which assistant, for whom, in which home, and that it starts with nothing. What it may do is then asked as in ADR-0006.
 - **The list.** Claude gives its own address as its name: a metadata document. Foyer ships a list of such names with their return addresses, each checked by hand from its maker's documentation, and never fetches one as somebody signs in. Claude uses this way only if the provider says it knows such documents (`client_id_metadata_document_supported`)
   and takes public clients (`none`). We'd say so, and refuse any that isn't on the list. That has to be tried with the real ones.
@@ -441,7 +464,9 @@ Push already goes without mail. It's the better messenger for a home alone, so s
 | A stranger takes the username in `Foyer:RunBy` | Only the subject counts |
 | A stolen cookie | `HttpOnly`, `Secure`; ten minutes; the list, and ending it; asking again. Cookies tied to the device (DBSC) are experimental in .NET 11, and looked at later |
 | An unlocked phone | Asking again, with a fingerprint |
-| One home's page attacks another | Addresses apart, a token for one home only, no home's address can use a passkey |
+| One home reaches another | The home is a signed claim. A session and a token are for one home, and the database keeps the rest apart (ADR-0028) |
+| A script gets into a page | It's on the same origin as signing in. A strict policy there, no uploaded file as a page, and asking again. See "Addresses" |
+| A page left open from before switching | It says its home, and what it sends is refused |
 | A child, or one parent's home, reaching another | A recovery counts in the home that did it. Others ask |
 | An adult who leaves in anger | They can't open another's account. The last confirmed adult can't be put out. Who did what is shown |
 | An assistant's address made to look like a known one | Only those listed, with exact return addresses |
@@ -462,14 +487,15 @@ Before anyone can sign up by themselves, by a firm that hasn't worked on it, wit
 
 1. Every way to recover, and each step of it out of turn or twice at once
 2. Joining sign-ins, and accounts made ahead of their owner
-3. From one home to another: tokens, cookies, return addresses, children in two homes
-4. OpenIddict as we set it up: the published OAuth attacks, and a conformance run
-5. Sessions: what ends when, and what's left afterwards
-6. Asking again: whether any way round it exists, by the API too
-7. Telling who has an account, by words or by time
-8. The limits, from many addresses
-9. Support, by really ringing and pleading
-10. The three repairs to Identity
+3. From one home to another: tokens, switching, pages left open, children in two homes
+4. From a script in any page to signing in and `/account`, which are on one origin
+5. OpenIddict as we set it up: the published OAuth attacks, and a conformance run
+6. Sessions: what ends when, and what's left afterwards
+7. Asking again: whether any way round it exists, by the API too
+8. Telling who has an account, by words or by time
+9. The limits, from many addresses
+10. Support, by really ringing and pleading
+11. The three repairs to Identity
 
 Then a published address for anyone who finds something, and the test again at each large change. Foyer's own suites cover each row of the threats table with a test that names it.
 
@@ -501,7 +527,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 | 10 | **Google, Microsoft, Apple, one's own**, and joining | Against stand-ins. Then each once by hand, with an account made for it |
 | 11 | **Changing over from Entra ID**, and back | The rehearsal: over, back and over, with nothing lost. Every column that names somebody still finds the same person |
 | 12 | **Mail**, and recovery by it | The left-hand column |
-| 13 | **Many homes**, with ADR-0028: the accounts' address, tokens for one home, changing between homes, a child in two | The two-household test, with tokens |
+| 13 | **Many homes**, with ADR-0028: a session and its tokens for one home, "Which home?", switching, a child in two. One address and one client, as before | The two-household test, with tokens. A token from before a switch is refused within two seconds, in both arrangements |
 | 14 | **Support's page, open sign-up and its limits**, still shut. "Make an account" is then the hosted first page | The limits hold from many addresses |
 | 15 | **The outside test**, what it finds put right, and then `open` is allowed | Nothing serious is left |
 
@@ -520,7 +546,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 
 **To prove early**, as throwaway work, as each could change the plan:
 
-1. Passkeys from the home-screen app on an iPhone, with the accounts at another address. *(In step 3, or sooner by hand.)*
+1. Passkeys from the home-screen app on an iPhone. *(In step 3, or sooner by hand. Easier than it was: it's all one address now.)*
 2. Foyer's containers talking to their own provider behind a proxy, split.
 3. OpenIddict taking new signing keys while it runs.
 4. Claude with a provider that says it knows metadata documents and takes only listed ones.
