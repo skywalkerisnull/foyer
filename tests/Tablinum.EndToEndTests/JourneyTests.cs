@@ -312,6 +312,7 @@ public class JourneyTests(Services services, Browser browser)
     {
         await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
         var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = Landing.Width, Height = Landing.Height }, HasTouch = true });
+        Assert.Fail("<b>On purpose</b> | `to see it said`");
         await page.GotoAsync(new Uri(foyer.Address, "tablinum/things/new").ToString());
         await Press(page.Locator("#main"), "Save").ClickAsync();
         await page.LandsOnAsync("#form-name");
