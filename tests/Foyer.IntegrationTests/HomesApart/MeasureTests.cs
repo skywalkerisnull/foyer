@@ -75,13 +75,16 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         // One home with twenty times the payments, and thirty more, each like the first.
         var payments = Copy("prospera.transactions", $"'{home}'::uuid", "'x'||g.n::text", ", generate_series(1, 19) AS g(n) ON CONFLICT DO NOTHING");
         foreach (var keep in (string[])["account_id", "category_id", "payee_id", "import_id", "created_by", "updated_by"]) payments = payments.Replace($"md5(\"{keep}\"::text || 'x'||g.n::text)::uuid", $"\"{keep}\"", StringComparison.Ordinal);
+        var at = payments.IndexOf(" SELECT ", StringComparison.Ordinal);
+        payments = payments[..at] + payments[at..].Replace("\"date\"", "\"date\" - g.n * 97", StringComparison.Ordinal);
         await DoAsync("SET session_replication_role = replica; " + payments);
+        output.WriteLine("The home's own payments: " + (await AskAsync("SELECT count(*) FROM prospera.transactions"))[0][0]);
         var made = 0;
         foreach (var table in Whose.NotYetTables)
         {
             try
             {
-                await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}'{(table == "prospera.account_offsets" ? "" : " ON CONFLICT DO NOTHING")}")}");
+                await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}'{(table == "prospera.transactions" ? " AND date > current_date - 400" : "")}{(table == "prospera.account_offsets" ? "" : " ON CONFLICT DO NOTHING")}")}");
                 made++;
             }
             catch (PostgresException e)
@@ -172,7 +175,6 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         _ = authority;
         var browser = await foyer.SignInAsync("Alex");
         browser.DefaultRequestHeaders.Accept.ParseAdd("text/html");
-        browser.Timeout = TimeSpan.FromMinutes(2);
         return browser;
     }
 
