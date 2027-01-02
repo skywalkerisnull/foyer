@@ -8,7 +8,7 @@ public static class PlanUi
 {
     /// <summary>What the shopping list says for 10 g a serve: kilos from 1,000 g, which it reaches once other tests have added enough people.</summary>
     public static string TenGramsEach(int serves) =>
-        serves < 100 ? $"{serves * 10} g" : FormattableString.Invariant($"{serves / 100m:0.##} kg");
+        serves < 100 ? $"{serves * 10} g" : $"{Mise.Server.Recipes.QuantityFormatter.Format(serves / 100.0)} kg";
 
     /// <summary>Holds the next request matching <paramref name="glob"/> for a second and a half, as a slow phone would; later ones go straight through.</summary>
     public static async Task SlowFirstAsync(IPage page, string glob)

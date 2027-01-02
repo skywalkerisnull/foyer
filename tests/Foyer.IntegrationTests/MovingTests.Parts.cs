@@ -179,7 +179,13 @@ public sealed partial class MovingTests
         var vegetables = Of(side.GetProperty("meal"), "recipeId");
         var offered = (await SendAsync(alex, HttpMethod.Get, Kitchen + "recipes/" + vegetables)).GetProperty("ingredients").EnumerateArray().First(l => Of(l, "pickGroup").Length > 0 && !l.GetProperty("pickedByDefault").GetBoolean());
         var favourite = await AddAsync(alex, Kitchen + "saved-pizzas", new { name = "Our way", savedMealId = Of(roast, "id"), toppings = new[] { side }, made = new[] { new { recipeId = vegetables, picks = new { names = new[] { Of(offered, "name") } } } } });
-        string[] tables = ["pizza_made", "shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
+        // A note on a recipe, and what was suggested from it.
+        await SendAsync(alex, HttpMethod.Post, $"{Kitchen}recipes/{recipe}/notes", new { text = "More chilli next time" });
+        await DoAsync(foyer, $"""
+            WITH changes AS (INSERT INTO mise.recipe_changes (id, recipe_id, source, state, sent_to, created_at) VALUES (gen_random_uuid(), '{recipe}', 2, 1, 'a model', now()) RETURNING id)
+            INSERT INTO mise.recipe_change_lines (changes_id, number, kind, line, pick_group, before_text, after_text, before_minutes, after_minutes, from_note, made) SELECT id, 1, 1, 3, '', '1 chilli', '2 chilli', 0, 0, 'More chilli next time', false FROM changes;
+            """);
+        string[] tables = ["pizza_made", "recipe_change_lines", "recipe_changes", "recipe_notes", "shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
         // All the kitchen has, whatever is added to it later, but for what the move itself writes.
         var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent')")).Split(',');
         Assert.Contains("meal_entries", every);

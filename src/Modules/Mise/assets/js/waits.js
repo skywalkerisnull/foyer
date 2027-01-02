@@ -2,7 +2,7 @@
 //
 // - Ticks on the shopping list ("Have it", "Need to buy" and the rows): each shows at once and is kept in localStorage, the last
 //   answer for an item winning, and a week's go together.
-// - Votes, pantry and freezer changes, meals removed, picked, added or cooked, a meal's "pick from these", serve time, meat
+// - Votes, notes on recipes, pantry and freezer changes, meals removed, picked, added or cooked, a meal's "pick from these", serve time, meat
 //   weight (on the plan or off the pack) and cooks: in order. js/offline-cook.js adds its own.
 // - Live cook mode: a step or an ingredient is kept, and the page becomes the offline cook.
 (function () {
@@ -173,6 +173,7 @@
       var b = form.querySelector('button');
       if (b.hasAttribute('aria-checked')) b.setAttribute('aria-checked', String(b.getAttribute('aria-checked') !== 'true'));
     } },
+    { url: /^\/mise\/recipes\/[^/]+\/notes$/, label: function (form) { return 'A note on ' + (document.querySelector('.recipe-page h1') || { textContent: 'a recipe' }).textContent.trim() + ': “' + form.elements.text.value.trim() + '”'; }, show: null, reset: true },
     { url: /^\/mise\/freezer$/, label: function (form) { var r = form.querySelector('[name=recipeId]:checked'); return 'Freeze ' + (form.elements.name.value.trim() || (r && r.closest('label') ? r.closest('label').textContent.trim() : 'a meal')); }, show: null, reset: true },
     { url: /^\/mise\/freezer\/[^/]+\/adjust$/, label: said, same: function (form, change) { return foyer.field(change, 'delta') === String(form.elements.delta.value); }, show: function (form, change) {
       var row = form.closest('.row'), value = row && row.querySelector('.stepper__value'), text = row && row.querySelector('.item-amount');

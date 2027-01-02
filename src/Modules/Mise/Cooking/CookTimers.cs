@@ -9,6 +9,9 @@ namespace Mise.Server.Cooking;
 /// </summary>
 public static class CookTimers
 {
+    /// <summary>24 hours.</summary>
+    public const int MaxSeconds = 86400;
+
     /// <summary>Where the timer is up to at <paramref name="now"/>: RUNNING at or past its end is DONE.</summary>
     public static CookTimerState StateAt(CookSessionTimerEntity t, DateTimeOffset now) => t.State switch
     {
@@ -32,9 +35,25 @@ public static class CookTimers
                 Run(t, now, t.RemainingSeconds);
                 return;
             default:
+                // From its own length again: what it was given last time isn't part of it.
+                t.DurationSeconds -= t.AddedSeconds;
+                t.AddedSeconds = 0;
                 Run(t, now, t.DurationSeconds);
                 return;
         }
+    }
+
+    /// <summary>"5 more minutes": a running timer ends later, a paused one has more left, and a done or stopped one runs again for the time added. False, and nothing changed, past <see cref="MaxSeconds"/> in all.</summary>
+    public static bool AddTime(CookSessionTimerEntity t, int seconds, DateTimeOffset now)
+    {
+        if (t.DurationSeconds + seconds > MaxSeconds) return false;
+        var state = StateAt(t, now);
+        t.DurationSeconds += seconds;
+        t.AddedSeconds += seconds;
+        if (state == CookTimerState.Running) t.EndsAt = t.EndsAt!.Value.AddSeconds(seconds);
+        else if (state == CookTimerState.Paused) t.RemainingSeconds += seconds;
+        else Run(t, now, seconds);
+        return true;
     }
 
     /// <summary>Pauses a running timer, keeping what's left (rounded up to the second). A done timer is stopped instead.</summary>

@@ -35,6 +35,32 @@ public class CookTimersTests
     }
 
     [Fact]
+    public void More_time_adds_up_however_the_timer_is()
+    {
+        var timer = Timer();
+        CookTimers.Start(timer, T);
+        // Done: the time added runs from now, and a second press adds to it.
+        var later = T.AddSeconds(500);
+        Assert.True(CookTimers.AddTime(timer, 300, later));
+        Assert.Equal((later.AddSeconds(300), 780, 300), (timer.EndsAt, timer.DurationSeconds, timer.AddedSeconds));
+        Assert.True(CookTimers.AddTime(timer, 300, later.AddSeconds(10)));
+        Assert.Equal((later.AddSeconds(600), 1080, 600), (timer.EndsAt, timer.DurationSeconds, timer.AddedSeconds));
+
+        CookTimers.Pause(timer, later);
+        Assert.True(CookTimers.AddTime(timer, 60, later));
+        Assert.Equal((CookSessionTimerEntity.Paused, 660), (timer.State, timer.RemainingSeconds));
+
+        Assert.False(CookTimers.AddTime(timer, CookTimers.MaxSeconds, later));
+        Assert.Equal(660, timer.AddedSeconds);
+
+        // Stopped, it still says what it was given. Started again, it's from its own length.
+        CookTimers.Stop(timer);
+        Assert.Equal(660, timer.AddedSeconds);
+        CookTimers.Start(timer, later);
+        Assert.Equal((480, 0, later.AddSeconds(480)), (timer.DurationSeconds, timer.AddedSeconds, timer.EndsAt));
+    }
+
+    [Fact]
     public void Starting_a_running_timer_changes_nothing()
     {
         var timer = Timer();

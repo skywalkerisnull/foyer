@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101224811_FavouriteMade";
+    public override string LastMigrationId => "20270101232047_RecipeNotes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -529,6 +529,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue("")
                     .HasColumnName("note");
 
+                b.Property<Guid?>("NoteWaitsFor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("note_waits_for");
+
                 b.Property<int?>("OvenHeats")
                     .HasColumnType("integer")
                     .HasColumnName("oven_heats");
@@ -672,6 +676,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<int>("AddedSeconds")
+                    .HasColumnType("integer")
+                    .HasColumnName("added_seconds");
 
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
@@ -1771,6 +1779,117 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("product_search_results");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.RecipeChangeEntity", b =>
+            {
+                b.Property<Guid>("ChangesId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changes_id");
+
+                b.Property<short>("Number")
+                    .HasColumnType("smallint")
+                    .HasColumnName("number");
+
+                b.Property<string>("After")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("after_text");
+
+                b.Property<int>("AfterMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("after_minutes");
+
+                b.Property<string>("Before")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("before_text");
+
+                b.Property<int>("BeforeMinutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("before_minutes");
+
+                b.Property<string>("FromNote")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("from_note");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<short>("Line")
+                    .HasColumnType("smallint")
+                    .HasColumnName("line");
+
+                b.Property<bool>("Made")
+                    .HasColumnType("boolean")
+                    .HasColumnName("made");
+
+                b.Property<Guid?>("NoteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("note_id");
+
+                b.Property<string>("PickGroup")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("pick_group");
+
+                b.HasKey("ChangesId", "Number");
+
+                b.ToTable("recipe_change_lines", t =>
+                    {
+                        t.HasCheckConstraint("ck_recipe_change_lines_kind", "kind BETWEEN 1 AND 3");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipeChangesEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("MadeAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("made_at");
+
+                b.Property<Guid?>("MadeBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("made_by");
+
+                b.Property<Guid>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<string>("SentTo")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("sent_to");
+
+                b.Property<short>("Source")
+                    .HasColumnType("smallint")
+                    .HasColumnName("source");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MadeBy");
+
+                b.HasIndex("RecipeId", "State");
+
+                b.ToTable("recipe_changes", t =>
+                    {
+                        t.HasCheckConstraint("ck_recipe_changes_state", "source IN (1, 2) AND state BETWEEN 1 AND 4");
+                    });
+            });
+
         modelBuilder.Entity("Mise.Server.Data.RecipeEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1986,6 +2105,51 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_recipe_ingredients_second", "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipeNoteEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ChangesId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changes_id");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<Guid?>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ChangesId");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("SessionId");
+
+                b.HasIndex("RecipeId", "CreatedAt");
+
+                b.ToTable("recipe_notes");
             });
 
         modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
@@ -3450,6 +3614,29 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Product");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.RecipeChangeEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.RecipeChangesEntity", null)
+                    .WithMany("Changes")
+                    .HasForeignKey("ChangesId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipeChangesEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("MadeBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.RecipeEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.RoastProfileEntity", null)
@@ -3465,6 +3652,30 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("RecipeId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipeNoteEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.RecipeChangesEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangesId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Mise.Server.Data.RecipeEntity", null)
+                    .WithMany()
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.CookSessionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
@@ -3609,6 +3820,11 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Mise.Server.Data.ProductSearchEntity", b =>
             {
                 b.Navigation("Results");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.RecipeChangesEntity", b =>
+            {
+                b.Navigation("Changes");
             });
 
         modelBuilder.Entity("Mise.Server.Data.RecipeEntity", b =>

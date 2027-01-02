@@ -1,0 +1,242 @@
+syntax = "proto3";
+
+package mise.recipes.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Mise.Contracts.Recipes.V1";
+
+// What to change in a recipe next time: notes anyone at home leaves after cooking it, and changes worked out from a cook or from the notes.
+// A change is made only when somebody with the recipes permission says so, line by line, and what was there before is kept, so it can be
+// put back.
+service RecipeNoteService {
+  // A recipe's notes, newest first, and for somebody who may change recipes what has been suggested and what was changed lately.
+  rpc ListRecipeNotes(ListRecipeNotesRequest) returns (ListRecipeNotesResponse) {
+    option (google.api.http) = {get: "/v1/recipes/{recipe_id}/notes"};
+  }
+
+  // Leaves a note on a recipe. Anyone at home may. Past the most a recipe can have (a setting) it's FAILED_PRECONDITION.
+  rpc AddRecipeNote(AddRecipeNoteRequest) returns (AddRecipeNoteResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes/{recipe_id}/notes"
+      body: "*"
+      response_body: "note"
+    };
+  }
+
+  // Clears a note: it's gone. Your own, or anyone's with the recipes permission, otherwise PERMISSION_DENIED.
+  rpc ClearRecipeNote(ClearRecipeNoteRequest) returns (ClearRecipeNoteResponse) {
+    option (google.api.http) = {delete: "/v1/recipe-notes/{id}"};
+  }
+
+  // Asks Lumen to turn the notes into changes, which wait to be looked at; any it suggested before go. Nothing in the recipe changes. It sends
+  // the notes and the recipe to whoever an adult has agreed Mise may send to. Needs the recipes permission, and a person: an assistant's call is
+  // refused. FAILED_PRECONDITION says why when there's no answer, or nothing in the notes to change.
+  rpc SuggestRecipeChanges(SuggestRecipeChangesRequest) returns (SuggestRecipeChangesResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes/{recipe_id}/notes:suggest"
+      body: "*"
+      response_body: "changes"
+    };
+  }
+
+  // One set of changes, suggested or made. Needs the recipes permission, as the rest do.
+  rpc GetRecipeChanges(GetRecipeChangesRequest) returns (GetRecipeChangesResponse) {
+    option (google.api.http) = {
+      get: "/v1/recipe-changes/{id}"
+      response_body: "changes"
+    };
+  }
+
+  // Makes those of the suggested changes that are named, and lets the rest go. A line of the recipe that has been edited since is left alone
+  // (left). When none can be made it's FAILED_PRECONDITION and nothing changes. The notes they came from are cleared.
+  rpc ApplyRecipeChanges(ApplyRecipeChangesRequest) returns (ApplyRecipeChangesResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipe-changes/{id}:apply"
+      body: "*"
+      response_body: "changes"
+    };
+  }
+
+  // Lets suggested changes go without making any. What a cook suggested isn't suggested again.
+  rpc DropRecipeChanges(DropRecipeChangesRequest) returns (DropRecipeChangesResponse) {
+    option (google.api.http) = {delete: "/v1/recipe-changes/{id}"};
+  }
+
+  // Puts changes that were made back as they were, and the notes they came from. A line edited since is left alone (left). When none can be put
+  // back it's FAILED_PRECONDITION.
+  rpc PutBackRecipeChanges(PutBackRecipeChangesRequest) returns (PutBackRecipeChangesResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipe-changes/{id}:putBack"
+      body: "*"
+      response_body: "changes"
+    };
+  }
+}
+
+// Something to remember the next time a recipe is cooked. Fields 7 and up are free.
+message RecipeNote {
+  string id = 1;
+  string recipe_id = 2;
+  string text = 3;
+  // Who wrote it. Empty once that person has been removed.
+  string person_id = 4;
+  google.protobuf.Timestamp create_time = 5;
+  // The cook it's about. Empty for a note left on the recipe itself.
+  string cook_session_id = 6;
+}
+
+// Where changes came from.
+enum RecipeChangesSource {
+  RECIPE_CHANGES_SOURCE_UNSPECIFIED = 0;
+  // What a cook did, worked out by rule.
+  RECIPE_CHANGES_SOURCE_COOK = 1;
+  // Lumen, from the notes.
+  RECIPE_CHANGES_SOURCE_LUMEN = 2;
+}
+
+// What has become of them.
+enum RecipeChangesState {
+  RECIPE_CHANGES_STATE_UNSPECIFIED = 0;
+  // Suggested: nothing in the recipe has changed.
+  RECIPE_CHANGES_STATE_WAITING = 1;
+  // Made, those that say so.
+  RECIPE_CHANGES_STATE_MADE = 2;
+  // Made, and put back since.
+  RECIPE_CHANGES_STATE_PUT_BACK = 3;
+}
+
+// What part of a recipe a change is to.
+enum RecipeChangeKind {
+  RECIPE_CHANGE_KIND_UNSPECIFIED = 0;
+  // A line of the ingredients, as it's written: "1 tsp salt". Added when there's no before, taken out when there's no after.
+  RECIPE_CHANGE_KIND_INGREDIENT = 1;
+  // A step: its words as written (RecipeStep.text), its minutes, or both.
+  RECIPE_CHANGE_KIND_STEP = 2;
+  // What's picked in one of its "pick from" groups unless somebody says otherwise. before and after are names, one to a line.
+  RECIPE_CHANGE_KIND_PICKS = 3;
+}
+
+// One change, which can be made or left by itself.
+message RecipeChange {
+  // Its number among them, from 1.
+  int32 number = 1;
+  RecipeChangeKind kind = 2;
+  // The ingredient line or the step, from 1, as the recipe was. 0 for a new line, and for picks.
+  int32 line = 3;
+  // For picks, the group.
+  string pick_group = 4;
+  string before = 5;
+  string after = 6;
+  // For a step whose time changes, its minutes. 0 otherwise.
+  int32 before_minutes = 7;
+  int32 after_minutes = 8;
+  // The note it came from, in its own words. Empty for one from a cook.
+  string from_note = 9;
+  // It was made.
+  bool made = 10;
+  // That line of the recipe isn't as it was any more, so this can't be made, or can't be put back.
+  bool left = 11;
+}
+
+// Changes suggested or made together. Fields 13 and up are free.
+message RecipeChanges {
+  string id = 1;
+  string recipe_id = 2;
+  string recipe_title = 3;
+  RecipeChangesSource source = 4;
+  RecipeChangesState state = 5;
+  repeated RecipeChange changes = 6;
+  // For one from a cook, what it did and what's offered: "You gave step 4 ten more minutes. Make it 50?"
+  string says = 7;
+  // And what to press: "Make it 50".
+  string yes = 8;
+  // Who the notes were sent to, for Lumen's.
+  string sent_to = 9;
+  google.protobuf.Timestamp create_time = 10;
+  // When they were made, and by whom.
+  google.protobuf.Timestamp make_time = 11;
+  string made_by_person_id = 12;
+}
+
+// Whether the notes can be turned into changes now.
+message RecipeSuggesting {
+  // There's something to press: Lumen is on for Mise, there's a note, and they may change recipes.
+  bool can = 1;
+  // Who would receive the notes and the recipe.
+  string sent_to = 2;
+  // Why it can't just now, when it's otherwise there to press. Empty when it can.
+  string why_not = 3;
+}
+
+message ListRecipeNotesRequest {
+  string recipe_id = 1;
+}
+
+message ListRecipeNotesResponse {
+  repeated RecipeNote notes = 1;
+  // Suggested and not answered yet. Empty without the recipes permission, as the next two are.
+  repeated RecipeChanges waiting = 2;
+  // The last few made and not put back, newest first.
+  repeated RecipeChanges made = 3;
+  RecipeSuggesting suggesting = 4;
+}
+
+message AddRecipeNoteRequest {
+  string recipe_id = 1;
+  // 1 to 500 characters.
+  string text = 2;
+  // The cook it's about: one of this recipe, by itself or among a meal's dishes. Optional.
+  string cook_session_id = 3;
+}
+
+message AddRecipeNoteResponse {
+  RecipeNote note = 1;
+}
+
+message ClearRecipeNoteRequest {
+  string id = 1;
+}
+
+message ClearRecipeNoteResponse {}
+
+message SuggestRecipeChangesRequest {
+  string recipe_id = 1;
+}
+
+message SuggestRecipeChangesResponse {
+  RecipeChanges changes = 1;
+}
+
+message GetRecipeChangesRequest {
+  string id = 1;
+}
+
+message GetRecipeChangesResponse {
+  RecipeChanges changes = 1;
+}
+
+message ApplyRecipeChangesRequest {
+  string id = 1;
+  // Which of them, by number. At least one.
+  repeated int32 numbers = 2;
+}
+
+message ApplyRecipeChangesResponse {
+  RecipeChanges changes = 1;
+}
+
+message DropRecipeChangesRequest {
+  string id = 1;
+}
+
+message DropRecipeChangesResponse {}
+
+message PutBackRecipeChangesRequest {
+  string id = 1;
+}
+
+message PutBackRecipeChangesResponse {
+  RecipeChanges changes = 1;
+}

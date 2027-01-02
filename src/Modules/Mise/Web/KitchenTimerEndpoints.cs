@@ -27,7 +27,7 @@ internal static class KitchenTimerEndpoints
         app.MapPost("/cook/timers/{id}/resume", (string id, IFormCollection form, HttpContext http) =>
             ActAsync(http, form, (api, ct) => api.ResumeKitchenTimerAsync(id, ct))).TimerAction();
         app.MapPost("/cook/timers/{id}/add", (string id, IFormCollection form, HttpContext http) =>
-            ActAsync(http, form, (api, ct) => api.AddKitchenTimerTimeAsync(id, 60, ct))).TimerAction();
+            ActAsync(http, form, (api, ct) => api.AddKitchenTimerTimeAsync(id, form["more"].FirstOrDefault() == "1" ? http.RequestServices.GetRequiredService<ISettings>().Get(MiseSettings.TimerMore) * 60 : 60, ct))).TimerAction();
         app.MapPost("/cook/timers/{id}/dismiss", (string id, IFormCollection form, HttpContext http) =>
             ActAsync(http, form, (api, ct) => api.DismissKitchenTimerAsync(id, ct))).TimerAction();
 

@@ -120,6 +120,8 @@ internal static class CookEndpoints
             ActAsync(http, id, form, (api, ct) => api.PauseCookTimerAsync(id, t, ct))).CookAction();
         app.MapPost("/cook/sessions/{id}/timers/{t}/reset", (string id, string t, IFormCollection form, HttpContext http) =>
             ActAsync(http, id, form, (api, ct) => api.ResetCookTimerAsync(id, t, ct))).CookAction();
+        app.MapPost("/cook/sessions/{id}/timers/{t}/more", (string id, string t, IFormCollection form, HttpContext http) =>
+            ActAsync(http, id, form, (api, ct) => api.AddCookTimerTimeAsync(id, t, 0, ct))).CookAction();
         app.MapPost("/cook/sessions/{id}/timers/{t}/stop", (string id, string t, IFormCollection form, HttpContext http) =>
             ActAsync(http, id, form, (api, ct) => api.StopCookTimerAsync(id, t, ct))).CookAction();
 
@@ -134,7 +136,7 @@ internal static class CookEndpoints
             var perContainer = int.TryParse(form["perContainer"].FirstOrDefault(), out var each) ? each : 0;
             var part = form["part"].FirstOrDefault() ?? "";
             var note = form["note"].FirstOrDefault() ?? "";
-            return ActAsync(http, id, form, (api, ct) => api.FinishCookSessionAsync(id, cooked, freeze, perContainer, part, note, ct, form["later_posted"].FirstOrDefault() == "1" && form["freezeLater"].FirstOrDefault() != "on"));
+            return ActAsync(http, id, form, (api, ct) => api.FinishCookSessionAsync(id, cooked, freeze, perContainer, part, note, ct, form["later_posted"].FirstOrDefault() == "1" && form["freezeLater"].FirstOrDefault() != "on", form["noteRecipe"].FirstOrDefault() ?? ""));
         }).CookAction();
 
         // "Done with this?" on the Cook tab: ends a cook finished another way (or given up) without its steps; with cooked,
@@ -207,7 +209,13 @@ internal static class CookEndpoints
         try
         {
             var session = await call(api, ct);
-            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished) return Go(http, $"/mise/cook?finished={Uri.EscapeDataString(session.Id)}");
+            if (session.State == Mise.Contracts.Cooking.V1.CookSessionState.Finished)
+            {
+                var over = $"/mise/cook?finished={Uri.EscapeDataString(session.Id)}";
+                // Sent later, nobody sees that page: the bar says there's a note still to keep, and goes to it.
+                return Go(http, IsSentLater(http) && session.NoteWaitsForRecipeId.Length > 0 ? $"{over}&said={Uri.EscapeDataString(NextTime.NoRoomSentLater)}&to={Uri.EscapeDataString(over)}" : over);
+            }
+
             if (onward is not null) target = onward(session);
         }
         catch (ApiValidationException e)
@@ -257,6 +265,9 @@ internal static class CookEndpoints
         http.Response.Headers.Location = url;
         return Results.StatusCode(StatusCodes.Status303SeeOther);
     }
+
+    /// <summary>A change that waited on a phone for a connection (js/offline.js).</summary>
+    internal static bool IsSentLater(HttpContext http) => http.Request.Headers.ContainsKey("X-Foyer-Change");
 
     internal static bool IsHtmx(HttpContext http) => http.Request.Headers.ContainsKey("HX-Request");
 }

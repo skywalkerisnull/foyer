@@ -102,8 +102,9 @@ public class McpTests(MiseFixture fixture)
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
         // Changing the day weeks start on is a setting, and no assistant changes those.
         // And what's asked of a model while cooking is asked by a person, about food they can see: a model asking a model would go round, and IModels refuses it (ADR-0012).
+        // For the same reason only a person has notes turned into changes (ADR-0020). An assistant can read the notes itself, and answer what was suggested.
         // A photo of a recipe is taken by a person, and no picture is ever given to a model (ADR-0015).
-        Assert.Equal(new[] { "AddRecipePhoto", "GetRecipePhotoFile", "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
+        Assert.Equal(new[] { "AddRecipePhoto", "GetRecipePhotoFile", "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion", "SuggestRecipeChanges" }.Order(), rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
     }
 
@@ -133,6 +134,31 @@ public class McpTests(MiseFixture fixture)
         await ReadAsync(client, "finish_cooking", new { cookId = cook, markHad = true });
         var entries = (await ReadAsync(client, "get_week", new { date = "2061-04-06" }))["week"]!["entries"]!.AsArray();
         Assert.Equal(3, entries.Count(e => (bool)e!["cooked"]!));
+    }
+
+    [Fact]
+    public async Task What_to_change_next_time_is_noted_and_what_a_cook_said_is_made_and_put_back()
+    {
+        await using var client = await ConnectAsync("parent");
+        var recipe = (string)(await ReadAsync(client, "create_recipe", new { title = "Stew " + Tag(), servings = 4, ingredients = new[] { "1 tsp salt" }, steps = new object[] { new { text = "Simmer it.", minutes = 40 } } }))["id"]!;
+        var cook = (string)(await ReadAsync(client, "start_cooking", new { recipeId = recipe }))["id"]!;
+        var timer = (string)(await ReadAsync(client, "start_cook_timer", new { cookId = cook, step = 1 }))["timers"]![0]!["id"]!;
+        Assert.Equal(600, (int)(await ReadAsync(client, "change_cook_timer", new { cookId = cook, timerId = timer, change = "MoreTime", minutes = 10 }))["timers"]![0]!["addedSeconds"]!);
+        await ReadAsync(client, "finish_cooking", new { cookId = cook, note = "Too salty" });
+        await ReadAsync(client, "add_recipe_note", new { recipeId = recipe, text = "More pepper", cookId = cook });
+
+        var known = await ReadAsync(client, "list_recipe_notes", new { recipeId = recipe });
+        Assert.Equal(["More pepper", "Too salty"], known["notes"]!.AsArray().Select(n => (string)n!["text"]!));
+        var changes = (string)known["waiting"]!.AsArray().Single()!["id"]!;
+        Assert.Equal(50, (int)(await ReadAsync(client, "get_recipe_changes", new { changesId = changes }))["changes"]![0]!["afterMinutes"]!);
+        async Task<int> MinutesAsync() => (int)(await ReadAsync(client, "get_recipe", new { recipeId = recipe }))["recipe"]!["method"]![0]!["timing"]!["minutes"]!;
+        await ReadAsync(client, "answer_recipe_changes", new { changesId = changes, numbers = new[] { 1 } });
+        Assert.Equal(50, await MinutesAsync());
+        await ReadAsync(client, "put_back_recipe_changes", new { changesId = changes });
+        Assert.Equal(40, await MinutesAsync());
+        var cleared = await CallAsync(client, "clear_recipe_note", new { recipeId = recipe, noteId = (string)known["notes"]![0]!["id"]! });
+        Assert.False(cleared.Failed, cleared.Text);
+        Assert.Single((await ReadAsync(client, "list_recipe_notes", new { recipeId = recipe }))["notes"]!.AsArray());
     }
 
     [Fact]

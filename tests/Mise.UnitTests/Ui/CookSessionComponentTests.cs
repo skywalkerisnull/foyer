@@ -258,6 +258,7 @@ public class CookSessionComponentTests
         Assert.Equal("Step 6 · set by Dad", alarm.QuerySelector(".timer__label")!.TextContent);
         Assert.Equal("45:00", alarm.QuerySelector(".timer__time")!.TextContent);
         Assert.Equal("Stop alarm", alarm.QuerySelector("form[action='/mise/cook/sessions/s1/timers/t6/stop'] button")!.TextContent.Trim());
+        Assert.StartsWith("5 more minutes", alarm.QuerySelector("form[action='/mise/cook/sessions/s1/timers/t6/more'] button")!.TextContent.Trim(), StringComparison.Ordinal);
         Assert.Equal("Step 6 of 9", phone.QuerySelector("section.step .step__count")!.TextContent);
         var next = phone.QuerySelector("section.cook-next")!;
         Assert.Equal("Up next · step 7", next.QuerySelector(".t-label")!.TextContent);
@@ -268,6 +269,7 @@ public class CookSessionComponentTests
         var done = root.QuerySelector(".cook-desk .cook-rings .timer--done[role=alert]")!;
         Assert.Equal("Simmer done", done.QuerySelector(".timer__label--done")!.TextContent);
         Assert.Equal("Stop alarm", done.QuerySelector("form[action$='/timers/t6/stop'] button")!.TextContent.Trim());
+        Assert.NotNull(done.QuerySelector("form[action$='/timers/t6/more'] button"));
     }
 
     [Fact]
@@ -429,11 +431,11 @@ public class CookSessionComponentTests
         Assert.Contains("Freeze 4 portions", Text(freeze.Closest(".check-row")!));
 
         var label = form.QuerySelector(".field label[for=note]")!;
-        Assert.Equal("How was it? Optional", Text(label));
+        Assert.Equal("Anything to change next time? Optional", Text(label));
         Assert.Equal("Optional", label.QuerySelector("span.muted")!.TextContent.Trim());
         var note = form.QuerySelector("textarea#note[name=note]")!;
         Assert.Equal("500", note.GetAttribute("maxlength"));
-        Assert.Equal("Sam asked for seconds", note.GetAttribute("placeholder"));
+        Assert.Equal("Too salty, and step 3 needed longer", note.GetAttribute("placeholder"));
         var done = form.QuerySelector("button.btn--primary.btn--lg.btn--block")!;
         Assert.Equal("Finish", done.TextContent.Trim());
         Assert.Null(root.QuerySelector("textarea[style], [style]"));

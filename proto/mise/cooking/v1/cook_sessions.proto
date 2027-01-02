@@ -126,6 +126,17 @@ service CookSessionService {
     };
   }
 
+  // Gives a timer longer ("5 more minutes"): a running one ends later, a paused one has more left, and a done or stopped one runs again for the
+  // time added, from now. Giving it twice adds up. A timer can't run past 24 hours in all (seconds: "A timer can run for at most 24
+  // hours."). An unknown timer is NOT_FOUND.
+  rpc AddCookTimerTime(AddCookTimerTimeRequest) returns (AddCookTimerTimeResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-sessions/{session_id}/timers/{timer_id}:addTime"
+      body: "*"
+      response_body: "session"
+    };
+  }
+
   // Removes a timer; a step's timer goes back to not started. An unknown timer is NOT_FOUND.
   rpc ResetCookTimer(ResetCookTimerRequest) returns (ResetCookTimerResponse) {
     option (google.api.http) = {
@@ -192,7 +203,7 @@ message SessionCook {
 }
 
 // A timer shared by everyone in a session: a step's timer or a free one. Its countdown is
-// worked out from end_time, so every screen agrees. Fields 9 and up are free.
+// worked out from end_time, so every screen agrees. Fields 10 and up are free.
 message CookTimer {
   // The timer's id.
   string id = 1;
@@ -210,6 +221,8 @@ message CookTimer {
   int32 remaining_seconds = 7;
   // Who last started it.
   string started_by_person_id = 8;
+  // How much of duration_seconds it was given since it was last started from its full length (AddCookTimerTime).
+  int32 added_seconds = 9;
 }
 
 // A shared cook of one recipe. Fields 22 and up are free.
@@ -273,6 +286,9 @@ message CookSession {
   mise.recipes.v1.Equipment shown_equipment = 25;
   // Its planned meal is cooked ahead of the day it's eaten (mise.plans.v1 MealEntry.cook_ahead): the plan's serve time is when it's ready. Output only.
   bool cooked_ahead = 26;
+  // The recipe the note is still to be kept with: it had its most notes when the cook was finished. Clear one of them, then
+  // AddRecipeNote with this session keeps it. Empty once it's kept, and when there was room.
+  string note_waits_for_recipe_id = 27;
 }
 
 // Portions to put in the freezer the moment a meal is plated up.
@@ -470,6 +486,20 @@ message ResetCookTimerResponse {
   CookSession session = 1;
 }
 
+message AddCookTimerTimeRequest {
+  // The session's id.
+  string session_id = 1;
+  // The timer's id.
+  string timer_id = 2;
+  // Seconds to add, 1 to 3600. 0 means the home's usual (mise.timer_more).
+  int32 seconds = 3;
+}
+
+message AddCookTimerTimeResponse {
+  // The session.
+  CookSession session = 1;
+}
+
 message StopCookTimerRequest {
   // The session's id.
   string session_id = 1;
@@ -490,8 +520,9 @@ message FinishCookSessionRequest {
   // Portions to freeze as a new batch, 0 to 100 (freeze_portions: "Freeze between 0 and 100
   // portions."). More than 0 needs a parent.
   int32 freeze_portions = 3;
-  // How it went, at most 500 characters (note: "Keep the note under 500 characters.").
-  // Trimmed.
+  // Anything to change next time, at most 500 characters (note: "Keep the note under 500 characters.").
+  // Trimmed. It's kept with the session, and as a note on the recipe (RecipeNoteService). A recipe
+  // with its most notes already doesn't stop the finish: the session then says so (note_waits_for_recipe_id).
   string note = 4;
   // Portions in each container of the new batch, 0 to 100; 0 means not recorded. Ignored when
   // nothing is frozen.
@@ -502,6 +533,9 @@ message FinishCookSessionRequest {
   // Marking the meal cooked freezes the portions for its leftovers later than the fridge keeps them, and those meals then come from the
   // freezer. True when that wasn't done: they stay leftovers.
   bool later_not_frozen = 7;
+  // The recipe the note is about, when several are cooked together: one of them (note_recipe_id: "That wasn't cooked."). Empty for the
+  // session's own.
+  string note_recipe_id = 8;
 }
 
 message FinishCookSessionResponse {

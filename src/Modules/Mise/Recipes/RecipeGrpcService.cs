@@ -41,6 +41,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
 
         var response = new ListRecipesResponse();
         response.Recipes.AddRange(page.Take(pageSize).Select(r => r.ToContract(includeDetail: false)));
+        await RecipeNoteGrpcService.FillAsync(db, response.Recipes, context.CancellationToken);
         if (page.Count > pageSize)
         {
             response.NextPageToken = EncodePageToken(offset + pageSize);
@@ -52,7 +53,9 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
     public override async Task<GetRecipeResponse> GetRecipe(GetRecipeRequest request, ServerCallContext context)
     {
         var entity = await LoadAsync(request.Id, tracking: false, context.CancellationToken);
-        return new GetRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
+        var recipe = entity.ToContract(inches: settings.Inches());
+        await RecipeNoteGrpcService.FillAsync(db, [recipe], context.CancellationToken);
+        return new GetRecipeResponse { Recipe = recipe };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]
@@ -81,17 +84,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
         await db.HoldRecipeAsync(ParseId(recipe.Id), context.CancellationToken);
         var entity = await LoadAsync(recipe.Id, tracking: true, context.CancellationToken);
-        // Lines are replaced wholesale: drop the old ones before adding the new set. The old steps are kept
-        // in hand so a steps-only update can carry their timers over.
-        var previousSteps = entity.Steps.ToList();
-        db.RemoveRange(entity.Ingredients);
-        db.RemoveRange(entity.Steps);
-        await db.SaveChangesAsync(context.CancellationToken);
-
-        entity.Apply(recipe, previousSteps);
-        RecipePhotos.Follow(entity, previousSteps, recipe);
-        entity.UpdatedAt = clock.GetUtcNow();
-        await db.SaveChangesAsync(context.CancellationToken);
+        await RecipeSaving.ReplaceAsync(db, entity, recipe, clock.GetUtcNow(), context.CancellationToken);
         await transaction.CommitAsync(context.CancellationToken);
         return new UpdateRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
     }

@@ -17,7 +17,7 @@
                 <input type="hidden" name="photoId" value="@photo.Id" />
                 <div class="field"><label class="field__label" for="cook-help-q">Your question</label><input class="input" type="text" id="cook-help-q" name="text" value="@Model.BesidePhoto" maxlength="@MostText" autocomplete="off" /></div>
                 <div class="cook-help__where">
-                    <p>Goes to <strong>@help.SentTo</strong>, with the recipe and your step. Household names are taken out, and so is where and when the photo was taken.</p>
+                    <p>Goes to <strong>@NextTime.To(help.SentTo)</strong>, with the recipe and your step. Household names are taken out, and so is where and when the photo was taken.</p>
                     <button type="submit" class="cook-help__link" formaction="@($"{Model.Base}/sent")" hx-post="@($"{Model.Base}/sent")" hx-include="closest form" hx-target="#cook-help" hx-swap="outerHTML" id="cook-help-exactly">See exactly what's sent</button>
                 </div>
                 <p class="cook-help__busy" role="status">Lumen is looking…</p>
@@ -76,7 +76,7 @@
                     <IconButton Icon="IconName.Send" Primary="true" Label="Send" id="cook-help-ask-go" />
                     <p class="cook-help__busy" role="status">Lumen is looking…</p>
                 </CookHelpForm>
-                <p class="t-small muted">Goes to @help.SentTo. @help.Kept</p>
+                <p class="t-small muted">Goes to @NextTime.To(help.SentTo). @help.Kept</p>
                 <button type="submit" form="cook-help-ask" class="cook-help__link t-small" formaction="@($"{Model.Base}/sent")" hx-post="@($"{Model.Base}/sent")" hx-include="#cook-help-ask input:not([type=file])" hx-target="#cook-help" hx-swap="outerHTML" id="cook-help-whats-sent">What's sent</button>
             }
             break;

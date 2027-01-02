@@ -1,5 +1,5 @@
 @* A kitchen timer that has run out (m-cook-timer-done): "Pasta is done", when it ended and who set it, its full length,
-   then Dismiss and +1 min. kitchen-timers.js chimes and buzzes while it shows. *@
+   then Dismiss and "5 more minutes". kitchen-timers.js chimes and buzzes while it shows. *@
 @{
     var heading = $"{Prefix}kt-alarm-{Timer.Id}-h";
 }
@@ -11,7 +11,7 @@
     <span class="timer__time" aria-label="@($"{CookText.Spoken(Timer.DurationSeconds)}, finished")">@CookText.Countdown(Timer.DurationSeconds)</span>
     <div class="kt-alarm__actions">
         <KitchenTimerPost Model="Model" Action="@KitchenTimersModel.ActionUrl(Timer, "dismiss")" Block="true"><Button Size="UiSize.Lg" Block="true" id="@($"{Prefix}kt-dismiss-{Timer.Id}")">Dismiss<span class="sr-only">@($" {Timer.Label}")</span></Button></KitchenTimerPost>
-        <KitchenTimerPost Model="Model" Action="@KitchenTimersModel.ActionUrl(Timer, "add")" Block="true"><Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" Block="true" id="@($"{Prefix}kt-more-{Timer.Id}")">+1 min<span class="sr-only">@($" for {Timer.Label}")</span></Button></KitchenTimerPost>
+        <KitchenTimerPost Model="Model" Action="@KitchenTimersModel.ActionUrl(Timer, "add")" Block="true"><input type="hidden" name="more" value="1" /><MoreTime Id="@($"{Prefix}kt-more-{Timer.Id}")" Of="@Timer.Label" /></KitchenTimerPost>
     </div>
 </section>
 

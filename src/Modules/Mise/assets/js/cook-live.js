@@ -107,7 +107,7 @@
   // The finish form's fields by id, taken just before a re-fetch is swapped in and put back just after.
   var kept = null;
   function keepFinishForm(r) {
-    var fields = r.querySelectorAll("form.cook-finish input[id], form.cook-finish textarea[id]");
+    var fields = r.querySelectorAll("form.cook-finish input[id], form.cook-finish textarea[id], form.cook-finish select[id]");
     if (fields.length === 0) return null;
     var state = {};
     Array.prototype.forEach.call(fields, function (el) { state[el.id] = el.type === "checkbox" ? el.checked : el.value; });

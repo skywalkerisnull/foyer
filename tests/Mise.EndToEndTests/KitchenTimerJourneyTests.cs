@@ -6,7 +6,7 @@ namespace Mise.EndToEndTests;
 
 /// <summary>Kitchen timers ("Pasta, 10 minutes"): on the Cook tab and in cook mode. The server keeps when each ends, so a
 /// timer keeps counting through a reload and on every screen; the hub tells the other screens; a timer that runs out
-/// rings with "Pasta is done", Dismiss and +1 min; and without JavaScript every button is a form post. The timers are
+/// rings with "Pasta is done", Dismiss and "5 more minutes"; and without JavaScript every button is a form post. The timers are
 /// the household's and other tests make them too, so each test names its own with a tag and dismisses it.</summary>
 [Collection(E2eCollection.Name)]
 public class KitchenTimerJourneyTests(E2eFixture fixture)
@@ -158,11 +158,11 @@ public class KitchenTimerJourneyTests(E2eFixture fixture)
         await page.WaitForFunctionAsync("() => window.__chimes > 0");
         Assert.StartsWith($"{eggs} is done! · ", await page.TitleAsync());
 
-        // +1 min runs it again for a minute.
+        // "5 more minutes" runs it again for five.
         await HtmxIdleAsync(page);
-        await alarm.GetByRole(AriaRole.Button, new() { Name = "+1 min" }).ClickAsync();
+        await alarm.GetByRole(AriaRole.Button, new() { Name = "5 more minutes" }).ClickAsync();
         await Expect(Row(page, eggs)).ToHaveClassAsync(new Regex("timer--running"));
-        await Expect(Row(page, eggs).Locator(".timer__time")).ToHaveTextAsync(new Regex(@"^(1:00|0:5\d)$"));
+        await Expect(Row(page, eggs).Locator(".timer__time")).ToHaveTextAsync(new Regex(@"^(5:00|4:5\d)$"));
 
         await DismissAsync(page, eggs);
         Assert.DoesNotContain(eggs, await page.TitleAsync());

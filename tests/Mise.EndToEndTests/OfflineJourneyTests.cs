@@ -461,6 +461,15 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = mince })).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(page.Locator(".timer--running")).ToHaveCountAsync(1);
 
+        // Ten minutes later it rings, and is given five more, twice.
+        await page.EvaluateAsync("() => { const now = Date.now; Date.now = () => now() + 601000; }");
+        await Expect(page.Locator(".timer--done")).ToHaveCountAsync(1);
+        var more = page.GetByRole(AriaRole.Button, new() { Name = "5 more minutes", Exact = true });
+        await more.ClickAsync();
+        await Expect(page.Locator(".timer--running .timer__time")).ToHaveTextAsync(new Regex("^(5:00|4:5\\d)$"));
+        await more.ClickAsync();
+        await Expect(page.Locator(".timer--running .timer__time")).ToHaveTextAsync(new Regex("^(10:00|9:5\\d)$"));
+
         // The screen stays on, unless it's told not to; that's remembered here too.
         await Expect(page.Locator("#screen-on")).ToHaveAttributeAsync("aria-pressed", "true");
         await page.ClickAsync("#screen-on");
@@ -672,6 +681,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
             ingredients = new object[] { new { name = "dry yeast", quantity = 1.5, unit = "g", secondQuantity = 0.5, secondUnit = "tsp" }, new { name = "flour", quantity = 500.0, unit = "g", secondQuantity = 4.0, secondUnit = "cup" } },
             method = new object[] { new { text = "Whisk {yeast} into {flour}." } },
         });
+        await PostAsync($"mise/v1/recipes/{id}/notes", new { text = "Less <yeast>, and a longer rest" });
         var meal = await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = id, servings = 4 });
         try
         {
@@ -683,6 +693,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
 
             await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?entry={meal}&week={PlanUi.WeekOf(date)}");
             await Expect(page.Locator("#oc-preview .ing", new() { HasText = "dry yeast" }).Locator(".ing__qty")).ToHaveTextAsync("3 g · 1 tsp");
+            // What was noted last time comes along, as the sheet has it at home.
+            await Expect(page.Locator("#latest-note summary")).ToHaveTextAsync("Last time: Less <yeast>, and a longer rest");
+            await page.ClickAsync("#latest-note summary");
+            await Expect(page.Locator("#latest-note p").Last).ToContainTextAsync(", today");
+            await page.ClickAsync("#latest-note summary");
             await Expect(page.Locator("body")).Not.ToContainTextAsync("{");
             await ShotAsync(page, "measures-start");
             await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });

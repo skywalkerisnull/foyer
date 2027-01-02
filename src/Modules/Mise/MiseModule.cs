@@ -33,10 +33,10 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         ],
         [],
         Stylesheets: [Files + "css/mise.css"],
-        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "photos", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
+        Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "photos", "board", "find-product", "next-time"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
-        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use], Calendar: new("Meals on the plan"),
+        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use, ImproveUse.Use], Calendar: new("Meals on the plan"),
         Plain: new("Meals", "Recipes, a plan for the week and the shopping list."));
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
@@ -65,6 +65,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
         services.AddScoped<PersonDirectory>();
         services.AddScoped<MealServings>();
+        services.AddScoped<NamesToHide>();
         services.AddScoped<MealCooking>();
         services.AddScoped<MealPreps>();
         services.AddScoped<MealParts>();
@@ -105,6 +106,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     {
         routes.MapGrpcService<RecipeGrpcService>();
         routes.MapGrpcService<RecipePhotoGrpcService>();
+        routes.MapGrpcService<RecipeNoteGrpcService>();
         routes.MapGrpcService<MealPlanGrpcService>();
         routes.MapGrpcService<ShoppingGrpcService>();
         routes.MapGrpcService<WeekStartGrpcService>();
@@ -126,6 +128,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapCookEndpoints();
         routes.MapCookHelpEndpoints();
         routes.MapRecipePhotoEndpoints();
+        routes.MapRecipeNoteEndpoints();
         routes.MapKitchenTimerEndpoints();
         routes.MapOfflineEndpoints();
         routes.MapShellParts();

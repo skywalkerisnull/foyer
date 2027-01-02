@@ -44,6 +44,8 @@ public sealed class CookSessionEntity
     public bool MarkedCooked { get; set; }
     public Guid? FrozenBatchId { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>The recipe the note is still to be kept with, which had no room for it.</summary>
+    public Guid? NoteWaitsFor { get; set; }
     public List<CookSessionCookEntity> Cooks { get; set; } = [];
     /// <summary>The other recipes of the meal cooked with it, fixed when it starts: steps and ingredients are numbered across them all.</summary>
     public List<CookSessionDishEntity> Dishes { get; set; } = [];
@@ -123,6 +125,8 @@ public sealed class CookSessionTimerEntity
     public short? StepNumber { get; set; }
     public string Label { get; set; } = "";
     public int DurationSeconds { get; set; }
+    /// <summary>How much of <see cref="DurationSeconds"/> was added since it was last started from its full length.</summary>
+    public int AddedSeconds { get; set; }
     /// <summary>1 running, 2 paused, 4 stopped.</summary>
     public short State { get; set; }
     public DateTimeOffset? EndsAt { get; set; }
