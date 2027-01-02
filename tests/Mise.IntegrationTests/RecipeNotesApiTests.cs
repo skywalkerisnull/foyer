@@ -181,6 +181,8 @@ public sealed class RecipeNotesApiTests(MiseFixture fixture) : IClassFixture<Mis
     public async Task A_recipe_says_its_latest_note_and_what_a_phone_keeps_is_made_again()
     {
         var (recipe, other) = (await RecipeAsync(), await RecipeAsync());
+        // Who eats here is in every stamp, and the first note somebody leaves would make them one of those.
+        await OkAsync(await parent.GetAsync("/mise/v1/people", Ct));
         using var phone = await fixture.PageClientAsync("aubrey", host);
         async Task<string> StampAsync(string id) => (string)(await OkAsync(await phone.GetAsync("/mise/offline/data", Ct)))["saves"]!.AsArray().First(s => (string)s!["url"]! == "/mise/offline/recipes/" + id)!["stamp"]!;
         var (before, others) = (await StampAsync(recipe), await StampAsync(other));
