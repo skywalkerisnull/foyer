@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Foyer.Host.Data;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
@@ -45,6 +46,8 @@ public class CalendarJourneyTests(Services services, Browser browser)
         // They've signed in before: nobody is known by their name.
         var people = Family.People.Select((name, i) => new PersonEntity { Id = Guid.CreateVersion7(), Name = name, NameKey = name.ToLowerInvariant(), Role = 1, Colour = (short)(i + 1), CreatedAt = now, Subject = name.ToLowerInvariant() }).ToList();
         db.People.AddRange(people);
+        var home = await db.Households.Select(h => h.Id).SingleAsync(Ct);
+        db.Memberships.AddRange(people.Select(p => new MembershipEntity { HouseholdId = home, PersonId = p.Id, Kind = MembershipEntity.Adult, CreatedAt = now, UpdatedAt = now }));
         await db.SaveChangesAsync(Ct);
         // Connected, and waiting to be connected again: nothing is ever asked of Microsoft.
         db.Connections.AddRange(people.Select(p => new ConnectionEntity { Id = Guid.CreateVersion7(), Service = "microsoft-365", PersonId = p.Id, Account = p.Name, Secret = "none", State = ConnectionEntity.NeedsAgain, ConnectedAt = now }));
