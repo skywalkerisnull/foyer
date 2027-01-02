@@ -52,6 +52,14 @@ public sealed partial class HomeFilterTests
     {
         public Guid Id { get; set; }
         public List<Herb> Herbs { get; } = [];
+        public Look Looks { get; set; } = new("green");
+    }
+
+    private sealed record Look(string Colour);
+
+    private sealed class Seen
+    {
+        public string Name { get; set; } = "";
     }
 
     private sealed class Herb
@@ -62,7 +70,12 @@ public sealed partial class HomeFilterTests
 
     private sealed class Joined(DbContextOptions<Joined> options) : PartDbContext(options)
     {
-        protected override void OnPartModelCreating(ModelBuilder model) => model.Entity<Dish>().HasMany(d => d.Herbs).WithMany(h => h.Dishes).UsingEntity("dish_herbs");
+        protected override void OnPartModelCreating(ModelBuilder model)
+        {
+            model.Entity<Dish>().HasMany(d => d.Herbs).WithMany(h => h.Dishes).UsingEntity("dish_herbs");
+            model.Entity<Dish>().Ignore(d => d.Looks);
+            model.Entity<Seen>().HasNoKey().ToTable("seen");
+        }
     }
 
     /// <summary>The table between two that have many of each other, which no class stands for.</summary>
@@ -84,6 +97,15 @@ public sealed partial class HomeFilterTests
         }
 
         using (CurrentHome.Be(Guid.NewGuid())) Assert.Contains("another home's", (await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken))).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>What a property that's ignored has is no table. One that's said to have no key is.</summary>
+    [Fact]
+    public void Only_tables_are_given_the_home()
+    {
+        using var db = new Joined(Nowhere<Joined>());
+        Assert.Null(db.Model.FindEntityType(typeof(Look)));
+        Assert.True(db.Model.FindEntityType(typeof(Seen))!.IsKeptApart());
     }
 
     private static DbContextOptions<T> Nowhere<T>() where T : DbContext => new DbContextOptionsBuilder<T>().UseNpgsql("Host=nowhere").Options;
