@@ -51,7 +51,9 @@
     <InternalsVisibleTo Include="Foyer.UnitTests" />
     <InternalsVisibleTo Include="Foyer.IntegrationTests" />
     <InternalsVisibleTo Include="Foyer.EndToEndTests" />
-    <!-- Foyer as the parts' tests start it: tests/Support/Arrangement.cs. -->
+    <!-- Foyer as the parts' tests start it: tests/Support/Arrangement.cs, and tests/Support/TheirHome.cs. -->
+    <InternalsVisibleTo Include="Feeding.Module.Tests" />
+    <InternalsVisibleTo Include="Feeding.Module.EndToEndTests" />
     <InternalsVisibleTo Include="Potager.IntegrationTests" />
     <InternalsVisibleTo Include="Potager.EndToEndTests" />
     <InternalsVisibleTo Include="Prospera.IntegrationTests" />

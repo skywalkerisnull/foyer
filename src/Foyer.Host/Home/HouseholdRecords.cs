@@ -12,13 +12,14 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
     /// As a server starts: the household, and whatever is missing for the people already here. The version before may have added people
     /// without it, so it's done at every start and not once in a migration. Nothing of a person's own row changes.
     /// </summary>
-    /// <returns>The one home there is.</returns>
+    /// <returns>The one home there is. With a second it fails, and Foyer doesn't start: what it begins as it starts would all be done in the first.</returns>
     public async Task<Guid> FillAsync(CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         if (!await db.Households.AnyAsync(ct)) db.Households.Add(new HouseholdEntity { Id = Guid.CreateVersion7(), Name = "Home", CreatedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
+        if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
         foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
         var home = await TheOneAsync(ct);

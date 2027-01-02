@@ -162,6 +162,30 @@ public sealed class CurrentHomeTests
         Assert.Null(Whom.Platform.HomeOf(Asks.OfAHome));
     }
 
+    /// <summary>
+    /// Today's background jobs, and all else begun as Foyer starts, are in the one home by a line in StartFoyerAsync. With a second home they'd do the second's work in the first, and nothing would
+    /// say so. So as long as Foyer begins anything in a home there, it can't be told of a second. To let it hold more, take that line out first, and then this test.
+    /// </summary>
+    [Fact]
+    public void No_second_home_while_foyer_starts_in_the_one()
+    {
+        var starts = File.ReadAllText(Path.Combine(Root(), "src/Foyer.Host/FoyerApp.cs"));
+        Assert.True(starts.Contains("Task StartFoyerAsync(", StringComparison.Ordinal), "StartFoyerAsync is somewhere else now: look for CurrentHome.Be there.");
+        Assert.True(starts.Contains("CurrentHome.Be(", StringComparison.Ordinal), "Nothing is begun in the one home any more, so this test and A_second_home_stops_foyer_from_starting may go, and Foyer may hold a second.");
+        var homes = new Homes();
+        homes.Is(Ours);
+        homes.Is(Ours);
+        Assert.Throws<InvalidOperationException>(() => homes.Is(Another));
+        Assert.Equal((Ours, false), (homes.One, homes.Has(Another)));
+    }
+
+    private static string Root()
+    {
+        var at = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(at.FullName, "Foyer.slnx"))) at = at.Parent ?? throw new InvalidOperationException("Not in the repository.");
+        return at.FullName;
+    }
+
     /// <summary>The home it was given, or null where it was refused.</summary>
     private static async Task<Guid?> AskAsync(string modules, params (string Name, string Value)[] headers)
     {

@@ -30,12 +30,12 @@ public sealed class FeedingApp : IAsyncDisposable
         get
         {
             if (Feeding.Data.WhoseRecords.BabyOrNull is null) Feeding.Data.WhoseRecords.Of(1);
-            return app.Services;
+            return app.Services.InTheirHome();
         }
     }
 
     /// <summary>Of the server Feeding itself runs in.</summary>
-    public IServiceProvider Own => (own ?? app)!.Services;
+    public IServiceProvider Own => (own ?? app)!.Services.InTheirHome();
 
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
 

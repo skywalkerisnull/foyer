@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -267,6 +268,8 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// Whether what is fetched is timed by the test's clock too, as it has one clock with the home's day outside of tests. Without it a fetch is written down at the real time, whatever day the home is told it is.
     /// </summary>
     public bool FeedsGoByIt { get; init; }
+
+    protected override IHost CreateHost(IHostBuilder builder) => base.CreateHost(builder).ThatSaysItsHome();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {

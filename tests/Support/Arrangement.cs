@@ -34,10 +34,16 @@ public sealed class Arrangement : IAsyncDisposable
     public string Database => database;
     public string Keys => keys;
 
-    public WebApplication Front => running["foyer"];
+    public WebApplication Front => InIts(running["foyer"]);
 
     /// <summary>The server a part runs in: the front when whole.</summary>
-    public WebApplication Of(string part) => running[split ? part : "foyer"];
+    public WebApplication Of(string part) => InIts(running[split ? part : "foyer"]);
+
+    private static WebApplication InIts(WebApplication server)
+    {
+        server.Services.InTheirHome();
+        return server;
+    }
 
     /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
     public Outside Outside { get; } = new();
@@ -137,7 +143,7 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>For what a test does itself that only a request or a job would: in the home there is.</summary>
     public IDisposable InItsHome() => CurrentHome.Be(Home);
 
-    public Guid Home => Front.Services.GetRequiredService<Homes>().One;
+    public Guid Home => running["foyer"].Services.GetRequiredService<Homes>().One;
 
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 

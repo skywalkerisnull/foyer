@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -62,7 +63,7 @@ public sealed class E2eHost : IAsyncDisposable
         return new(fixture, factory, baseUrl, noon);
     }
 
-    public IServiceProvider Services => factory.Services;
+    public IServiceProvider Services => factory.Services.InTheirHome();
 
     public ValueTask DisposeAsync() => factory.DisposeAsync();
 

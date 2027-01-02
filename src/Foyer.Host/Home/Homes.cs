@@ -10,5 +10,6 @@ internal sealed class Homes
 
     public bool Has(Guid home) => home == One;
 
-    public void Is(Guid home) => one = home;
+    /// <summary>A second is refused. Before that changes, nothing may be begun in the one home as Foyer starts (StartFoyerAsync).</summary>
+    public void Is(Guid home) => one = one is null || one == home ? home : throw new InvalidOperationException("There's a home here already, and Foyer can't hold a second yet.");
 }
