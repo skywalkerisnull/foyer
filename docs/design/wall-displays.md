@@ -316,7 +316,41 @@ two drawings an hour apart, with nothing changed, are the same bytes.**
 
 ## 4. Pictures an e-ink panel can show
 
-**Six inks and nothing between.** Each pixel is one of them. Skia draws with soft edges off (`SKFontEdging.Alias`, `IsAntialias = false`) on a plain canvas of 1200 by 1600. **Tried:** text, circles and round corners came to 0 pixels outside the six. With soft edges on, 73,128. Drawing and packing took 0.2 s and 8 MB, so one is drawn at a time.
+**Six inks, and every other colour from dots of them.** The panel holds one ink in each pixel. Side by side, and from a step away, they blend: blue dots on white are pale blue, red and yellow are orange. Something has to choose the dots before the panel gets the picture. **Foyer does,** and not the display, for three reasons: words can be kept out of it, it can be corrected for each panel, and the same picture always comes out the same, so an unchanged one is still a 304.
+
+**Two layers:**
+
+1. **Words, lines, symbols and codes** are whole ink, with soft edges off (`SKFontEdging.Alias`, `IsAntialias = false`). Never dots. **Tried:** text, circles and round corners came to 0 pixels outside the six; with soft edges on, 73,128.
+2. **Fills** may be any colour, blended by spreading what's left over to the next pixels (Floyd–Steinberg), reckoned in light and not in the numbers of sRGB. A grey is blended from black and white alone, or it turns green. Words on a fill get a rim of plain paper 2 pixels wide.
+
+**What the calendar does with it:** the next month has a pale tint and a thick line where it begins. Weekends are light grey and today is pale yellow. Each person or calendar has a colour of its own. Only pale fills go behind words, and a title is black on them.
+
+**Settings,** for each display (ADR-0019):
+
+| Setting | Choices | At first |
+|---|---|---|
+| `display.colour` | Full colour · Six plain inks · Greys · Black and white | Full colour |
+| `display.dots` | Fine (1 pixel) · Coarse (2 pixels) | Fine |
+| `display.tint` | Light · Normal · Strong | Normal |
+
+Words and lines are always drawn at the panel's whole 1200 by 1600, whatever the dots are. Six plain inks is the calmest close up, and uses the pattern below for a tint. "Coarse" is for a panel where single pixels don't come out evenly.
+
+### Checking the colours
+
+The inks differ from one panel to the next and with the cold, and a room's light matters too. So each display keeps a **colour profile**: how each of the six inks really looks, how much a dot spreads, the thinnest whole line and the smallest readable words. Every display starts with its model's.
+
+"Check the colours", on the display's page, puts a test picture up. An adult looks at it from where they usually stand and answers on the phone:
+
+1. Which of three patches looks most like its name, for grey, orange, purple, teal, pink and brown. This corrects the mix.
+2. Where a row from pale to full stops looking like plain paper. This sets the palest tint that's used, and how much dots spread.
+3. Which is the thinnest line that's whole, in black, blue and red.
+4. Which is the smallest line of words that can be read, on a tint.
+
+Then the calendar is shown with the new profile, to keep or put back. A wall takes about half a minute to change each time, so there are at most three rounds. Lines and words only ever get thicker or larger than section 4's least, never smaller. An answer changes that display alone. **Later, perhaps:** a photo of the test picture in place of the answers. A phone corrects its own colours, so that needs a printed white and grey beside it to be worth anything.
+
+The profile is fields of `Display` (`DisplayColours`), changed with `UpdateDisplayColours` and put up with `ShowTestPicture`; the draft in section 3 gains both when it's built.
+
+**To find out on the real panel:** the inks' true colours, how far a dot spreads, whether single pixels are even, how the blend looks from half a metre and from two, and whether a picture full of dots takes longer to change or leaves more of the last one behind.
 
 **How dark they are against each other,** reckoned from the colours of the mock-ups. Those are rough figures for these inks, so it's to be looked at on the real panel:
 
@@ -331,7 +365,7 @@ two drawings an hour apart, with nothing changed, are the same bytes.**
 - Text is black, white, or black on yellow. On white, coloured text is never smaller than 40 pixels. **Never** yellow on white, a colour on black but yellow and white, or red, green and blue on one another (1.0 to 1.2).
 - Yellow is always inside a black line.
 - **Colour is never the only sign.** Red and blue look the same to some, and the same to all in a poor light. An entry has its words, today is also named at the top, and a bin has its name. In the month there's no room for a name, so the small bin carries its first letter (the mock-up doesn't yet).
-- **A tint is a pattern:** 2-pixel dots, 4 apart. Words on it stand on white.
+- **In "Six plain inks" a tint is a pattern:** 2-pixel dots, 4 apart. Words on it stand on white.
 
 **Sizes,** at 150 pixels to the inch (reckoned from 1200 by 1600 on 13.3 inches):
 
@@ -983,7 +1017,7 @@ A battery also runs down by itself, so a year is the most to hope for. What cost
 | Secure boot and flash encryption on a bought board | Seeed says nothing. That the fuses are unburnt is to be read with `espefuse` (it only looks) before anything else |
 | PSA keys kept in storage encrypted by the HMAC scheme | Each is documented; the two together weren't tried |
 | The driver on ESP-IDF 6.1 | It says 5.5 or newer |
-| The inks' true colours | The contrast table uses rough ones |
+| The inks' true colours | The contrast table and every blend use rough ones, until "Check the colours" |
 | Seeed's factory image | "Full Flash" in its Firmware Hub. Its licence and whether the file can be kept weren't found |
 
 ## Sources
