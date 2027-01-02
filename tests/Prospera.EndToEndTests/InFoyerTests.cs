@@ -82,9 +82,18 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
             await Expect(row).ToContainTextAsync(title);
             await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
 
+            // It once wasn't saved within the time, and nothing said why: whether the page was ready when it was pressed, and what was sent and answered.
+            var before = await page.EvaluateAsync<string>("() => document.readyState");
+            var sent = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            void Sent(object? _, IRequest r) { if (r.Method == "POST") sent.Enqueue($"sent {r.Url}"); }
+            void Answered(object? _, IResponse r) { if (r.Request.Method == "POST") sent.Enqueue($"{r.Status} {r.Url}"); }
+            void Failed(object? _, IRequest r) { if (r.Method == "POST") sent.Enqueue($"failed {r.Failure} {r.Url}"); }
+            page.Request += Sent; page.Response += Answered; page.RequestFailed += Failed;
             await row.GetByRole(AriaRole.Switch).SetCheckedAsync(!usual);
             if (!javaScript) await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
-            await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+            try { await Expect(row.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved."); }
+            catch (PlaywrightException e) { throw new InvalidOperationException($"{setting.Id} wasn't saved. The page was \"{before}\" when it was pressed. Then: {(sent.IsEmpty ? "nothing was sent" : string.Join("; ", sent))}", e); }
+            finally { page.Request -= Sent; page.Response -= Answered; page.RequestFailed -= Failed; }
             await InUseAsync(!usual);
             await page.ReloadAsync();
             await UnfoldAsync();
