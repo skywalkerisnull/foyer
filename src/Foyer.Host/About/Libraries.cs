@@ -26,6 +26,7 @@ public static partial class Libraries
         new("Protocol Buffers", "Foyer's own API", "Google."),
         new("YARP", "Reaches a part in its own container", "Yarp."),
         new("Microsoft Identity Model", "Checks who has signed in", "Microsoft.IdentityModel.", "System.IdentityModel."),
+        new("OpenIddict", "Signs people in to Foyer's own accounts", "OpenIddict"),
         new("Model Context Protocol SDK", "Lets assistants connect", "ModelContextProtocol"),
         new("OpenTelemetry", "Logs and timings, if you collect them", "OpenTelemetry"),
         new("Lib.Net.Http.WebPush", "Sends notifications", "Lib.Net.Http."),

@@ -25,7 +25,7 @@ namespace Foyer.Host.Auth;
 /// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
 /// </summary>
 internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
-    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
+    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log, Accounts.FoyerItself? itself = null, Accounts.OwnProvider? own = null)
 {
     private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
 
@@ -250,7 +250,11 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         var options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
         var endpoint = (await options.ConfigurationManager!.GetConfigurationAsync(ct)).TokenEndpoint;
         var asks = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = kept.Refresh, ["client_id"] = options.ClientId!, ["scope"] = string.Join(' ', [.. options.Scope, .. await OfflineAsync(options, ct) is { } offline ? (string[])[offline] : []]) };
-        if (credentials.Certificate is { } certificate)
+        if (itself is not null)
+        {
+            asks["client_secret"] = itself.Word();
+        }
+        else if (credentials.Certificate is { } certificate)
         {
             asks["client_assertion_type"] = ClientAssertion.Type;
             asks["client_assertion"] = ClientAssertion.Create(certificate, options.ClientId!, endpoint, now);
@@ -281,6 +285,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     private async Task<ClaimsIdentity?> IdentityAsync(string token, string subject, CancellationToken ct)
     {
         var options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
+        if (own is not null) await own.KnowAsync(token, ct);
         var provider = await options.ConfigurationManager!.GetConfigurationAsync(ct);
         var rules = options.TokenValidationParameters.Clone();
         (rules.ValidIssuer, rules.IssuerSigningKeys) = (provider.Issuer, provider.SigningKeys);

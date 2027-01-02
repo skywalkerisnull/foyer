@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 /// Linking a sign-in to a person by somebody's say-so: their own at first, or an adult's. Whoever ends up with it starts with what anyone new
 /// has, less what an adult has closed to them, so nobody reaches more by becoming somebody else.
 /// </summary>
-internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, ChangingPeople people, TimeProvider clock)
+internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, ChangingPeople people, IConfiguration configuration, TimeProvider clock)
 {
     /// <summary>Private to whoever signs in, so it goes where their sign-in goes and is never left for the next.</summary>
     public static readonly IReadOnlyList<Type> GoWithIt =
@@ -83,13 +83,16 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         {
             if (await IsLastAdultAsync(person, ct)) throw RpcErrors.Invalid("role", LastAdult);
             await CloseAsync(person, me, "role", $"make {person.Name} a child", ct);
-            if (person.SignedInAsAdult == true)
-            {
-                person.SignedInAsAdult = false;
-                // As when an adult signs in as a child: someone lets them in again.
-                await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
-                await db.PushDevices.Where(d => d.PersonId == person.Id).ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, false), ct);
-            }
+        }
+
+        // With Foyer's own accounts no sign-in says it as well, so made an adult they are one at once too.
+        var adult = kind == MembershipEntity.Adult;
+        if (person.SignedInAsAdult == !adult && (!adult || Auth.FoyerAuthOptions.IsOwnProvider(configuration)))
+        {
+            person.SignedInAsAdult = adult;
+            // As when an adult signs in as a child: someone lets them in again.
+            await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
+            await db.PushDevices.Where(d => d.PersonId == person.Id).ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, adult), ct);
         }
 
         (membership.Kind, membership.UpdatedAt, person.Role) = (kind, clock.GetUtcNow(), kind);

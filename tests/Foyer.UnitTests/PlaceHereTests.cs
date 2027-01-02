@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Foyer.Host.Auth;
 using Foyer.Host.Data;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace Foyer.UnitTests;
@@ -11,9 +12,21 @@ public class PlaceHereTests
 
     private static ClaimsPrincipal User(params (string Type, string Value)[] claims) => new(new ClaimsIdentity(claims.Select(c => new Claim(c.Type, c.Value)), "test"));
 
-    private static PlaceHere Here(FoyerAuthOptions? options = null) => new(new StaticOptions(options ?? new FoyerAuthOptions()), null!, null!, TimeProvider.System);
+    private static PlaceHere Here(FoyerAuthOptions? options = null, params (string Key, string Value)[] files) =>
+        new(new StaticOptions(options ?? new FoyerAuthOptions()), new ConfigurationBuilder().AddInMemoryCollection(files.Select(f => KeyValuePair.Create(f.Key, (string?)f.Value))).Build(), null!, null!, TimeProvider.System);
 
     private static string[] RolesOf(ClaimsPrincipal user) => [.. user.FindAll(Roles.ClaimType).Select(c => c.Value)];
+
+    /// <summary>A token of Foyer's own that said it would be one somebody got something into. With another provider it's the files that say which claim counts.</summary>
+    [Fact]
+    public void Foyers_own_accounts_leave_it_to_the_home_whatever_their_token_says()
+    {
+        var options = new FoyerAuthOptions { RoleClaimType = "roles", RoleMap = new() { [Roles.Adult] = ["grown"] } };
+        foreach (var user in new[] { User(("sub", "a")), User(("sub", "a"), ("roles", "grown")), User(("sub", "a"), (Roles.ClaimType, Roles.Adult)) })
+            Assert.Equal(TokenSays.LeftToTheHome, Here(options, ("Auth:Own", "true")).Said(user));
+        Assert.Equal(TokenSays.Adult, Here(options, ("Auth:Own", "true"), ("Auth:Authority", "https://login.example")).Said(User(("sub", "a"), ("roles", "grown"))));
+        Assert.Empty(RolesOf(Here(options, ("Auth:Own", "true")).Unasked(User(("sub", "a"), (Roles.ClaimType, Roles.Adult)))));
+    }
 
     /// <summary>The lower of the two, for each pair. What's in <see cref="TokenSays"/> and the kinds of membership is all here.</summary>
     [Theory]

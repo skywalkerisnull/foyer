@@ -30,8 +30,10 @@ internal readonly record struct Place(short Kind, DateOnly? EndsOn)
 /// What whoever asks is in the home that's asked for (ADR-0014, step 7): an adult, a child or nobody. The lower of their membership and what their sign-in says holds, so a mistake in either can only
 /// take away. It's worked out for each request. Nothing of it is in the session's cookie, and a <see cref="Roles.ClaimType"/> that came from outside counts for nothing.
 /// </summary>
-internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, PartsStore parts, IZones zones, TimeProvider clock)
+internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, IConfiguration configuration, PartsStore parts, IZones zones, TimeProvider clock)
 {
+    private readonly bool own = FoyerAuthOptions.IsOwnProvider(configuration);
+
     /// <param name="known">Whether they're somebody here. One who isn't yet is what their sign-in says, until they've said who they are or are added.</param>
     /// <param name="place">Null when they have no membership.</param>
     internal static string? RoleOf(TokenSays said, bool known, Place? place, DateOnly today)
@@ -51,9 +53,10 @@ internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, Parts
     /// <summary>By the home's own clock.</summary>
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime);
 
-    /// <summary>By configuration (IDN-030). Said to be both, they're an adult.</summary>
+    /// <summary>By configuration (IDN-030). Said to be both, they're an adult. Foyer's own accounts say neither, whatever a token of theirs may hold.</summary>
     public TokenSays Said(ClaimsPrincipal user)
     {
+        if (own) return TokenSays.LeftToTheHome;
         var o = options.CurrentValue;
         var values = user.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
         return Has(Roles.Adult) ? TokenSays.Adult : Has(Roles.Child) ? TokenSays.Child : TokenSays.Nobody;

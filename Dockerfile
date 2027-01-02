@@ -31,6 +31,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0
 WORKDIR /app
 RUN mkdir -p /var/lib/foyer/keys /var/lib/foyer/files && chown -R app:app /var/lib/foyer
 COPY --from=build /app .
+# "docker compose exec foyer foyer first-code": what whoever runs the server types there. Without the word, one misspelt would start a second Foyer.
+RUN printf '#!/bin/sh\nexec dotnet /app/Foyer.Host.dll command "$@"\n' > /usr/local/bin/foyer && chmod 755 /usr/local/bin/foyer
 USER app
 ENV ASPNETCORE_HTTP_PORTS=8080 \
     ASPNETCORE_ENVIRONMENT=Production \

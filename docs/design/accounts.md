@@ -24,7 +24,7 @@
 ## Words
 
 - **Alone:** one home runs Foyer for itself.
-- **Shared:** one Foyer with many homes, each at its own address ([ADR-0014](../adr/0014-people-guests-and-households.md), stage 3, and [ADR-0028](../adr/0028-homes-kept-apart.md)). [Its plan](homes-apart.md) has the steps named here.
+- **Shared:** one Foyer with many homes, all at one address ([ADR-0014](../adr/0014-people-guests-and-households.md), stage 3, and [ADR-0028](../adr/0028-homes-kept-apart.md)). [Its plan](homes-apart.md) has the steps named here.
 - **A method:** one way to show who you are. A passkey is a whole one. So is a password with an authenticator app. Neither half of that is.
 - **Fresh:** they showed who they are in the last ten minutes, with a method of Foyer's own.
 
@@ -36,15 +36,18 @@
 docker compose exec foyer foyer first-code
 ```
 
-It prints a code good for 30 minutes, and keeps its hash. They type it, give a name, make a passkey and write down ten recovery codes. They're an adult of the home, and the one who runs Foyer. The code isn't printed in the log: logs are often sent elsewhere.
-Once anyone has an account the page is gone, and the command refuses.
+It prints a code good for 30 minutes, and keeps its hash. They type it, give a name, make a passkey and write down their username and ten recovery codes. They're an adult of the home, and the one who runs Foyer. The code isn't printed in the log: logs are often sent elsewhere.
+Once anyone has an account the page is gone, and the command refuses. **That nobody has one is checked again when the code is used**, in the same transaction that makes the account: two codes, or an account made meanwhile, could otherwise make a second first person.
 
 **The next person.** An adult presses "Invite", chooses whose place it is and adult, child or guest, and gets a link and a QR code to send however they like. It's good once, for seven days. **It says which home it's for, and for whom when that's known,** before anything is shown. "Who are you?" is asked only then, lists that home's people only, and not at all when it was made for one person (ADR-0028). Without an invitation nobody sees a name where there are many homes. Whoever opens it makes an account or signs in to theirs.
 The adult then sees who took it and says "Yes, that's Sam", which is ADR-0014's question, already there. Until they do, Sam has only what anyone new has.
 
-**Signing in.** One button, "Sign in with a passkey", with no name to type. Under it, "Another way": a password, Google and so on, a recovery code.
+**Signing in.** One button, "Sign in with this phone", with no name to type. Under it, "Another way": a password, Google and so on, a recovery code. On a device Foyer hasn't seen there's also "I have a code", for a child's (see "Children").
 
-**Shared.** The same, but starting with "Make an account": a name, an email and its code, a passkey, the recovery codes. Then "Start a home" or "I have an invitation". An account with no home can do nothing else.
+**Shared, the first page is never the server's code.** That page isn't there at all, with accounts or without. A visitor sees the sign-in page, and "Make an account" under it once sign-up is open (built in step 14, opened after 15). Until then it says "Foyer is by invitation just now", and an invitation's own link is the only way to a new account.
+Whoever runs it gets the first account by a link that `foyer first-code` prints there, so no stranger finds a page waiting to be claimed.
+
+**Making an account there:** a name, an email and its code, a passkey, the recovery codes. Then "Start a home" or "I have an invitation". An account with no home can do nothing else.
 
 **Your account** (`/account`) has the methods, the recovery codes (how many are left, never which), where you're signed in, what has happened lately, a copy of what the account holds, and "Close my account".
 
@@ -56,9 +59,98 @@ The adult then sees who took it and says "Yes, that's Sam", which is ADR-0014's 
 4. The pages call the API with the access token, and `AddJwtBearer` checks it against Foyer's published keys.
 
 - **A container needn't reach its own public address.** Many home routers can't send a request back in. So Foyer's calls to its own provider go to the front directly (`Self:FrontUrl`), while the address in them stays the public one. The spike did this in one process. Across containers it still has to be tried.
-- **The token says** the subject, the name, the session (`sid`), when and how they last showed who they are (`auth_time`, `amr`), and the home it's for, as its audience. It never says adult or child. One home's token is refused by another's (IDN-033).
+- **The token says** the subject, the name, the session (`sid`), when and how they last showed who they are (`auth_time`, `amr`), and the home it's for, as `home`. It never says adult, child or guest: the membership does, at each request. A token is for one home and opens nothing of another's (IDN-033).
 - **`preferred_username` isn't put in Foyer's tokens**, as `ServersOwn.Names` would believe it.
 - **Settings:** `Auth:Own` turns it on. With `Auth:Authority` set as well, people go on signing in there, and who runs Foyer is offered the change-over (below). With neither, Foyer doesn't start, as today.
+
+## The pages
+
+Drawn first, and shown to the owner on 2 January 2027. **Decided:**
+
+1. **The button says "Sign in with this phone"**, and under it "The way you unlock it: your face, finger or PIN". On a tablet or a computer it names that instead. "Passkey" is said where one is made, as that's the phone's own word for it, and never has to be known to sign in.
+2. **"Hello, Alex" on a device used before**, by the same cookie that marks a device as the account's own (see "Waits after wrong tries"). "I'm not Alex" forgets it. So a signed-out device shows a first name to whoever holds it, and nothing else of theirs.
+3. **One recovery code is typed back** before the set-up ends. Foyer names which, and it isn't used up by that.
+
+One page does one thing. Each has one main button, the last thing on the page but for the quiet links under it. Below, main buttons are in **bold** and links follow in their order. Names are examples. "Credential", "federation" and "factor" are never said. The look is Foyer's own (`foyer.css`), and Lumen's violet isn't used.
+
+**Signing in**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| A device used before | Hello, Alex | **Sign in with this phone** (The way you unlock it: your face, finger or PIN) · Another way · I'm not Alex |
+| A new phone or tablet | Sign in to Foyer. Foyer hasn't been used on this phone yet. | **Sign in** (Your phone finds your passkey, if it has one) · I have a code · Another way |
+| A new computer | Sign in to Foyer. Foyer hasn't been used on this computer yet. Have your phone with you. | **Sign in with my phone** (You'll get a square code to point its camera at) · I have a code · Another way |
+| Another way | Another way to sign in | My other phone or tablet (One that already opens Foyer) · A password (And the six numbers from your app) · Google · A recovery code (From the paper you kept) · None of these work |
+| A password | Sign in with your password. Next you'll need your numbers app. *Username, Password* | **Next** · Another way |
+| Its second half | Type the six numbers. Find Foyer in your numbers app. *The numbers it shows now* (If they change while you type, use the new ones.) | **Sign in** · Another way |
+| Too many wrong tries | Wait one minute, then try again. That's five wrong tries. Each wrong one now makes the wait longer, in case it isn't you. This phone still works, with no wait. | **Sign in with this phone** · I can't get in |
+
+The last sentence and button of "Too many wrong tries" are only there on a device that has signed in before.
+
+**The first person**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| The server's code | Welcome to your new Foyer. First, show that this is your server. Type this there: `docker compose exec foyer foyer first-code` *The code it shows* (It's good for 30 minutes.) | **Next** |
+| Step 1 of 3 | What should Foyer call you? Everyone at home sees this. *Your first name* | **Next** |
+| Step 2 of 3 | Now make your way in. You'll open Foyer the same way you unlock this phone: your face, finger or PIN. There's no password to remember, and nothing for anyone to steal. Your phone calls it a passkey. | **Make my passkey** · Use a password instead |
+| Step 3 of 3 | Ten codes to keep on paper. If you lose your phone, one of these lets you in. Each works once. Write this down too. Your username: alex. *The ten, numbered* | **Print them** · I've written them down |
+| Still step 3 | Type number 4 from your paper. So we both know it can be read when you need it. *Code number 4* (This doesn't use it up.) | **That's it** · Show them once more |
+
+Near the codes it also says where to keep them, and what's lost without them: "With your passport is a good place. Not on your phone: you'd lose both at once." The step isn't over until one has been typed back.
+
+**A password with an app**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| The password | Choose a password. Four or five words you'll remember work well. *Your username, Your password* (12 letters or more. Spaces are fine.) | **Next** · Use this phone instead |
+| The app | Add Foyer to your numbers app. An app on your phone that shows six new numbers every half minute. You may have one for your bank or work. | **Open my numbers app** · It's on another phone · I don't have one |
+| On another phone | Point your numbers app at this. In the app, press + or Add, then hold that phone's camera over the square. *The square* | **It says Foyer now** · It can't see the square |
+| The numbers | Type the six numbers. Find Foyer in your numbers app. *The numbers it shows now* | **Save my password** |
+
+**After Google**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| Not known | New here, or do you have an account? Google says you're sam@home.example. Foyer hasn't seen that sign-in before. | I have an account (Sign in once more, and then Google works too) · I'm new here (Make an account) · Stop, and go back |
+| Signed in again | *Sam, sam@home.example.* Use Google to sign in from now on? Your other ways in stay as they are. | **Yes, add Google** · No, leave it |
+
+**Somebody new, and a child**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| Who | Who's the invitation for? *Those here with no way in yet, or Somebody new and their first name* | **Next** |
+| As what | What is Rose here? *An adult* (Can change things and invite others), *A guest* (Sees only what you choose to show), *A child* (You make their account with them) | **Make the invitation** |
+| Sending it | Send this to Rose. It works once, and for seven days. *The square* Beside you? Rose can point a phone's camera at it. | **Send it** · Cancel this invitation |
+| What Rose sees | Alex has invited you, Rose. To the Maple house, as a guest. There you share things like meals, dates and lists. | **Come in** · I have an account already · I'm not Rose |
+| After that | Is that Rose? Somebody used your invitation just now, on an iPhone. Check with Rose that it was her. Until you answer, they see what any newcomer does. | **Yes, that's Rose** · No, shut them out |
+| A child's account | An account for your child. You look after it until they're older. They need no email and no password. *Their first name, A username* (For signing in. Foyer made it from the name.)*, Year they were born* (You can leave this out.) | **Next** |
+| Its code | Now pick up Robin's tablet. Open foyer.home.example on it, press I have a code, and type this: *The code.* Good once, for 15 minutes. Lost the tablet one day? Come back here: you end the old one and get a new code. | **Robin is in** |
+| On the tablet | Type the code. It's on your grown-up's phone. *The code* | **Next**, then the passkey |
+
+**Your account**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| `/account` | Your account. *Your ways in:* each with when it was last used, and Recovery codes (9 of 10 left) | Change · New ones · Add another way · Where you're signed in · What has happened · A copy of what Foyer keeps · Close my account |
+| Where you're signed in | Where you're signed in. Don't know one of these? End it. *Each device and assistant, and "You're using this one"* | End, on each · Sign out everywhere else |
+| Ending one | Sign out the Android tablet? Foyer closes there in a second or two. Whoever has it can't open it again without your passkey or a code. If it was lost or stolen, also remove its passkey if it has one of its own. | **Yes, sign it out** · Leave it |
+| Which home? | Which home? You can change it at any time, from your picture at the top. *Each home they're in, by name, with what they are there* | The home itself |
+| The account menu | *Alex, The Maple house* | Switch home, when they're in several, then what the menu has now |
+| Switching | Switch to another home. Only here. Your other devices stay where they are. *The others, and "You're here"* | The home itself · Stay in the Maple house |
+| Asking again | Is it still you, Alex? You're about to connect a bank, so Foyer checks first. After this it won't ask again for ten minutes. | **Yes, it's me** (Use your face, finger or PIN) · Another way · Go back without connecting |
+
+**Locked out**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| I can't get in | Let's get you back in. Which of these do you have? | My paper with the ten codes (You're in straight away) · Another adult at home (They can let you in again) · The server Foyer runs on (For whoever looks after it) · I have none of these |
+| A recovery code | Type one of your codes. Any one you haven't crossed out. *Your username, Recovery code* | **Let me in** · I don't have my paper |
+| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password is gone. First, make a new way in on this phone. Then you'll get ten new codes, and the old paper can go. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
+| Another adult | Ask somebody at home. Another adult opens Foyer, goes to People, and sends you a new invitation. You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages. | **I have my invitation** · Go back |
+| None of these | Then this account can't be opened. Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again. You can still come home. An adult there can invite you again. Living alone? Whoever looks after the server can let you in. | **Go back** |
+
+A way that isn't there isn't offered: no "Google" before step 10, and "You're in straight away" is for a home that runs alone.
 
 ## Ways in
 
@@ -70,7 +162,15 @@ The adult then sees who took it and says "Yes, that's Sam", which is ADR-0014's 
 | A provider of one's own | Alone: any OpenID Connect provider, set up on Running Foyer. Shared: only those whoever runs it has set up |
 | Recovery code | Ten, each used once, 80 random bits, kept with the password hasher. Making new ones ends the old |
 
-**Username or email.** A passkey needs neither. A password needs a name to go with it: alone, a username; shared, the confirmed email, and for a child a username within their home.
+**Username or email.** A passkey needs neither. A password needs a name to go with it: alone, a username; shared, the confirmed email, and for a child a username within their home. **A recovery code needs that name too**, as the codes are kept with a slow hash and Foyer has to know whose to try.
+So alone, **everyone has a username**, whichever way they sign in: Foyer makes one from their name, and they may change it. It's shown and printed on the same paper as the recovery codes, and is on `/account`. Shared, the email is on that paper instead.
+
+**Finding usernames by trying them.** A username is easy to guess and isn't a secret: nothing is safe only because nobody knows it. Still, Foyer doesn't say which exist:
+
+- A wrong name and a wrong password, or a wrong code, get the same words, after the same work: a name nobody has is checked against a made-up hash, as many times as a real one. The waits below come for it just the same.
+- No page asks "does this name exist?". Signing in with a passkey and "I have a code" take no name.
+- "That name's taken" is only said to somebody already let in: with the server's code or an invitation, or signed in. Foyer offers a free one first, so it's seldom said.
+- One address trying many names is stopped by its own limit, whichever names they are.
 
 **Breached passwords** are looked up in Pwned Passwords. Only the first five characters of a hash are sent, with padding, and the service asks for no licence or credit. If it can't be reached, a short list of the commonest that's shipped with Foyer is used, and the real one is asked at the next sign-in. A home that wants nothing sent
 can turn it off and have that list alone.
@@ -107,7 +207,7 @@ Google, Microsoft and Apple go through OpenIddict's client, which knows each one
 ### Children
 
 - **An adult makes the account** and the home manages it. It holds a name, a username, perhaps a birth year. No email is asked for.
-- **Their device gets a passkey from a code the adult shows**, good once for 15 minutes. That's also how it's put right when a tablet is lost: the adult ends the old device and shows another code. The adult never knows a password, and no child needs an authenticator app.
+- **Their device gets a passkey from a code the adult shows**, good once for 15 minutes. That's also how it's put right when a tablet is lost: the adult ends the old device and shows another code. On the child's device it's "I have a code" on the sign-in page, then the code, then the passkey. It's eight letters and figures, half the length of the others, as a child types it and it's good for so short a time. A wrong code, a used one and an old one get the same answer, and wrong ones are made to wait by address, as below. The adult never knows a password, and no child needs an authenticator app.
 - **Shared devices aren't designed for.** Each has its own.
 - **Adults of the managing home** can end its sessions, put it right and close it. They can't sign in as the child, though one holding the device could. The child sees what was done.
 - **In a second home,** such as another parent's, that home's adults decide only about their own membership. **When the first home puts the account right, the second asks its own adults again before the child's place there opens**, or one parent's home would be a way into the other's.
@@ -125,7 +225,22 @@ Google, Microsoft and Apple go through OpenIddict's client, which knows each one
 | Everywhere | "Sign out everywhere" ends every session and token, this one too if they like, and assistants unless they untick that |
 | By itself | A changed password, a removed method or a recovery ends every other session |
 
-Signing out of one home in a shared Foyer signs out of that home. The account's own session stays unless they choose "and everywhere on this device". The sign-in page says whose session it's using.
+### The home in a session
+
+**The home is a signed claim, `home`, in the session and in every token** given under it: access, identity and refresh. A session is for one home, and so is a token. What somebody is there, an adult, a child or a guest, is never in either. Nothing else says which home it is: not the address, a header, a form or a parameter.
+
+- **In one home**, it's put in as they sign in, and nobody is asked anything. So it is for a home that runs alone.
+- **In several, they go to the home they used last on that device.** What the device remembers is a hint and decides nothing: their place there is looked up. **"Which home?"** is asked only when it remembers none, or one they've left. It lists the homes they have a place in, by name.
+- **Until they've answered, the session has no home.** What that may open is a short list, kept in one place: "Which home?", `/account` and signing out. `HomeGate` reads it from there, and refuses everything else.
+- **Switching** is in the account menu, and is a form like any other. In one transaction Foyer checks their place there, makes a new session and ends the old one on the server. The browser gets a new cookie. It's for that browser only: their phone stays in the home it was in.
+- **A late answer never brings the old session back.** It has ended on the server, so its cookie is refused even if it returns. And no answer to a request that came with a session that has ended or been replaced since may set a cookie at all. That's looked at as the answer begins, not as the request came in. The test: a slow request begun before the switch, with its renewal due, is answered after it, and the browser is still in the new home.
+- **Access tokens given under the session that ended stop too**, in the second or two it takes every container to hear of it, and not when their ten minutes are over. Its refresh token is ended in the same transaction.
+- **Switching proves nothing.** When and how they last showed who they are goes along as it was, so what asks "Is it still you?" goes on asking by the same clock.
+- **A page that was open from before** says which home it's for. What it sends after a switch is refused, and never done in the other home. What a phone keeps to use without a connection is kept apart by person and by home.
+- **Put out of the home a session is for**, they're nobody there at once. At their next page they go to "Which home?", or straight to the only one left, or are told they've none.
+- **Assistants, the phone app and API tokens have sessions of their own**, each for one home. A switch in a browser doesn't touch them.
+
+Signing out ends this browser's session, whichever home it's for.
 
 **What asks again.** When it isn't fresh, Foyer sends them to the provider with `prompt=login`, and comes back to what they were doing. A form that's posted is kept and shown again to press: it's never sent by itself.
 
@@ -202,10 +317,21 @@ Somebody pleading, in a hurry, or with convincing papers is who these rules are 
 |---|---|
 | Accounts made from one address | 5 an hour |
 | Codes sent to one mailbox | 3 an hour, 10 a day |
-| Wrong passwords or app codes for an account | Slower after 5. From a browser that has signed in to it before, counted apart, so that a stranger can't lock somebody out. After 100 in a row the password stops working, and the passkey doesn't |
-| Wrong recovery codes | 10 a day for an account |
+| Wrong passwords, app codes and recovery codes | Waits, see below |
+| Different names tried from one address | 20 an hour |
 | Homes begun by an account | 1 a day, 3 in all |
 | Invitations waiting for a home | 20 |
+
+**Waits after wrong tries** (also alone, from step 4). Five are free. The fifth wrong one brings a wait of 1 minute, the next 5, then 15, then an hour each time. The page says how long. Signing in starts the count again, and so does a day without a wrong one.
+
+- **Counted for the name and the address together.** A stranger elsewhere makes only themselves wait, and one person at home doesn't hold up the others, who share an address.
+- **A device the account has signed in on has its own count**, and no other holds it. It's known by a random word in a cookie, kept only as a hash and only for that account. Ending the device ends that too.
+- **Many addresses at once:** after 100 wrong passwords in a day for one account, from anywhere, a password is taken only on the account's own devices until the day is over. A stranger could bring that about, so it never touches a passkey, a recovery code or a known device, and the person is told.
+- **Recovery codes have no such total**, because a stranger could use it up and shut somebody out. They don't need it: 80 random bits aren't found by trying.
+- **Passkeys never wait.**
+- The waits are in the database, so all containers count together. They're looked at when somebody tries, and nothing runs by the clock.
+
+**And:**
 
 - **Bots.** In order: the limits, the confirmed mail, a field no person sees, and a small sum that the browser has to work out before a mail is sent. A puzzle from another company would send it every visitor, and the content security policy allows none. If it isn't enough, `open` goes back to `invited` at the press of a button, which changes nothing for those who have accounts.
 - **Invitations can't be used to send mail to strangers.** Foyer gives a link, and the person sends it. If Foyer ever sends them, the home's name in it is cut short and can't hold a link.
@@ -215,19 +341,24 @@ Somebody pleading, in a hurry, or with convincing papers is who these rules are 
 
 A passkey belongs to a domain name, the relying party's id. A page may use it if its address is that name or one under it. It can't be an IP address, nor a name under which anyone can register, and apart from `localhost` the page must be `https`.
 
-**Shared.** Three choices:
+**Shared: one address for everything**, decided by the owner on 2 January 2027. Homes have no addresses of their own, and neither have the accounts. The id is that address's name, set by name (`ServerDomain`) and never taken from the request, and only that exact origin is accepted: Identity by itself also takes those under it.
 
-| Id | For | Against |
-|---|---|---|
-| Each home's own, `maple.homes.example` | Homes fully apart | A passkey for each home. One person in two homes signs up twice |
-| The name above all homes, `homes.example` | One passkey | Any home's address may ask for it, so one bad page in one home is everyone's trouble |
-| **The accounts' own, `accounts.foyer.example`** | One passkey, and no home's address can ask for it | Signing in goes to another address and back. It does today, to Microsoft |
+- **One passkey opens every home** a person is in, and signing in goes nowhere else and back.
+- **Foyer is one client of its own provider**, with one return address. There's no list of clients to keep in step with the homes.
+- **The address may never change**, or everyone's passkeys stop. It should be a name that will be kept whatever Foyer is called.
+- Nothing else is ever served at it or under it: no site about Foyer, no help pages, nothing of anybody else's.
 
-The third. It's set by name (`ServerDomain`), never taken from the request, and only that exact origin is accepted: Identity by itself also takes those under it.
+**What's lost by it.** With the accounts at an address of their own, a browser itself would have kept every other page away from signing in. Now a fault that lets somebody's script into any page, of any part, is on the same origin as signing in and `/account`. Such a script can't read the cookies or copy a passkey. But while the page is open it can do what the person can, and put up a
+"Sign in" that the browser takes for real. And nothing in a browser keeps one home's pages from another's: only the server does, by the `home` in the session and by row-level security (ADR-0028).
 
-- **The homes' name isn't under the accounts' name, nor the other way round.** The homes' name can then be put on the Public Suffix List, and browsers keep one home's cookies from another's.
-- Each home is a client of its own, with exact return addresses. The list comes from `households`, and no wildcard is ever taken.
-- **A home may change its address** and nobody's passkey notices. **The accounts' address may never change.** It should be a name that will be kept whatever Foyer is called.
+**What makes up for it**, each with a test:
+
+- **A strict content security policy on signing in and `/account`:** only the scripts those pages need, by name and none written into the page; no part's scripts or styles, no Lumen, no pictures from elsewhere; forms only to Foyer; never in a frame. They're loaded as whole pages, never swapped into another, or they'd run under that one's policy.
+- **No file that somebody uploaded is ever shown as a page from that origin.** A picture of the few kinds Foyer knows may be shown. Everything else is a download (`Content-Disposition: attachment`, `nosniff`), with a policy that allows nothing should a browser open it all the same (`GivenFile.Policy`, there now). That's also so for what comes from a mailbox, a feed or a shop.
+- **"Is it still you?"** for what's sensitive, in the table above. What they're shown and agree to is for that act. A script can begin one, but not put a finger on the phone.
+- **The same policy as now on every other page**, which allows no script written into it.
+
+What's left is a script that waits in the ten minutes after somebody has shown who they are. **Proposed:** adding or removing a way in, new recovery codes and closing an account ask every time, with no ten minutes, and the answer counts for that act alone. Those are what would give an account away for good.
 
 **Alone.** The id is the name in `Auth:PublicUrl`. Foyer shows its sign-in only there. Opened by IP address or another name, it says where to go.
 
@@ -244,7 +375,9 @@ If the address was lost before anyone did this, recovery codes, a password or th
 
 ## A home on Entra ID
 
-**Nothing changes by updating.** `Auth:Authority` is set, so Foyer's provider isn't there: no pages, no routes, no keys made. The rehearsal of a deploy (`scripts/rehearse-deploy.sh`) and a test hold that: the sign-in, the kept session, the roles and the routes are as before.
+**Nothing it can see changes by updating, but what checks its tokens does.** OpenIddict asks for a newer version of Microsoft's IdentityModel packages, and those are the same ones that check Entra ID's. All seven go from 8.19.2 to 8.23.0 together: some of each, as it first was here, can refuse a good signature. `TokenLibrariesTests` holds them to one version. **So a real sign-in with Entra ID is tried before the first deploy that has this.**
+
+Otherwise nothing does. `Auth:Authority` is set, so Foyer's provider isn't there: no pages, no routes, no keys made. The rehearsal of a deploy (`scripts/rehearse-deploy.sh`) and a test hold that: the sign-in, the kept session, the roles and the routes are as before.
 
 Three things it may take, each by itself:
 
@@ -275,7 +408,7 @@ A home on **Keycloak** has all the same choices.
 
 **Assistants**
 
-- `/mcp` names Foyer as its authorization server. The scope is `assistant`, as now. A token is for one home's `/mcp` (RFC 8707) and no other.
+- `/mcp` names Foyer as its authorization server. The scope is `assistant`, as now. A token is for `/mcp` alone (RFC 8707), and for one home by its `home`. Which home is asked as they agree.
 - **Foyer shows its own page to agree**: which assistant, for whom, in which home, and that it starts with nothing. What it may do is then asked as in ADR-0006.
 - **The list.** Claude gives its own address as its name: a metadata document. Foyer ships a list of such names with their return addresses, each checked by hand from its maker's documentation, and never fetches one as somebody signs in. Claude uses this way only if the provider says it knows such documents (`client_id_metadata_document_supported`)
   and takes public clients (`none`). We'd say so, and refuse any that isn't on the list. That has to be tried with the real ones.
@@ -331,15 +464,18 @@ Push already goes without mail. It's the better messenger for a home alone, so s
 | A stranger takes the username in `Foyer:RunBy` | Only the subject counts |
 | A stolen cookie | `HttpOnly`, `Secure`; ten minutes; the list, and ending it; asking again. Cookies tied to the device (DBSC) are experimental in .NET 11, and looked at later |
 | An unlocked phone | Asking again, with a fingerprint |
-| One home's page attacks another | Addresses apart, a token for one home only, no home's address can use a passkey |
+| One home reaches another | The home is a signed claim. A session and a token are for one home, and the database keeps the rest apart (ADR-0028) |
+| A script gets into a page | It's on the same origin as signing in. A strict policy there, no uploaded file as a page, and asking again. See "Addresses" |
+| A page left open from before switching | It says its home, and what it sends is refused |
 | A child, or one parent's home, reaching another | A recovery counts in the home that did it. Others ask |
 | An adult who leaves in anger | They can't open another's account. The last confirmed adult can't be put out. Who did what is shown |
 | An assistant's address made to look like a known one | Only those listed, with exact return addresses |
 | Signing somebody in to the thief's account (login CSRF) | State, nonce and PKCE, antiforgery on every form, and the name is shown after signing in |
-| The open first page of a new home | It needs the server's code |
+| The open first page of a new home | It needs the server's code. Shared, there's no such page |
+| Trying names to see who has an account | The same answer, work and waits for a name nobody has |
 | Reading the database, or a backup | Hashes, and encrypted secrets with the key elsewhere. Passkeys are public |
 | The signing key gets out | A new one at once. Shared, it can't be taken |
-| Somebody is locked out on purpose | Passkeys aren't limited by wrong passwords, and known browsers are counted apart |
+| Somebody is locked out on purpose | Waits are for a name and an address together. They never hold a device the account has signed in on, a passkey, or a recovery code tried from elsewhere |
 | A fault in a library | Versions watched each day by GitHub, a new build within two days for a bad one, and a way to turn any one method off without a build |
 | The logs | Reason codes and an account's id. Never an email, a code, a token or an address in full (IDN-051) |
 
@@ -351,14 +487,15 @@ Before anyone can sign up by themselves, by a firm that hasn't worked on it, wit
 
 1. Every way to recover, and each step of it out of turn or twice at once
 2. Joining sign-ins, and accounts made ahead of their owner
-3. From one home to another: tokens, cookies, return addresses, children in two homes
-4. OpenIddict as we set it up: the published OAuth attacks, and a conformance run
-5. Sessions: what ends when, and what's left afterwards
-6. Asking again: whether any way round it exists, by the API too
-7. Telling who has an account, by words or by time
-8. The limits, from many addresses
-9. Support, by really ringing and pleading
-10. The three repairs to Identity
+3. From one home to another: tokens, switching, pages left open, children in two homes
+4. From a script in any page to signing in and `/account`, which are on one origin
+5. OpenIddict as we set it up: the published OAuth attacks, and a conformance run
+6. Sessions: what ends when, and what's left afterwards
+7. Asking again: whether any way round it exists, by the API too
+8. Telling who has an account, by words or by time
+9. The limits, from many addresses
+10. Support, by really ringing and pleading
+11. The three repairs to Identity
 
 Then a published address for anyone who finds something, and the test again at each large change. Foyer's own suites cover each row of the threats table with a test that names it.
 
@@ -379,32 +516,47 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 |---|---|---|
 | 1 | **The tables and the methods.** Schema `accounts`, Identity's stores on it, the three repairs, `foyer` as a command. No pages | A made-up authenticator signs in, a code works once, and nothing readable is in the tables |
 | 2 | **Foyer as a provider.** OpenIddict, keys and their changing, `Auth:Own`. `RunBy` and `FirstIn` by subject | Today's pages and API work with it in both arrangements, and a key changes under load |
-| 3 | **Passkeys, and the first person.** The sign-in page, the server's code, `/account` | A new home begins with no outside provider. Tried by hand on an iPhone, an Android phone and a computer, and from the home screen |
-| 4 | **Recovery codes, and a password with an app.** Breached passwords, limits for an account | Each rule in "Ways in" has a test |
+| 3 | **Passkeys, and the first person.** The sign-in page, the server's code, a username for everyone, `/account` | A new home begins with no outside provider. Tried by hand on an iPhone, an Android phone and a computer, and from the home screen |
+| 4 | **Recovery codes, and a password with an app.** Breached passwords, and **the waits, for app codes and recovery codes too**: until this step nothing but the request limits holds either back, so neither may have a page before it | Each rule in "Ways in" has a test. A stranger's wrong tries never hold up a known device, and a name nobody has can't be told from one somebody has |
 | 5 | **Sessions.** The list, ending one or all, in a second or two | The same for a home on Entra ID |
 | 6 | **Asking again**, on everything in the table. Off for Entra ID | The test that lists the methods |
-| 7 | **Inviting, to one home that's named in it, and children's accounts** | A family of five is in, with no mail |
+| 7 | **Inviting, to one home that's named in it, and children's accounts**, with "I have a code" | A family of five is in, with no mail |
 | 8 | **Recovery alone:** the waits, "This wasn't me", a new account in somebody's place, `foyer let-in` | Every row of the right-hand column, and every way to stop it |
 | | **Then getting-started says to use this, with Entra ID and Keycloak as other ways.** Here a home that runs alone has all it needs. It waits for 8, and so for 6b in every part | |
 | 9 | **Assistants from Foyer**, API tokens. Also for a home on Entra ID | Claude Code and Claude on the web connect to a test Foyer |
 | 10 | **Google, Microsoft, Apple, one's own**, and joining | Against stand-ins. Then each once by hand, with an account made for it |
 | 11 | **Changing over from Entra ID**, and back | The rehearsal: over, back and over, with nothing lost. Every column that names somebody still finds the same person |
 | 12 | **Mail**, and recovery by it | The left-hand column |
-| 13 | **Many homes**, with ADR-0028: the accounts' address, tokens for one home, changing between homes, a child in two | The two-household test, with tokens |
-| 14 | **Support's page, open sign-up and its limits**, still shut | The limits hold from many addresses |
+| 13 | **Many homes**, with ADR-0028: a session and its tokens for one home, "Which home?", switching, a child in two. One address and one client, as before | The two-household test, with tokens. A token from before a switch is refused within two seconds, in both arrangements |
+| 14 | **Support's page, open sign-up and its limits**, still shut. "Make an account" is then the hosted first page | The limits hold from many addresses |
 | 15 | **The outside test**, what it finds put right, and then `open` is allowed | Nothing serious is left |
 
 9 doesn't need 3 to 8, so it can come straight after 2 if assistants matter most. The phone app needs 2 and 5.
 
 **Size:** large. Steps 1 to 8 are most of it, and 8 and 15 are where not to hurry.
 
+**Built:** 1 and 2. How 2 came out, where the plan left it open:
+
+- Foyer has no client secret to set or lose. It proves itself to its provider with a word made from `foyer-keys`, good for two minutes.
+- Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. And `/signout`, which is Foyer's own button and ends the account's session in that browser too: Foyer's cookie may be over before the account's is, and asked to sign in first, they'd be signed straight back in. It takes only a form of Foyer's own.
+- A container reads the keys again when it uses them and they're a minute old, and at once for a token that names one it hasn't seen. So `foyer new-keys` counts within a minute everywhere.
+- A refresh token is good once. Used again within two minutes it's taken for an answer that was lost; later it ends that sign-in.
+- Who's an adult is what `home.memberships` says, and nothing else (`PlaceHere`, `TokenSays.LeftToTheHome`; ADR-0028, step 2c). Somebody with an account and no place in the home is nobody there. It's asked on every request and never believed from a cookie. An adult says it on a person's page, and what a sign-in was before no longer writes over it.
+- The issuer is `Auth:PublicUrl`, and `home.sign_ins` keeps the issuer beside the subject. **So a changed address has to change those rows too**, or nobody is known. That belongs to "When a home that runs alone changes its address".
+
 **To prove early**, as throwaway work, as each could change the plan:
 
-1. Passkeys from the home-screen app on an iPhone, with the accounts at another address. *(In step 3, or sooner by hand.)*
+1. Passkeys from the home-screen app on an iPhone. *(In step 3, or sooner by hand. Easier than it was: it's all one address now.)*
 2. Foyer's containers talking to their own provider behind a proxy, split.
 3. OpenIddict taking new signing keys while it runs.
 4. Claude with a provider that says it knows metadata documents and takes only listed ones.
 5. A passkey and a password with an app begun in the same browser. An open issue says Identity keeps both in one cookie, so they can overwrite each other.
+
+**What 2, 3 and 5 showed**, tried on 2 January 2027 with a throwaway program. None changes the plan:
+
+- **2 works**, with neither container able to look up the public name: a page, a part's page, a sign-in begun at a part, and a part renewing one. The containers' own calls go to the front's inside address and say the public one, and the front takes the public one for the provider's addresses.
+- **3 works**: with new keys put in under 12 workers, no renewal failed. A few API calls were refused in the moment before a container had fetched the new key. So it's published a day ahead, and after `foyer new-keys` the containers have to fetch it at once.
+- **5 happens, both ways**: asking for a passkey made the browser forget whose password was right, and beginning with a password made the passkey's answer fail. So Foyer uses Identity's checking of passkeys, and keeps what it asked in a cookie of its own, not Identity's `SignInManager`. Identity would also take one answer twice from whoever copied the cookie: Foyer writes down what was used.
 
 ## Sources
 

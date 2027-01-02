@@ -5,6 +5,10 @@ public sealed class FoyerAuthOptions
 {
     public const string Section = "Auth";
 
+    /// <summary>Foyer has accounts of its own (ADR-0029). Without an <see cref="Authority"/>, people sign in with them; with one, they go on signing in there.</summary>
+    public bool Own { get; set; }
+    /// <summary>The address people open Foyer at, which passkeys belong to. Needed with <see cref="Own"/>.</summary>
+    public string PublicUrl { get; set; } = "";
     public string Authority { get; set; } = "";
     public string ClientId { get; set; } = "foyer-web";
     public string ClientSecret { get; set; } = "";
@@ -33,4 +37,26 @@ public sealed class FoyerAuthOptions
         [Roles.Adult] = ["adult", "parent"],
         [Roles.Child] = ["child"],
     };
+
+    public const string OwnAudience = "foyer-api";
+
+    /// <summary>The settings as they're to be read, wherever they are.</summary>
+    public static FoyerAuthOptions From(IConfiguration configuration)
+    {
+        var said = configuration.GetSection(Section).Get<FoyerAuthOptions>() ?? new();
+        said.Settle(configuration);
+        return said;
+    }
+
+    /// <summary>Whether people sign in to Foyer with Foyer's own accounts.</summary>
+    public static bool IsOwnProvider(IConfiguration configuration) => configuration.GetValue<bool>(Accounts.AccountsSetup.OwnKey) && string.IsNullOrWhiteSpace(configuration[Section + ":" + nameof(Authority)]);
+
+    /// <summary>Foyer as its own provider's client. What the files say for another provider's isn't for this one.</summary>
+    public void Settle(IConfiguration configuration)
+    {
+        if (!IsOwnProvider(configuration)) return;
+        var at = Accounts.AccountsSetup.PublicAddress(configuration);
+        (Authority, RequireHttpsMetadata, ClientId, Audience, Scopes, ApiClients) = (at.AbsoluteUri, at.Scheme == "https", Accounts.FoyerItself.ClientId, OwnAudience, [Accounts.ProviderSetup.Scope], []);
+        (ClientSecret, ClientCertificatePath, ClientCertificatePassword) = ("", "", "");
+    }
 }
