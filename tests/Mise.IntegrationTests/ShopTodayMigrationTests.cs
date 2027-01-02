@@ -26,7 +26,7 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
         var connection = new Npgsql.NpgsqlConnectionStringBuilder(fixture.Database) { Database = "before_shop_today" };
         await using (var server = Npgsql.NpgsqlDataSource.Create(fixture.Database))
         await using (var make = server.CreateCommand("CREATE DATABASE before_shop_today")) await make.ExecuteNonQueryAsync(Ct);
-        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer);
+        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer) { Rounds = false };
         await using var coles = home.WithWebHostBuilder(b => b.UseSetting("Coles:Enabled", "true"));
         using var who = coles.CreateClient();
         who.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.TokenForAsync("parent"));
