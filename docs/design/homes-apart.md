@@ -279,6 +279,17 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 **Taken back by:** the version before. One small table is added, which it doesn't know: never both versions at once while somebody merges. A deploy stops the old one first, as now.
 
+#### 7, as built
+
+- **`HomeMemory.Of("part.what", () => new …)`** is this home's own, begun when it's first asked for. `Weighs` says how large it has grown. Over the limit (`home.memory_most`, 128 MiB) the home longest unused goes, whole, and never the one that's asking: one home by itself loses nothing. Unused for 15 minutes (`home.memory_unused`) it's forgotten. Only for what can be read again. Not for work that's going on, which is counted or waited for somewhere else.
+- **Live pages:** `LivePages` is in front of every hub. It gives a connection the home of the sign-in it was opened with, puts it in that home's group, and does what it asks as that home. A part sends to `LiveGroups.Of(home)` or `LiveGroups.Mine("name")`, never to all. It's the one place where step 15 compares the home a page says it was drawn for. `Close` ends the connections of a session, a person or a home, in this container.
+- **`ChangeSignal`** says which home. What the version before says has none, and counts for any.
+- **A turn** is `{home}/{name}`. `TakeInstallationsTurnAsync` is for before a home is known, and only `HouseholdRecords` takes it, as Foyer starts. Within one container, `OneAtATime` is the same by home and name.
+- **Prospera's whole tables** are three turns: categories, rules and goals. Deleting a rule takes one as well, as the lock on the table had held it off. Only "start again" still holds tables, until step 8.
+- **Feeding's `Turns`** put all of their work on the turn's one connection, in its transaction. So it's all kept or none of it, and open pages are told once it's kept.
+- **`home.changing_people`:** whoever begins has it for 30 seconds, made longer every 7.5 while it goes on, by the database's clock. Another waits five seconds and is then told to try again, as before. The last thing before a commit is `StillMineAsync`.
+- **Not tested until there can be two homes (step 10):** two whole merges side by side, in two homes. What is tested is that the turn, a sign-in and a change to who may open what go on in B, with two connections for everything, while A's turn is held.
+
 ### 8. Files, and copies that were schemas
 
 - New files are called `homes/{home}/{part}/{name}`, put there by `PartFiles`. **Files there are now stay where they are**, and are the first home's: a name without `homes/` is found as before. A row says where its file is.
