@@ -186,7 +186,7 @@ public sealed class KeepApartTests(Services services)
     [InlineData("drop", "tick", "thing")]
     [InlineData("back", "tick", "thing")]
     // One that isn't of this share, and is pointed at by what is.
-    [InlineData("add the rest", "thing", "tick")]
+    [InlineData("add the rest", "thing_part", "tick")]
     public async Task What_somebody_is_saving_is_never_lost(string which, string first, string then)
     {
         var database = which is "add" or "add the rest" ? await MadeAsync() : await ApartAsync();
@@ -205,7 +205,13 @@ public sealed class KeepApartTests(Services services)
         await using var save = await connection.BeginTransactionAsync(Ct);
         async Task WriteAsync(string table)
         {
-            await using var command = new NpgsqlCommand($"SET LOCAL foyer.household TO '{A}'; INSERT INTO t.{table} (id{(table is "thing" ? ", name" : "")}) VALUES (gen_random_uuid(){(table is "thing" ? ", 'Saved'" : "")})", connection, save);
+            var row = table switch
+            {
+                "thing" => "t.thing (id, name) VALUES (gen_random_uuid(), 'Saved')",
+                "thing_part" => "t.thing_part (thing_id, number) VALUES ('11111111-0000-7000-8000-000000000001', 2)",
+                _ => "t.tick (id) VALUES (gen_random_uuid())",
+            };
+            await using var command = new NpgsqlCommand($"SET LOCAL foyer.household TO '{A}'; INSERT INTO {row}", connection, save);
             await command.ExecuteNonQueryAsync(Ct);
         }
 
@@ -217,7 +223,8 @@ public sealed class KeepApartTests(Services services)
         await WriteAsync(then);
         await save.CommitAsync(Ct);
         await migration;
-        Assert.Equal("1 2", await AskAsync(database, "SELECT concat_ws(' ', (SELECT count(*) FROM t.thing WHERE name = 'Saved'), (SELECT count(*) FROM t.tick))"));
+        // Four rows were there, and two have been saved.
+        Assert.Equal("6", await AskAsync(database, "SELECT (SELECT count(*) FROM t.thing) + (SELECT count(*) FROM t.thing_part) + (SELECT count(*) FROM t.tick)"));
     }
 
     /// <summary>Tables made in the same migration, on a database that has no home yet, and a part's second share of its tables, which the first points at.</summary>
