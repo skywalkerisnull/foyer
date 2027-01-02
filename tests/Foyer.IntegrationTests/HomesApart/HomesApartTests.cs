@@ -101,16 +101,26 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [Fact]
     public async Task Every_table_with_the_home_is_shown_only_to_its_own()
     {
-        var filtered = new List<string>();
+        var (filtered, above, yet, mapped) = (new List<string>(), new List<string>(), new List<string>(), new List<string>());
         foreach (var type in Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb")) && !f.Contains("Tests", StringComparison.Ordinal)).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract))
         {
             await using var db = (DbContext)Activator.CreateInstance(type, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!).UseNpgsql("Host=nowhere").Options)!;
             // A part that was an application of its own doesn't name its schema.
             var schema = type.Name switch { "MiseDbContext" => "mise", "ProsperaDbContext" => "prospera", "FeedingContext" => "feeding", _ => null };
-            filtered.AddRange(db.Model.GetEntityTypes().Where(t => t.BaseType is null && t.IsKeptApart()).Select(t => $"{t.GetSchema() ?? schema}.{t.GetTableName()}"));
+            string Named(Microsoft.EntityFrameworkCore.Metadata.IEntityType t) => $"{t.GetSchema() ?? schema}.{t.GetTableName()}";
+            var (part, types) = ((PartDbContext)db, db.Model.GetEntityTypes().Where(t => t.BaseType is null && !t.IsOwned()).ToList());
+            mapped.AddRange(types.Select(Named));
+            filtered.AddRange(types.Where(t => t.IsKeptApart()).Select(Named));
+            above.AddRange(types.Where(t => part.Installations.ContainsKey(t.ClrType)).Select(Named));
+            yet.AddRange(types.Where(t => !part.Installations.ContainsKey(t.ClrType) && part.HasNoHomeYet(t.ClrType)).Select(Named));
+            Assert.All(part.Installations, i => { Assert.True(i.Value.Length > 9, $"Why is {i.Key.Name} the installation's?"); Assert.Contains(types, t => t.ClrType == i.Key); });
         }
 
-        Assert.Equal(found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Order(StringComparer.Ordinal), filtered.Except(Whose.NotYetTables).Order(StringComparer.Ordinal));
+        Same(filtered, [.. found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Except(Whose.Both.Keys).Intersect(mapped)], "the contexts");
+        // What the contexts say isn't a home's, or not yet, is what the lists say. A table that only a migration or SQL by hand knows is in no context, and has no filter.
+        Same(above, [.. Whose.Installations.Keys.Where(t => !t.Contains("__", StringComparison.Ordinal))], "Installations of a context");
+        Assert.Empty(yet.Except(Whose.NotYetTables).Except(Whose.Both.Keys));
+        Assert.Empty(filtered.Intersect(Whose.NotYetTables));
         Assert.Empty(await found.AskAsync($"SELECT n.nspname || '.' || c.relname FROM pg_attrdef d JOIN pg_attribute a ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum) JOIN pg_class c ON c.oid = d.adrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE a.attname = 'household_id' AND n.nspname IN {Found.Schemas} AND pg_get_expr(d.adbin, d.adrelid) LIKE '%00000000-0000-0000-0000-000000000000%'"));
     }
 

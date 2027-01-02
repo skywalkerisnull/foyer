@@ -11,7 +11,7 @@ using Feeding.Models.Persistence;
 
 namespace Feeding.Data;
 
-public class FeedingContext : DbContext
+public class FeedingContext : PartDbContext
 {
     public FeedingContext(DbContextOptions<FeedingContext> options) : base(options)
     {
@@ -174,7 +174,17 @@ public class FeedingContext : DbContext
         }
     }
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
+    {
+        [typeof(DataProtectionKeyRecord)] = "keys of the app Feeding was. Nothing writes it now",
+        [typeof(DistributedCacheEntry)] = "a cache of the app Feeding was. Nothing writes it now",
+        [typeof(SeedHistory)] = "which seeds ran, in the app Feeding was",
+    };
+
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
+    protected override void OnPartModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Baby>(entity =>
         {

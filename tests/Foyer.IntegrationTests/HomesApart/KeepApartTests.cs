@@ -7,7 +7,7 @@ using Npgsql;
 
 namespace Foyer.IntegrationTests.HomesApart;
 
-/// <summary>What gives tables the home (<see cref="KeepApart"/>), on tables with one of each kind of key, and what then keeps homes apart in a context (<see cref="Foyer.HomesApart"/>).</summary>
+/// <summary>What gives tables the home (<see cref="KeepApart"/>), on tables with one of each kind of key, and what then keeps homes apart in a context (<see cref="PartDbContext"/>).</summary>
 public sealed class KeepApartTests(Services services)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -210,9 +210,11 @@ public sealed class KeepApartTests(Services services)
         public Guid Id { get; set; }
     }
 
-    public sealed class Home(DbContextOptions<Home> options) : DbContext(options)
+    public sealed class Home(DbContextOptions<Home> options) : PartDbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string> { [typeof(Kind)] = "the same for every home" };
+
+        protected override void OnPartModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDefaultSchema("t");
             modelBuilder.Entity<Thing>(e =>
@@ -237,7 +239,6 @@ public sealed class KeepApartTests(Services services)
                 e.Property(o => o.Says).HasColumnName("says");
             });
             modelBuilder.Entity<Kind>(e => e.ToTable("kind").Property(k => k.Id).HasColumnName("id"));
-            modelBuilder.KeepHomesApart(this, typeof(Kind));
         }
     }
 
@@ -376,7 +377,7 @@ public sealed class KeepApartTests(Services services)
         Password = new NpgsqlConnectionStringBuilder(database).Password!;
         var made = new ServiceCollection().AddSingleton(_ => ModuleDatabase.Pool(database));
         // As ModuleDatabase does it, which has no pool of contexts.
-        if (pooled) made.AddDbContextPool<Home>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()).AddInterceptors(SavesOnlyTheHomes.Instance), 2);
+        if (pooled) made.AddDbContextPool<Home>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()), 2);
         else made.AddModuleDatabase<Home>("t");
         return made.BuildServiceProvider();
     }

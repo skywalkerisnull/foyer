@@ -110,7 +110,7 @@ public sealed partial class PersonColumnsTests
     private static List<DbContext> Contexts()
     {
         var all = Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb"))).Select(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)))
-            .SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract).ToList();
+            .SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract && t.Assembly != typeof(PersonColumnsTests).Assembly).ToList();
         Assert.Equal(SeenTo.Keys.Select(t => t.Name).Order(), all.Select(t => t.Name).Order());
         return [.. all.Select(t => (DbContext)Activator.CreateInstance(t, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(t))!).UseNpgsql("Host=nowhere").Options)!)];
     }

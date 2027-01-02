@@ -193,16 +193,9 @@ For each table of a home's, in this order:
 
 #### How a part does it
 
-`KeepApart` and `HomesApart`, both in `src/Foyer.Shared/Data`. A part names its tables and nothing else: the keys and indexes are found in the database. **Nothing in a part reads or writes the home.**
+Every part's context is a `PartDbContext`, and nothing else compiles. It gives each table the home's column and the filter called `home`, gives new rows the home, and refuses to save another's. **Nothing in a part reads or writes the home, or can forget to.** What's left to do is for tables that were there before:
 
-1. **The model.** Last in `OnModelCreating`, when every entity and filter is there:
-
-   ```csharp
-   model.KeepHomesApart(this);                      // every table this context has
-   model.KeepHomesApart(this, typeof(SeedHistory)); // but the installation's, and those that come in a later pull request
-   ```
-
-   Each entity gets the column (a shadow property, `HouseholdId`) and the filter called `home`. Name the part's own filters, and name them where they're left out: `IgnoreQueryFilters([Deleted])`. Without a name all are left out, and `HomeFilterTests` fails.
+1. **The context.** Take out `HasNoHomeYet`. To go a few tables at a time, have it name those that come later. What's the installation's is in `Installations`, with why. Name the part's own filters, and name them where they're left out: `IgnoreQueryFilters([Deleted])`. Without a name all are left out, and `HomeFilterTests` fails.
 
 2. **Three migrations,** made one after the other with `dotnet ef migrations add`. The first comes with `AddColumn`s from EF Core. **Delete them all, and its `Down`:** they'd make every row nobody's. The others come empty. Then, with the same tables in each:
 
@@ -219,15 +212,16 @@ For each table of a home's, in this order:
 
    The tables' names are as PostgreSQL has them, capitals too, and without the schema. Each gives up after five seconds if somebody holds a table, and can be run again.
 
-3. **The lists.** In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
+3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
-4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, and put a row in `home.households`.
+4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, which makes the household too.
 
 **Good to know:**
 
 - **New rows** get the home as they're added to the context, or by `Upserts`. Without a home that fails. **Saving, changing or deleting a row of another home** is refused, and nothing is saved.
 - `Upserts` names the key with the home in `ON CONFLICT` by itself, once the one without has gone (step 14). Nothing changes for the caller.
-- **A table made from now on,** in the same migration that makes it: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`, after `CreateTable`. It has the home in every key from the start, and is on no list. EF Core does write `household_id` into `CreateTable`, and that stays.
+- **A table made from now on** is a home's by itself, and EF Core writes `household_id` into its `CreateTable`. One line goes after that, for the keys: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`. It's on no list, and a test fails without the line.
+- **A new part** has a context that's a `PartDbContext`, registered with `AddModuleDatabase`, and that one line in its first migration, with all its tables. There's nothing else to do for the home.
 - **A foreign key to another part's or the installation's table** is given the home only if that table has it by then. So a part that points into `home`, which today is only Potager, comes after `home`'s own three.
 - **A `uuid` that's the same in every home** isn't taken for an id: a check or a default that writes it out is found. Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
 - **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
