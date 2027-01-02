@@ -176,6 +176,32 @@ public sealed partial class WhoTests
         Assert.DoesNotContain("only half", await alex.GetStringAsync("/attention", Ct));
     }
 
+    /// <summary>A container was away so long that another took the turn. What it still does mustn't be kept as done: with a sign-in nothing has changed, and without one it's half way, to finish.</summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task One_that_lost_its_turn_meanwhile_doesnt_finish(bool signsIn)
+    {
+        await using var foyer = await StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        var alex = await foyer.SignInAsync("alex");
+        await AddAsync(alex, "Granny", 1);
+        if (signsIn) await foyer.SignInAsync("gran");
+        else await AddAsync(alex, "gran", 1);
+        var (keep, other) = (await IdAsync(data, "Granny"), await IdAsync(data, "gran"));
+        await SqlAsync(data, """
+            CREATE FUNCTION home.other() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN UPDATE home.changing_people SET holder = gen_random_uuid(), until = now() + interval ''1 minute''; RETURN NULL; END';
+            CREATE TRIGGER other AFTER INSERT ON home.merges FOR EACH ROW EXECUTE FUNCTION home.other()
+            """);
+
+        Assert.Contains("Someone is changing who's who", Said(await PostAsync(alex, "/people", "/people/merge", ("keep", keep), ("other", other))));
+        Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id IN ('{keep}', '{other}')"));
+        Assert.Equal(signsIn ? "0" : "1", await SqlAsync(data, "SELECT count(*) FROM home.merges"));
+        if (signsIn) Assert.Equal("gran", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{other}'"));
+
+        await SqlAsync(data, "DROP TRIGGER other ON home.merges; UPDATE home.changing_people SET holder = NULL, until = NULL");
+        Assert.DoesNotContain("error=", await PostAsync(alex, "/people", "/people/merge", ("keep", keep), ("other", other)));
+        Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id = '{other}'"));
+    }
+
     /// <summary>Someone added for a sign-in stays when a part has something of theirs: that's for an adult to look at.</summary>
     [Fact]
     public async Task Someone_new_who_was_somebody_here_stays_while_anything_is_theirs()

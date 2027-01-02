@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102035123_ChangingPeople";
+    public override string LastMigrationId => "20270102062409_ChangingPeople";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -357,7 +357,6 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
             {
                 b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
@@ -1961,6 +1960,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("sent_by");
 
+                b.Property<DateTimeOffset?>("UnderWayAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("under_way_at");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -2433,6 +2436,12 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Issuer")
                     .HasMaxLength(300)

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102034413_KeptApartHome")]
-partial class _20270102034413_KeptApartHome
+[Migration("20270102062409_ChangingPeople")]
+partial class _20270102062409_ChangingPeople
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -350,6 +350,25 @@ partial class _20270102034413_KeptApartHome
                 b.HasIndex("StartsAt");
 
                 b.ToTable("calendar_events", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
+            {
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("Holder")
+                    .HasColumnType("uuid")
+                    .HasColumnName("holder");
+
+                b.Property<DateTimeOffset?>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("HouseholdId");
+
+                b.ToTable("changing_people", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
@@ -1939,6 +1958,10 @@ partial class _20270102034413_KeptApartHome
                     .HasColumnType("text")
                     .HasColumnName("sent_by");
 
+                b.Property<DateTimeOffset?>("UnderWayAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("under_way_at");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -2412,6 +2435,12 @@ partial class _20270102034413_KeptApartHome
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Issuer")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)")
@@ -2834,6 +2863,15 @@ partial class _20270102034413_KeptApartHome
                 b.HasOne("Foyer.Host.Data.CalendarEntity", null)
                     .WithMany()
                     .HasForeignKey("CalendarId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Foyer.Host.Data.ChangingPeopleEntity", "HouseholdId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

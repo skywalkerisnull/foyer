@@ -210,7 +210,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
    migrationBuilder.IndexTheHome("potager", Tables);       // migrationBuilder.TakeIndexesAway("potager", Tables);
    ```
 
-   The tables' names are as PostgreSQL has them, capitals too, and without the schema. Each gives up after five seconds if somebody holds a table, and can be run again.
+   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again.
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
@@ -221,9 +221,10 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 - **New rows** get the home as they're added to the context, or by `Upserts`. Without a home that fails. **Saving, changing or deleting a row of another home** is refused, and nothing is saved.
 - `Upserts` names the key with the home in `ON CONFLICT` by itself, once the one without has gone (step 14). Nothing changes for the caller.
 - **A table made from now on** is a home's by itself, and EF Core writes `household_id` into its `CreateTable`. One line goes after that, for the keys: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`. It's on no list, and a test fails without the line.
+- **A uuid isn't somebody's own just for being one.** A phone makes one for what it saves offline, a file brings its own, and two homes may be brought the same. The helper and the catalogue test trust a uuid only if it's its table's whole key, or points at a uuid or at a number the database counts. A unique index with any other gets the home, with nothing to do by hand.
 - **A new part** has a context that's a `PartDbContext`, registered with `AddModuleDatabase`, and that one line in its first migration, with all its tables. There's nothing else to do for the home.
 - **A foreign key to another part's or the installation's table** is given the home only if that table has it by then. So a part that points into `home`, which today is only Potager, comes after `home`'s own three.
-- **A key that's the same in every home,** or a table that may have one row, would refuse a second home its own. The catalogue test finds them: a check or a default that writes an id out (one, one of a few, or for some rows), a fixed number, a word or a yes, and a unique index of nothing. The helper changes them like any other key: the new one is the home and the fixed id, and what points at it has the home too. **The check stays as it is,** as it then says "one for each home", and so does the code that asks by the fixed id, as the filter adds the home. Until step 14 has dropped the old key a second home is still refused, so each is on `Whose.FixedKeys`:
+- **A key that's the same in every home,** or a table that may have one row, would refuse a second home its own. The catalogue test finds them: a check or a default that writes an id out (one, one of a few, or for some rows), a fixed number, a word or a yes, and a unique index of nothing. What points at such a row is the same in every home too. The helper changes them like any other key: the new one is the home and the fixed id, and what points at it has the home too. **The check stays as it is,** as it then says "one for each home", and so does the code that asks by the fixed id, as the filter adds the home. Until step 14 has dropped the old key a second home is still refused, so each is on `Whose.FixedKeys`:
 
   | Table | One of | Comes with |
   |---|---|---|
@@ -540,7 +541,7 @@ Each part has its own migrations and its own snapshot, so **two people collide o
 | | |
 |---|---|
 | People | In each home. Accounts above |
-| `sign_ins`, `kept_sign_ins`, `households` | The installation's. `memberships` are a home's |
+| `kept_sign_ins`, `households` | The installation's. `sign_ins` and `memberships` are a home's |
 | Who did it | Person ids in every part: ours, in 6b. The subject in `sign_ins`, `kept_sign_ins` and `accounts`: theirs |
 | Passkeys | At Foyer's one address, which never changes where it's shared |
 | Open to all | Only when this is done and people from outside have tried it |

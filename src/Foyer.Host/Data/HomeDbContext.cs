@@ -102,7 +102,6 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
     {
         [typeof(HouseholdEntity)] = "the list of homes",
-        [typeof(SignInEntity)] = "who an account is in each home, and read before a home is known. The table has the home, by its default",
         [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
         [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
         [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
@@ -724,6 +723,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(c => c.ReceivedAt).HasColumnName("received_at");
             e.Property(c => c.SentBy).HasColumnName("sent_by");
+            e.Property(c => c.UnderWayAt).HasColumnName("under_way_at");
             e.HasIndex(c => c.ReceivedAt);
         });
         model.Entity<PushDeviceEntity>(e =>
@@ -885,6 +885,8 @@ public sealed class SentChangeEntity
     public DateTimeOffset ReceivedAt { get; set; }
     /// <summary>The sign-in that sent it. None on one from before this was kept.</summary>
     public string? SentBy { get; set; }
+    /// <summary>When whoever is doing it last said so. None once it's done.</summary>
+    public DateTimeOffset? UnderWayAt { get; set; }
 }
 
 public sealed class PersonEntity

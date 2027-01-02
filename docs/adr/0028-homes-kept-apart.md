@@ -62,7 +62,7 @@ ADR-0029 left this to us.
 - **"Who are you?" is asked only once the home is known,** and where there are many, only of somebody invited to it. It lists names, and a stranger may not have them.
 - **A part says who did something by the person's id,** not by the subject of their sign-in, as many columns do today. A subject with the home beside it would be safe between homes, but is lost when somebody's sign-in changes.
 - So what a person chose, their devices, their notices and every part's `person_id` are a home's without more work, and no id changes.
-- **Above homes:** the schema `accounts`, `home.households`, `home.sign_ins` and `home.kept_sign_ins`. `home.memberships` is a home's.
+- **Above homes:** the schema `accounts`, `home.households` and `home.kept_sign_ins`. `home.memberships` and `home.sign_ins` are a home's: who somebody is in it. Which homes an account is in is asked of a function (section 3).
 
 ### 3. The database keeps homes apart
 

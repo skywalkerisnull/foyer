@@ -37,7 +37,7 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
     public async Task WriteAsync(PersonEntity person, SignIn? signIn, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var household = await TheOneAsync(ct);
+        var household = CurrentHome.Id;
         var kind = KindOf(person);
         if (await db.Memberships.FindAsync([household, person.Id], ct) is not { } membership) db.Memberships.Add(new MembershipEntity { HouseholdId = household, PersonId = person.Id, Kind = kind, CreatedAt = now, UpdatedAt = now });
         else if (membership.Kind != kind && membership.Kind != MembershipEntity.Guest) (membership.Kind, membership.UpdatedAt) = (kind, now);
