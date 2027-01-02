@@ -1,0 +1,138 @@
+name: Tests
+
+# Every suite, side by side on GitHub's own machines: for a pull request, and for a branch pushed to try/ (scripts/tests-on-github.sh does that).
+# A branch whose name ends in two dashes and some suites, such as try/soup--mise+foyer.e2e, has only those run.
+# It runs what strangers send, so it may only read, is given no secret, and publishes nothing.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['try/**']
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Only these suites, such as mise+foyer.e2e (all when empty)
+
+permissions:
+  contents: read
+
+# A newer push stops the run before it.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.share.outputs.matrix }}
+      only: ${{ steps.share.outputs.only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - run: dotnet restore Foyer.slnx
+      - run: dotnet build Foyer.slnx --no-restore --nologo -v q
+      - name: Share the tests out
+        id: share
+        env:
+          ONLY: ${{ inputs.only }}
+          BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          if [[ $BRANCH == *--* ]]; then ONLY=${BRANCH##*--}; fi
+          matrix=$(scripts/shared-tests.py share shares "$ONLY")
+          wc -l shares/*/*; echo "matrix=$matrix" >> "$GITHUB_OUTPUT"; echo "only=${ONLY:+yes}" >> "$GITHUB_OUTPUT"
+      # Once built, it's the same files many times over, and much for other systems. The tests look for some of it by its full path, which is the same on every machine.
+      - name: Pack what was built
+        run: |
+          tar -cP --exclude='runtimes/win*' --exclude='runtimes/osx*' --exclude='runtimes/*musl*' --exclude='runtimes/*arm*' --exclude='runtimes/*bionic*' \
+            --exclude='runtimes/*riscv64' --exclude='runtimes/*loongarch64' --exclude='.playwright/node/win*' --exclude='.playwright/node/darwin*' --exclude='.playwright/node/*arm64' \
+            "$PWD"/tests/*/bin "$PWD"/src/*/{bin,obj} "$PWD"/src/Modules/*/{bin,obj} ~/.nuget/packages/microsoft.aspnetcore.app.internal.assets | zstd -q -T0 -3 --long=31 -o built.tar.zst
+          ls -lh built.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: built
+          path: built.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shares
+          path: shares
+          retention-days: 7
+
+  run:
+    name: ${{ matrix.name }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BROWSER_TRACES: ${{ github.workspace }}/results/traces
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: '{built,shares}'
+          path: ${{ runner.temp }}
+      - name: Unpack what was built
+        run: zstd -dcq --long=31 "$RUNNER_TEMP/built/built.tar.zst" | tar -xP && rm "$RUNNER_TEMP/built/built.tar.zst"
+      - name: Fetch the browsers
+        if: matrix.browser
+        run: docker pull -q "$(grep -oE 'mcr.microsoft.com/playwright:[a-z0-9.-]+' tests/Support/Browser/BrowserServer.cs)"
+      - name: Run them
+        run: scripts/shared-tests.py run "$RUNNER_TEMP/shares" ${{ matrix.share }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.share }}
+          path: results
+          retention-days: 7
+
+  # The one check to require: green only if every other job is, and every test that was listed ran and passed.
+  # A run of only some has another name, so it can't be taken for that one.
+  tests:
+    name: ${{ needs.build.outputs.only && 'Only some of the tests' || 'Tests' }}
+    needs: [build, run]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shares
+          path: shares
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: results-*
+          path: results
+          merge-multiple: true
+      - name: Say how they went
+        env:
+          BUILD: ${{ needs.build.result }}
+          RUN: ${{ needs.run.result }}
+        run: |
+          scripts/shared-tests.py say shares results > said.md && good=yes || good=no
+          cat said.md; cat said.md >> "$GITHUB_STEP_SUMMARY"
+          [ "$good $BUILD $RUN" = "yes success success" ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: said
+          path: said.md
+          retention-days: 7
