@@ -145,6 +145,7 @@ public static class Whose
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
+        ["Foyer.Upserts.HasKey"] = "which tables have a key with the home in it",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",
