@@ -31,7 +31,14 @@ public sealed partial class ChangingPeople(IServiceScopeFactory scopes, ILogger<
         }
 
         // Made longer three times before it runs out, for when the database is too busy to answer.
-        return new ChangingTurn(home, holder, Lasts / 4, ct => WithAsync(db => LongerAsync(db, home, holder, ct)), () => WithAsync(db => LetGoAsync(db, home, holder)), NotLonger);
+        return new ChangingTurn(home, holder, Lasts / 4, ct => InItAsync(db => LongerAsync(db, home, holder, ct)), () => InItAsync(db => LetGoAsync(db, home, holder)), NotLonger);
+
+        // Whoever lets go of it may be in no home by then.
+        async Task<bool> InItAsync(Func<HomeDbContext, Task<bool>> ask)
+        {
+            using var _ = CurrentHome.Be(home);
+            return await WithAsync(ask);
+        }
     }
 
     /// <summary>Whether someone has the turn now.</summary>
