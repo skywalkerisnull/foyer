@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Foyer.Host.Infrastructure;
 
 namespace Foyer.Host.Services;
 
@@ -53,6 +54,7 @@ internal sealed class ServiceTries(ServiceStore store, IHttpClientFactory client
     {
         if (!Uri.TryCreate(state.Values["address"], UriKind.Absolute, out var address)) return (false, "Foyer can't read that address well enough to try it.");
         var port = address.Port > 0 ? address.Port : address.Scheme == "rtsps" ? 322 : 554;
+        WayOut.Home("service-try, a camera");
         using var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
         var addresses = await Dns.GetHostAddressesAsync(address.IdnHost, ct);
         if (!state.InFiles) addresses = await HomeAddress.AllowedAsync(address.IdnHost, port, addresses, HomeAddress.Ours(configuration), ct);

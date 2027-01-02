@@ -11,6 +11,9 @@ internal sealed record StoredFile(string Name, long Size);
 /// </summary>
 internal abstract class FileStore
 {
+    /// <summary>Why a store may be called for no home: a part's files never are (<see cref="PartFiles"/>).</summary>
+    protected const string WholeStore = "whether it answers, whose it is and what's in it are asked for every home at once";
+
     public abstract string Kind { get; }
 
     public async Task PutAsync(string name, Stream content, string type, CancellationToken ct)

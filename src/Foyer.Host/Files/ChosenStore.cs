@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Azure.Storage;
 using Azure.Storage.Blobs;
+using Foyer.Host.Infrastructure;
 
 namespace Foyer.Host.Files;
 
@@ -115,6 +116,8 @@ internal sealed class PartFiles(string part, ChosenStore chosen, ISettings setti
 
     private async Task<T> AskAsync<T>(string name, Func<FileStore, string, CancellationToken, Task<T>> ask, CancellationToken ct)
     {
+        // A part's files are a home's. Only looking after the whole store is the installation's (FileStore.WholeStore).
+        WayOut.Home("files");
         var at = $"{part}/{FileNames.Check(name)}";
         var store = chosen.Store ?? throw new FilesAwayException("Files aren't kept here.");
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);

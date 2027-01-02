@@ -27,7 +27,7 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
     private const int MostPages = 28;
     private static readonly TimeSpan Agreeing = TimeSpan.FromMinutes(15);
 
-    private sealed record Handshake(string State, string Verifier, string ReturnTo, Guid Person);
+    private sealed record Handshake(string State, string Verifier, string ReturnTo, Guid Person, Guid Home);
 
     /// <summary>What it's called in <see cref="ConnectionStore"/>, and in addresses.</summary>
     public abstract string Service { get; }
@@ -66,7 +66,7 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
     /// <summary>Where to send them to agree, and what to bring back with the answer.</summary>
     public async Task<(string Address, string Handshake)> BeginAsync(Guid person, string returnTo, CancellationToken ct)
     {
-        var handshake = new Handshake(Random(), Random(), returnTo, person);
+        var handshake = new Handshake(Random(), Random(), returnTo, person, CurrentHome.Id);
         var (endpoint, asks) = await AuthorizationAsync(ct);
         foreach (var (name, value) in new Dictionary<string, string?>
         {
@@ -77,7 +77,7 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
         static string Random() => WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
     }
 
-    /// <summary>They agreed, in the browser and as the person that began it: keep the connection.</summary>
+    /// <summary>They agreed, in the browser, as the person and in the home that began it: keep the connection.</summary>
     public async Task FinishAsync(Guid person, string subject, string sealedHandshake, string state, string code, CancellationToken ct)
     {
         Handshake? handshake;
@@ -90,7 +90,7 @@ internal abstract class CalendarLink(IHttpClientFactory clients, ConnectionStore
             handshake = null;
         }
 
-        if (handshake is null || handshake.Person != person || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(handshake.State), Encoding.UTF8.GetBytes(state)))
+        if (handshake is null || handshake.Person != person || handshake.Home != CurrentHome.Id || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(handshake.State), Encoding.UTF8.GetBytes(state)))
         {
             throw new ConnectionException("That took too long, or was begun somewhere else. Try again.");
         }

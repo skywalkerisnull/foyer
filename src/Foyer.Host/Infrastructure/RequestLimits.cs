@@ -106,7 +106,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     {
         using var lease = counts.AttemptAcquire(counted);
         if (lease.IsAcquired) return null;
-        TurnedAway.Add(1, new KeyValuePair<string, object?>("limit", counted.By.Id));
+        TurnedAway.Add(1, new("limit", counted.By.Id), Telemetry.Home);
         Say(counted.By);
         return lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) && wait > TimeSpan.FromSeconds(1) ? wait : TimeSpan.FromSeconds(1);
     }

@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
+using Foyer.Host.Infrastructure;
 
 namespace Foyer.Host.Files;
 
@@ -26,11 +27,17 @@ internal sealed class S3Store : FileStore, IDisposable
             ForcePathStyle = true,
             // Many stores don't know the newer sums that go after a body.
             RequestChecksumCalculation = RequestChecksumCalculation.WHEN_REQUIRED, ResponseChecksumValidation = ResponseChecksumValidation.WHEN_REQUIRED,
-            MaxErrorRetry = 1,
+            MaxErrorRetry = 1, HttpClientFactory = new Out(),
         });
     }
 
     public override string Kind => Name;
+
+    /// <summary>As the library makes its own, by Foyer's one way out.</summary>
+    private sealed class Out : HttpClientFactory
+    {
+        public override HttpClient CreateHttpClient(IClientConfig clientConfig) => new(WayOut.Of("files", new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.None }, installations: WholeStore));
+    }
 
     protected override async Task KeepAsync(string name, Stream content, string type, CancellationToken ct)
     {

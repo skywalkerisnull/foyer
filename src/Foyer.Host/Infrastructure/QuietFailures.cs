@@ -40,12 +40,25 @@ internal sealed class QuietFailures(LoggerFactory inner) : ILoggerFactory
         // The words are made without it: a formatter may repeat what it says.
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
-            if (logLevel < least) return;
+            if (!IsEnabled(logLevel)) return;
+            // Each line by itself, so that it's there whatever began the work: a request, a job or what goes on after either.
+            using var _ = CurrentHome.IdOrNone is { } home ? inner.BeginScope(new OfHome(home)) : null;
             if (exception is null) inner.Log(logLevel, eventId, state, null, formatter);
             // Some, like Entity Framework, have already put it in what they log.
             else if (Repeats(state, formatter(state, null), exception)) inner.Log(logLevel, eventId, "It failed. What was logged repeated the failure, so it's left out.", new Failure(exception), (s, _) => s);
             else inner.Log(logLevel, eventId, state, new Failure(exception), (s, _) => formatter(s, null));
         }
+    }
+
+    /// <summary>Which home a line is about, by its id and nothing else: a log that's sent somewhere has it as a value, and one on a console when it's told to show what goes with each line.</summary>
+    internal sealed class OfHome(Guid home) : IReadOnlyList<KeyValuePair<string, object?>>
+    {
+        private readonly KeyValuePair<string, object?> says = new(Telemetry.HomeTag, home.ToString());
+        public int Count => 1;
+        public KeyValuePair<string, object?> this[int index] => index == 0 ? says : throw new ArgumentOutOfRangeException(nameof(index));
+        public IEnumerator<KeyValuePair<string, object?>> GetEnumerator() { yield return says; }
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+        public override string ToString() => $"{says.Key}:{says.Value}";
     }
 
     private static bool Repeats<TState>(TState state, string text, Exception exception)

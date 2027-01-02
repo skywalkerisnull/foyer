@@ -63,14 +63,20 @@ public interface IProductSearch
     Task<IReadOnlyList<FoundProduct>> SearchAsync(string words, CancellationToken ct);
 }
 
-/// <summary>The search's access token, in memory only: never stored or logged. It lasts a day.</summary>
+/// <summary>The search's access tokens, in memory only: never stored or logged. Each lasts a day, and is for one home, its store and the partner it was given to.</summary>
 public sealed class SearchToken
 {
-    public string? Value { get; set; }
-    /// <summary>The partner it was given to.</summary>
-    public string? Partner { get; set; }
-    /// <summary>The store it was asked for.</summary>
-    public string? Store { get; set; }
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(Guid? Home, string Partner, string Store), string> kept = new();
+
+    public string? Get(string partner, string store) => kept.GetValueOrDefault((CurrentHome.IdOrNone, partner, store));
+
+    /// <summary>In place of any other the home has: it has one store at a time.</summary>
+    public void Keep(string partner, string store, string token)
+    {
+        var mine = (CurrentHome.IdOrNone, partner, store);
+        foreach (var old in kept.Keys.Where(k => k.Home == mine.IdOrNone && k != mine)) kept.TryRemove(old, out _);
+        kept[mine] = token;
+    }
 }
 
 /// <summary>
@@ -91,13 +97,11 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptionsMo
     {
         var found = new List<FoundProduct>();
         var (store, size, pages) = (Store(settings), Limit(MiseSettings.SearchPage), Limit(MiseSettings.SearchPages));
-        // Another store, another token.
-        // Another partner, likewise.
+        // One through, so that what's chosen meanwhile doesn't mix two partners.
         var partner = options.CurrentValue.SearchPartner;
-        if (token.Store != store || token.Partner != partner) (token.Value, token.Store, token.Partner) = (null, store, partner);
         for (var page = 0; page < pages; page++) // its "offset" counts pages
         {
-            var answer = await GetAsync($"{SearchUrl}?storeId={store}&storeProvider=coles&limit={size}&offset={page}&query={Uri.EscapeDataString(words)}", ct);
+            var answer = await GetAsync($"{SearchUrl}?storeId={store}&storeProvider=coles&limit={size}&offset={page}&query={Uri.EscapeDataString(words)}", partner, store, ct);
             found.AddRange((answer.Data ?? []).Where(p => p.ExternalId is { Length: > 0 and <= 20 } id && id.All(char.IsAsciiDigit) && p.Meta?.Title is { Length: > 0 })
                 .Select(p => new FoundProduct(p.ExternalId!, p.Meta!.BrandName ?? "", p.Meta.Title!, p.GroceryName ?? "", p.Size?.Size ?? 0, p.Size?.UnitName ?? "", (int)(p.Price?.Price ?? 0))
                 {
@@ -109,11 +113,13 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptionsMo
         return [.. found.DistinctBy(p => p.Stockcode)];
     }
 
-    private async Task<Answer> GetAsync(string url, CancellationToken ct)
+    private async Task<Answer> GetAsync(string url, string partner, string store, CancellationToken ct)
     {
-        for (var fresh = token.Value is null; ; fresh = true)
+        var kept = token.Get(partner, store);
+        for (var fresh = kept is null; ; fresh = true)
         {
-            var bearer = fresh ? token.Value = await NewTokenAsync(ct) : token.Value!;
+            var bearer = fresh ? await NewTokenAsync(partner, ct) : kept!;
+            if (fresh) token.Keep(partner, store, bearer);
             using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url) { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", bearer) } }, ct);
             if (!fresh && response.StatusCode is (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)) continue; // yesterday's
             response.EnsureSuccessStatusCode();
@@ -136,9 +142,9 @@ public sealed class ProductSearch(HttpClient http, SearchToken token, IOptionsMo
         }
     }
 
-    private async Task<string> NewTokenAsync(CancellationToken ct)
+    private async Task<string> NewTokenAsync(string partner, CancellationToken ct)
     {
-        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, TokenUrl) { Content = JsonContent.Create(new { host = options.CurrentValue.SearchPartner }) }, ct);
+        using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, TokenUrl) { Content = JsonContent.Create(new { host = partner }) }, ct);
         response.EnsureSuccessStatusCode();
         return (await response.Content.ReadFromJsonAsync<TokenAnswer>(ct))?.Data?.AccessToken ?? throw new HttpRequestException("The product search gave no token.");
     }

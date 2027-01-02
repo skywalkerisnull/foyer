@@ -130,6 +130,7 @@ public static class FoyerApp
         if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
 
         services.AddHttpContextAccessor();
+        services.AddSingleton<Microsoft.Extensions.Http.IHttpMessageHandlerBuilderFilter, EveryWayOut>();
         services.AddTransient<AccessTokenHandler>();
         services.AddSingleton<OwnCall>();
         services.AddSingleton<Homes>();

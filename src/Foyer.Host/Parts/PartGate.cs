@@ -19,6 +19,12 @@ internal sealed class PartGate(RequestDelegate next, ModuleSet modules, PartsSto
             var part = PartOf(context.Request.Path, modules) ?? "home";
             Activity.Current?.SetTag(Telemetry.PartTag, part);
             context.Features.Get<IHttpMetricsTagsFeature>()?.Tags.Add(new(Telemetry.PartTag, part));
+            // Begun before anybody knew which home it's for (HomeGate), unlike what's asked meanwhile.
+            if (CurrentHome.IdOrNone is { } home)
+            {
+                Activity.Current?.SetTag(Telemetry.HomeTag, home.ToString());
+                context.Features.Get<IHttpMetricsTagsFeature>()?.Tags.Add(Telemetry.Home);
+            }
         }
 
         if (PartOf(context.Request.Path, modules) is { } id && !IsAsset(context.Request.Path)
