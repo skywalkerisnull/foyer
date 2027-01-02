@@ -24,7 +24,7 @@ public enum FreshFor
 }
 
 /// <summary>
-/// They showed who they are a short while ago, and not only that they're signed in. Only where people sign in with Foyer's own accounts: elsewhere it's always met. An assistant never meets it.
+/// They showed who they are a short while ago, and not only that they're signed in. Only where people sign in with Foyer's own accounts: elsewhere it's always met. An assistant meets it only for looking at Prospera, which somebody let it do after showing who they are.
 /// </summary>
 public sealed record FreshRequirement(FreshFor For) : IAuthorizationRequirement
 {

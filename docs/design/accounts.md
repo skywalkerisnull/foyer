@@ -253,9 +253,9 @@ Signing out ends this browser's session, whichever home it's for.
 | Letting an assistant in, or letting it change more; making an API token | |
 | Taking a copy of a home or of Prospera; closing an account or a home | |
 
-It's one policy, `Policies.Fresh`, named on the method as well as on the page. A test lists the methods that need it. An assistant is never fresh, so it can do none of these.
+It's one policy, `Policies.Fresh`, named on the method as well as on the page. A test lists the methods that need it. An assistant can do none of the ten-minute ones, and runs nothing of Foyer. Prospera it may read if an adult let it: see "How 6 came out".
 
-For a home on Entra ID it's off until turned on. Asking Microsoft again should work the same way, with `prompt=login` and `auth_time` *(from memory)*, and a passkey in Foyer is the better answer there.
+For a home on Entra ID it's off, with no switch until somebody can try it. Asking Microsoft again should work the same way, with `prompt=login` and `auth_time` *(from memory)*, and a passkey in Foyer is the better answer there.
 
 ## Recovery
 
@@ -632,8 +632,8 @@ How 6 came out, for Foyer's own accounts:
 - **The list is on the methods themselves** (`[Fresh(...)]`, and `[FreshSometimes(...)]` where only some uses need it, such as making somebody an adult). A test has it by name. The API refuses by itself, with 401 and the words of RFC 9470 (`insufficient_user_authentication`, `max_age`), and the pages ask because it did.
 - **When they last showed who they are** is `auth_time` in the token. Showing it again changes the session's time, not the session.
 - **A page opens again by itself. A form is kept and shown** (`/go-on`, a strict page): "Thank you. It hasn't been done yet", and a button. It's kept closed in their own browser for 15 minutes, for that person in that home. One too long for a cookie, or with a file, is lost, as when a session ends.
-- **Lumen** may look at Prospera when the person showed who they are within 12 hours, and does none of the acts in the list. **An assistant from outside is never fresh**, so in a home with Foyer's own accounts it can't read Prospera at all.
-- **Off for a home on Entra ID**, with no switch for it yet: it couldn't be tried without Microsoft.
+- **Lumen** may look at Prospera when the person showed who they are within 12 hours, and does none of the acts in the list. **An assistant from outside may read Prospera if an adult let that one do it**, as in a home with any other provider. It's off to begin with. Turning it on asks "Is it still you?", both where that assistant is let in to Prospera and where Prospera itself is told that assistants may look. It's in the list of what each assistant may do (`/assistants`), and is ended there. Once let in it isn't asked again, as nobody is there to ask. All the other acts in the table stay shut to it. The owner may still choose to shut assistants out of Prospera altogether.
+- **Off for a home on Entra ID, and it stays off.** There's no switch for it until somebody can try it with Microsoft's own sign-in.
 - **Not asked, as they aren't in the list:** connecting Home Assistant, disconnecting anything, agreeing to a new recipient, starting Foyer again.
 
 **To prove early**, as throwaway work, as each could change the plan:

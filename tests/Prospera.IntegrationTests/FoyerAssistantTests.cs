@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Prospera.Contracts.V1;
@@ -32,6 +36,72 @@ public class FoyerAssistantTests(Services services)
         (HttpMethod.Post, "assistant:allow", "AllowAssistant"), (HttpMethod.Post, "assistant:stop", "StopAssistant"), (HttpMethod.Get, "transactions", "ListTransactions"),
         (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "rules", "ListRules"), (HttpMethod.Post, "rules:apply", "ApplyRules"), (HttpMethod.Post, "rules:count", "CountRuleMatches"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
     ];
+
+    /// <summary>
+    /// With Foyer's own accounts, where Prospera asks "Is it still you?" (docs/design/accounts.md). Whoever lets an assistant read it has to show who they are. After that the assistant isn't asked, and it's ended where it's listed.
+    /// Foyer gives an assistant no token of its own yet (step 9), so here the mock provider does, and only the asking is as with own accounts.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Whoever_lets_one_read_the_money_shows_first_who_they_are(bool split)
+    {
+        var shown = DateTimeOffset.UtcNow;
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s =>
+        {
+            s.OpenProsperaToAdults();
+            var own = new ConfigurationBuilder().AddInMemoryCollection([new("Auth:Own", "true")]).Build();
+            s.AddSingleton(sp => new Foyer.Host.Auth.Freshness(own, sp.GetRequiredService<Foyer.OwnCall>(), TimeProvider.System));
+            s.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, jwt =>
+            {
+                var before = jwt.Events.OnTokenValidated;
+                jwt.Events.OnTokenValidated = async context =>
+                {
+                    await before(context);
+                    if (context.Principal?.Identity is ClaimsIdentity who && context.Result?.Failure is null && !Foyer.Roles.IsAssistant(context.Principal))
+                    {
+                        foreach (var said in who.FindAll("auth_time").ToList()) who.RemoveClaim(said);
+                        who.AddClaim(new("auth_time", shown.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    }
+                };
+            });
+        });
+        using var person = await SetUpAsync(foyer);
+        await using var helper = await ConnectAsync(foyer);
+
+        // An hour ago is enough to look oneself, and not to let anything in.
+        shown = DateTimeOffset.UtcNow.AddHours(-1);
+        await SayAsync(helper, "ask_for_access", new() { ["part"] = "prospera", ["change"] = false });
+        var id = Assert.Single((await person.GetFromJsonAsync<JsonElement>("/v1/assistant-asks", Ct)).GetProperty("asks").EnumerateArray()).GetProperty("id").GetString();
+        await AsksAsync($"/v1/assistant-asks/{id}:answer", new { yes = true, lookOnly = true, hours = 1 });
+        await AsksAsync("/prospera/v1/assistant:allow", new { });
+        Assert.True((await helper.CallToolAsync("list_accounts", cancellationToken: Ct)).IsError);
+
+        shown = DateTimeOffset.UtcNow;
+        using (var yes = await person.PostAsJsonAsync($"/v1/assistant-asks/{id}:answer", new { yes = true, lookOnly = true, hours = 1 }, Ct)) yes.EnsureSuccessStatusCode();
+        // In Foyer alone isn't enough.
+        Assert.True((await helper.CallToolAsync("list_accounts", cancellationToken: Ct)).IsError);
+        await AgreeAsync(person);
+
+        // The next day the person is asked as they open it, and the assistant goes on.
+        shown = DateTimeOffset.UtcNow.AddHours(-13);
+        using (var mine = await person.GetAsync("/prospera/v1/accounts", Ct)) Assert.Contains("insufficient_user_authentication", mine.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        Assert.Contains("ZQGROC Everyday", await SayAsync(helper, "list_accounts"), StringComparison.Ordinal);
+        Assert.True((await helper.CallToolAsync("add_category", new Dictionary<string, object?> { ["name"] = "Pets", ["group"] = "Animals", ["kind"] = "spending" }, cancellationToken: Ct)).IsError);
+
+        // Listed, and ended there.
+        var listed = (await person.GetFromJsonAsync<JsonElement>("/v1/assistants", Ct)).GetProperty("assistants").EnumerateArray().Single(a => a.GetProperty("id").GetString() == "helper");
+        Assert.Equal("prospera", Assert.Single(listed.GetProperty("grants").EnumerateArray()).GetProperty("part").GetString());
+        using (var end = await person.PostAsJsonAsync("/v1/assistants/helper:remove", new { part = "prospera" }, Ct)) end.EnsureSuccessStatusCode();
+        Assert.True((await helper.CallToolAsync("list_accounts", cancellationToken: Ct)).IsError);
+
+        async Task AsksAsync(string path, object body)
+        {
+            using var answer = await person.PostAsJsonAsync(path, body, Ct);
+            Assert.Equal((path, HttpStatusCode.Unauthorized), (path, answer.StatusCode));
+            Assert.Contains("insufficient_user_authentication", answer.Headers.WwwAuthenticate.ToString(), StringComparison.Ordinal);
+        }
+    }
 
     /// <summary>In two containers the tools run where Prospera's database isn't.</summary>
     [Theory]

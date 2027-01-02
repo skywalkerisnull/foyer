@@ -17,7 +17,8 @@ internal sealed class Freshness(IConfiguration configuration, OwnCall own, TimeP
     public bool Is(HttpContext http, FreshRequirement asked)
     {
         if (!on) return true;
-        if (http.User.IsAssistant()) return false;
+        // Nobody is there to ask. They were as they let it in (FreshFor.Assistant), and what it may look at is held to that with each call: the proof it comes with, and Prospera's own agreement. Nothing else here is for it.
+        if (http.User.IsAssistant()) return asked.For == FreshFor.Money;
         // Lumen asks with the person's own token. It may look where they've been today, and do none of the rest.
         var forThem = http.Request.Headers.ContainsKey(AssistantCall.Header);
         if (forThem && !asked.IsToOpen) return false;
