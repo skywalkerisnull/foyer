@@ -314,7 +314,15 @@ public sealed class KeepApartTests(Services services)
         using (CurrentHome.Be(B)) Assert.Contains("another home's", (await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct))).Message, StringComparison.Ordinal);
         using (CurrentHome.None()) await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
         db.ChangeTracker.Clear();
-        db.Remove(box);
+        // Named by its id alone, it was never anybody's here to begin with.
+        using (CurrentHome.Be(B))
+        {
+            db.Remove(box);
+            await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync(Ct));
+        }
+
+        db.ChangeTracker.Clear();
+        using (CurrentHome.Be(A)) db.Remove(box);
         using (CurrentHome.Be(B)) await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(Ct));
         db.ChangeTracker.Clear();
         using (CurrentHome.Be(A)) db.Add(new Thing { Id = Guid.CreateVersion7(), Name = "Made elsewhere" });
@@ -350,7 +358,10 @@ public sealed class KeepApartTests(Services services)
                 await using var scope = made.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<Home>();
                 await db.UpsertAsync(new ThingPart { ThingId = Guid.Parse("11111111-0000-7000-8000-000000000001"), Number = number, Size = i }, Ct);
+                // In somebody's transaction too, which goes on.
+                await using var inside = i % 2 == 0 ? await db.Database.BeginTransactionAsync(Ct) : null;
                 await db.UpsertAsync(new Thing { Id = new Guid(number, 0, 0, new byte[8]), Name = "Same " + number }, Ct);
+                if (inside is not null) await inside.CommitAsync(Ct);
             }));
         }
 

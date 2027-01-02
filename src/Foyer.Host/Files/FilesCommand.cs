@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Files;
 
@@ -30,6 +31,8 @@ internal static class FilesCommand
         builder.Services.AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema);
         using var host = builder.Build();
         var configuration = host.Services.GetRequiredService<IConfiguration>();
+        // Files in the database are a home's, as its other rows are.
+        using var home = await OneAsync(host.Services, ct) is { } one ? CurrentHome.Be(one) : CurrentHome.None();
         return claim ? await ClaimAsync(configuration, host.Services, say, ct) : await CopyAsync(from, to, configuration, host.Services, say, ct);
     }
 
@@ -63,6 +66,20 @@ internal static class FilesCommand
         {
             await say.WriteLineAsync($"{e.Message} Nothing was changed.");
             return 1;
+        }
+    }
+
+    /// <summary>The home there is. Null when the database can't say, which is told of when it's asked for the mark.</summary>
+    private static async Task<Guid?> OneAsync(IServiceProvider services, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = services.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<HomeDbContext>().Households.OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).Select(h => (Guid?)h.Id).FirstOrDefaultAsync(ct);
+        }
+        catch (Exception e) when (e is System.Data.Common.DbException or ArgumentException or TimeoutException)
+        {
+            return null;
         }
     }
 

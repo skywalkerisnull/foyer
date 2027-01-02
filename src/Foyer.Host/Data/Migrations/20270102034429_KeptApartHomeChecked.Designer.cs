@@ -50,6 +50,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("by_whom");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -93,6 +94,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -158,6 +160,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("change");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -220,6 +223,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("given_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -248,6 +252,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("address");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -319,6 +324,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("ends_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -367,6 +373,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -388,6 +395,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -442,6 +450,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("connected_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -505,6 +514,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("changed_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -533,6 +543,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("bytes");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -623,6 +634,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -726,6 +738,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -830,6 +843,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -940,6 +954,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("asked_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -977,6 +992,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("arguments");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1064,6 +1080,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("cut_short");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1118,6 +1135,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("answers");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1204,6 +1222,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("by_subject");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1244,6 +1263,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("asked_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1284,6 +1304,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("asked");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1308,6 +1329,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("from_home");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1387,6 +1409,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("done_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1459,6 +1482,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1533,6 +1557,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("enabled");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1584,6 +1609,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("held");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1685,6 +1711,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("allowed");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1723,6 +1750,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("device_zone");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1813,6 +1841,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("failures");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1903,6 +1932,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("id");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2336,6 +2366,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2357,6 +2388,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2502,6 +2534,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("hours");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2561,6 +2594,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("gust_kmh");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2656,6 +2690,7 @@ partial class _20270102034429_KeptApartHomeChecked
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");

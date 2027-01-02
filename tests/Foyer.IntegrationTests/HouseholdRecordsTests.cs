@@ -20,7 +20,7 @@ public sealed class HouseholdRecordsTests(Services services)
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         await SqlAsync(data, "INSERT INTO home.person_access (person_id, what, allowed, updated_at) SELECT id, 'beta', name = 'alex', now() FROM home.people");
         // As the version before left it: none of what's new.
-        await SqlAsync(data, "DELETE FROM home.sign_ins; DELETE FROM home.memberships; DELETE FROM home.households; UPDATE home.people SET signed_in_as_adult = NULL WHERE name = 'alex'");
+        await SqlAsync(data, "DELETE FROM home.sign_ins; DELETE FROM home.memberships; UPDATE home.people SET signed_in_as_adult = NULL WHERE name = 'alex'");
         var before = await PeopleAsync(data);
 
         await foyer.StopOneAsync("foyer");
