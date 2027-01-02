@@ -9,8 +9,7 @@ namespace Mise.Server.Household;
 /// </summary>
 public static class MergedPeople
 {
-    /// <summary>Everything that names a person, Mise's or Foyer's.</summary>
-    public static IReadOnlyList<PersonColumn> Naming(DbContext db) => [.. db.PersonColumns<PersonEntity>(), .. HomeNaming(db)];
+    public static IReadOnlyList<PersonColumn> Naming(DbContext db) => db.PersonColumns<PersonEntity>();
 
     /// <summary>What names one of Foyer's people.</summary>
     public static IReadOnlyList<PersonColumn> HomeNaming(DbContext db) => db.PersonColumns<PersonRow>();

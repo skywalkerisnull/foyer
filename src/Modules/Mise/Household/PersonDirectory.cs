@@ -26,7 +26,8 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
         var linked = await db.People.FirstOrDefaultAsync(p => p.Subject == signIn.Subject, ct);
         if (linked is { HomePersonId: not null }) return linked;
         var me = await foyer.MeAsync(user, ct);
-        if (linked is not null && me is null) return linked;
+        // Foyer's link waits for a call that isn't in the middle of something: linking takes a transaction of its own.
+        if (linked is not null && (me is null || db.Database.CurrentTransaction is not null)) return linked;
         for (var attempt = 1; ; attempt++)
         {
             try

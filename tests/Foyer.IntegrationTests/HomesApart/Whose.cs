@@ -96,7 +96,7 @@ public static class Whose
             "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
             "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
             "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
-            "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places",
+            "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
             "week_change_meals", "week_changes",
         ],
     };

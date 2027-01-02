@@ -16,7 +16,7 @@ public sealed partial class PersonColumnsTests
     private static readonly Dictionary<Type, Func<DbContext, IReadOnlyList<PersonColumn>>> SeenTo = new()
     {
         [typeof(HomeDbContext)] = db => db.PersonColumns<PersonEntity>(),
-        [typeof(Mise.Server.Data.MiseDbContext)] = Mise.Server.Household.MergedPeople.Naming,
+        [typeof(Mise.Server.Data.MiseDbContext)] = db => [.. Mise.Server.Household.MergedPeople.Naming(db), .. Mise.Server.Household.MergedPeople.HomeNaming(db)],
         [typeof(Potager.Data.PotagerDbContext)] = Potager.Data.GardenPeople.Naming,
         [typeof(Tablinum.Data.TablinumDbContext)] = Tablinum.Data.HousePeople.Naming,
         // Their people are their own until they're linked, and nobody can be made one there yet (ADR-0014, steps 5 and 6 of its order).
