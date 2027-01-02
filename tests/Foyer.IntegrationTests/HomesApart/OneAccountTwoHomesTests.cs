@@ -133,4 +133,16 @@ public sealed class OneAccountTwoHomesTests(Services services)
         parts.Forget();
         Assert.True(await parts.IsOnAsync("beta", Ct));
     }
+
+    /// <summary>In a whole Foyer, a home nobody has asked about is read when something is asked for in it, by whoever asks. It's never told what's usual instead.</summary>
+    [Fact]
+    public async Task The_settings_of_a_home_that_isnt_here_are_read_when_theyre_asked_for()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await RunAsync(data, "INSERT INTO home.setting_values (setting, level, person_id, subject, value, locked, version) VALUES ('home.time_zone', 4, NULL, '', 'Europe/Oslo', false, 1000000); UPDATE home.settings_version SET version = 1000000");
+        // The table hasn't the home in it yet, so what's in it is any home's. Each reads it for itself.
+        using var _ = CurrentHome.Be(B);
+        Assert.Equal("Europe/Oslo", foyer.Front.Services.GetRequiredService<ISettings>().Get(HomeSettings.TimeZone));
+    }
 }

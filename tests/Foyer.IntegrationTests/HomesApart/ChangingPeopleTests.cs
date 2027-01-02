@@ -28,7 +28,7 @@ public sealed class ChangingPeopleTests(Services services)
 
         var data = NpgsqlDataSource.Create(database);
         await RunAsync(data, $"INSERT INTO home.households (id, name, created_at) VALUES ('{A}', 'A', now()), ('{B}', 'B', now())");
-        await RunAsync(data, $"INSERT INTO home.parts (household_id, id, is_installed, is_on, adults_only, features, files) VALUES ('{B}', 'alpha', true, true, false, '{{}}', 'x')");
+        await RunAsync(data, "INSERT INTO home.parts (id, is_installed, is_on, adults_only, features, files) VALUES ('alpha', true, true, false, '{}', 'x')");
         await RunAsync(data, $"INSERT INTO home.people (household_id, id, name, name_key, role, colour, signed_in_as_adult, created_at, updated_at) VALUES ('{B}', '{Alex}', 'Alex', 'alex', 1, 1, true, now(), now())");
         var modules = new ModuleSet([new Alpha()], new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Modules"] = "foyer,alpha" }).Build());
         var two = new NpgsqlConnectionStringBuilder(database) { MaxPoolSize = 2, Timeout = 3 }.ConnectionString;

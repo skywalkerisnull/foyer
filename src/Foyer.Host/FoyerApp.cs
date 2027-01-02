@@ -52,7 +52,7 @@ public static class FoyerApp
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
-        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true));
+        services.AddSingleton(sp => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true, sp.GetRequiredService<HomeMemory>()));
         services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
@@ -194,6 +194,12 @@ public static class FoyerApp
         app.UseRouting();
         // Before anything else of a request: signing in, settings and limits are a home's too.
         app.UseMiddleware<HomeGate>();
+        // Before anything asks what's been chosen.
+        app.Use(async (context, next) =>
+        {
+            if (CurrentHome.IdOrNone is not null) await context.RequestServices.GetRequiredService<HouseholdSettings>().KnowAsync(context.RequestAborted);
+            await next(context);
+        });
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();

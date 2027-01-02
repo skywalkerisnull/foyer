@@ -14,22 +14,22 @@ internal sealed class PagesSent(SettingsReader settings, TimeProvider clock)
     public static Setting<int> AnHour { get; } = Setting.Number("home.pages_sent", "Home:PagesSent", "Pages one person sends to phones", "An hour, to their own and to other people's together.", 30, 5, 200)
         with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Measure = "an hour", Group = "How fast requests may come" };
 
-    private readonly Dictionary<Guid, Queue<DateTimeOffset>> lately = [];
+    private readonly Dictionary<(Guid Home, Guid Person), Queue<DateTimeOffset>> lately = [];
     private readonly Lock counting = new();
 
     /// <summary>Whether they may send one now, and counts it.</summary>
     public bool Take(Guid person)
     {
-        var (now, most) = (clock.GetUtcNow(), settings.Get(AnHour));
+        var (now, most, who) = (clock.GetUtcNow(), settings.Get(AnHour), (CurrentHome.Id, person));
         lock (counting)
         {
-            foreach (var (who, sent) in lately)
+            foreach (var (one, sent) in lately)
             {
                 while (sent.TryPeek(out var first) && now - first >= TimeSpan.FromHours(1)) sent.Dequeue();
-                if (sent.Count == 0) lately.Remove(who);
+                if (sent.Count == 0) lately.Remove(one);
             }
 
-            if (!lately.TryGetValue(person, out var theirs)) lately[person] = theirs = new();
+            if (!lately.TryGetValue(who, out var theirs)) lately[who] = theirs = new();
             if (theirs.Count >= most) return false;
             theirs.Enqueue(now);
             return true;

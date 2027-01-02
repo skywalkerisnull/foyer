@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Foyer.Host.Home;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 
@@ -63,20 +64,21 @@ internal sealed record Answerer(string? Alias, Model? Model);
 
 /// <summary>
 /// What adults have chosen and agreed to, as rows of <c>home.settings</c>: which model each use, part and the home goes by, and who each part may send things to.
-/// Every container has them, a few seconds old at most (<see cref="Home.HouseholdSettings"/>); only the front knows the models.
+/// Each home's are with what it has chosen of its settings. Every container has them, a few seconds old at most (<see cref="Home.HouseholdSettings"/>); only the front knows the models.
 /// </summary>
-internal sealed class ModelChoices(ModuleSet modules, IConfiguration configuration)
+internal sealed class ModelChoices(ModuleSet modules, IConfiguration configuration, SettingsReader settings)
 {
     public const string Home = ModuleSet.Home;
     internal const string Choice = "home.model:", Agreement = "home.agreed:";
-    private volatile IReadOnlyDictionary<string, string> kept = new Dictionary<string, string>();
+    private IReadOnlyDictionary<string, string> Kept => settings.Known.Models;
 
     public static bool IsOne(string row) => row.StartsWith(Choice, StringComparison.Ordinal) || IsAgreement(row);
 
-    public void TakeUp(IReadOnlyDictionary<string, string> rows) => kept = rows;
+    public void TakeUp(IReadOnlyDictionary<string, string> rows) => TakeUp(settings.Mine, rows);
+    public static void TakeUp(HomesSettings mine, IReadOnlyDictionary<string, string> rows) => mine.Models = rows;
 
     /// <summary>Lets go of whatever <paramref name="rows"/> doesn't say the same, and takes up nothing new.</summary>
-    public void Narrow(IReadOnlyDictionary<string, string> rows) => kept = kept.Where(k => rows.TryGetValue(k.Key, out var now) && now == k.Value).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
+    public static void Narrow(HomesSettings mine, IReadOnlyDictionary<string, string> rows) => mine.Models = mine.Models.Where(k => rows.TryGetValue(k.Key, out var now) && now == k.Value).ToDictionary(k => k.Key, k => k.Value, StringComparer.Ordinal);
 
     /// <summary>The row of a choice: of a use, a part or the home.</summary>
     public static string RowOf(string of) => Choice + of;
@@ -92,7 +94,7 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
     public IReadOnlyList<Model> Offered => ModelList.Offered(configuration);
 
     /// <summary>What was chosen for just this, if anything was.</summary>
-    public string? ChosenFor(string of) => kept.GetValueOrDefault(RowOf(of)) is { Length: > 0 } alias ? alias : null;
+    public string? ChosenFor(string of) => Kept.GetValueOrDefault(RowOf(of)) is { Length: > 0 } alias ? alias : null;
 
     /// <summary>The use's own, else its part's, else the home's. The first there is, whether or not it can answer.</summary>
     public Answerer For(ModelUse use) => Of(ChosenFor(use.Id) ?? ChosenFor(ModuleSet.PartOf(use)) ?? HomeAlias);
@@ -108,7 +110,7 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
     public static string Yes(string sentTo, IEnumerable<ModelUse> named) => $"{sentTo}\n{string.Join(' ', named.Select(Named))}";
     private static string Named(ModelUse use) => use.Background ? use.Id + "*" : use.Id;
 
-    private string[]? YesTo(string part, string sentTo) => kept.GetValueOrDefault(RowOf(part, sentTo))?.Split('\n') is [var to, var named] && to == sentTo ? named.Split(' ') : null;
+    private string[]? YesTo(string part, string sentTo) => Kept.GetValueOrDefault(RowOf(part, sentTo))?.Split('\n') is [var to, var named] && to == sentTo ? named.Split(' ') : null;
 
     /// <summary>Whether an adult agreed to its part sending things to just this recipient. That covers all of the part, but for what runs by itself and wasn't named then: nobody would be there to see it start.</summary>
     public bool Agreed(ModelUse use, string sentTo) => YesTo(ModuleSet.PartOf(use), sentTo) is { } named && (!use.Background || named.Contains(Named(use)));
@@ -118,5 +120,5 @@ internal sealed class ModelChoices(ModuleSet modules, IConfiguration configurati
         YesTo(part, sentTo) is { } named ? [.. modules.ModelUses.Where(u => ModuleSet.PartOf(u) == part && !named.Contains(Named(u)) && (u.Background || !named.Contains(u.Id + "*")))] : [];
 
     /// <summary>Everyone the part may send to.</summary>
-    public IReadOnlyList<string> AgreedFor(string part) => [.. kept.Where(k => k.Key.StartsWith($"{Agreement}{part}:", StringComparison.Ordinal)).Select(k => k.Value.Split('\n')[0]).Order(StringComparer.Ordinal)];
+    public IReadOnlyList<string> AgreedFor(string part) => [.. Kept.Where(k => k.Key.StartsWith($"{Agreement}{part}:", StringComparison.Ordinal)).Select(k => k.Value.Split('\n')[0]).Order(StringComparer.Ordinal)];
 }

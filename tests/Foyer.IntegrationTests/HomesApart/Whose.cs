@@ -150,6 +150,11 @@ public static class Whose
         ["Feeding.Module.Api.Answers"] = "by home and conversation",
         ["Feeding.Module.Web.CameraWatchers"] = "by home and picture",
         ["Feeding.Services.SubmissionDedupService"] = "by home, in the cache's key",
+        ["Foyer.Host.Home.HouseholdSettings"] = "which home Foyer started in, whose values code that still reads configuration gets. All else is in HomeMemory",
+        ["Foyer.Host.Home.HouseholdSettings.Reading"] = "whether this very work is reading settings just now",
+        ["Foyer.Host.Home.SettingsReader"] = "each home's are in HomeMemory. What's here is the installation's, the same for all",
+        ["Foyer.Host.Lumen.Answers"] = "by home and conversation",
+        ["Foyer.Host.Notifications.PagesSent"] = "by home and person",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
         ["Feeding.Module.Api.Turns"] = "who's at something now, by home and name. Nothing is kept of one that's over",
@@ -195,25 +200,18 @@ public static class Whose
         ["Foyer.Host.Calendar.CalendarWatch"] = "the shared loop; by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "the shared loop; by calendar, a random id",
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
-        ["Foyer.Host.Home.HouseholdSettings"] = "by home: who signs in by which subject, what's been chosen",
-        ["Foyer.Host.Home.SettingsReader"] = "by home: every chosen value",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "a limit for a home beside each person's",
-        ["Foyer.Host.Lumen.Answers"] = "household in the key: answers being written",
-        ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
-        ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
     };
 
     /// <summary>Wrong, or only looser, once two containers run the same part, whether or not there are two homes (step 13).</summary>
     public static readonly Dictionary<string, string> SeveralContainers = new()
     {
-        ["Foyer.Host.Lumen.Answers"] = "an answer being written is in one container. A page that asks another finds none: kept in `lumen_messages` as it grows, every second or so",
         ["Feeding.Module.Live"] = "each container counts from when it started: a page would go back and forth. The version comes from the database",
         ["Feeding.Services.SubmissionDedupService"] = "a second press may reach the other container. The database says what was sent",
         ["Foyer.Host.Parts.FrontProof"] = "the same as `ModelProof`",
         ["Foyer.Host.Models.ModelProof"] = "a proof is good once in each container. Good once is the database's to say, or it names the container it's for",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "each container counts by itself, so a limit is as many times larger. Let be: it's against floods",
-        ["Foyer.Host.Notifications.PagesSent"] = "the same",
         ["Feeding.Module.Web.CameraWatchers"] = "each container closes only what it opened. Let be",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "each works an answer out for itself. Let be: it goes by the home's version",
     };
@@ -285,6 +283,7 @@ public static class Whose
     /// <summary>Files that tell live pages something, or put them in a group.</summary>
     public static readonly Dictionary<string, string> ToldByHubs = new()
     {
+        ["Foyer.Host/Infrastructure/LivePages.cs"] = "puts each connection in its home's group, and ends them",
         ["Modules/Feeding.Module/Live.cs"] = "tells the home that changed. What may be any home's is told to each. It hears of other containers' changes by `ChangeSignal`",
         ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "tells only who has just come",
         ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group and the kitchen's have the home in their names",
