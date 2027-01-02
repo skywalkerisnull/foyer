@@ -143,7 +143,6 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
         Say();
         List("### SQL by hand", "File (`RawSqlTests` says why)", Whose.Sql);
         List("### Connections opened by hand", "File", Whose.OpensByHand);
-        List("### Whole tables held", "Where", Whose.WholeTables);
         var turns = found.Each(Turn()).Where(t => !t.File.EndsWith("TurnTaking.cs", StringComparison.Ordinal)).ToList();
         Say($"Besides these, {turns.Count} turns are taken, in {turns.Select(t => t.File).Distinct().Count()} files, by a name that's the same for every home. `TurnTaking` puts the home in each. The migrations' own (`ModuleDatabase`) stays everyone's.");
         Say();

@@ -1,3 +1,4 @@
+using Feeding.Module.Api;
 using Feeding.Services;
 using Foyer;
 
@@ -23,6 +24,13 @@ internal sealed class ModuleChanges : IRealTimeService, IDisposable
 
     public async Task NotifyDataChanged()
     {
+        if (Turn.Now is { } turn)
+        {
+            // Told when it's over: until then nobody would find anything changed.
+            turn.Changed = true;
+            return;
+        }
+
         await signal.SendAsync();
         await RaiseAsync(CurrentHome.IdOrNone);
     }

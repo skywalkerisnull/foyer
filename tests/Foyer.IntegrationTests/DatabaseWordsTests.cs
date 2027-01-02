@@ -147,6 +147,7 @@ public sealed class DatabaseWordsTests(Services services)
     [Fact]
     public async Task Sharing_is_beside_others_and_a_turn_is_alone()
     {
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var database = await MadeAsync();
         await using var one = new Ticks(database);
         await using var two = new Ticks(database);
@@ -167,26 +168,57 @@ public sealed class DatabaseWordsTests(Services services)
     }
 
     [Fact]
-    public async Task A_table_that_is_held_is_read_and_not_written_and_a_wait_has_an_end()
+    public async Task Two_homes_never_wait_for_each_others_turn_and_both_wait_for_the_installations()
     {
         var database = await MadeAsync();
         await using var one = new Ticks(database);
         await using var two = new Ticks(database);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => one.HoldTableAsync<Tick>(Ct));
+        await using var a = await one.Database.BeginTransactionAsync(Ct);
+        await using var b = await two.Database.BeginTransactionAsync(Ct);
+        // Nobody's turn isn't everybody's.
+        using (CurrentHome.None())
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(() => one.TakeTurnAsync("t", Ct));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => one.ShareTurnAsync("t", Ct));
+            await one.TakeInstallationsTurnAsync("once", Ct);
+        }
+
+        using (CurrentHome.Be(Guid.NewGuid()))
+        {
+            await one.TakeTurnAsync("t", Ct);
+            await one.TakeTurnAsync("u", Ct);
+        }
+
+        using (CurrentHome.Be(Guid.NewGuid()))
+        {
+            await two.WaitAtMostAsync(TimeSpan.FromSeconds(2), Ct);
+            await two.TakeTurnAsync("t", Ct);
+            await two.ShareTurnAsync("u", Ct);
+            await two.WaitAtMostAsync(TimeSpan.FromMilliseconds(200), Ct);
+            var over = await Record.ExceptionAsync(() => two.TakeInstallationsTurnAsync("once", Ct));
+            Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(over).SqlState);
+        }
+    }
+
+    [Fact]
+    public async Task A_wait_has_an_end_and_it_was_that_transactions()
+    {
+        using var home = CurrentHome.Be(Guid.NewGuid());
+        var database = await MadeAsync();
+        await using var one = new Ticks(database);
+        await using var two = new Ticks(database);
         await Assert.ThrowsAsync<InvalidOperationException>(() => one.WaitAtMostAsync(TimeSpan.FromSeconds(1), Ct));
         await using var a = await one.Database.BeginTransactionAsync(Ct);
-        await one.HoldTableAsync<Tick>(Ct);
+        await one.TakeTurnAsync("t", Ct);
         await using (await two.Database.BeginTransactionAsync(Ct))
         {
             await two.WaitAtMostAsync(TimeSpan.FromMilliseconds(200), Ct);
-            Assert.Empty(await two.Set<Tick>().ToListAsync(Ct));
-            var over = await Record.ExceptionAsync(() => two.HoldTableAsync<Tick>(Ct));
+            var over = await Record.ExceptionAsync(() => two.TakeTurnAsync("t", Ct));
             Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(over).SqlState);
         }
 
-        // The wait was that transaction's, and what was held is let go with its own.
         await using var b = await two.Database.BeginTransactionAsync(Ct);
-        var held = two.HoldTableAsync<Tick>(Ct);
+        var held = two.TakeTurnAsync("t", Ct);
         await Task.Delay(400, Ct);
         Assert.False(held.IsCompleted);
         await a.CommitAsync(Ct);

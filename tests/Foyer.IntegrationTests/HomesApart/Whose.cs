@@ -147,6 +147,8 @@ public static class Whose
         ["Foyer.HomeMemory"] = "what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7). What keeps something by home keeps it there",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
+        ["Feeding.Module.Api.Turns"] = "who's at something now, by home and name. Nothing is kept of one that's over",
+        ["Feeding.Module.Api.Turn.Held"] = "the request's own",
         ["Feeding.Module.Live"] = "what may have changed in any home. Each home's own version is in HomeMemory",
         ["Feeding.Module.ModuleChanges"] = "says which home changed",
         ["Feeding.Services.ChangeSignal"] = "one connection that listens. Each notice names its home",
@@ -184,7 +186,6 @@ public static class Whose
     {
         ["Feeding.Module.Api.Answers"] = "by conversation, of a chat that's off for good; goes with it",
         ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: a home's own, or absent",
-        ["Feeding.Module.Api.Turns"] = "household in the key: a turn is named by child",
         ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: the first home's, and absent for others",
         ["Feeding.Module.Web.CameraWatchers"] = "household in the key",
         ["Feeding.Services.SubmissionDedupService"] = "household in the key",
@@ -324,15 +325,6 @@ public static class Whose
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
         ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
-    };
-
-    /// <summary>Whole tables that are held, which would stop every home writing.</summary>
-    public static readonly Dictionary<string, string> WholeTables = new()
-    {
-        ["Modules/Prospera/Categories/CategoryGrpcService.cs: CategoryEntity"] = "a home's turn",
-        ["Modules/Prospera/Categories/CategoryGrpcService.cs: CategoryRuleEntity"] = "a home's turn",
-        ["Modules/Prospera/Categories/StarterCategories.cs: CategoryEntity"] = "a home's turn",
-        ["Modules/Prospera/Goals/GoalGrpcService.cs: GoalEntity"] = "a home's turn",
     };
 
     /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>

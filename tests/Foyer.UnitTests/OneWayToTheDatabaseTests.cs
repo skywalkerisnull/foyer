@@ -17,6 +17,7 @@ public sealed partial class OneWayToTheDatabaseTests
     {
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/Upserts.cs"] = "for the types of its values alone: the command itself is never sent",
+        ["Modules/Feeding.Module/Api/Turns.cs"] = "handed on to other contexts of the same part, which each say it",
     };
 
     [Fact]

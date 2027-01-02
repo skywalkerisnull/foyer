@@ -16,13 +16,16 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
     public async Task<Guid> FillAsync(CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await PersonDirectory.OneAtATimeAsync(db, ct);
+        // No home is known yet, and containers start together.
+        await db.TakeInstallationsTurnAsync("home.begin", ct);
         if (!await db.Households.AnyAsync(ct)) db.Households.Add(new HouseholdEntity { Id = Guid.CreateVersion7(), Name = "Home", CreatedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
         if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
+        var home = await TheOneAsync(ct);
+        using var _ = CurrentHome.Be(home);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
         foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
-        var home = await TheOneAsync(ct);
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
         return home;
