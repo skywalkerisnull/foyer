@@ -300,8 +300,13 @@ public sealed class DeployRehearsalTests(Services services)
         // So may its words for what can be allowed. What it is, and whether it's allowed, stay.
         if (path == TheirAccess) (saw, sees) = (LessSaid(saw), LessSaid(sees));
 
+        // Who each of Prospera's people is in Foyer is written beside them as a version that knows of it starts, and as they next open it. The row's version moves with that, and nothing else of it does.
+        if (path is "/prospera/v1/me" or "/prospera/v1/people") (saw, sees) = (LessVersion(saw), LessVersion(sees));
+
         Assert.Equal(path + " " + InBoth(saw, sees, Grows(path)), path + " " + InBoth(sees, saw, Grows(path)));
     }
+
+    private static string LessVersion(string people) => System.Text.RegularExpressions.Regex.Replace(people, "\"version\": ?[0-9]+", "\"version\":0");
 
     private const string TheirSettings = "/v1/people/me/settings", TheirAccess = "/v1/people/me/access";
 
