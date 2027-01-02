@@ -62,7 +62,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddModuleDatabaseOfItsOwn<MiseDbContext>(configuration, Id);
+        services.AddModuleDatabaseOfItsOwn<MiseDbContext>(Id);
         services.Configure<ColesOptions>(configuration.GetSection(ColesOptions.Section));
         services.AddSingleton<WeekRule>();
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
@@ -83,12 +83,16 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         // A photo in, as it comes from the phone.
         services.AddGrpc(o => o.Interceptors.Add<DoneOnce>()).AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
             .AddServiceOptions<RecipePhotoGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
-        // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
-        services.AddSingleton<NotificationQueue>();
+        // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as soon as it's saved.
         services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
+        // For a week beside the worker, and sending nothing (ADR-0030).
+        services.AddSingleton<ReminderTrial>();
+        services.AddScoped<IDueWork, Reminders>();
+        services.AddScoped<IDueWork, RemindersCompared>();
         services.AddScoped<IHearsBack, KitchenTimerNews>();
         services.AddScoped<PlanActivityNotices>();
+        services.AddScoped<IDueWork, PlanNews>();
         services.AddHostedService<NotificationWorker>();
         services.AddSingleton<SearchToken>();
         services.AddScoped<ProductCache>();

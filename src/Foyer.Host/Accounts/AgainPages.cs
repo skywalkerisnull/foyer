@@ -48,6 +48,7 @@ internal static class AgainPages
             await transaction.CommitAsync(ct);
             if (ends) await sessions.SayAsync(account);
             else await sessions.StandAgainAsync(account, ct);
+            await sessions.FinishedAsync(http, CancellationToken.None);
             return Results.LocalRedirect("/");
         });
 

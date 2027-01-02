@@ -175,16 +175,16 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Assert.Equal(3, memory.WorkedOut - before);
     }
 
-    /// <summary>A part of Foyer has few connections. A forecast holds none while it is worked out, so pages that wait for one don't use them up.</summary>
+    /// <summary>All of Foyer shares a few connections. A forecast holds none while it is worked out, so pages that wait for one don't use them up.</summary>
     [Fact]
-    public async Task Many_pages_at_once_fit_the_connections_a_part_has()
+    public async Task Many_pages_at_once_fit_the_connections_there_are()
     {
         await using var host = fixture.OnNewDatabase(Today);
         var alex = ProsperaFixture.NewSubject();
         using var api = await LoadDemoAsync(host, alex);
         using var page = await ProsperaFixture.PageClientAsync(host, alex);
-        var limits = new Npgsql.NpgsqlConnectionStringBuilder(host.Services.GetRequiredKeyedService<Npgsql.NpgsqlDataSource>(Server.ProsperaModule.Id).ConnectionString);
-        Assert.Equal((10, 15), (limits.MaxPoolSize, limits.CommandTimeout));
+        var limits = new Npgsql.NpgsqlConnectionStringBuilder(host.Services.GetRequiredService<Npgsql.NpgsqlDataSource>().ConnectionString);
+        Assert.Equal((20, 15), (limits.MaxPoolSize, limits.CommandTimeout));
 
         string[] addresses = ["/prospera/overview", "/prospera/week", "/prospera/forecast", "/prospera/whatif", "/prospera/goals", "/prospera/transactions", "/prospera/accounts", "/prospera/flow"];
         var answers = await Task.WhenAll(Enumerable.Range(0, 40).Select(async i =>

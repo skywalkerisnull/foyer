@@ -16,6 +16,8 @@ public enum Waits
     BeingRecovered,
     /// <summary>The paper was used a while ago by somebody who never finished.</summary>
     AfterRecovery,
+    /// <summary>Whoever let them back in is getting back in to their own account, and until that's done nobody can say whether they still may (<see cref="LetBackIn.SettleAsync"/>).</summary>
+    ForWhoeverLetThemIn,
 }
 
 /// <param name="Why">What it's for.</param>

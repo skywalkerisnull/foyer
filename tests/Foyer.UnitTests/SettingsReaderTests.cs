@@ -33,7 +33,7 @@ public sealed class SettingsReaderTests
     private static SettingsReader Reader(params KeptSetting[] rows)
     {
         var reader = new SettingsReader(new ModuleSet([new Odd(Size, Photo, Look, Wait), new Alpha(), new ChoresPart()], new ConfigurationBuilder().Build()));
-        reader.TakeUp(new(rows, People, 1));
+        reader.TakeUp(new(rows, People, new(1, default)));
         return reader;
     }
 
@@ -65,10 +65,10 @@ public sealed class SettingsReaderTests
         var modules = new ModuleSet([new Odd(most, Size), new Alpha()], new ConfigurationBuilder().Build());
         Assert.Equal((true, false), (modules.HasSubjects("odd"), modules.HasSubjects("alpha")));
         var reader = new SettingsReader(modules);
-        reader.TakeUp(new([Home("odd.most", "4"), new("odd.most", From.Subject, null, "1", new("7"))], People, 1));
+        reader.TakeUp(new([Home("odd.most", "4"), new("odd.most", From.Subject, null, "1", new("7"))], People, new(1, default)));
         Assert.Equal((7, 4, 4), (reader.Get(most, Whom.For("1")), reader.Get(most, Whom.For("2")), reader.Get(most)));
         // Capped above, theirs is held to that as the home's is.
-        reader.TakeUp(new([new("odd.most", From.Platform, null, "", new(Most: 5)), new("odd.most", From.Subject, null, "1", new("7"))], People, 2));
+        reader.TakeUp(new([new("odd.most", From.Platform, null, "", new(Most: 5)), new("odd.most", From.Subject, null, "1", new("7"))], People, new(2, default)));
         Assert.Equal((5, 3), (reader.Get(most, Whom.For("1")), reader.Get(most)));
     }
 
@@ -77,7 +77,7 @@ public sealed class SettingsReaderTests
     {
         var reader = Reader(Home("odd.size", "20"), Of(Alex, "odd.size", "30"));
         Assert.Equal(30, reader.Get(Size, Alex));
-        reader.TakeUp(reader.Kept.With([Of(Alex, "odd.size", null)], People, 2));
+        reader.TakeUp(reader.Kept.With([Of(Alex, "odd.size", null)], People, new(2, default)));
         Assert.Equal((20, 20), (reader.Get(Size, Alex), reader.Get(Size)));
     }
 
@@ -85,15 +85,19 @@ public sealed class SettingsReaderTests
     [Fact]
     public void Versions_count_only_against_the_same_tables()
     {
-        var (these, others) = (Guid.NewGuid(), Guid.NewGuid());
-        var kept = new KeptSettings([], People, 5, these);
-        Assert.Equal(5, kept.Since(these, 5));
-        Assert.Equal(5, kept.Since(these, 8));
-        Assert.Null(kept.Since(these, 4)); // a kept copy put back
-        Assert.Null(kept.Since(others, 5));
-        Assert.Null(kept.Since(others, 8));
-        Assert.Null(KeptSettings.Nothing.Since(Guid.Empty, 0));
-        Assert.Equal(6, kept.With([], People, 6).Since(these, 6));
+        var (these, others, its) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var kept = new KeptSettings([], People, new(5, these, 3, its));
+        Assert.True(kept.GoesOnTo(new(5, these, 3, its)));
+        Assert.True(kept.GoesOnTo(new(8, these, 3, its)));
+        Assert.True(kept.GoesOnTo(new(5, these, 4, its)));
+        Assert.False(kept.GoesOnTo(new(4, these, 3, its))); // a kept copy put back
+        Assert.False(kept.GoesOnTo(new(8, these, 2, its)));
+        Assert.False(kept.GoesOnTo(new(5, others, 3, its)));
+        Assert.False(kept.GoesOnTo(new(8, others, 3, its)));
+        Assert.False(kept.GoesOnTo(new(5, these, 3, others)));
+        Assert.False(KeptSettings.Nothing.GoesOnTo(default));
+        Assert.True(kept.With([], People, new(6, these, 3, its)).GoesOnTo(new(6, these, 3, its)));
+        Assert.False(kept.With([], People, new(6, these, 3, its)).GoesOnTo(new(5, these, 3, its)));
     }
 
     [Fact]
@@ -123,7 +127,7 @@ public sealed class SettingsReaderTests
     public void What_takes_a_restart_stays_as_it_began()
     {
         var reader = Reader(Home("odd.wait", "120"));
-        reader.TakeUp(reader.Kept.With([Home("odd.wait", "240"), Home("odd.size", "20")], People, 2));
+        reader.TakeUp(reader.Kept.With([Home("odd.wait", "240"), Home("odd.size", "20")], People, new(2, default)));
         Assert.Equal((TimeSpan.FromMinutes(2), 20), (reader.Get(Wait), reader.Get(Size)));
     }
 
@@ -134,7 +138,7 @@ public sealed class SettingsReaderTests
         var modules = new ModuleSet([new Odd(Size, Photo, Look, Wait)], configuration);
         var reader = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
         Assert.Equal((40, 40, TimeSpan.FromMinutes(2)), (reader.Get(Size), reader.Get(Photo), reader.Get(Wait)));
-        reader.TakeUp(new([Home("odd.size", "20"), Home("odd.photo", "3")], People, 1));
+        reader.TakeUp(new([Home("odd.size", "20"), Home("odd.photo", "3")], People, new(1, default)));
         Assert.Equal((40, 3), (reader.Get(Size), reader.Get(Photo))); // the first is named in Foyer:Fixed
     }
 
@@ -215,7 +219,7 @@ public sealed class SettingsReaderTests
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Foyer:Fixed"] = "odd.look, odd.typo" }).Build();
         var modules = new ModuleSet([new Odd(Look)], configuration);
         var reader = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
-        reader.TakeUp(new([Home("odd.look", "night")], People, 1));
+        reader.TakeUp(new([Home("odd.look", "night")], People, new(1, default)));
         Assert.Equal("day", reader.Get(Look));
     }
 

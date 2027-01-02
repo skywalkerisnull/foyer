@@ -37,7 +37,7 @@ internal static class LumenKeeping
     /// From when what's in force may delete anything: some days after anybody last changed it, the home or whoever runs Foyer. Null when nothing is to go, or it isn't known since when.
     /// </summary>
     public static async Task<(int Days, DateTimeOffset From)?> ComingAsync(HomeDbContext db, SettingsReader settings, CancellationToken ct) =>
-        InForce(settings) is { } days && await db.Set<SettingValueEntity>().AsNoTracking().Where(v => v.Setting == LumenSettings.TalksKept.Id).MaxAsync(v => v.ChangedAt, ct) is { } at ? (days, at + Grace) : null;
+        InForce(settings) is { } days && await db.SettingValues().Where(v => v.Setting == LumenSettings.TalksKept.Id).MaxAsync(v => v.ChangedAt, ct) is { } at ? (days, at + Grace) : null;
 
     /// <summary>
     /// What's said under the bell to someone of whose own some would go, until it goes: they're private, and it was one adult's choice. Null when none of theirs would, or it's been put back.

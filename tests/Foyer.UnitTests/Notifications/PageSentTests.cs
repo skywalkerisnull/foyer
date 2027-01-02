@@ -109,7 +109,7 @@ public class PageSentTests
         clock.Now += TimeSpan.FromMinutes(59);
         Assert.Equal(0, Go(one));
         clock.Now += TimeSpan.FromMinutes(1);
-        settings.TakeUp(new([new(PagesSent.AnHour.Id, From.Platform, null, "", new("5"))], new Dictionary<string, Guid>(), 1));
+        settings.TakeUp(new([new(PagesSent.AnHour.Id, From.Platform, null, "", new("5"))], new Dictionary<string, Guid>(), new(1, default)));
         Assert.Equal(5, Go(one));
     }
 }

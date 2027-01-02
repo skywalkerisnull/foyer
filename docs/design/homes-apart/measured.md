@@ -68,6 +68,62 @@ With 1.36 million payments: adding the column with a fixed default, 1 ms; a uniq
 
 One home, all parts in one container, 90 seconds, nobody looking, a test build: 1,029 statements (11 a second), 0.024 of a processor, 3,400 bytes a second from the database, 470 MB, 9 connections. Opening 400 pages made 19,277 statements and 13,725 openings of a connection.
 
+## The trial before step 3
+
+Foyer's own six contexts and tables, filled by `Foyer.MadeUp` and made larger: about 235,000 rows for one home. The computer was busy, so small differences mean nothing. Nothing here is a test result.
+
+**Saying it with every question.** 24 at once over 4 connections, for 30 homes and for none, twice 22 seconds: 25,700 answers looked at, **none wrong**, and nothing left on a connection that came back. Among them questions cancelled, out of time and cut off, answers left half read, savepoints, errors, a second try, two parts on one connection, bulk changes, `COPY` out, locks kept and `LISTEN`.
+
+| | |
+|---|---|
+| Said once for a connection, a transaction let go of without a word | Nothing found |
+| Said once for a connection, the home changes while it's open | **Another home's rows** |
+| `No Reset On Close=true` | The next to have the connection finds the home still said |
+
+Median of 1,500, twice: nothing said 0.42 and 0.36 ms; the home and the schema in front 0.40 and 0.40; asked by themselves 0.62 and 0.62.
+
+**One pool for all parts.** Every table read through one source. 20,000 questions of 30 homes, 64 at once: 3.6 s with 20 connections, 4.6 s with 6.
+
+**The questions of 700 pages,** 717 different ones, `jit` off, the home first in the indexes:
+
+| | In all | Median |
+|---|---|---|
+| As today | 147 ms | 0.016 ms |
+| One home, with policies | 154 ms | 0.021 ms |
+| 31 homes, with policies | 183 ms | 0.024 ms |
+
+None stopped using an index, and 268 that read whole tables use one. Prospera's reconciliations by account went from 12 ms to 43.
+
+Five more couldn't be asked again outside Foyer, so **nothing is known of them from here**. Four add days to a date, among them Prospera's search for two payments that are one transfer, which reads payments against payments.
+
+**Step 6's migrations,** through EF Core: 0.2 to 1 second for each part, 325 foreign keys. The longest wait was 0.23 s for someone reading and 0.24 for someone writing; in three migrations, 0.06 and 0.07. With a table held by somebody else it gave up after five seconds, and that part was as before.
+
+## The filter beside the policies
+
+On one of GitHub's machines, `jit` off: Foyer whole, filled by `Foyer.MadeUp`, then one home with 52,087 payments and 30 more with 4,850 each. Step 6 and 14 in one go on all 246 tables. 107 pages opened in turn, 4 rounds of each after one to warm up, first one way and then the other. Not a test result.
+
+| For one round, the middle of four | Policies alone | Filter and policies |
+|---|---|---|
+| Running the questions | 37.7 s | 36.8 s |
+| Planning them | 7.1 s | 7.2 s |
+| Opening the pages | 39.9 s | 39.3 s |
+
+**The filter costs nothing that can be seen.** Between rounds of the same kind there's up to a tenth.
+
+**The policies cost one question a lot.** Most of the time above is Prospera's search for two payments that are one transfer, asked twice a round:
+
+| | One home, no policy | 31 homes, policies |
+|---|---|---|
+| Two payments that are one transfer | 457 ms | 13,200 ms |
+| Newest price of each holding | 6 ms | 79 ms |
+| Balance of each account | 11 ms | 35 ms |
+| All the rest that were among the slowest | up to 500 ms | up to 91 ms |
+
+- The first joins payments to payments on `-amount_cents` and on a day with days added. With a policy on the table, neither may be looked up in an index, as PostgreSQL has to see to the home first. So all 42,307 of the home's payments were read for each of 360 that wait. Never another home's.
+- PostgreSQL also took the home to have far fewer payments than it had, as it's ten times larger than the others.
+- The second wasn't looked into.
+- The large home's payments are the same ones twenty times, 97 days apart, so there are more alike than in a real one.
+
 ## Not measured
 
 - A release build on half a processor, or a database across a network.

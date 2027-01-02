@@ -45,6 +45,9 @@ internal sealed record SeenRecords(
 /// </summary>
 public sealed partial class ProsperaDbContext
 {
+    /// <summary>The filters' name, so that leaving them out leaves the home's on.</summary>
+    internal const string OfSight = "sight";
+
     private Sight? sight;
     private bool isUsed;
 
@@ -74,13 +77,13 @@ public sealed partial class ProsperaDbContext
         if (sight is not { } to) throw new InvalidOperationException("Only a narrowed context has a part that it sees.");
         var accounts = (await AccountShares().Select(s => new { s.AccountId, s.PersonId }).ToListAsync(ct)).GroupBy(s => s.AccountId, s => s.PersonId).Where(a => to.Sees([.. a])).Select(a => a.Key).ToList();
         var people = to.People;
-        var budgets = await Budgets.IgnoreQueryFilters().Where(b => b.PersonId == null || people.Contains(b.PersonId.Value)).Select(b => b.Id).ToListAsync(ct);
-        var envelopes = await Envelopes.IgnoreQueryFilters().Where(e => budgets.Contains(e.BudgetId)).Select(e => e.Id).ToListAsync(ct);
+        var budgets = await Budgets.IgnoreQueryFilters([OfSight]).Where(b => b.PersonId == null || people.Contains(b.PersonId.Value)).Select(b => b.Id).ToListAsync(ct);
+        var envelopes = await Envelopes.IgnoreQueryFilters([OfSight]).Where(e => budgets.Contains(e.BudgetId)).Select(e => e.Id).ToListAsync(ct);
         // One end that isn't seen, or a person, would tell what the other is.
-        var items = await RecurringItems.IgnoreQueryFilters().Where(i => accounts.Contains(i.AccountId) && (i.OtherAccountId == null || accounts.Contains(i.OtherAccountId.Value)) && (i.PersonId == null || people.Contains(i.PersonId.Value)))
+        var items = await RecurringItems.IgnoreQueryFilters([OfSight]).Where(i => accounts.Contains(i.AccountId) && (i.OtherAccountId == null || accounts.Contains(i.OtherAccountId.Value)) && (i.PersonId == null || people.Contains(i.PersonId.Value)))
             .Select(i => i.Id).ToListAsync(ct);
-        var reports = await ShareReports.IgnoreQueryFilters().Where(r => r.AccountId != null && accounts.Contains(r.AccountId.Value)).Select(r => r.Id).ToListAsync(ct);
-        var scenarios = await Scenarios.IgnoreQueryFilters().AsNoTracking().Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().Where(s => s.CreatedBy == null || people.Contains(s.CreatedBy.Value)).ToListAsync(ct);
+        var reports = await ShareReports.IgnoreQueryFilters([OfSight]).Where(r => r.AccountId != null && accounts.Contains(r.AccountId.Value)).Select(r => r.Id).ToListAsync(ct);
+        var scenarios = await Scenarios.IgnoreQueryFilters([OfSight]).AsNoTracking().Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().Where(s => s.CreatedBy == null || people.Contains(s.CreatedBy.Value)).ToListAsync(ct);
         if (await People.AnyAsync(p => !people.Contains(p.Id), ct))
         {
             var known = Known(accounts, items, envelopes, budgets);
@@ -89,7 +92,7 @@ public sealed partial class ProsperaDbContext
 
         Seen = new(people, accounts, budgets, envelopes, items, [.. scenarios.Select(s => s.Id)], [.. scenarios.SelectMany(s => s.Changes).Select(c => c.Id)], reports);
 
-        IQueryable<AccountShareEntity> AccountShares() => Set<AccountShareEntity>().IgnoreQueryFilters();
+        IQueryable<AccountShareEntity> AccountShares() => Set<AccountShareEntity>().IgnoreQueryFilters([OfSight]);
     }
 
     /// <summary>Everything a what-if's change can be about: a record, or a flow that a forecast makes of what moved between two accounts, or to a loan.</summary>
@@ -164,10 +167,10 @@ public sealed partial class ProsperaDbContext
 
         foreach (var type in model.Model.GetEntityTypes().Where(t => !t.IsOwned() && t.GetDeclaredQueryFilters().Count == 0 && !Everyones.Contains(t.ClrType)).Select(t => t.ClrType).ToList())
         {
-            model.Entity(type).HasQueryFilter(Expression.Lambda(Expression.Constant(false), Expression.Parameter(type)));
+            model.Entity(type).HasQueryFilter(OfSight, Expression.Lambda(Expression.Constant(false), Expression.Parameter(type)));
         }
 
-        void See<T>(Expression<Func<T, bool>> filter) where T : class => model.Entity<T>().HasQueryFilter(filter);
+        void See<T>(Expression<Func<T, bool>> filter) where T : class => model.Entity<T>().HasQueryFilter(OfSight, filter);
     }
 
     /// <summary>One model for people and one for assistants.</summary>

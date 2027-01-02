@@ -58,7 +58,7 @@ internal sealed record Asking(LumenConversationEntity Talk, long Question, Guid 
 
 /// <summary>
 /// Answers under way, one a conversation. They go on when whoever asked has left the page, and are only in memory: what was being answered when
-/// Foyer stopped is a question without an answer, which can be asked again.
+/// Foyer stopped is a question without an answer, which can be asked again. Whoever asked is told (<see cref="UnfinishedAnswers"/>).
 /// </summary>
 internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextAccessor accessor, IHostApplicationLifetime life, ISettings settings, TimeProvider clock, ILogger<Answers> log)
 {
@@ -142,6 +142,11 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         catch (OperationCanceledException) when (!life.ApplicationStopping.IsCancellationRequested && !live.Stop.IsCancellationRequested)
         {
             problem = "It took too long.";
+        }
+        catch (OperationCanceledException) when (live.Stop.IsCancellationRequested)
+        {
+            // They signed out, or the conversation is gone and nothing is there to be said of. Left as it is, it would be taken for one that Foyer broke off.
+            problem = "You signed out before it finished.";
         }
         finally
         {

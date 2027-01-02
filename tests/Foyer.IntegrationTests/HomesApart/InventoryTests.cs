@@ -107,7 +107,7 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
 
         Say("## Unique indexes");
         Say();
-        Say($"{all.Uniques.Count} in all, {all.Uniques.Count(u => u.IsKey)} of them primary keys. {all.Uniques.Count(u => House(u.Table) && u.HasId)} of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.");
+        Say($"{all.Uniques.Count} in all, {all.Uniques.Count(u => u.IsKey)} of them primary keys. {all.Uniques.Count(u => House(u.Table) && u.HasId)} of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.");
         Say($"These {said.Count} are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. {said.Count(u => u.IsKey)} are primary keys.");
         Say();
         foreach (var g in said.GroupBy(u => Part(u.Table)))

@@ -75,7 +75,7 @@ internal static class Pipeline
     public static NpgsqlDataSource DataSource(IConfiguration configuration)
     {
         var said = configuration.GetConnectionString("foyer") ?? throw new InvalidOperationException("ConnectionStrings:foyer is not configured.");
-        return new NpgsqlDataSourceBuilder(ModuleDatabase.Limited(said, 20).ConnectionString).Build();
+        return ModuleDatabase.Pool(said);
     }
 
     /// <summary>

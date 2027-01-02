@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Feeding.Module.Tests;
 
-/// <summary>Every part shares one PostgreSQL, so each keeps to ten connections. A call that held one while it waited for another would stop here.</summary>
+/// <summary>Every part shares one pool, and here it has eight connections and one that listens. Calls that each held one while they waited for another would stop here.</summary>
 public class ManyAtOnceTests(Containers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -39,7 +39,7 @@ public class ManyAtOnceTests(Containers containers)
             await using var data = NpgsqlDataSource.Create(app.Database);
             while (!done.IsCancellationRequested)
             {
-                await using var count = data.CreateCommand("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'foyer-feeding' AND datname = current_database()");
+                await using var count = data.CreateCommand("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'foyer' AND datname = current_database()");
                 most = Math.Max(most, (long)(await count.ExecuteScalarAsync(Ct))!);
                 await Task.Delay(20, Ct);
             }

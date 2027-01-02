@@ -71,7 +71,7 @@ internal static class SettingChanges
     {
         var known = settings.ToDictionary(s => s.Setting.Id, StringComparer.Ordinal);
         var all = known.Keys.Concat(ServiceKind.All.Select(ServiceStore.History)).ToList();
-        var said = db.Set<SettingChangeEntity>().Where(c => c.Level == (short)From.Platform);
+        var said = db.Set<ServerSettingChangeEntity>().Where(c => c.Level == (short)From.Platform);
         var rows = await (from c in said
                           where (id == "" || c.Setting == id) && all.Contains(c.Setting)
                           orderby c.At descending, c.Id descending
@@ -96,7 +96,7 @@ internal static class SettingChanges
             };
         })];
 
-        static Said SaidIn(SettingChangeEntity? c) => c is null ? new() : new(c.Value, c.Least, c.Most, c.Choices, c.Locked);
+        static Said SaidIn(ServerSettingChangeEntity? c) => c is null ? new() : new(c.Value, c.Least, c.Most, c.Choices, c.Locked);
     }
 
     private static string YesOrNo(string? value) => value is null ? "no" : "yes";

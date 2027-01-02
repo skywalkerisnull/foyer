@@ -155,7 +155,11 @@ public sealed class HomeSettingsTests(Services services)
     [Setting("home.quiet_until")]
     public async Task In_quiet_hours_only_what_cant_wait_is_sent_and_the_rest_is_said_once_after()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, s =>
+        {
+            // Only what's asked for here says it: the loop would as soon as quiet hours are turned off.
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(Foyer.Host.Due.DueLoop)).ToList()) s.Remove(own);
+        });
         using var parent = await foyer.ApiAsync("parent");
         (await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/quiet", p256dh = System.Buffers.Text.Base64Url.EncodeToString([0x04, .. new byte[64]]), auth = System.Buffers.Text.Base64Url.EncodeToString(new byte[16]) }, Ct)).EnsureSuccessStatusCode();
         // From an hour ago to an hour on, by the home's clock.

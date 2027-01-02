@@ -121,6 +121,10 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
             await codes.GiveBackAsync(Purpose, begun.Code, CancellationToken.None);
             return null;
         }
+        catch (NotYetException)
+        {
+            return account;
+        }
         catch (Exception e)
         {
             log.LogWarning(e, "Somebody was let back in and doesn't have their place yet. It's tried again at their next page, and when Foyer starts.");
@@ -134,8 +138,8 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     {
         if (account is not { PlaceToTake: { } person, PlaceTakenFrom: { } from }) return true;
         // Whoever let them in is being recovered, which may end their word or leave it as it was. Until that's known it's neither given nor refused.
-        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => db.Accounts.Any(w => w.Id == account.Id && w.LetInBy == a.Id), ct) is { } maker && recovery.Left(maker) is not null)
-            throw new InvalidOperationException("Whoever let them in is getting back in to their own account.");
+        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => db.Accounts.Any(w => w.Id == account.Id && w.LetInBy == a.Id), ct) is { } maker && recovery.Left(maker) is { } left)
+            throw new NotYetException(left);
         var theirs = await TakePlaceAsync(account, person, from, ct);
         // Whoever has it is looked at last: another container may have given it to them just before this one was refused.
         if (!theirs && await home.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct) != account.Subject)
@@ -146,6 +150,12 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
 
         await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.PlaceToTake, (Guid?)null).SetProperty(x => x.PlaceTakenFrom, (string?)null).SetProperty(x => x.LetInBy, (Guid?)null), ct);
         return true;
+    }
+
+    /// <summary>Whoever let them in is getting back in to their own account, so their place has to wait.</summary>
+    internal sealed class NotYetException(TimeSpan lasts) : Exception("Whoever let them in is getting back in to their own account.")
+    {
+        public TimeSpan Lasts => lasts;
     }
 
     private async Task<bool> TakePlaceAsync(Account account, Guid person, string from, CancellationToken ct)

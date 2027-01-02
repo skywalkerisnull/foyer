@@ -36,15 +36,24 @@ internal static class AccountPages
             var http = context.HttpContext;
             if (await http.RequestServices.GetRequiredService<AccountSessions>().OfAsync(http, http.RequestAborted) is not { } who)
             {
+                // Only for now: somebody is getting back in with a code from paper. Theirs again afterwards, if they don't finish or say that it's still theirs.
+                if (await http.RequestServices.GetRequiredService<AccountSessions>().KeptOutAsync(http, http.RequestAborted) is { } lasts) return SignInPages.Wait(http, new(Waits.BeingRecovered, lasts, 0, false), Account);
                 // Ended, from another device perhaps.
                 await http.SignOutAsync(AccountSessions.Scheme);
                 return Results.LocalRedirect(SignInPages.SignIn + "?to=" + Uri.EscapeDataString(Account));
             }
 
-            if (!await http.RequestServices.GetRequiredService<LetBackIn>().SettleAsync(who.Account, http.RequestAborted))
+            try
             {
-                await http.SignOutAsync(AccountSessions.Scheme);
-                return Results.LocalRedirect(SignInPages.SignIn);
+                if (!await http.RequestServices.GetRequiredService<LetBackIn>().SettleAsync(who.Account, http.RequestAborted))
+                {
+                    await http.SignOutAsync(AccountSessions.Scheme);
+                    return Results.LocalRedirect(SignInPages.SignIn);
+                }
+            }
+            catch (LetBackIn.NotYetException e)
+            {
+                return SignInPages.Wait(http, new(Waits.ForWhoeverLetThemIn, e.Lasts, 0, false), Account);
             }
 
             // The question "is it still you?" goes with any of them that asks it.

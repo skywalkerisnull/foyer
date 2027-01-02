@@ -272,12 +272,14 @@
   document.addEventListener('htmx:afterSwap', e => { if (e.detail.boosted && isPage(e)) arrived(); });
   document.addEventListener('htmx:afterSettle', e => {
     if (!e.detail.boosted || !isPage(e)) return;
+    // Taken first: what hears of the page may send the next form at once (saveEarly), and where that comes back to is for its own answer.
+    const were = stay;
+    stay = null;
     document.dispatchEvent(new CustomEvent('foyer:page'));
     // Or where the page says to look: htmx is never told what came after an address's #.
     // What's wrong comes before where they were, the button they pressed: that could be a long way from it. Some pages say it without their address doing so.
-    const back = (stay && ((isRefused(e.detail) && firstWrong()) || document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]')
+    const back = (were && ((isRefused(e.detail) && firstWrong()) || document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(were))) || document.querySelector('#main [data-land]')
       || (isRefused(e.detail) && (byItself() || firstWrong()));
-    stay = null;
     if (back) land(back); else document.getElementById('main')?.focus({ preventScroll: true });
   });
 

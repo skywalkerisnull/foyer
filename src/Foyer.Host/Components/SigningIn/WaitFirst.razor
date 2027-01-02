@@ -15,6 +15,9 @@
             case Waits.AfterRecovery:
                 <p>A code from this paper was used a while ago, and nobody finished. In case that wasn't you, the next one has to wait. A passkey or a password works as always.</p>
                 break;
+            case Waits.ForWhoeverLetThemIn:
+                <p>Whoever let you back in is getting back in to their own account just now. Your place here waits for that, and then there's nothing more for you to do.</p>
+                break;
             default:
                 <p>There have been too many different names from where you are. A passkey works as always.</p>
                 break;
@@ -25,11 +28,15 @@
         {
             <WithPasskey Does="get" Action="@SignInPages.SignIn" Ask="@SignInPages.Ask" To="@To" With="client-device"><button class="btn big p two-lines"><span>Sign in with this @Device.Word</span><small>The way you unlock it: your face, finger or PIN</small></button></WithPasskey>
         }
+        else if (Waiting.Why is Waits.ForWhoeverLetThemIn)
+        {
+            <a class="btn big p" href="@To">Try again</a>
+        }
         else
         {
             <a class="plain" href="@SignInPages.With(SignInPages.Other, To)">Another way</a>
         }
-        <a class="plain" href="@SignInPages.Lost">I can't get in</a>
+        @if (Waiting.Why is not Waits.ForWhoeverLetThemIn) { <a class="plain" href="@SignInPages.Lost">I can't get in</a> }
     </div>
 </Sheet>
 

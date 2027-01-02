@@ -10,7 +10,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, ISettings settings, INotifier notifier, IFeatures features, Chores chores) : SprayService.SprayServiceBase
+public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, ISettings settings, IFeatures features, Chores chores) : SprayService.SprayServiceBase
 {
 
     [NeedsFeature(Switches.Spraying)]
@@ -132,8 +132,9 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         await SaveAsync(product, said, context.CancellationToken);
         // Only then: what was answered isn't asked again when something else about it is changed.
         if (product.WithholdingDays != days) await DaysSaidAsync(product, context.CancellationToken);
+        await NotReadyAsync(id, context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
-        await NotReadyAsync(id, context.User());
+        await heldBack.TellAsync(context.User());
         return new() { Product = ToContract(product) };
     }
 
@@ -150,9 +151,9 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
             await db.SprayWaits.Where(w => w.ProductId == id).ExecuteDeleteAsync(ct);
         }
         else db.SprayProducts.Remove(product);
+        db.TakeBack(PotagerModule.Id, Notifications.SprayNotices.AboutOf(id));
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
-        await notifier.WithdrawAsync(PotagerModule.Id, Notifications.SprayNotices.AboutOf(id), ct: CancellationToken.None);
         return new();
     }
 

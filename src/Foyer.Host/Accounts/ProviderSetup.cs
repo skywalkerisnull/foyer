@@ -180,7 +180,15 @@ internal static class ProviderSetup
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("OpenIddict didn't see this one.");
         var found = await sessions.OfAsync(http, ct);
         // An account that never got its place is gone, and its session with it.
-        if (found is { } one && !await letting.SettleAsync(one.Account, ct)) found = null;
+        try
+        {
+            if (found is { } one && !await letting.SettleAsync(one.Account, ct)) found = null;
+        }
+        catch (LetBackIn.NotYetException e)
+        {
+            return request.HasPromptValue(PromptValues.None) ? Refused(Errors.InteractionRequired) : SignInPages.Wait(http, new(Waits.ForWhoeverLetThemIn, e.Lasts, 0, false), "/");
+        }
+
         var again = request.HasPromptValue(PromptValues.Login) || (request.MaxAge is { } most && found is { } f && clock.GetUtcNow() - f.Session.ProvedAt > TimeSpan.FromSeconds(most));
         if (found is not { } who || again)
         {

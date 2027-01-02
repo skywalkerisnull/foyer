@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Potager.Data;
 
-public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options) : DbContext(options)
+public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options) : PartDbContext(options)
 {
     public const string Schema = PotagerModule.Id;
 
@@ -40,10 +40,19 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    protected override void OnModelCreating(ModelBuilder model)
+    public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
+    {
+        [typeof(PlantFiguresEntity)] = "the figures as each release shipped them, to tell what a home has changed",
+    };
+
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
         model.HasMoving();
+        model.HasTakenBack();
         MayBeLeft<BedEntity>();
         MayBeLeft<AreaEntity>();
         MayBeLeft<SupportEntity>();

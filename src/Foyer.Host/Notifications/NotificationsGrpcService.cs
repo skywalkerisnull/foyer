@@ -220,8 +220,8 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
             kinds.AddRange(part.Notifications!.Where(k => k.Feature is null || features.On(k.Feature)).Select(k => (part.Id, Notifier.Key(part.Id, k), k)));
         }
 
-        // Foyer's own. An assistant's asking only where there are any.
-        kinds.Add((ModuleSet.Home, Notifier.Key(ModuleSet.Home, PagesSent.Kind), PagesSent.Kind));
+        // Foyer's own. Lumen's only where there's Lumen, and an assistant's asking where there are any.
+        kinds.AddRange(Notifier.OfHome.Where(k => k != Lumen.UnfinishedAnswers.Kind || settings.Get(Lumen.LumenSettings.On)).Select(k => (ModuleSet.Home, Notifier.Key(ModuleSet.Home, k), k)));
         if (assistants.Names.Count > 0) kinds.Add((Assistants.AssistantProof.Home, Notifier.Key(Assistants.AssistantProof.Home, Assistants.AssistantStore.Asking), Assistants.AssistantStore.Asking));
         return kinds;
     }

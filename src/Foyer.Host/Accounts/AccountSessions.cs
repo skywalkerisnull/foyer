@@ -54,14 +54,57 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
         var session = new SessionEntity { Id = Guid.NewGuid(), AccountId = account.Id, Methods = shown.Methods, MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now + (idle < most ? idle : most), Device = DeviceKind.Of(http.Request).Said(http.Request),
             KnownBy = shown.IsRecovery ? null : await devices.RememberAsync(http, account, ct) };
         await db.BulkInsertAsync([session], ct);
-        // They're in, so nobody needs to let them in again.
-        await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
+        // They're in, so nobody needs to let them in again. In a recovery that isn't so until it's finished (Recovery.FinishAsync).
+        if (account.RecoveredAt is null) await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
-        // Only now: refused, they keep what they had.
-        await EndAsync(http, ct);
-        await http.SignInAsync(Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", session.Id.ToString("N"))], Scheme)),
-            new AuthenticationProperties { IsPersistent = true, IssuedUtc = now, ExpiresUtc = now + most });
+        // Only now: refused, they keep what they had. In a recovery it's kept aside instead of ended, for when they don't finish.
+        Guid? aside = null;
+        if (account.RecoveredAt is null) await EndAsync(http, ct);
+        else if (await InCookieAsync(http) is { } before)
+        {
+            aside = before.InRecovery ? before.Aside : before.Id;
+            if (before.InRecovery) await EndAsync(before.Id, ct);
+        }
+
+        await KeepAsync(http, session.Id, account.RecoveredAt is not null, aside, new AuthenticationProperties { IsPersistent = true, IssuedUtc = now, ExpiresUtc = now + most });
         return true;
+    }
+
+    /// <summary>What this browser's cookie names.</summary>
+    /// <param name="Id">The session.</param>
+    /// <param name="InRecovery">It was made in a recovery that hadn't been finished.</param>
+    /// <param name="Aside">The one the browser had before that recovery. It's the browser's again if nobody finishes.</param>
+    private sealed record Kept(Guid Id, bool InRecovery, Guid? Aside, AuthenticationProperties Properties);
+
+    private const string AsideClaim = "aside";
+
+    private static async Task<Kept?> InCookieAsync(HttpContext http) => await http.AuthenticateAsync(Scheme) is { Principal: { } who, Properties: { } properties } && Id(who) is { } id
+        ? new(id, who.HasClaim(c => c.Type == AsideClaim), Guid.TryParseExact(who.FindFirst(AsideClaim)?.Value, "N", out var aside) ? aside : null, properties) : null;
+
+    private static Task KeepAsync(HttpContext http, Guid id, bool inRecovery, Guid? aside, AuthenticationProperties properties)
+    {
+        var who = new ClaimsIdentity([new Claim("sid", id.ToString("N"))], Scheme);
+        if (inRecovery) who.AddClaim(new(AsideClaim, aside?.ToString("N") ?? ""));
+        return http.SignInAsync(Scheme, new ClaimsPrincipal(who), properties);
+    }
+
+    /// <summary>The recovery made in this browser is finished, and that's saved: what it had before is over.</summary>
+    public async Task FinishedAsync(HttpContext http, CancellationToken ct)
+    {
+        if (await InCookieAsync(http) is not { InRecovery: true } here) return;
+        if (here.Aside is { } before) await EndAsync(before, ct);
+        await KeepAsync(http, here.Id, false, null, here.Properties);
+    }
+
+    /// <summary>How long a recovery still keeps this browser out, when it was signed in and may be again afterwards. Null when it isn't that.</summary>
+    public async Task<TimeSpan?> KeptOutAsync(HttpContext http, CancellationToken ct)
+    {
+        if (await InCookieAsync(http) is not { } here) return null;
+        var now = clock.GetUtcNow();
+        Guid[] either = here.Aside is { } before ? [here.Id, before] : [here.Id];
+        var accounts = await db.Sessions.AsNoTracking().Where(s => either.Contains(s.Id) && s.EndedAt == null && s.EndsAt > now)
+            .Join(db.Accounts.AsNoTracking(), s => s.AccountId, a => a.Id, (s, a) => new { s.MadeAt, Account = a }).Where(f => f.Account.RecoveredAt > f.MadeAt).Select(f => f.Account).ToListAsync(ct);
+        return accounts.Select(recovery.Left).FirstOrDefault(l => l is not null);
     }
 
     private const string HeldItem = "foyer.account.held";
@@ -96,8 +139,15 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
     }
 
     /// <summary>Whose this browser's is, and that it still stands.</summary>
-    public async Task<(SessionEntity Session, Account Account)?> OfAsync(HttpContext http, CancellationToken ct) =>
-        Id((await http.AuthenticateAsync(Scheme)).Principal) is { } id ? await StandsAsync(id, ct) : null;
+    public async Task<(SessionEntity Session, Account Account)?> OfAsync(HttpContext http, CancellationToken ct)
+    {
+        if (await InCookieAsync(http) is not { } here) return null;
+        if (await StandsAsync(here.Id, ct) is { } found) return found;
+        // They began to get back in with a code from paper and never finished: it's as it was before that, in this browser too.
+        if (here.Aside is not { } before || await StandsAsync(before, ct) is not { } again) return null;
+        await KeepAsync(http, before, false, null, here.Properties);
+        return again;
+    }
 
     /// <summary>The session by what a token calls it, used now. Null when it has ended, or its account is gone.</summary>
     public async Task<(SessionEntity Session, Account Account)?> StandsAsync(Guid id, CancellationToken ct)
@@ -137,7 +187,12 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
     public async Task EndAsync(HttpContext http, CancellationToken ct)
     {
         if (!http.Request.Cookies.ContainsKey(Cookie)) return;
-        if (Id((await http.AuthenticateAsync(Scheme)).Principal) is { } id) await EndAsync(id, ct);
+        if (await InCookieAsync(http) is { } here)
+        {
+            await EndAsync(here.Id, ct);
+            if (here.Aside is { } before) await EndAsync(before, ct);
+        }
+
         await http.SignOutAsync(Scheme);
     }
 

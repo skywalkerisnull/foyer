@@ -10,7 +10,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Bins;
 
 [Authorize(Policy = Policies.Member)]
-public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reader, HomeClock clock, IPeople home, INotifier notifier, ISettings settings) : BinService.BinServiceBase
+public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reader, HomeClock clock, IPeople home, ISettings settings) : BinService.BinServiceBase
 {
     private const int Most = 20, MostDates = 60, MostDays = 100, MostLines = 12;
     /// <summary>How far ahead the next day is looked for.</summary>
@@ -114,8 +114,8 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         if (!moves.Any(m => m.Day == day)) throw Checks.Invalid("day", "No bins are collected then.");
         var by = to is null ? (int?)null : to.Value.DayNumber - day.DayNumber;
         await db.UpsertAllAsync(moves.Select(m => new BinChangeEntity { BinId = m.Bin, Planned = m.Planned, Day = by is { } n ? m.Day.AddDays(n) : null }), ct);
+        await db.TakeBackAsync(TablinumModule.Id, Told(day), ct);
         await transaction.CommitAsync(ct);
-        await WithdrawAsync(day, ct);
         return new();
     }
 
@@ -123,8 +123,7 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
     public override async Task<RestoreBinDayResponse> RestoreBinDay(RestoreBinDayRequest request, ServerCallContext context)
     {
         var (day, ct) = (Day(request.Day), context.CancellationToken);
-        await db.BinChanges.Where(c => c.Planned == day || c.Day == day).ExecuteDeleteAsync(ct);
-        await WithdrawAsync(day, ct);
+        await db.TakingBackAsync(TablinumModule.Id, Told(day), () => db.BinChanges.Where(c => c.Planned == day || c.Day == day).ExecuteDeleteAsync(ct), ct);
         return new();
     }
 
@@ -132,10 +131,8 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
     public override async Task<SetBinHolidayResponse> SetBinHoliday(SetBinHolidayRequest request, ServerCallContext context)
     {
         var (day, ct) = (Day(request.Day), context.CancellationToken);
-        if (request.Undo) await db.BinHolidays.Where(h => h.Day == day).ExecuteDeleteAsync(ct);
-        else if (settings.Get(BinSettings.Holidays) == "usual") throw Checks.Invalid("day", "Bins are collected as usual on public holidays here. Settings has another way, or move the day.");
-        else await db.InsertMissingAsync(new BinHolidayEntity { Day = day }, ct);
-        await WithdrawAsync(day, ct);
+        if (!request.Undo && settings.Get(BinSettings.Holidays) == "usual") throw Checks.Invalid("day", "Bins are collected as usual on public holidays here. Settings has another way, or move the day.");
+        await db.TakingBackAsync(TablinumModule.Id, Told(day), () => request.Undo ? db.BinHolidays.Where(h => h.Day == day).ExecuteDeleteAsync(ct) : db.InsertMissingAsync(new BinHolidayEntity { Day = day }, ct), ct);
         return new();
     }
 
@@ -163,8 +160,10 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         Guid? id = bin.Length == 0 ? null : Checks.Known(bin, "Bin");
         var soon = (await reader.DaysAsync(await reader.BinsAsync(ct), clock.Today, clock.Today.AddDays(1), null, ct)).Days;
         // A form that was open meanwhile isn't refused for this: it says nothing of a pause.
-        if (await db.Bins.Where(b => id == null || b.Id == id).ExecuteUpdateAsync(s => s.SetProperty(b => b.PausedFrom, from).SetProperty(b => b.PausedUntil, until), ct) == 0 && id is not null) throw Checks.NotFound("Bin");
-        foreach (var day in soon) await WithdrawAsync(Day(day.Day), ct);
+        await db.TakingBackAsync(TablinumModule.Id, soon.SelectMany(d => Told(Day(d.Day))), async () =>
+        {
+            if (await db.Bins.Where(b => id == null || b.Id == id).ExecuteUpdateAsync(s => s.SetProperty(b => b.PausedFrom, from).SetProperty(b => b.PausedUntil, until), ct) == 0 && id is not null) throw Checks.NotFound("Bin");
+        }, ct);
     }
 
     [Authorize(Policy = TablinumPermissions.Done)]
@@ -176,8 +175,8 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         {
             await CollectedAsync(day, clock.Today.AddDays(7), ct);
             // Whoever said so first stays: two may press it.
-            await db.InsertMissingAsync(new BinsOutEntity { Day = day, OutBy = (await home.MeAsync(context.GetHttpContext().User, ct))?.Id }, ct);
-            await notifier.WithdrawAsync(TablinumModule.Id, BinWords.About(day), ct: ct);
+            var me = (await home.MeAsync(context.GetHttpContext().User, ct))?.Id;
+            await db.TakingBackAsync(TablinumModule.Id, [BinWords.About(day)], () => db.InsertMissingAsync(new BinsOutEntity { Day = day, OutBy = me }, ct), ct);
         }
 
         return new();
@@ -192,9 +191,11 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         {
             await CollectedAsync(day, clock.Today, ct);
             var (me, now) = ((await home.MeAsync(context.GetHttpContext().User, ct))?.Id, clock.Now);
-            await db.InsertMissingAsync(new BinsOutEntity { Day = day, OutBy = null }, ct);
-            await db.BinsOut.Where(o => o.Day == day && o.InAt == null).ExecuteUpdateAsync(s => s.SetProperty(o => o.InAt, now).SetProperty(o => o.InBy, me), ct);
-            await WithdrawAsync(day, ct);
+            await db.TakingBackAsync(TablinumModule.Id, Told(day), async () =>
+            {
+                await db.InsertMissingAsync(new BinsOutEntity { Day = day, OutBy = null }, ct);
+                await db.BinsOut.Where(o => o.Day == day && o.InAt == null).ExecuteUpdateAsync(s => s.SetProperty(o => o.InAt, now).SetProperty(o => o.InBy, me), ct);
+            }, ct);
         }
 
         return new();
@@ -237,11 +238,7 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
     }
 
     /// <summary>What was told of a day isn't so any more. The next round says what is, if it's time.</summary>
-    private async Task WithdrawAsync(DateOnly day, CancellationToken ct)
-    {
-        await notifier.WithdrawAsync(TablinumModule.Id, BinWords.About(day), ct: ct);
-        await notifier.WithdrawAsync(TablinumModule.Id, BinWords.AboutIn(day), ct: ct);
-    }
+    private static string[] Told(DateOnly day) => [BinWords.About(day), BinWords.AboutIn(day)];
 
     private static DateOnly Day(string said)
     {

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Design;
 namespace Tablinum.Data;
 
 /// <summary>Tablinum's own schema. People are Foyer's: a row here points at <c>home.people</c>, which the migration says, not this model.</summary>
-public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext> options) : DbContext(options)
+public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext> options) : PartDbContext(options)
 {
     public DbSet<ThingEntity> Things => Set<ThingEntity>();
     public DbSet<PaperEntity> Papers => Set<PaperEntity>();
@@ -27,7 +27,10 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    protected override void OnModelCreating(ModelBuilder model)
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(TablinumModule.Id);
         model.Entity<ThingEntity>(e =>
@@ -170,6 +173,7 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.HasOne<ThingEntity>().WithMany().HasForeignKey(r => r.ThingId);
         });
         model.HasMoving();
+        model.HasTakenBack();
         MayBeLeft<ThingEntity>();
         MayBeLeft<PaperEntity>();
         MayBeLeft<JobEntity>();

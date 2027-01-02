@@ -45,16 +45,12 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
     public Type? Above => typeof(RoundAbove);
     public Type? Beside => typeof(RoundBeside);
 
+    /// <summary>"public" is for extensions someone else put there.</summary>
+    private const string Schemas = "feeding,public";
+
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        // As ModuleDatabase.AddModuleDatabaseOfItsOwn, for a factory. "public" is for extensions someone else put there.
-        services.AddKeyedSingleton(Id, (_, _) =>
-        {
-            var c = ModuleDatabase.Limited(configuration.GetConnectionString("foyer") ?? "", 10);
-            (c.SearchPath, c.ApplicationName) = (Id + ",public", "foyer-" + Id);
-            return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
-        });
-        services.AddDbContextFactory<FeedingContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(Id), n => n.MigrationsHistoryTable("__EFMigrationsHistory", Id)));
+        services.AddModuleDatabaseFactoryOfItsOwn<FeedingContext>(Id, Schemas);
         services.AddFeedingCore();
         services.AddSingleton(sp => new SubmissionDedupService(sp.GetRequiredService<IMemoryCache>()) { TimeToLive = () => TimeSpan.FromMinutes(sp.GetRequiredService<Ways>().Get(FeedingSettings.SameRecord)) });
         services.AddChangeSignal();
@@ -146,7 +142,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
 
     public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
     {
-        await ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct);
+        await ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct, Schemas);
         await using var scope = services.CreateAsyncScope();
         if (await scope.ServiceProvider.GetRequiredService<FeedingContext>().AppSettings.AnyAsync(s => s.Key == Feeding.Services.Ui.Children.Unread, ct)) Unread(services.GetRequiredService<ILogger<FeedingModule>>());
     }

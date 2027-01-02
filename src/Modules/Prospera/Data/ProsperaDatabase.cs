@@ -12,14 +12,12 @@ internal static class ProsperaDatabase
     /// </summary>
     public static Task PrepareAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.InTurnAsync(services, async () =>
     {
-        await using var command = services.GetRequiredService<NpgsqlDataSource>().CreateCommand("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public");
+        await using var connection = services.GetRequiredService<NpgsqlDataSource>().OutsideThePool();
+        await connection.OpenAsync(ct);
+        await using var command = new NpgsqlCommand("CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public", connection);
         await command.ExecuteNonQueryAsync(ct);
     }, ct);
 
     /// <summary>After the migrations: what is remembered goes by a trigger on every one of Prospera's tables, and on nobody else's.</summary>
-    public static Task WatchAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.InTurnAsync(services, async () =>
-    {
-        await using var scope = services.CreateAsyncScope();
-        await HouseholdVersion.WatchEveryTableAsync(scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), ct);
-    }, ct);
+    public static Task WatchAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.AsOwnerAsync<ProsperaDbContext>(services, ProsperaModule.Id, db => HouseholdVersion.WatchEveryTableAsync(db, ct), ct);
 }

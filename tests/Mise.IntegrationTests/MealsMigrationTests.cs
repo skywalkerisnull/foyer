@@ -35,7 +35,7 @@ public class MealsMigrationTests(MiseFixture fixture)
         var connection = new Npgsql.NpgsqlConnectionStringBuilder(fixture.Database) { Database = "before_meals" };
         await using (var server = Npgsql.NpgsqlDataSource.Create(fixture.Database))
         await using (var make = server.CreateCommand("CREATE DATABASE before_meals")) await make.ExecuteNonQueryAsync(Ct);
-        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer);
+        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer) { Rounds = false };
         using var who = home.CreateClient();
         who.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.TokenForAsync("parent"));
 
@@ -75,13 +75,13 @@ public class MealsMigrationTests(MiseFixture fixture)
 
         var before = await AllAsync();
         Assert.Contains("Mushroom", before[0] + before[1]);
-        using (var scope = home.Services.CreateScope())
+        // As Foyer does when it starts: the owner's work, outside the pool.
+        await ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
             await db.GetService<IMigrator>().MigrateAsync(Before, Ct);
             Assert.Contains(await db.Database.GetPendingMigrationsAsync(Ct), m => m.EndsWith("_Meals", StringComparison.Ordinal));
             await db.Database.MigrateAsync(Ct);
-        }
+        }, Ct);
 
         Assert.Equal(before, await AllAsync());
     }

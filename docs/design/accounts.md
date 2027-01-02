@@ -146,7 +146,7 @@ Near the codes it also says where to keep them, and what's lost without them: "W
 |---|---|---|
 | I can't get in | Let's get you back in. Which of these do you have? | My paper with the ten codes (You're in straight away) · Another adult at home (They can let you in again) · The server Foyer runs on (For whoever looks after it) · I have none of these |
 | A recovery code | Type one of your codes. Any one you haven't crossed out. *Your username, Recovery code* | **Let me in** · I don't have my paper |
-| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password doesn't work meanwhile. First, make a new way in on this phone. Then you'll get ten new codes. Keep the old paper until you've pressed Done on the last page. Until then nothing counts, and after half an hour it's all as it was. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
+| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password doesn't work meanwhile. First, make a new way in on this phone. Then you'll get ten new codes. Keep the old paper until you've pressed Done on the last page. Until then nothing counts, and after half an hour it's all as it was. Your money pages stay shut for three days, in case this wasn't you. *(The three days aren't built yet, so the page doesn't say that until step 8.)* | **Make my passkey** |
 | Another adult | Ask somebody at home. Another adult opens Foyer, goes to People, and sends you a new invitation. You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages. | **I have my invitation** · Go back |
 | None of these | Then this account can't be opened. Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again. You can still come home. An adult there can invite you again. Living alone? Whoever looks after the server can let you in. | **Go back** |
 
@@ -288,9 +288,9 @@ So a stolen mailbox by itself gets nobody into a home with two adults. In a home
 Somebody else may have the phone, or the paper. So a code begins a recovery that **has to be finished within 30 minutes**, by "Done" on "Is anything lost?":
 
 - **Nothing of it counts before "Done".** What's ticked there to be removed goes then, and the old paper, the old password and the other sessions with it, all in one transaction. The pages say so: keep the old paper until then.
-- **While it lasts** only the browser the code was typed in goes on with it. Everything else gets a page that says somebody is getting back in and how long that may take: an old passkey or password, however right, and the new passkey too, as it may have reached the lost phone by an Apple or Google account they share. Whoever loses that browser types another code from the old paper. It goes on with the same 30 minutes, and what was made before it is gone.
+- **While it lasts** only the browser the code was typed in goes on with it. Everything else gets a page that says somebody is getting back in and how long that may take: an old passkey or password, however right, and the new passkey too, as it may have reached the lost phone by an Apple or Google account they share. Whoever loses that browser types another code from the old paper. It goes on with the same 30 minutes, and what was made before it is gone. A browser that was signed in keeps its session, and is only kept out for that time.
 - **Finished,** the old paper and the old password are gone for good. The page says to take a lost phone off the Apple or Google account first: a new passkey that reaches the phone opens the account from then on.
-- **Not finished in time,** it never was: the account is exactly as it was, but for the codes that were used. `/account` says that somebody used one.
+- **Not finished in time,** it never was: the account is exactly as it was, but for the codes that were used. Each browser is signed in as it was before, also the one the code was typed in. An invitation that another adult made for them is there until "Done" too. `/account` says that somebody used one.
 - **Then no code begins another for 30 minutes more**, so whoever has the other ways in always has that long to sign in and get new codes, and the paper is worth nothing. Having to wait doesn't use a code up.
 
 | | What they can do to the owner | What the owner does |
@@ -303,15 +303,17 @@ That the paper alone is enough is the plan's choice for a home of its own ("In a
 
 ### Before any real home uses accounts
 
-All three are part of step 8, and none is built yet:
+All of these are part of step 8, and none is done yet:
 
-1. **The notices.** As a code is used, and as a recovery is finished: to every device of the person's, every other adult, and mail where there is any.
-2. **`foyer let-in` at the server** (below), for whoever has nothing left.
-3. **A way back after a recovery that wasn't the owner's.** "This wasn't me" can be pressed from the notice, and from a way in that the recovery removed. **It never hands the account over**, as the lost phone is exactly what a thief may have. It stops the account on every device and tells the other adults, and that's all. Getting in again is then by another adult or by `foyer let-in`, and by nothing else: not by a code, and not by a way in from before or after. So whoever presses it wrongly, or from a stolen phone, costs the owner time and never the account. A way in that was removed is kept for this alone, for 30 days.
+1. **The notices.** As a code is used, and as a recovery is finished: to every device of the person's, every other adult, and mail where there is any. **They go to the devices and the address as they were before the recovery.** Whoever finished it can't take those off first.
+2. **`foyer let-in` at the server** (below), for whoever has nothing left. Getting in again by it ends the ways in that were removed for good, also as a button to stop the account with.
+3. **A way back after a recovery that wasn't the owner's.** "This wasn't me" can be pressed from the notice, and from a way in that the recovery removed. **It never hands the account over**, as the lost phone is exactly what a thief may have. It stops the account on every device and tells the other adults, and that's all. Getting in again is then by another adult or by `foyer let-in`, and by nothing else: not by a code, and not by a way in from before or after. So whoever presses it wrongly, or from a stolen phone, costs the owner time and never the account. A way in that was removed is kept for this alone, for 30 days or until they're in again by `foyer let-in`.
+4. **The three days after a recovery.** Prospera stays shut, and no way in can be added, changed or removed. So whoever finished one that wasn't theirs can't settle in before the owner has heard of it.
+5. **A try on a real iPhone and a real Android phone,** with a lost phone that's on the same Apple or Google account as the new one.
 
 **Not yet looked at by somebody else.** The second review's last look didn't take place. Until somebody has looked again, no real home uses accounts. It's these: the strict pages' files and the service worker; the old cookie names; the sign-in pages' own allowance; and live pages being cut off when their session ends.
 
-**Another adult.** ADR-0014 has this already, as moving a sign-in. The place, and the home's records of them, go to the new account. Connections, calendars, private choices and assistants don't, and every part that's only for those let in is shut to it. The old account stays as it was, and may still be recovered. This is for a real loss, and the old account is told. So that one adult can't quietly take another's place:
+**Another adult.** ADR-0014 has this already, as moving a sign-in. The place, and the home's records of them, go to the new account. Connections, calendars, private choices and assistants don't, and every part that's only for those let in is shut to it. The old account stays as it was, and may still be recovered, unless it was stopped: a stopped account is never recovered. This is for a real loss, and the old account is told. So that one adult can't quietly take another's place:
 
 - **Everybody is told at once:** every other adult, and the person by every way we have. Until those notices exist (step 8) it's offered nowhere.
 - **The new account waits a day** before it's good, unless another adult confirms it sooner. Whoever made the invitation can't be the one who confirms.

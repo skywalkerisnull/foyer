@@ -109,6 +109,8 @@ public sealed class GoogleCalendarTests(Services services)
         foreach (var notTheirs in new[] { "Blair", "Theirs", "Holidays" }) Assert.DoesNotContain($">{notTheirs}<", page);
         Assert.DoesNotContain(foyer.Outside.GoogleAsked, a => a.Contains("/events?", StringComparison.Ordinal) && a.Contains("summary", StringComparison.Ordinal));
         // Busy: nothing they're free for, or said no to, and nothing cancelled.
+        // The round for calendars may have been first to list them, and then reads what's in them a moment later.
+        for (var n = 0; n < 100 && Titles(await OnAsync(child)).Count == 0; n++) await Task.Delay(100, Ct);
         Assert.Equal(["0:", "1:", "2:", "3:"], Titles(await OnAsync(child)));
 
         await ShareAsync(alex, "Calendar", 3);
