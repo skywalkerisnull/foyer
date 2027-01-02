@@ -13,7 +13,7 @@ namespace Potager.Api;
 /// The garden when the household moves (Foyer's ADR-0027). The map stays with the old one, and so do the beds that do: what was growing in them ends. A bed that comes keeps its history and waits
 /// off the map, and a wicking box learns its water again, as another yard has other sun. Harvests, seeds, sprays and notes are kept as they are.
 /// </summary>
-internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifier notifier) : IMovesHome
+internal sealed class GardenMove(PotagerDbContext db, GardenClock clock) : IMovesHome
 {
     public string Module => PotagerModule.Id;
 
@@ -141,12 +141,12 @@ internal sealed class GardenMove(PotagerDbContext db, GardenClock clock, INotifi
                 db.MonthsBeforeMove.Add(was);
             }
 
+            // A box that was low may be in the other garden now, or off the map. Those that are still low say so again.
+            db.TakeBack(PotagerModule.Id, FillNotices.About);
+            foreach (var planting in ended) db.TakeBack(PotagerModule.Id, ReadyNotices.About(planting.ToString()));
+            foreach (var chore in stopped) db.TakeBack(PotagerModule.Id, Chores.AboutOf(chore));
             await db.SaveChangesAsync(ct);
         }, ct);
-        // A box that was low may be in the other garden now, or off the map. Those that are still low say so again.
-        await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
-        foreach (var planting in ended) await notifier.WithdrawAsync(PotagerModule.Id, ReadyNotices.About(planting.ToString()), ct: CancellationToken.None);
-        foreach (var chore in stopped) await notifier.WithdrawAsync(PotagerModule.Id, Chores.AboutOf(chore), ct: CancellationToken.None);
     }
 
     public Task TakeBackAsync(HomeMove move, CancellationToken ct) => db.PutBackAsync(move, async () =>

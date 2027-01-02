@@ -63,10 +63,10 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         db.CookOnce.Add(new CookOnceEntity { FirstEntryId = firstId, LaterEntryId = laterId, State = CookOnceEntity.Accepted, Picks = later.Picks, SaidBy = Caller(context), SaidAt = clock.GetUtcNow() });
         var entry = await db.MealEntries.FirstAsync(m => m.Id == laterId, ct);
         (entry.Kind, entry.RecipeId, entry.Picks, entry.LeftoversOfEntryId, entry.Title) = (LeftoversKind, null, null, firstId, LeftoversRules.Title(pair.RecipeTitle));
+        // Nobody starts cooking that one now.
+        listeners.TakeBackMeals([laterId]);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        // Nobody starts cooking that one now.
-        await listeners.WithdrawMealsAsync([laterId]);
         return new AcceptCookOnceResponse { Pair = pair };
     }
 

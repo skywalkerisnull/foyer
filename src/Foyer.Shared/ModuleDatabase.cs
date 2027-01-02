@@ -12,7 +12,7 @@ public static class ModuleDatabase
     private const long MigrationLock = 0x466f7965_724d6967; // "FoyerMig"
 
     public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : DbContext =>
-        services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable("__migrations", schema)).AddInterceptors(RowLockInterceptor.Instance));
+        services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable("__migrations", schema)).AddInterceptors(RowLockInterceptor.Instance, new TakenBackInterceptor(sp)));
 
     /// <summary>
     /// For a part that was an application of its own: its connections look in its schema first, so its model, its SQL and the
@@ -26,7 +26,7 @@ public static class ModuleDatabase
             (c.SearchPath, c.ApplicationName) = (schema, "foyer-" + schema);
             return new NpgsqlDataSourceBuilder(c.ConnectionString).Build();
         });
-        return services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(schema), n => n.MigrationsHistoryTable("__EFMigrationsHistory", schema)).AddInterceptors(RowLockInterceptor.Instance));
+        return services.AddDbContext<TContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(schema), n => n.MigrationsHistoryTable("__EFMigrationsHistory", schema)).AddInterceptors(RowLockInterceptor.Instance, new TakenBackInterceptor(sp)));
     }
 
     /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>

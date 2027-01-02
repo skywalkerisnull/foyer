@@ -300,6 +300,54 @@ public sealed class NoticeTests(Services services)
         Assert.Equal("0", await SqlAsync(foyer, "SELECT count(*) FROM home.notices"));
     }
 
+    /// <summary>A change takes back what people were told with itself: not when it's given up, at once when it's saved, and in a moment when Foyer stopped just then.</summary>
+    [Fact]
+    public async Task What_a_change_takes_back_goes_with_it_and_a_stop_loses_nothing()
+    {
+        var board = new Delta.Board();
+        await using var foyer = await StartAsync(split: false, board);
+        using var alex = await foyer.SignInAsync("alex");
+        await ComeInAsync(alex);
+        async Task<string> ToldAsync() => await SqlAsync(foyer, "SELECT string_agg(about, ' ' ORDER BY about) FROM home.notices");
+        foreach (var n in new[] { 1, 2, 3 }) await TellAsync(foyer, Dose with { Tag = "dose-" + n, About = "dose:" + n }, "dose" + n);
+        await using var scope = foyer.Of("delta").Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+
+        await using (await db.Database.BeginTransactionAsync(Ct)) await db.TakeBackAsync("delta", "dose:1", Ct);
+        Assert.Equal("dose:1 dose:2 dose:3", await ToldAsync());
+
+        await using (var change = await db.Database.BeginTransactionAsync(Ct))
+        {
+            await db.TakeBackAsync("delta", "dose:2", Ct);
+            Assert.Equal("dose:1 dose:2 dose:3", await ToldAsync());
+            await change.CommitAsync(Ct);
+        }
+
+        // And nothing of the one given up before.
+        Assert.Equal("dose:1 dose:3", await ToldAsync());
+
+        // Saved by itself, it's the same.
+        db.TakeBack("delta", "dose:3", "another day");
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal("dose:1 dose:3", await ToldAsync());
+        db.TakeBack("delta", "dose:3");
+        await db.SaveChangesAsync(Ct);
+        Assert.Equal(("dose:1", "0"), (await ToldAsync(), await SqlAsync(foyer, "SELECT count(*) FROM home.taken_back")));
+
+        // Stopped between the two: the change is there, and what it took back still to do. What was told since is another matter.
+        async Task LeftAsync(string when)
+        {
+            await SqlAsync(foyer, $"INSERT INTO home.taken_back (id, part, about, at) VALUES (gen_random_uuid(), 'delta', 'dose:1', now() {when})");
+            await scope.ServiceProvider.GetServices<IDueWork>().Single(w => w is { Part: "delta", Name: "taken-back" }).RunAsync(new(DateTimeOffset.UtcNow), Ct);
+            Assert.Equal("0", await SqlAsync(foyer, "SELECT count(*) FROM home.taken_back"));
+        }
+
+        await LeftAsync("- interval '1 hour'");
+        Assert.Equal("dose:1", await ToldAsync());
+        await LeftAsync("+ interval '1 second'");
+        Assert.Equal("", await ToldAsync());
+    }
+
     /// <summary>In one container, a part that takes its time keeps the other's news from nobody.</summary>
     [Fact]
     public async Task A_slow_part_holds_up_no_other()

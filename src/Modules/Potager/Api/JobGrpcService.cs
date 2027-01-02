@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings, IFeatures features, Chores chores) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings, IFeatures features, Chores chores) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
@@ -135,14 +135,14 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
             if (await chores.RecordAsync(chore, on, skipped: false, who, context.CancellationToken) is not { } record) return new();
             (record.Product, record.Who) = (chore.Product, booked ? chore.BookedWho : "");
             record.PersonId = record.Who.Length > 0 ? null : who;
+            chores.TakeBack(chore.Id);
             await db.SaveChangesAsync(context.CancellationToken);
             await held.CommitAsync(context.CancellationToken);
-            await chores.WithdrawAsync(chore.Id);
             return new();
         }
 
-        await db.InsertMissingAsync(new JobTickEntity { Kind = (short)key.Sort, About = key.About, DoneOn = on, DoneBy = who }, context.CancellationToken);
-        if (key.Sort == JobSort.Harvest) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(key.About.ToString()), ct: CancellationToken.None);
+        await db.TakingBackAsync(PotagerModule.Id, key.Sort == JobSort.Harvest ? [Notifications.ReadyNotices.About(key.About.ToString())] : [],
+            () => db.InsertMissingAsync(new JobTickEntity { Kind = (short)key.Sort, About = key.About, DoneOn = on, DoneBy = who }, context.CancellationToken), context.CancellationToken);
         return new();
     }
 

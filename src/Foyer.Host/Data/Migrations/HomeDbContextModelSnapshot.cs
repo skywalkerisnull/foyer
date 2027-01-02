@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102054607_DueTimes";
+    public override string LastMigrationId => "20270102075821_TakenBack";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2453,6 +2453,40 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.TakenBackEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Occasion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Part");
+
+                b.ToTable("taken_back", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>

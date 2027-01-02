@@ -148,11 +148,11 @@ public sealed partial class MealPlanGrpcService
         var roasts = await SayOfMadeAsync(entry, chosen, ct);
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
         var cooking = await cooks.PizzasChangedAsync(entry, ct);
+        if (newMain) await listeners.TakeBackAsync(Notifications.MealNotices.Part(id), ct);
+        if (roasts) await listeners.TakeBackAsync(Notifications.MealNotices.Start(id), ct);
+        if (going.Count > 0) await listeners.TakeBackMealsAsync(going.Select(d => d.Id), ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(cooking);
-        if (newMain) await listeners.WithdrawAsync(Notifications.MealNotices.Part(id));
-        if (roasts) await listeners.WithdrawAsync(Notifications.MealNotices.Start(id));
-        if (going.Count > 0) await listeners.WithdrawMealsAsync(going.Select(d => d.Id));
 
         db.ChangeTracker.Clear();
 
