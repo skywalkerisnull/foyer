@@ -161,7 +161,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         var status = entry.Status == MealEntryStatus.Candidate ? Candidate : Planned;
         var entity = new MealEntryEntity
         {
-            Id = Guid.CreateVersion7(),
+            // The call's own number when there is one: asked again, it can say which meal it made (DoneOnce).
+            Id = db.Once?.Id ?? Guid.CreateVersion7(),
             Date = date,
             Slot = (short)entry.Slot,
             Status = status,
