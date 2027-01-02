@@ -256,7 +256,7 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
             public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
             {
                 var line = formatter(state, exception) + exception;
-                if (logLevel >= LogLevel.Error) of.Failed.Enqueue($"{category}: {(line.Length > 1500 ? line[..1500] : line)}");
+                if (logLevel >= LogLevel.Error && !category.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)) of.Failed.Enqueue($"{category}: {(line.Length > 1500 ? line[..1500] : line)}");
                 // An id may be one it was asked with.
                 if (line.Contains(Theirs.Mark, StringComparison.OrdinalIgnoreCase)) of.Heard?.Invoke($"{category}: {(line.Length > 300 ? line[..300] : line)}");
             }

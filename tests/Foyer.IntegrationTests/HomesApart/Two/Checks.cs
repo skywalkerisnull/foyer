@@ -51,6 +51,8 @@ public sealed class Checks(HttpClient client, CancellationToken ct)
             foreach (var leak in Theirs.FoundIn(theirs.Text, path + body)) Say(ask, $"{what}, shows theirs: {leak}");
             if ((int)theirs.Code >= 500) Say(ask, $"{what}: {(int)theirs.Code} {theirs.Text[..Math.Min(200, theirs.Text.Length)]}");
             if (Answers.IsAlike(theirs, nobodys)) return;
+            // The first may have changed what's the home's own, and the second come too late to do it again. Asked once more, theirs comes as late.
+            if (Answers.IsAlike(await SayAsync(ask, i => changed(i) ? Theirs.IdOf(i) : i), nobodys)) return;
             // Something else may have changed meanwhile.
             if (go < 2) continue;
             Say(ask, $"{what}, isn't as if nobody had it: {Answers.Parting(theirs, nobodys)}");
