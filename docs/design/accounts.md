@@ -135,9 +135,9 @@ Near the codes it also says where to keep them, and what's lost without them: "W
 | `/account` | Your account. *Your ways in:* each with when it was last used, and Recovery codes (9 of 10 left) | Change · New ones · Add another way · Where you're signed in · What has happened · A copy of what Foyer keeps · Close my account |
 | Where you're signed in | Where you're signed in. Don't know one of these? End it. *Each device and assistant, and "You're using this one"* | End, on each · Sign out everywhere else |
 | Ending one | Sign out the Android tablet? Foyer closes there in a second or two. Whoever has it can't open it again without your passkey or a code. If it was lost or stolen, also remove its passkey if it has one of its own. | **Yes, sign it out** · Leave it |
-| Which home? | Which home? You can change it at any time, from your picture at the top. *Each home they're in, by name, with what they are there* | The home itself |
-| The account menu | *Alex, The Maple house* | Switch home, when they're in several, then what the menu has now |
-| Switching | Switch to another home. Only here. Your other devices stay where they are. *The others, and "You're here"* | The home itself · Stay in the Maple house |
+| Which home?, in several only | Which home? You can change it at any time, from your picture at the top. *Each home they're in, by name, with what they are there* | The home itself |
+| The account menu | *Alex*, and under it *The Maple house* when they're in several | Switch home, when they're in several, then what the menu has now |
+| Switching, in several only | Switch to another home. Only here. Your other devices stay where they are. *The others, and "You're here"* | The home itself · Stay in the Maple house |
 | Asking again | Is it still you, Alex? You're about to connect a bank, so Foyer checks first. After this it won't ask again for ten minutes. | **Yes, it's me** (Use your face, finger or PIN) · Another way · Go back without connecting |
 
 **Locked out**
@@ -229,7 +229,7 @@ Google, Microsoft and Apple go through OpenIddict's client, which knows each one
 
 **The home is a signed claim, `home`, in the session and in every token** given under it: access, identity and refresh. A session is for one home, and so is a token. What somebody is there, an adult, a child or a guest, is never in either. Nothing else says which home it is: not the address, a header, a form or a parameter.
 
-- **In one home**, it's put in as they sign in, and nobody is asked anything. So it is for a home that runs alone.
+- **In one home**, it's put in as they sign in, and nobody is asked anything. So it is for a home that runs alone. **There's no trace there of there being others**, as the owner confirmed on 2 January 2027: no "Which home?", no "Switch home", and no home's name under theirs in the menu. Only homes they can open now count: not one whose membership is over, nor an invitation they haven't accepted.
 - **In several, they go to the home they used last on that device.** What the device remembers is a hint and decides nothing: their place there is looked up. **"Which home?"** is asked only when it remembers none, or one they've left. It lists the homes they have a place in, by name.
 - **Until they've answered, the session has no home.** What that may open is a short list, kept in one place: "Which home?", `/account` and signing out. `HomeGate` reads it from there, and refuses everything else.
 - **Switching** is in the account menu, and is a form like any other. In one transaction Foyer checks their place there, makes a new session and ends the old one on the server. The browser gets a new cookie. It's for that browser only: their phone stays in the home it was in.
@@ -527,7 +527,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 | 10 | **Google, Microsoft, Apple, one's own**, and joining | Against stand-ins. Then each once by hand, with an account made for it |
 | 11 | **Changing over from Entra ID**, and back | The rehearsal: over, back and over, with nothing lost. Every column that names somebody still finds the same person |
 | 12 | **Mail**, and recovery by it | The left-hand column |
-| 13 | **Many homes**, with ADR-0028: a session and its tokens for one home, "Which home?", switching, a child in two. One address and one client, as before | The two-household test, with tokens. A token from before a switch is refused within two seconds, in both arrangements |
+| 13 | **Many homes**, with ADR-0028: a session and its tokens for one home, "Which home?", switching, a child in two. One address and one client, as before | The two-household test, with tokens. A token from before a switch is refused within two seconds, in both arrangements. Somebody in two homes has "Switch home", the home's name in the menu and "Which home?"; somebody in one has none of them, also when they've left a second home or haven't accepted an invitation to one |
 | 14 | **Support's page, open sign-up and its limits**, still shut. "Make an account" is then the hosted first page | The limits hold from many addresses |
 | 15 | **The outside test**, what it finds put right, and then `open` is allowed | Nothing serious is left |
 
