@@ -690,12 +690,13 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Weather.Towns.All` | Lazy<IReadOnlyList<KnownTown>> | a list Foyer comes with |
 | `Foyer.Wording.Now` | AsyncLocal<Way> | the request's own |
 | `Mise.Server.Coles.SearchToken` | Value (String), Partner (String), Store (String) | the installation's agreement with a search |
+| `Mise.Server.Data.DoneOnceHandler.Calls` | Object | a mark on a request |
 | `Prospera.Server.Feeds.FeedProviders` | All (IReadOnlyList<IBankFeedProvider>) | the kinds of feed there are |
 | `Prospera.Server.ProsperaSettings.all` | IReadOnlyList<Setting> | the settings there are |
 | `Prospera.Server.Web.AppPages.matchers` | List<ValueTuple<TemplateMatcher, Type>> | the pages there are |
 | `Prospera.Server.Web.AppPages.routes` | HashSet<String> | the pages there are |
 
-Left out: 56 static lists of words and figures that are only read, and what has nothing that changes.
+Left out: 57 static lists of words and figures that are only read, and what has nothing that changes.
 
 ### Wrong, or only looser, once two containers run the same part
 
