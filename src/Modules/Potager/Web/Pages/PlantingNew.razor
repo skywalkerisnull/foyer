@@ -139,7 +139,7 @@
 
     private int Apart(string plant) => all.FirstOrDefault(p => p.Id == plant)?.SpacingFromCm ?? 0;
     /// <summary>With the bed's name, for a phone keeps this page for every bed.</summary>
-    private string Fits(int apart) => space is not null && Fit.Count(space.WidthCm, space.LengthCm, inBed!.Shape == BedShape.Round, rows: false, apart, null) is { } n ? $", {n:#,0} fit in {inBed.Name}" : "";
+    private string Fits(int apart) => space is not null && inBed is not null && Fit.Count(space.WidthCm, space.LengthCm, inBed.Shape == BedShape.Round, rows: false, apart, null) is { } n ? $", {n:#,0} fit in {inBed.Name}" : "";
 
     /// <summary>What of its family was there too lately, when where it's going is known.</summary>
     private Grown? Before(string plant) => Rotation.Before(FamilyOf(plant), Clock.Today, space is null ? null : new(space.XCm, space.YCm, space.WidthCm, space.LengthCm), grown, Settings.Get(GardenSettings.RotationRest));

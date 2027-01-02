@@ -38,7 +38,7 @@ public sealed class HubsTests(ByFilter homes, ITestOutputHelper output) : IClass
                     var id = table is null ? null : homes.Own.Pick([("id", table)], 0)["id"];
                     string[] Given(Func<string, string> as_) => id is null ? [] : [as_(id)];
                     var theirs = await here[^1].SayAsync(method.Name, Given(Theirs.IdOf));
-                    var nobodys = await here[^1].SayAsync(method.Name, Given(Theirs.NobodysOf));
+                    var nobodys = await here[^1].SayAsync(method.Name, Given(i => Theirs.NobodysOf(i, 0)));
                     if (theirs != nobodys) wrong.Add($"{route} {method.Name}: {theirs} of theirs, and {nobodys} of what nobody has.");
                     await here[^1].SayAsync(method.Name, Given(i => i));
                     var own = await there[^1].SayAsync(method.Name, Given(Theirs.IdOf));

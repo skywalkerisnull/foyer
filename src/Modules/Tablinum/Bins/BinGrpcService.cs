@@ -33,7 +33,7 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         if (await db.Bins.AnyAsync(b => b.Id == bin.Id, ct)) throw Checks.Invalid("id", Checks.Saved);
         if (await db.Bins.CountAsync(ct) >= Most) throw Checks.Invalid("name", $"There are {Most} bins already. Remove one first.");
         db.Bins.Add(bin);
-        await db.SaveChangesAsync(ct);
+        await db.SaveNewAsync("id", ct);
         await transaction.CommitAsync(ct);
         return new() { Bin = (await SayAsync([bin], ct))[0] };
     }

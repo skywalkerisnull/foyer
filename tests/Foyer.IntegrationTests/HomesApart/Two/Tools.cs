@@ -37,6 +37,7 @@ public sealed class Tools
         do
         {
             var said = await Answers.AskAsync(assistant, Call("tools/list", next is null ? [] : new() { ["cursor"] = next }).Request(i => i), ct);
+            Assert.True(said.IsFine, $"An assistant wasn't told which tools there are: {said}");
             var result = JsonNode.Parse(Regex.Match(said.Text, @"\{.*\}", RegexOptions.Singleline).Value)!["result"]!;
             foreach (var t in result["tools"]!.AsArray())
                 all.Add(new((string)t!["name"]!, parts.GetValueOrDefault((string)t["name"]!, "foyer"), (bool?)t["annotations"]?["readOnlyHint"] == true, t["inputSchema"]!["properties"]?.AsObject() ?? [], (t["inputSchema"]!["required"]?.AsArray() ?? []).Select(r => $"{r}").ToHashSet()));
@@ -68,7 +69,7 @@ public sealed class Tools
                 if (Value(tool, name, takes!, picked) is { } value) with[name] = value;
             var ask = Call("tools/call", new() { ["name"] = tool.Name, ["arguments"] = with }, tool.Name);
             // Feeding's ids are numbers, and a tool takes no number in quotes.
-            return tool.Part == "feeding" ? ask with { Body = Regex.Replace(ask.Body!, "\"(«\\d+»)\"", "$1") } : ask;
+            return ask with { Body = ask.Body!.Replace("\"#«", "«", StringComparison.Ordinal).Replace("»#\"", "»", StringComparison.Ordinal) };
         }
     }
 
@@ -87,7 +88,7 @@ public sealed class Tools
     private static JsonNode? Value(Tool tool, string name, JsonNode takes, Dictionary<string, string> picked)
     {
         var type = TypesOf(takes).First(t => t != "null");
-        if (picked.TryGetValue(name, out var id)) return type == "array" ? new JsonArray(Ask.Marked(id)) : Ask.Marked(id);
+        if (picked.TryGetValue(name, out var id)) return type == "array" ? new JsonArray(Value(tool, name, takes["items"]!, picked)) : type == "integer" ? $"#{Ask.Marked(id)}#" : Ask.Marked(id);
         if (takes["enum"] is JsonArray { Count: > 0 } words) return words.First(w => w is not null)!.DeepClone();
         return type switch
         {

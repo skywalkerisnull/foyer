@@ -12,6 +12,9 @@ namespace Potager.Api;
 /// <summary>Everything wrong with what was sent, by field, so a form can say each beside its own box.</summary>
 internal sealed class Problems
 {
+    /// <summary>Of an id that's taken and can't be seen: it's another home's, and nothing is said of whose.</summary>
+    public const string NotItsOwn = "That isn't an id of its own.";
+
     private readonly Dictionary<string, string> found = [];
 
     /// <summary>What goes before each field, for one of many: "packets[2].".</summary>

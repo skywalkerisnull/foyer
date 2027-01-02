@@ -47,7 +47,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         {
             problems.In = $"packets[{packets.Count}].";
             var id = Guid.CreateVersion7();
-            problems.Check(said.Id.Length == 0 || (Guid.TryParse(said.Id, out id) && id != Guid.Empty && packets.All(p => p.Id != id)), "id", "That isn't an id of its own.");
+            problems.Check(said.Id.Length == 0 || (Guid.TryParse(said.Id, out id) && id != Guid.Empty && packets.All(p => p.Id != id)), "id", Problems.NotItsOwn);
             var packet = new SeedPacketEntity { Id = id, AddedBy = who };
             Fill(packet, said, Plant(said), problems);
             // Sent before: its answer was lost, or a button was pressed twice.
@@ -71,6 +71,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         {
             // Someone else has just added a plant of the same name, or this was sent twice at once. It's there to be found now.
             db.ChangeTracker.Clear();
+            if (ex.InnerException is PostgresException { ConstraintName: "PK_seed_packets" } && !await db.SeedPackets.AnyAsync(p => added.Select(a => a.Id).Contains(p.Id), ct)) Problems.Throw("packets", Problems.NotItsOwn);
             return await AddSeedPackets(request, context);
         }
 

@@ -44,7 +44,15 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
         await using var held = await db.Database.BeginTransactionAsync(ct);
         await SayAsync(chore, said, null, ct);
         db.Chores.Add(chore);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { ConstraintName: "PK_chores" })
+        {
+            Problems.Throw("id", Problems.NotItsOwn);
+        }
+
         await held.CommitAsync(ct);
         return new() { Chore = await AnswerAsync(id, context) };
     }

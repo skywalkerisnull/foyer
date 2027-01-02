@@ -206,6 +206,19 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     /// <summary>All of them, for what reaches across things.</summary>
     public Task HoldThingsAsync(CancellationToken ct) => Things.OrderBy(t => t.Id).ForKeyShare().Select(t => t.Id).ToListAsync(ct);
 
+    /// <summary>Saves what was added under the client's own id. One that's taken and can't be seen is another home's: refused, and nothing said of whose.</summary>
+    public async Task SaveNewAsync(string field, CancellationToken ct)
+    {
+        try
+        {
+            await SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException e) when (e.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } taken && taken.ConstraintName?.StartsWith("PK_", StringComparison.Ordinal) == true)
+        {
+            throw Infrastructure.Checks.Invalid(field, "That isn't an id of its own.");
+        }
+    }
+
     /// <summary>Until this transaction is done, another adding something by the same id waits: a form sent twice at once.</summary>
     public Task InTurnAsync(Guid id, CancellationToken ct) => this.TakeTurnAsync($"tablinum.sent {id}", ct);
 
