@@ -34,7 +34,7 @@ public static class KeepApart
     private const string IsId = """
         ((a.atttypid = 'uuid'::regtype OR a.attidentity <> ''
             OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = ANY (f.confkey) WHERE f.contype = 'f' AND f.conrelid = c.oid AND a.attnum = ANY (f.conkey) AND fa.attidentity <> ''))
-          AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('^CHECK \(\(' || quote_ident(a.attname) || ' = .*(''|\m[0-9])'))
+          AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident(a.attname) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident(a.attname) || '\M'))
           AND NOT EXISTS (SELECT 1 FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'))
         """;
 

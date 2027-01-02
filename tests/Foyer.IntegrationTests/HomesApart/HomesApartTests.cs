@@ -64,6 +64,9 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             CREATE TABLE t.crossed (household_id uuid NOT NULL, other uuid NOT NULL, FOREIGN KEY (other, household_id) REFERENCES t.good (household_id, id));
             CREATE TABLE t.one (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'));
             CREATE TABLE t.some (household_id uuid NOT NULL, person_id uuid, id uuid PRIMARY KEY CHECK (id = COALESCE(person_id, '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01')));
+            CREATE TABLE t.few (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id IN ('7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a02')));
+            CREATE TABLE t.turned (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK ('7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01' = id)); CREATE TABLE t.also (household_id uuid NOT NULL, name text, id uuid PRIMARY KEY, CHECK (name <> '' AND id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'));
+            CREATE TABLE t.only (household_id uuid NOT NULL, only bool PRIMARY KEY DEFAULT true CHECK (only)); CREATE TABLE t.single (household_id uuid NOT NULL, name text); CREATE UNIQUE INDEX just_one ON t.single ((true));
             CREATE TABLE t.given (household_id uuid NOT NULL, id uuid PRIMARY KEY DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01');
             CREATE TABLE t.made (household_id uuid NOT NULL, other uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), CHECK (id <> '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), CHECK (id = other));
             CREATE TABLE t.each (household_id uuid NOT NULL DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', id uuid CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), PRIMARY KEY (household_id, id));
@@ -84,9 +87,10 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("points at another home's row", Lacks("points"), StringComparison.Ordinal);
         Assert.Contains("clear the home too", Lacks("clears"), StringComparison.Ordinal);
         Assert.Contains("points at another home's row", Lacks("crossed"), StringComparison.Ordinal);
-        foreach (var held in new[] { "one", "some", "given" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
+        foreach (var held in new[] { "one", "some", "few", "turned", "also", "only", "single", "given" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
         foreach (var free in new[] { "made", "each" }) Assert.Equal("", Lacks(free));
-        Assert.Equal(["t.beside", "t.given", "t.one", "t.some"], catalogue.Fixed.Select(f => f.Table));
+        Assert.Equal(["t.also", "t.beside", "t.few", "t.given", "t.one", "t.some", "t.turned"], catalogue.Fixed.Select(f => f.Table));
+        // Held to one row by something that's no id at all: that's a key like any other, and found as one above.
 
         // Two stages. With the new ones beside the old a policy can do its work; what's only nearly the same doesn't count.
         string[] Old(string table) => [.. catalogue.OldBeside("t." + table, new HashSet<string> { "t.homes" }).Order(StringComparer.Ordinal)];
