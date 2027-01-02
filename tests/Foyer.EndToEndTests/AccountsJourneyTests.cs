@@ -323,8 +323,7 @@ public class AccountsJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("h1")).ToHaveTextAsync("Is anything lost?");
         await FitsAsync(page);
         await Expect(page.GetByLabel("Sign out everywhere else")).ToBeCheckedAsync();
-        await Button(page, "Remove Android phone").First.ClickAsync();
-        await Expect(page.Locator(".li")).ToHaveCountAsync(1);
+        await page.GetByLabel("Remove Android phone").First.CheckAsync();
         await Button(page, "Done").ClickAsync();
         await Expect(page.Locator("#me > summary")).ToBeVisibleAsync();
         await lost.GotoAsync(foyer.Address + "account");

@@ -33,14 +33,13 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
         await recovery.PutBackAsync(shown.Account.Id, ct);
         // The browser the code was typed in, where they've found a passkey they had already.
         var typedHere = http.Request.Cookies.ContainsKey(Cookie) && await OfAsync(http, ct) is { } here && here.Account.Id == shown.Account.Id && here.Session.Methods.Any(m => m is Recovered or CameBack);
-        await EndAsync(http, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // It was looked at before, and may have been taken away since. With the account held, whoever takes it away is either done, and seen here, or waits and then ends this session with the others.
         if (await LockAsync(shown.Account.Id, ct) is not { } account || !await IsGoodAsync(shown, account, ct)) return false;
         if (account.RecoveredAt is { } recovered && shown.Recovery != recovered)
         {
-            // Only theirs, until they've finished: by the browser it's in, or by a way in that was made in it. The old password is put aside, so one that's right is new.
-            if (!typedHere && shown.Passkey is { } key && !await db.Passkeys.AnyAsync(p => p.Id == key && p.MadeAt >= account.RecoveryBegan, ct))
+            // Only in the browser it was typed in, until they've finished. A passkey made in it may be on the lost phone a moment later, when both are on one Apple or Google account.
+            if (!typedHere)
             {
                 http.Items[HeldItem] = recovery.Left(account) ?? TimeSpan.Zero;
                 return false;
@@ -58,6 +57,8 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
         // They're in, so nobody needs to let them in again.
         await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
+        // Only now: refused, they keep what they had.
+        await EndAsync(http, ct);
         await http.SignInAsync(Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", session.Id.ToString("N"))], Scheme)),
             new AuthenticationProperties { IsPersistent = true, IssuedUtc = now, ExpiresUtc = now + most });
         return true;

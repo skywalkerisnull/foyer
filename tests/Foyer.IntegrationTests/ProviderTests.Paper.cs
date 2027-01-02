@@ -12,7 +12,7 @@ public sealed partial class ProviderTests
     /// <summary>As if all of it had been this long ago.</summary>
     private static Task AgoAsync(Arrangement foyer, int minutes) => RunAsync(foyer.Database, string.Join(';', new[]
     {
-        ("accounts", "recovered_at"), ("accounts", "recovery_began"), ("accounts", "recovery_left"), ("passkeys", "made_at"), ("recovery_codes", "made_at"), ("sessions", "made_at"), ("authenticator_keys", "made_at"), ("passwords_aside", "made_at"),
+        ("accounts", "recovered_at"), ("accounts", "recovery_began"), ("accounts", "recovery_left"), ("passkeys", "made_at"), ("recovery_codes", "made_at"), ("sessions", "made_at"), ("authenticator_keys", "made_at"), ("passwords_aside", "made_at"), ("devices", "used_at"),
     }.Select(c => $"UPDATE accounts.{c.Item1} SET {c.Item2} = {c.Item2} - interval '{minutes} minutes'")));
 
     private static async Task<MadeUpAuthenticator> NewWayAsync(Browser back)
@@ -64,16 +64,90 @@ public sealed partial class ProviderTests
         await OutAsync();
         var codes = await WriteDownAsync(back, "/");
         await OutAsync();
-        // What they made in it opens it elsewhere too, and goes on where they were.
-        var second = new Browser(foyer);
-        Assert.Equal(AgainPages.Lost, (await SignInAsync(second, made, "/account")).Path);
-        Assert.Equal(AgainPages.Lost, (await PostAsync(back, AgainPages.Lost + "/remove", TokenIn((await back.GoAsync(AgainPages.Lost)).Body), ("id", IdOf(phone)))).To);
-        Assert.Equal("/", (await PostAsync(back, AgainPages.Lost, TokenIn((await back.GoAsync(AgainPages.Lost)).Body), ("others", "1"))).To);
+        // Nor what was made in it, anywhere but there: the phone may have the new passkey too by now, from their Apple or Google account.
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await TryAsync(await OnAPhoneAsync(foyer), made)).Status);
+        Assert.Equal(AgainPages.Lost, (await back.GoAsync("/account")).Path);
+        Assert.Equal("/", (await PostAsync(back, AgainPages.Lost, TokenIn((await back.GoAsync(AgainPages.Lost)).Body), ("gone", IdOf(phone)), ("others", "1"))).To);
         Assert.Equal("/account", (await back.GoAsync("/account")).Path);
         Assert.Equal((10L, 1L, 0L), (await CodesLeftAsync(foyer), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passwords_aside")));
         Assert.Equal(SignInPages.Password + "?wrong=1", (await PasswordAsync(new Browser(foyer), "alex", Sentence)).To?.Split('&')[0]);
         Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(new Browser(foyer), "alex", paper[1])).To);
         Assert.Equal(AgainPages.Again, (await RecoverAsync(new Browser(foyer), "alex", codes[0])).To);
+    }
+
+    /// <summary>Everything of an account that getting back in could change.</summary>
+    private static Task<string> AllOfItAsync(Arrangement foyer) => AskAsync<string>(foyer.Database, """
+        SELECT concat_ws(' | ', a.password_hash, a.password_says, a.username, a.name, a.needs_codes, (SELECT secret FROM accounts.authenticator_keys),
+            (SELECT string_agg(encode(id, 'hex') || name, ',' ORDER BY id) FROM accounts.passkeys), (SELECT string_agg(encode(hash, 'hex'), ',' ORDER BY hash) FROM accounts.devices),
+            (SELECT string_agg(hash, ',' ORDER BY id) FROM accounts.recovery_codes), (SELECT string_agg(id::text || coalesce(ended_at::text, ''), ',' ORDER BY id) FROM accounts.sessions s WHERE s.made_at < a.recovery_began OR a.recovery_began IS NULL AND s.ended_at IS NULL),
+            (SELECT count(*) FROM accounts.one_time_codes WHERE used_at IS NULL)) FROM accounts.accounts a WHERE username = 'alex'
+        """);
+
+    /// <summary>They made a new way in and new codes, took the lost phone off, and closed the page before "Done". Then there's nothing but the old paper, unless all of it is as it was.</summary>
+    [Fact]
+    public async Task What_was_removed_before_it_was_finished_is_there_still()
+    {
+        var (foyer, browser, phone, paper, _) = await WithPaperAsync(services);
+        await using var foyers = foyer;
+        var before = await AllOfItAsync(foyer);
+        var back = await OnAPhoneAsync(foyer);
+        await RecoverAsync(back, "alex", paper[0]);
+        await NewWayAsync(back);
+        await WriteDownAsync(back, "/");
+        var page = (await back.GoAsync(AgainPages.Lost)).Body;
+        await PostAsync(back, AgainPages.Lost + "/remove", TokenIn(page), ("id", IdOf(phone)));
+        await AgoAsync(foyer, 31);
+
+        Assert.Equal("/account", (await browser.GoAsync("/account")).Path);
+        Assert.Equal(before, await AllOfItAsync(foyer));
+        Assert.Equal("/account", (await SignInAsync(await OnAPhoneAsync(foyer), phone, "/account")).Path);
+    }
+
+    /// <summary>The pages say which paper counts, and when.</summary>
+    [Fact]
+    public async Task The_old_paper_is_the_good_one_until_its_finished()
+    {
+        var (foyer, _, phone, paper, _) = await WithPaperAsync(services);
+        await using var foyers = foyer;
+        var back = await OnAPhoneAsync(foyer);
+        await RecoverAsync(back, "alex", paper[0]);
+        Assert.Contains("Keep the old paper until you've pressed Done", WebUtility.HtmlDecode((await back.GoAsync(AgainPages.Again)).Body), StringComparison.Ordinal);
+        await NewWayAsync(back);
+        var ten = WebUtility.HtmlDecode((await back.GoAsync(CodesPages.Codes)).Body);
+        Assert.Contains("Keep the old paper until you've pressed Done", ten, StringComparison.Ordinal);
+        Assert.Contains("Whoever has this paper can open your account with it", ten, StringComparison.Ordinal);
+        var codes = await WriteDownAsync(back, "/");
+        var last = WebUtility.HtmlDecode((await back.GoAsync(AgainPages.Lost)).Body);
+        Assert.Contains("Nothing has changed until you press Done", last, StringComparison.Ordinal);
+        Assert.Contains("first take it off your Apple or Google account", last, StringComparison.Ordinal);
+        // They've lost that browser. The new paper isn't good yet, and the old one is.
+        var second = await OnAPhoneAsync(foyer);
+        Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(second, "alex", codes[0])).To);
+        Assert.Equal(AgainPages.Again, (await RecoverAsync(second, "alex", paper[1])).To);
+        Assert.Equal(SignInPages.SignIn, (await back.GoAsync("/account")).Path);
+    }
+
+    /// <summary>An invitation isn't good while whoever made it is getting back in, and is again if that's never finished.</summary>
+    [Fact]
+    public async Task An_invitation_waits_while_its_maker_gets_back_in()
+    {
+        await using var foyer = await LettingInAsync(services);
+        var (alex, _) = await WithPasswordAsync(foyer, "Alex", Sentence);
+        await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam");
+        var phone = await PasskeyOfAsync(foyer, alex);
+        var browser = await OnAPhoneAsync(foyer, phone);
+        var paper = await PaperOfAsync(foyer, browser, phone);
+        var code = await InviteAsync(browser, phone, await PersonAsync(foyer, "Sam"));
+        async Task<string?> TypeAsync()
+        {
+            var fresh = new Browser(foyer);
+            return (await PostAsync(fresh, InvitationPages.Invitation, TokenIn((await fresh.GoAsync(InvitationPages.Invitation)).Body), ("code", code))).To;
+        }
+
+        await RecoverAsync(await OnAPhoneAsync(foyer), "alex", paper[0]);
+        Assert.Equal(InvitationPages.Invitation + "?wrong=1", await TypeAsync());
+        await AgoAsync(foyer, 31);
+        Assert.Equal(InvitationPages.Passkey, await TypeAsync());
     }
 
     /// <summary>They've found their other passkey after all, in the browser the code was typed in.</summary>
