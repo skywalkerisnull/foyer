@@ -46,7 +46,7 @@ jobs:
         run: |
           if [[ $BRANCH == *--* ]]; then ONLY=${BRANCH##*--}; fi
           matrix=$(scripts/shared-tests.py share shares "$ONLY")
-          wc -l shares/*; echo "matrix=$matrix" >> "$GITHUB_OUTPUT"; echo "only=${ONLY:+yes}" >> "$GITHUB_OUTPUT"
+          wc -l shares/*/*; echo "matrix=$matrix" >> "$GITHUB_OUTPUT"; echo "only=${ONLY:+yes}" >> "$GITHUB_OUTPUT"
       # Once built, it's the same files many times over, and much for other systems. The tests look for some of it by its full path, which is the same on every machine.
       - name: Pack what was built
         run: |
@@ -67,7 +67,7 @@ jobs:
           retention-days: 7
 
   run:
-    name: ${{ matrix.share }}
+    name: ${{ matrix.name }}
     needs: build
     strategy:
       fail-fast: false
@@ -75,7 +75,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SHARE: ${{ matrix.share }}
       BROWSER_TRACES: ${{ github.workspace }}/results/traces
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,7 +93,7 @@ jobs:
         if: matrix.browser
         run: docker pull -q "$(grep -oE 'mcr.microsoft.com/playwright:[a-z0-9.-]+' tests/Support/Browser/BrowserServer.cs)"
       - name: Run them
-        run: scripts/shared-tests.py run "$RUNNER_TEMP/shares" "$SHARE"
+        run: scripts/shared-tests.py run "$RUNNER_TEMP/shares" ${{ matrix.share }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
