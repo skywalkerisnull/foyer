@@ -13,12 +13,12 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
 | feeding | 30 | 4 | 0 | 26 | 26 | 31 | 1 |
-| home | 51 | 9 | 5 | 37 | 36 | 41 | 16 |
+| home | 51 | 9 | 5 | 37 | 37 | 41 | 16 |
 | mise | 60 | 1 | 0 | 59 | 59 | 77 | 17 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 9 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 12 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 4 |
-| **All** | **270** | **18** | **5** | **247** | **246** | **329** | **59** |
+| **All** | **270** | **18** | **5** | **247** | **247** | **329** | **59** |
 
 With the home in them and an old key still beside the new: none.
 
