@@ -107,7 +107,7 @@ public sealed class FeedingApp : IAsyncDisposable
         if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{feature}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
         foreach (var server in new[] { app, own }.OfType<WebApplication>())
         {
-            var features = (IFeatures)server.Services.GetService(typeof(IFeatures))!;
+            var features = server.Services.InTheirHome().GetRequiredService<IFeatures>();
             for (var tries = 0; (child is null ? features.On(feature) : features.On(feature, $"{child}")) != on; tries++)
             {
                 if (tries > 200) throw new TimeoutException($"{feature} isn't {(on ? "on" : "off")} yet.");

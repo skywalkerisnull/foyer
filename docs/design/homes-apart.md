@@ -223,7 +223,16 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 - **A table made from now on** is a home's by itself, and EF Core writes `household_id` into its `CreateTable`. One line goes after that, for the keys: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`. It's on no list, and a test fails without the line.
 - **A new part** has a context that's a `PartDbContext`, registered with `AddModuleDatabase`, and that one line in its first migration, with all its tables. There's nothing else to do for the home.
 - **A foreign key to another part's or the installation's table** is given the home only if that table has it by then. So a part that points into `home`, which today is only Potager, comes after `home`'s own three.
-- **A `uuid` that's the same in every home** isn't taken for an id: a check or a default that writes it out is found. Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
+- **A key that's the same in every home,** or a table that may have one row, would refuse a second home its own. The catalogue test finds them: a check or a default that writes an id out (one, one of a few, or for some rows), a fixed number, a word or a yes, and a unique index of nothing. The helper changes them like any other key: the new one is the home and the fixed id, and what points at it has the home too. **The check stays as it is,** as it then says "one for each home", and so does the code that asks by the fixed id, as the filter adds the home. Until step 14 has dropped the old key a second home is still refused, so each is on `Whose.FixedKeys`:
+
+  | Table | One of | Comes with |
+  |---|---|---|
+  | `home.weather_place` | The place weather is for, id 1 | `home`, done |
+  | `prospera.assumptions` | What forecasts assume (`ck_assumptions_one_row`) | Prospera's share |
+  | `prospera.budgets` | The house's own budget (`ck_budgets_id_says_whose`), and the keys that point at it | Prospera's share |
+
+- **Prospera's share also looks at** each place that asks by `AssumptionsEntity.OnlyId` or `BudgetEntity.JointId` in SQL by hand, in a key for something kept in memory, or in a name of a turn: those have no filter, and need the home.
+- Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
 - **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
 - `Find` and navigations are filtered as well. A row that's still in the context from before is given without asking: a context is for one home, as a request and a job are.
 - **Step 14** is one call, `DropOldKeys`. The new ones take the old ones' names, so the model never notices.
