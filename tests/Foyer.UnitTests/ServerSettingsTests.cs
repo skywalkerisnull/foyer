@@ -22,13 +22,13 @@ public class ServerSettingsTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static TimeSpan Seconds(double n) => TimeSpan.FromSeconds(n);
 
-    /// <summary>What was fixed in the code before any of these could be set.</summary>
+    /// <summary>What was fixed in the code before any of these could be set. How often parts say they're running was 5 seconds, and 15 until one was taken to have stopped, until nobody being there was to cost less.</summary>
     [Fact]
     public void Until_somebody_says_otherwise_everything_is_as_it_was()
     {
         Assert.Equal(
         [
-            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
+            "part_answer 1000", "part_connect 2000", "parts_beat 30s", "parts_silence 75s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "unused_look 30s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
             "calendar_refresh 15m", "calendar_late 40m", "web_calendar_refresh 60m", "web_calendar_late 210m", "calendar_wait 4s", "web_calendars_each 10", "web_calendar_size 5 MB", "web_calendar_events 4200",
             "weather_refresh 240m", "house_weather_refresh 60m", "weather_kept 40",
             "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s", "files_wait 20s",
@@ -51,7 +51,7 @@ public class ServerSettingsTests
     [Setting("home.parts_silence")]
     public void A_part_that_misses_one_beat_hasnt_stopped()
     {
-        Assert.Equal(Seconds(15), PartSettings.SilenceOf(new Chosen()));
+        Assert.Equal(Seconds(75), PartSettings.SilenceOf(new Chosen()));
         Assert.Equal(Seconds(6), PartSettings.SilenceOf(new Chosen().With(PartSettings.Silence, Seconds(6)).With(PartSettings.Beat, Seconds(2))));
         // Silent for less than twice a beat would have every part come and go.
         Assert.Equal(Seconds(60), PartSettings.SilenceOf(new Chosen().With(PartSettings.Silence, Seconds(5)).With(PartSettings.Beat, Seconds(30))));
@@ -66,10 +66,10 @@ public class ServerSettingsTests
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     }
 
-    /// <summary>Second by second: a part's container and the front, each hearing of a change up to ten seconds after it's made.</summary>
+    /// <summary>Second by second: a part's container and the front, each hearing of a change up to a minute after it's made, which is the longest it may be with nobody there.</summary>
     [Theory]
-    [InlineData(30, 5, 0, 10)] [InlineData(30, 5, 10, 0)] [InlineData(30, 2, 10, 10)] // more often
-    [InlineData(5, 30, 0, 10)] [InlineData(5, 30, 10, 0)] [InlineData(2, 30, 0, 10)] // less often
+    [InlineData(30, 5, 0, 10)] [InlineData(30, 5, 10, 0)] [InlineData(30, 2, 10, 10)] [InlineData(30, 5, 0, 60)] [InlineData(30, 2, 60, 0)] // more often
+    [InlineData(5, 30, 0, 10)] [InlineData(5, 30, 10, 0)] [InlineData(2, 30, 0, 10)] [InlineData(5, 30, 0, 60)] [InlineData(2, 30, 60, 0)] // less often
     [Setting("home.parts_beat")]
     public void A_part_thats_running_is_never_taken_to_have_stopped_while_how_often_it_says_so_changes(int from, int to, int partHears, int frontHears)
     {
@@ -78,7 +78,7 @@ public class ServerSettingsTests
             Chosen Every(int beat) => new Chosen().With(PartSettings.Beat, Seconds(beat)).With(PartSettings.Silence, Seconds(5));
             var (clock, part, front) = (new Clock(), Every(from), Every(from));
             var (beats, silence, said, times) = (new Beats(part, clock), new Settles(clock, longerIsSafe: true), clock.Now, new List<int>());
-            for (var second = 0; second < 200; second++, clock.Now += Seconds(1))
+            for (var second = 0; second < 400; second++, clock.Now += Seconds(1))
             {
                 if (second == changed + partHears) part.With(PartSettings.Beat, Seconds(to));
                 if (second == changed + frontHears) front.With(PartSettings.Beat, Seconds(to));
@@ -96,6 +96,23 @@ public class ServerSettingsTests
             Assert.Equal(PartSettings.SilenceOf(front), silence.Now(PartSettings.SilenceOf(front)));
             if (to < from) Assert.InRange(times.First(t => t >= changed + partHears), changed + partHears, changed + partHears + to);
         }
+    }
+
+    /// <summary>A part is taken to be stopped until it has said that it's running, so one whose first word is lost doesn't keep it to itself until the next is due.</summary>
+    [Fact]
+    public void One_that_couldnt_say_its_running_tries_again_soon()
+    {
+        var clock = new Clock();
+        var beats = new Beats(new Chosen(), clock);
+        List<int> said = [];
+        for (var second = 0; second < 100; second++, clock.Now += Seconds(1))
+        {
+            if (!beats.IsDue()) continue;
+            said.Add(second);
+            if (said.Count < 3) beats.Missed();
+        }
+
+        Assert.Equal([0, 5, 10, 40, 70], said);
     }
 
     [Fact]
@@ -295,11 +312,62 @@ public class ServerSettingsTests
     {
         await using var app = App("--Home:SettingsLook=00:00:07");
         var waits = new Waits();
-        using var watch = new SettingsWatch(null!, app.Services.GetRequiredService<SettingsReader>(), waits, NullLogger<SettingsWatch>.Instance);
+        using var watch = new SettingsWatch(null!, app.Services.GetRequiredService<SettingsReader>(), new Presence(new Chosen(), waits), waits, NullLogger<SettingsWatch>.Instance);
         await watch.StartAsync(Ct);
         for (var i = 0; i < 100 && waits.All.Count == 0; i++) await Task.Delay(20, Ct);
         Assert.Equal([Seconds(7)], waits.All);
         await watch.StopAsync(Ct);
+    }
+
+    /// <summary>With nobody there, what's known is used for longer. Whoever comes next has it asked for first, and so does whoever comes while it's asked.</summary>
+    [Fact]
+    [Setting("home.unused_look")]
+    public async Task With_nobody_there_changes_are_looked_for_seldom_and_first_thing_for_whoever_comes()
+    {
+        var clock = new Clock();
+        var presence = new Presence(new Chosen().With(ServerSettings.UnusedLook, Seconds(45)), clock);
+        var (woken, answered) = (0, 0);
+        var (asking, asked) = (new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        Task Wake(CancellationToken ct)
+        {
+            woken++;
+            asking.TrySetResult();
+            return asked.Task.WaitAsync(ct);
+        }
+
+        Task Answer()
+        {
+            answered++;
+            Assert.Equal(Seconds(2), presence.Keep(Seconds(2)));
+            return Task.CompletedTask;
+        }
+
+        // Started a moment ago, or in use until then.
+        await presence.WhileAsync(Wake, Answer);
+        clock.Now += Seconds(59);
+        Assert.Equal((Seconds(2), 0, 1), (presence.Keep(Seconds(2)), woken, answered));
+        clock.Now += Seconds(1);
+        Assert.Equal((Seconds(45), Seconds(50)), (presence.Keep(Seconds(2)), presence.Keep(Seconds(50))));
+
+        Task[] two = [presence.WhileAsync(Wake, Answer), presence.WhileAsync(Wake, Answer)];
+        await asking.Task.WaitAsync(Ct);
+        Assert.Equal((1, 1), (woken, answered));
+        asked.SetResult();
+        await Task.WhenAll(two);
+        Assert.Equal((1, 3), (woken, answered));
+
+        // A live connection that's open is somebody there, however long nothing is said on it.
+        var open = new TaskCompletionSource();
+        var connection = presence.WhileAsync(Wake, () => open.Task);
+        clock.Now += Seconds(600);
+        Assert.False(presence.IsAway);
+        open.SetResult();
+        await connection;
+        Assert.False(presence.IsAway);
+        clock.Now += Seconds(60);
+        // A database that doesn't answer isn't a reason to say nothing.
+        await presence.WhileAsync(_ => throw new InvalidOperationException(), Answer);
+        Assert.Equal(4, answered);
     }
 
     [Fact]

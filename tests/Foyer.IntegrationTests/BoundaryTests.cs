@@ -372,7 +372,7 @@ public partial class BoundaryTests(Services services)
         {
             // Not known at all, in a server that has just come up: a page of ours, whole.
             var store = new Foyer.Host.Parts.PartsStore(foyer.Front.Services.GetRequiredService<IServiceScopeFactory>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>(),
-                foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), foyer.Front.Services.GetRequiredService<ISettings>(), TimeProvider.System);
+                foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), foyer.Front.Services.GetRequiredService<ISettings>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.Presence>(), TimeProvider.System);
             await Assert.ThrowsAsync<Foyer.Host.Parts.PartsUnknownException>(() => store.AllAsync(Ct));
         }
         finally
@@ -407,7 +407,7 @@ public partial class BoundaryTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var here = foyer.Front.Services;
-        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<IServiceScopeFactory>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), TimeProvider.System);
+        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<IServiceScopeFactory>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), here.GetRequiredService<Foyer.Host.Parts.Presence>(), TimeProvider.System);
         var (older, newer) = (New(), New());
         await older.BeatAsync(Ct);
         await newer.BeatAsync(Ct);
@@ -531,6 +531,48 @@ public partial class BoundaryTests(Services services)
         }));
         Assert.Single(answers, HttpStatusCode.Redirect);
         Assert.Equal(7, answers.Count(a => a == HttpStatusCode.NoContent));
+    }
+
+    /// <summary>Sent again while the first is still being looked at, it once heard "done" of one that was then refused, and the phone forgot it.</summary>
+    [Fact]
+    public async Task A_change_sent_many_times_at_once_and_refused_is_never_called_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        var id = Guid.NewGuid().ToString();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "refuse")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            using var answer = await alex.SendAsync(post, Ct);
+            return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
+        }));
+        Assert.All(answers, a => Assert.Contains("error=", a));
+    }
+
+    /// <summary>Somebody goes to another page while their phone is sending: wherever the server had got to, the next one has to be done or refused, and not be called done.</summary>
+    [Fact]
+    public async Task A_change_broken_off_on_its_way_isnt_called_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        async Task<string> SendAsync(string id, CancellationToken ct)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "refuse")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            using var answer = await alex.SendAsync(post, ct);
+            return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
+        }
+
+        for (var i = 0; i < 150; i++)
+        {
+            var id = Guid.NewGuid().ToString();
+            using var gone = new CancellationTokenSource(TimeSpan.FromMilliseconds(1 + i % 30 * 0.5));
+            try { await SendAsync(id, gone.Token); } catch (OperationCanceledException) { }
+            Assert.Contains("error=", await SendAsync(id, Ct));
+        }
     }
 
     /// <summary>Refused by its form, it comes back with why. If that answer is lost, sending it again has to say why again.</summary>

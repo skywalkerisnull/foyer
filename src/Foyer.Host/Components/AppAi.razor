@@ -6,7 +6,7 @@
     @foreach (var (to, i, first) in rows)
     {
         var id = $"agree-{Part.Id}-{i}";
-        <form class="li part now" id="@id" method="post" action="/settings/agree">
+        <form class="li part now" id="@id" method="post" autocomplete="off" action="/settings/agree">
             @ModelSettings.Named(Part, to.SentTo)@Here<input type="hidden" name="agreed" value="false" />
             <span class="grow"><strong id="@(id + "-title")">@(first ? Name : Also(to))</strong>
                 <span id="@(id + "-about")">@if (first) { <small>@Does([.. Part.Uses])</small> }<small>@Sends(to, first)</small></span></span>
@@ -25,7 +25,7 @@
     }
     @if (now is not null && ModelSettings.Choices(Models).Count > 1)
     {
-        <form class="li part setting now" id="@("model-" + Part.Id)" method="post" action="/settings/model">
+        <form class="li part setting now" id="@("model-" + Part.Id)" method="post" autocomplete="off" action="/settings/model">
             <AntiforgeryToken />@Here<input type="hidden" name="of" value="@Part.Id" />@foreach (var use in Part.Uses.Where(u => u.Chosen.Length > 0)) { <input type="hidden" name="uses" value="@use.Id" /> }
             <span class="grow"><strong id="@($"model-{Part.Id}-title")">Model</strong><small id="@($"model-{Part.Id}-about")" class="unseen">For @Part.Name</small></span>
             @if (View.WrongAt("model-" + Part.Id) is { } said) { <Refused Id="@("model-" + Part.Id)" Says="@said" /> }

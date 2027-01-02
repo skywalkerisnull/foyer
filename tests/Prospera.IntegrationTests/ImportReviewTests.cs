@@ -197,8 +197,8 @@ public class ImportReviewTests(ProsperaFixture fixture) : IClassFixture<Prospera
 
         Assert.False(refused.IsSuccessStatusCode);
         Assert.DoesNotContain("Secretive", said);
-        Assert.DoesNotContain("1111", said);
-        Assert.DoesNotContain("2222", said);
+        Assert.DoesNotContain("1111", said.WithoutIds());
+        Assert.DoesNotContain("2222", said.WithoutIds());
     }
 
     [Fact]

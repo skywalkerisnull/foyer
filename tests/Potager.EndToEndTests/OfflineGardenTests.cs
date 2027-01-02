@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -47,11 +48,11 @@ public class OfflineGardenTests(Services services, Browser browser)
     }
 
     /// <summary>WaitForFunction takes a promise itself as true.</summary>
-    private static async Task HoldsAsync(IPage page, string check, object? arg = null)
+    private static async Task HoldsAsync(IPage page, string check, object? arg = null, int seconds = 30)
     {
         for (var tries = 0; !await NowAsync(); tries++)
         {
-            Assert.True(tries < 150, "Still not true after 30 seconds: " + check);
+            Assert.True(tries < seconds * 5, $"Still not true after {seconds} seconds: {check}");
             await Task.Delay(200, Ct);
         }
 
@@ -193,6 +194,36 @@ public class OfflineGardenTests(Services services, Browser browser)
         Assert.Equal((Day(3), planting), ((string)held["until"]!, (string)held["plantingId"]!));
         await GoAsync(foyer, page, "plantings/" + planting);
         await Expect(page.Locator("main")).ToContainTextAsync("No picking until " + until);
+    }
+
+    /// <summary>Foyer is still doing it, from a page that was left: it stays on the phone, which isn't offline, and goes at the next look.</summary>
+    [Fact]
+    public async Task A_change_thats_still_being_done_is_kept_and_sent_again()
+    {
+        var (foyer, api, page, _) = await StartAsync();
+        await using var _1 = foyer;
+        using var _2 = api;
+        var oil = await AddAsync(api, "spray-products", new { name = "Shed oil", withholdingDays = 4 });
+        await page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }");
+        await HoldsAsync(page, "async () => (await (await (await caches.open('foyer-pages-v1')).match('/potager/spray/new'))?.text())?.includes('Shed oil')");
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "spray/new");
+        await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · 4 days before picking" });
+        await page.GetByLabel("Back fence").CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Sprayed: Shed oil, Back fence");
+        var id = await page.EvaluateAsync<string>("() => JSON.parse(localStorage.getItem('foyer.outbox'))[0].id");
+        var data = foyer.Front.Services.GetRequiredService<Npgsql.NpgsqlDataSource>();
+        // As a container that's doing it writes it down, and then stops.
+        await using (var going = data.CreateCommand($"INSERT INTO home.sent_changes (id, received_at, sent_by, under_way_at) SELECT '{id}', now(), subject, now() FROM home.people WHERE subject IS NOT NULL LIMIT 1")) Assert.Equal(1, await going.ExecuteNonQueryAsync(Ct));
+
+        var answer = page.WaitForResponseAsync(r => r.Request.Method == "POST" && r.Status == 503);
+        await page.Context.SetOfflineAsync(false);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await answer;
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => JSON.parse(localStorage.getItem('foyer.outbox')).length"));
+        await HoldsAsync(page, "async () => JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length === 0", null, 90);
+        Assert.Equal(oil, (string)Assert.Single((await ReadAsync(api, "sprays"))["sprays"]!.AsArray())!["productId"]!);
     }
 
     /// <summary>What was sprayed was put away meanwhile. Nothing else would say that it was sprayed at all, so it stays until it's put right.</summary>

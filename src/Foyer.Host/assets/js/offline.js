@@ -34,12 +34,15 @@
   // ---- Keeping a change ----
 
   function queue(url, fields, label, options = {}) {
-    const change = { id: crypto.randomUUID(), url, fields, label, user: options.user || user, undo: options.undo !== false, at: Date.now() };
+    const change = { id: options.id ?? crypto.randomUUID(), url, fields, label, user: options.user || user, undo: options.undo !== false, at: Date.now() };
     foyer.forgetAhead?.();
     if (!setList(OUTBOX, [...list(OUTBOX), change])) return null;
     bar();
     return change;
   }
+
+  // The id a form went with when it was tapped. Kept because its answer didn't come, it goes later with the same one: it may have been done.
+  const tapped = new WeakMap();
 
   // A form that can wait: keeps it and shows it done. False when it can't.
   function take(form) {
@@ -51,7 +54,7 @@
     const url = form.getAttribute('action') ?? '', kind = kindOf(url);
     if (!kind?.label || !form.reportValidity()) return false;
     const fields = [...new FormData(form)].filter(([name, value]) => name !== '__RequestVerificationToken' && typeof value === 'string');
-    const change = queue(url, fields, kind.label(form));
+    const change = queue(url, fields, kind.label(form), { id: tapped.get(form) });
     if (!change) return false;
     kind.show?.(form, change);
     if (kind.reset) form.reset();
@@ -160,6 +163,12 @@
     event.stopImmediatePropagation();
   }, true);
 
+  document.addEventListener('htmx:configRequest', event => {
+    const form = event.detail.elt;
+    if (!(form instanceof HTMLFormElement) || event.detail.verb !== 'post' || !kindOf(form.getAttribute('action') ?? '')?.label) return;
+    tapped.set(form, crypto.randomUUID());
+    event.detail.headers['X-Foyer-Tap'] = tapped.get(form);
+  });
   document.addEventListener('htmx:beforeSend', event => {
     const form = event.detail.elt;
     if (form instanceof HTMLFormElement && (takers.some(t => t.mine?.(form)) || kindOf(form.getAttribute('action') ?? ''))) event.detail.xhr.timeout = waits.form ?? 8000; // a shop's one bar of signal
@@ -174,8 +183,11 @@
       if (!later && xhr?.getResponseHeader('X-Foyer')) return; // Foyer answered, with an error
       if (!later) wentOffline();
       if (take(event.detail.elt)) event.stopImmediatePropagation();
+      tapped.delete(event.detail.elt);
     });
   }
+  // Its answer came: whatever is pressed there next is another.
+  document.addEventListener('htmx:afterRequest', event => { if (event.detail.successful) tapped.delete(event.detail.elt); });
 
   // ---- Coming back ----
 
@@ -183,8 +195,8 @@
   async function live(url, options = {}, wait = waits.form ?? 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
-    // Too much at once isn't a no: what waits is kept, and goes later.
-    if (response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
+    // Too much at once isn't a no: what waits is kept, and goes later. Nor is that it's still being done, from a page that was left (SentChanges.cs).
+    if (response.headers.has('X-Foyer-Not-Yet') || response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
     return { response, text: await response.text() };
   }
 
