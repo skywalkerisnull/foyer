@@ -108,6 +108,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<SentForms>();
         services.AddHostedService<SentFormCleaner>();
         services.AddScoped<KeptCopies>();
+        services.AddScoped<IBeginsAHome, BeginsWithProspera>();
         services.AddHostedService<KeptCopyCleaner>();
 
         // Bank feeds. Off until somebody adds a connection. Another provider is another two lines here.

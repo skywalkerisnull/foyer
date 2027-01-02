@@ -74,12 +74,12 @@ public sealed class TwoHomesTests(Services services)
         Assert.Empty(Whose.BeginsWithout.Keys.Except(Whose.BeginsWith.Keys));
     }
 
-    /// <summary>A home's rows, but for what's each home's own: ids, numbers that are counted, and when.</summary>
+    /// <summary>A home's rows, but for what's each home's own: ids, numbers that are counted (by the database, or Prospera's of its writes), and when.</summary>
     private static async Task<List<string>> RowsAsync(NpgsqlDataSource data, string table, Guid home)
     {
         var name = string.Join('.', table.Split('.').Select(p => '"' + p + '"'));
         await using var ask = data.CreateCommand($"""
-            SELECT (to_jsonb(t) - ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = '{name}'::regclass AND a.attnum > 0 AND (a.atttypid IN ('uuid'::regtype, 'timestamptz'::regtype) OR a.attidentity <> '')))::text
+            SELECT (to_jsonb(t) - ARRAY(SELECT a.attname::text FROM pg_attribute a WHERE a.attrelid = '{name}'::regclass AND a.attnum > 0 AND (a.atttypid IN ('uuid'::regtype, 'timestamptz'::regtype) OR a.attidentity <> '')) - 'moves')::text
             FROM {name} t WHERE household_id = '{home}' ORDER BY 1
             """);
         await using var rows = await ask.ExecuteReaderAsync(Ct);
