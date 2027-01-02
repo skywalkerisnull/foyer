@@ -37,12 +37,12 @@ docker compose exec foyer foyer first-code
 ```
 
 It prints a code good for 30 minutes, and keeps its hash. They type it, give a name, make a passkey and write down their username and ten recovery codes. They're an adult of the home, and the one who runs Foyer. The code isn't printed in the log: logs are often sent elsewhere.
-Once anyone has an account the page is gone, and the command refuses.
+Once anyone has an account the page is gone, and the command refuses. **That nobody has one is checked again when the code is used**, in the same transaction that makes the account: two codes, or an account made meanwhile, could otherwise make a second first person.
 
 **The next person.** An adult presses "Invite", chooses whose place it is and adult, child or guest, and gets a link and a QR code to send however they like. It's good once, for seven days. **It says which home it's for, and for whom when that's known,** before anything is shown. "Who are you?" is asked only then, lists that home's people only, and not at all when it was made for one person (ADR-0028). Without an invitation nobody sees a name where there are many homes. Whoever opens it makes an account or signs in to theirs.
 The adult then sees who took it and says "Yes, that's Sam", which is ADR-0014's question, already there. Until they do, Sam has only what anyone new has.
 
-**Signing in.** One button, "Sign in with a passkey", with no name to type. Under it, "Another way": a password, Google and so on, a recovery code. On a device Foyer hasn't seen there's also "I have a code", for a child's (see "Children").
+**Signing in.** One button, "Sign in with this phone", with no name to type. Under it, "Another way": a password, Google and so on, a recovery code. On a device Foyer hasn't seen there's also "I have a code", for a child's (see "Children").
 
 **Shared, the first page is never the server's code.** That page isn't there at all, with accounts or without. A visitor sees the sign-in page, and "Make an account" under it once sign-up is open (built in step 14, opened after 15). Until then it says "Foyer is by invitation just now", and an invitation's own link is the only way to a new account.
 Whoever runs it gets the first account by a link that `foyer first-code` prints there, so no stranger finds a page waiting to be claimed.
@@ -62,6 +62,92 @@ Whoever runs it gets the first account by a link that `foyer first-code` prints 
 - **The token says** the subject, the name, the session (`sid`), when and how they last showed who they are (`auth_time`, `amr`), and the home it's for, as its audience. It never says adult or child. One home's token is refused by another's (IDN-033).
 - **`preferred_username` isn't put in Foyer's tokens**, as `ServersOwn.Names` would believe it.
 - **Settings:** `Auth:Own` turns it on. With `Auth:Authority` set as well, people go on signing in there, and who runs Foyer is offered the change-over (below). With neither, Foyer doesn't start, as today.
+
+## The pages
+
+Drawn first, and shown to the owner on 2 January 2027. **Decided:**
+
+1. **The button says "Sign in with this phone"**, and under it "The way you unlock it: your face, finger or PIN". On a tablet or a computer it names that instead. "Passkey" is said where one is made, as that's the phone's own word for it, and never has to be known to sign in.
+2. **"Hello, Alex" on a device used before**, by the same cookie that marks a device as the account's own (see "Waits after wrong tries"). "I'm not Alex" forgets it. So a signed-out device shows a first name to whoever holds it, and nothing else of theirs.
+3. **One recovery code is typed back** before the set-up ends. Foyer names which, and it isn't used up by that.
+
+One page does one thing. Each has one main button, the last thing on the page but for the quiet links under it. Below, main buttons are in **bold** and links follow in their order. Names are examples. "Credential", "federation" and "factor" are never said. The look is Foyer's own (`foyer.css`), and Lumen's violet isn't used.
+
+**Signing in**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| A device used before | Hello, Alex | **Sign in with this phone** (The way you unlock it: your face, finger or PIN) · Another way · I'm not Alex |
+| A new phone or tablet | Sign in to Foyer. Foyer hasn't been used on this phone yet. | **Sign in** (Your phone finds your passkey, if it has one) · I have a code · Another way |
+| A new computer | Sign in to Foyer. Foyer hasn't been used on this computer yet. Have your phone with you. | **Sign in with my phone** (You'll get a square code to point its camera at) · I have a code · Another way |
+| Another way | Another way to sign in | My other phone or tablet (One that already opens Foyer) · A password (And the six numbers from your app) · Google · A recovery code (From the paper you kept) · None of these work |
+| A password | Sign in with your password. Next you'll need your numbers app. *Username, Password* | **Next** · Another way |
+| Its second half | Type the six numbers. Find Foyer in your numbers app. *The numbers it shows now* (If they change while you type, use the new ones.) | **Sign in** · Another way |
+| Too many wrong tries | Wait one minute, then try again. That's five wrong tries. Each wrong one now makes the wait longer, in case it isn't you. This phone still works, with no wait. | **Sign in with this phone** · I can't get in |
+
+The last sentence and button of "Too many wrong tries" are only there on a device that has signed in before.
+
+**The first person**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| The server's code | Welcome to your new Foyer. First, show that this is your server. Type this there: `docker compose exec foyer foyer first-code` *The code it shows* (It's good for 30 minutes.) | **Next** |
+| Step 1 of 3 | What should Foyer call you? Everyone at home sees this. *Your first name* | **Next** |
+| Step 2 of 3 | Now make your way in. You'll open Foyer the same way you unlock this phone: your face, finger or PIN. There's no password to remember, and nothing for anyone to steal. Your phone calls it a passkey. | **Make my passkey** · Use a password instead |
+| Step 3 of 3 | Ten codes to keep on paper. If you lose your phone, one of these lets you in. Each works once. Write this down too. Your username: alex. *The ten, numbered* | **Print them** · I've written them down |
+| Still step 3 | Type number 4 from your paper. So we both know it can be read when you need it. *Code number 4* (This doesn't use it up.) | **That's it** · Show them once more |
+
+Near the codes it also says where to keep them, and what's lost without them: "With your passport is a good place. Not on your phone: you'd lose both at once." The step isn't over until one has been typed back.
+
+**A password with an app**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| The password | Choose a password. Four or five words you'll remember work well. *Your username, Your password* (12 letters or more. Spaces are fine.) | **Next** · Use this phone instead |
+| The app | Add Foyer to your numbers app. An app on your phone that shows six new numbers every half minute. You may have one for your bank or work. | **Open my numbers app** · It's on another phone · I don't have one |
+| On another phone | Point your numbers app at this. In the app, press + or Add, then hold that phone's camera over the square. *The square* | **It says Foyer now** · It can't see the square |
+| The numbers | Type the six numbers. Find Foyer in your numbers app. *The numbers it shows now* | **Save my password** |
+
+**After Google**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| Not known | New here, or do you have an account? Google says you're sam@home.example. Foyer hasn't seen that sign-in before. | I have an account (Sign in once more, and then Google works too) · I'm new here (Make an account) · Stop, and go back |
+| Signed in again | *Sam, sam@home.example.* Use Google to sign in from now on? Your other ways in stay as they are. | **Yes, add Google** · No, leave it |
+
+**Somebody new, and a child**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| Who | Who's the invitation for? *Those here with no way in yet, or Somebody new and their first name* | **Next** |
+| As what | What is Rose here? *An adult* (Can change things and invite others), *A guest* (Sees only what you choose to show), *A child* (You make their account with them) | **Make the invitation** |
+| Sending it | Send this to Rose. It works once, and for seven days. *The square* Beside you? Rose can point a phone's camera at it. | **Send it** · Cancel this invitation |
+| What Rose sees | Alex has invited you, Rose. To the Maple house, as a guest. There you share things like meals, dates and lists. | **Come in** · I have an account already · I'm not Rose |
+| After that | Is that Rose? Somebody used your invitation just now, on an iPhone. Check with Rose that it was her. Until you answer, they see what any newcomer does. | **Yes, that's Rose** · No, shut them out |
+| A child's account | An account for your child. You look after it until they're older. They need no email and no password. *Their first name, A username* (For signing in. Foyer made it from the name.)*, Year they were born* (You can leave this out.) | **Next** |
+| Its code | Now pick up Robin's tablet. Open foyer.home.example on it, press I have a code, and type this: *The code.* Good once, for 15 minutes. Lost the tablet one day? Come back here: you end the old one and get a new code. | **Robin is in** |
+| On the tablet | Type the code. It's on your grown-up's phone. *The code* | **Next**, then the passkey |
+
+**Your account**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| `/account` | Your account. *Your ways in:* each with when it was last used, and Recovery codes (9 of 10 left) | Change · New ones · Add another way · Where you're signed in · What has happened · A copy of what Foyer keeps · Close my account |
+| Where you're signed in | Where you're signed in. Don't know one of these? End it. *Each device and assistant, and "You're using this one"* | End, on each · Sign out everywhere else |
+| Ending one | Sign out the Android tablet? Foyer closes there in a second or two. Whoever has it can't open it again without your passkey or a code. If it was lost or stolen, also remove its passkey if it has one of its own. | **Yes, sign it out** · Leave it |
+| Asking again | Is it still you, Alex? You're about to connect a bank, so Foyer checks first. After this it won't ask again for ten minutes. | **Yes, it's me** (Use your face, finger or PIN) · Another way · Go back without connecting |
+
+**Locked out**
+
+| Page | Says | Buttons and links |
+|---|---|---|
+| I can't get in | Let's get you back in. Which of these do you have? | My paper with the ten codes (You're in straight away) · Another adult at home (They can let you in again) · The server Foyer runs on (For whoever looks after it) · I have none of these |
+| A recovery code | Type one of your codes. Any one you haven't crossed out. *Your username, Recovery code* | **Let me in** · I don't have my paper |
+| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password is gone. First, make a new way in on this phone. Then you'll get ten new codes, and the old paper can go. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
+| Another adult | Ask somebody at home. Another adult opens Foyer, goes to People, and sends you a new invitation. You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages. | **I have my invitation** · Go back |
+| None of these | Then this account can't be opened. Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again. You can still come home. An adult there can invite you again. Living alone? Whoever looks after the server can let you in. | **Go back** |
+
+A way that isn't there isn't offered: no "Google" before step 10, and "You're in straight away" is for a home that runs alone.
 
 ## Ways in
 
@@ -266,7 +352,9 @@ If the address was lost before anyone did this, recovery codes, a password or th
 
 ## A home on Entra ID
 
-**Nothing changes by updating.** `Auth:Authority` is set, so Foyer's provider isn't there: no pages, no routes, no keys made. The rehearsal of a deploy (`scripts/rehearse-deploy.sh`) and a test hold that: the sign-in, the kept session, the roles and the routes are as before.
+**Nothing it can see changes by updating, but what checks its tokens does.** OpenIddict asks for a newer version of Microsoft's IdentityModel packages, and those are the same ones that check Entra ID's. All seven go from 8.19.2 to 8.23.0 together: some of each, as it first was here, can refuse a good signature. `TokenLibrariesTests` holds them to one version. **So a real sign-in with Entra ID is tried before the first deploy that has this.**
+
+Otherwise nothing does. `Auth:Authority` is set, so Foyer's provider isn't there: no pages, no routes, no keys made. The rehearsal of a deploy (`scripts/rehearse-deploy.sh`) and a test hold that: the sign-in, the kept session, the roles and the routes are as before.
 
 Three things it may take, each by itself:
 
@@ -403,7 +491,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 | 1 | **The tables and the methods.** Schema `accounts`, Identity's stores on it, the three repairs, `foyer` as a command. No pages | A made-up authenticator signs in, a code works once, and nothing readable is in the tables |
 | 2 | **Foyer as a provider.** OpenIddict, keys and their changing, `Auth:Own`. `RunBy` and `FirstIn` by subject | Today's pages and API work with it in both arrangements, and a key changes under load |
 | 3 | **Passkeys, and the first person.** The sign-in page, the server's code, a username for everyone, `/account` | A new home begins with no outside provider. Tried by hand on an iPhone, an Android phone and a computer, and from the home screen |
-| 4 | **Recovery codes, and a password with an app.** Breached passwords, the waits | Each rule in "Ways in" has a test. A stranger's wrong tries never hold up a known device, and a name nobody has can't be told from one somebody has |
+| 4 | **Recovery codes, and a password with an app.** Breached passwords, and **the waits, for app codes and recovery codes too**: until this step nothing but the request limits holds either back, so neither may have a page before it | Each rule in "Ways in" has a test. A stranger's wrong tries never hold up a known device, and a name nobody has can't be told from one somebody has |
 | 5 | **Sessions.** The list, ending one or all, in a second or two | The same for a home on Entra ID |
 | 6 | **Asking again**, on everything in the table. Off for Entra ID | The test that lists the methods |
 | 7 | **Inviting, to one home that's named in it, and children's accounts**, with "I have a code" | A family of five is in, with no mail |
@@ -424,10 +512,10 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 **Built:** 1 and 2. How 2 came out, where the plan left it open:
 
 - Foyer has no client secret to set or lose. It proves itself to its provider with a word made from `foyer-keys`, good for two minutes.
-- Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. There's none for signing out: Foyer's own button ends the account's session in that browser too.
+- Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. And `/signout`, which is Foyer's own button and ends the account's session in that browser too: Foyer's cookie may be over before the account's is, and asked to sign in first, they'd be signed straight back in. It takes only a form of Foyer's own.
 - A container reads the keys again when it uses them and they're a minute old, and at once for a token that names one it hasn't seen. So `foyer new-keys` counts within a minute everywhere.
 - A refresh token is good once. Used again within two minutes it's taken for an answer that was lost; later it ends that sign-in.
-- Who's an adult is read from `home.memberships` by a small reader of its own (`Auth/HomeRoles.cs`) until ADR-0028's step 2c has it for every provider.
+- Who's an adult is read from `home.memberships` by a small reader of its own (`Auth/HomeRoles.cs`) until ADR-0028's step 2c has it for every provider. It's asked on every request and never believed from a cookie. An adult says it on a person's page, and what a sign-in was before no longer writes over it.
 - The issuer is `Auth:PublicUrl`, and `home.sign_ins` keeps the issuer beside the subject. **So a changed address has to change those rows too**, or nobody is known. That belongs to "When a home that runs alone changes its address".
 
 **To prove early**, as throwaway work, as each could change the plan:
