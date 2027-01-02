@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Foyer.Host.Parts;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,16 +35,31 @@ public partial class BoundaryTests(Services services)
             [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Except(["/_framework/opaque-redirect"]).Order(StringComparer.Ordinal)];
         // All there are, but for one Blazor adds for its script, which no page here has: that's refused too. Another needs a proof of its own, and a line in Pipeline.IsInside.
         Assert.Equal(["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Front));
-        Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Of("alpha")));
+        Assert.Equal(split ? ["/_about-people/alpha", "/_part-copies/alpha", "/_part-deletes/alpha/go", "/_part-deletes/alpha/look"] : ["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Of("alpha")));
 
         using var app = await foyer.ApiAsync("parent");
         foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
         {
-            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_models/show", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_models/show", "/_about-people/alpha", "/_about-people/beta", "/_part-copies/alpha", "/_part-deletes/alpha/go", "/_part-deletes/alpha/look", "/_PART-deletes/alpha/go", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
             {
                 Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
                 // Only posted to, so another way of asking for the front's own doors is a page there isn't, and signing in comes first.
                 if (!path.StartsWith("/_models/", StringComparison.Ordinal)) Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.GetAsync(path, Ct)).StatusCode));
+            }
+        }
+
+        if (!split) return;
+        // Nor at a part's own container, for whoever gets that far without the front's proof, even for the right home.
+        using var near = new HttpClient { BaseAddress = new Uri(foyer.Of("alpha").Urls.First()) };
+        using var _ = foyer.InItsHome();
+        foreach (var path in Inside(foyer.Of("alpha")))
+        {
+            foreach (var proof in new[] { null, "made up", foyer.Front.Services.GetRequiredService<FrontProof>().Make("/_about-people/beta", []) })
+            {
+                using var ask = new HttpRequestMessage(HttpMethod.Post, path) { Content = new ByteArrayContent([]) };
+                ask.Headers.Add(OwnCall.Header, foyer.Front.Services.GetRequiredService<OwnCall>().Word());
+                if (proof is not null) ask.Headers.Add(FrontProof.Header, proof);
+                Assert.Equal((path, HttpStatusCode.NotFound), (path, (await near.SendAsync(ask, Ct)).StatusCode));
             }
         }
     }
