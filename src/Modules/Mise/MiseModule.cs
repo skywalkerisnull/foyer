@@ -85,6 +85,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
         services.AddScoped<IHearsBack, KitchenTimerNews>();
+        services.AddScoped<IBeginsAHome, MiseBeginsAHome>();
         services.AddScoped<PlanActivityNotices>();
         services.AddHostedService<NotificationWorker>();
         services.AddSingleton<SearchToken>();
