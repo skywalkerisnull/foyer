@@ -1,0 +1,48 @@
+@* Those who've said who they are, or that they're nobody here yet, for an adult to say whether it's so. *@
+@if (People.Count > 0)
+{
+    <section>
+        <h2>@(People.Count == 1 ? People[0].SaysNew ? $"Is {People[0].Name} new here?" : $"Is this {People[0].Name}?" : $"{People.Count} people to confirm")</h2>
+        @if (OnHome)
+        {
+            <p>@(People.Count == 1 ? Says(People[0]) + "." : "They've said who they are.")</p>
+            <div class="btns"><a class="btn p" href="/attention">Have a look</a></div>
+        }
+        else
+        {
+            @foreach (var p in People)
+            {
+                <p>@Says(p). Until you say so, they can do only what anyone new can.</p>
+                <div class="btns">
+                    <form method="post" action="/people/sign-in/confirm" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><button class="btn p">@(p.SaysNew ? $"Yes, {p.Name} is new" : $"Yes, that's {p.Name}")</button></form>
+                    @if (p.SaysNew)
+                    {
+                        <a class="btn" href="/people/@p.Id#sign-in">No, they're somebody here</a>
+                    }
+                    else
+                    {
+                        <form method="post" action="/people/sign-in/move" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><input type="hidden" name="to" value="new" /><input type="hidden" name="from" value="attention" /><button class="btn">No, it's someone else</button></form>
+                    }
+                </div>
+            }
+            @if (People.Any(p => !p.SaysNew)) { <p class="n">"No, it's someone else" makes them a new person here, and leaves @(People.Count == 1 ? People[0].Name : "the one they chose") without a sign-in.</p> }
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public bool OnHome { get; set; }
+
+    /// <summary>What the sign-in calls itself, and what it signs in with.</summary>
+    public static string Called(Person p) => (p.SignedInAs, p.SignedInUsername) switch
+    {
+        ("", "") => "Someone", (var name, "") => $"\"{name}\"", ("", var username) => username, var (name, username) => $"\"{name}\" ({username})",
+    };
+
+    /// <summary>"Sam" (sam@example.com) says they're Sam.</summary>
+    public static string Says(Person p) => p.SaysNew ? $"{Called(p)} says they aren't anyone who was here already" : $"{Called(p)} says they're {p.Name}";
+
+    /// <summary>Those this person may confirm.</summary>
+    public static IReadOnlyList<Person> For(IReadOnlyList<Person> all) => [.. all.Where(p => p.YoursToConfirm)];
+}

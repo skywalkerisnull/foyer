@@ -268,6 +268,8 @@ public sealed class AccessTests(Services services)
         await RemoveAsync(gran, "sam");
         Assert.Equal(1, await SqlAsync("SELECT count(*) FROM home.people WHERE name = 'sam'"));
 
+        // Nobody signs in as Pat: with Pat gone, one removed comes back as someone new without being asked who they are.
+        await SqlAsync("DELETE FROM home.people WHERE name = 'Pat'");
         // Two who are in, removing each other at once: one stays.
         Assert.Contains("saved=1", await SayAsync(alex, ids["sam"], "beta", true));
         await Task.WhenAll(RemoveAsync(alex, "sam"), RemoveAsync(sam, "alex"));

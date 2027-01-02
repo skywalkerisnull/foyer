@@ -59,6 +59,7 @@ public static class FoyerApp
         services.AddScoped<PersonDirectory>();
         services.AddScoped<ClearedAttention>();
         services.AddScoped<LettingIn>();
+        services.AddScoped<SignIns>();
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<IWeeks, HouseWeeks>();
         services.AddScoped<IPeople, People>();
@@ -189,6 +190,7 @@ public static class FoyerApp
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
+        // Counted first: what the next refuses costs something too.
         if (modules.IsFront) app.UseRequestLimits();
         // Times as whoever is asking has them, in every container.
         app.Use(async (context, next) =>
@@ -196,6 +198,7 @@ public static class FoyerApp
             using var _ = Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
             await next(context);
         });
+        app.UseMiddleware<WhoGate>();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
         // After both of those, so that a feature that's off is known only to someone who could have used it.

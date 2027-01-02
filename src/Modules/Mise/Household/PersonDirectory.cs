@@ -8,15 +8,15 @@ using Npgsql;
 namespace Mise.Server.Household;
 
 /// <summary>
-/// Finds the caller's person, linking one first when their sign-in has none: the oldest unlinked
-/// person with the same first name, else a new person made from the sign-in (see <see cref="PersonClaims"/>).
+/// Finds the caller's person, making a new one when their sign-in has none. Never somebody already here by
+/// their name: they'd have that person's allergies and votes. An adult moves the sign-in there instead.
 /// </summary>
-public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISettings settings)
+public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvider clock, ISettings settings)
 {
     /// <summary>The OIDC subject of a sign-in, or null when it carries none.</summary>
     public static string? SubjectOf(ClaimsPrincipal user) => PersonClaims.Read(user)?.Subject;
 
-    /// <summary>The caller's person, claimed or created when needed. Idempotent.</summary>
+    /// <summary>The caller's person, created when needed. Idempotent.</summary>
     public async Task<PersonEntity> EnsureCallerAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var signIn = PersonClaims.Read(user) ?? throw RpcErrors.PermissionDenied("Sign in again.");
@@ -26,7 +26,7 @@ public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISetti
         {
             try
             {
-                return await ClaimAsync(signIn, ct);
+                return await AddAsync(signIn, (await foyer.MeAsync(user, ct))?.Name ?? signIn.FirstName, ct);
             }
             catch (DbUpdateException ex) when (attempt < 3 && ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
@@ -38,7 +38,8 @@ public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISetti
         }
     }
 
-    private async Task<PersonEntity> ClaimAsync(SignIn signIn, CancellationToken ct)
+    /// <param name="called">What Foyer calls them, so they have the one name in both.</param>
+    private async Task<PersonEntity> AddAsync(SignIn signIn, string called, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // One at a time across requests and instances, so two first sign-ins can't take the same person.
@@ -52,28 +53,21 @@ public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISetti
         }
 
         var now = clock.GetUtcNow();
-        var pick = PersonClaims.PickToClaim(signIn.FirstName,
-            people.Select(p => new ClaimablePerson(p.Id, p.Name, p.Subject is not null, p.ClaimableByName, p.CreatedAt)));
-        var person = pick is { } id ? people.Single(p => p.Id == id) : null;
-        if (person is null)
+        var name = PersonClaims.NewName(called, people.Select(p => p.NameKey).ToHashSet());
+        var person = new PersonEntity
         {
-            var name = PersonClaims.NewName(signIn.FirstName, people.Select(p => p.NameKey).ToHashSet());
-            person = new PersonEntity
-            {
-                Id = Guid.CreateVersion7(),
-                Name = name,
-                NameKey = PeopleRules.NameKey(name),
-                Role = (short)signIn.Role,
-                Portion = PeopleRules.DefaultPortion(signIn.Role, settings),
-                AvatarColour = (short)PeopleRules.NextColour(people.Select(p => (int)p.AvatarColour)),
-                CreatedAt = now,
-            };
-            db.People.Add(person);
-        }
-
-        person.Subject = signIn.Subject;
-        person.SubjectName = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName;
-        person.UpdatedAt = now;
+            Id = Guid.CreateVersion7(),
+            Name = name,
+            NameKey = PeopleRules.NameKey(name),
+            Role = (short)signIn.Role,
+            Portion = PeopleRules.DefaultPortion(signIn.Role, settings),
+            AvatarColour = (short)PeopleRules.NextColour(people.Select(p => (int)p.AvatarColour)),
+            Subject = signIn.Subject,
+            SubjectName = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+        db.People.Add(person);
         await db.SaveChangesAsync(ct);
         // Votes this sign-in cast before it had a person now count as theirs.
         await db.MealVotes.Where(v => v.VoterSubject == signIn.Subject && v.PersonId == null)

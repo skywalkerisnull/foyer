@@ -21,7 +21,7 @@ public sealed class PersonEntity
     public string? Subject { get; set; }
     /// <summary>The linked sign-in's display name when it was linked.</summary>
     public string SubjectName { get; set; } = "";
-    /// <summary>False once a parent unlinks the person, so the same sign-in doesn't claim them again by name.</summary>
+    /// <summary>For the version before, which linked by name: false once a parent unlinks the person. Nothing reads it now.</summary>
     public bool ClaimableByName { get; set; } = true;
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }

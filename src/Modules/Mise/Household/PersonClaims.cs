@@ -4,15 +4,11 @@ using Mise.Server.Auth;
 
 namespace Mise.Server.Household;
 
-/// <summary>Who a sign-in is, as far as claiming a person goes.</summary>
+/// <summary>Who a sign-in is, as far as making them a person goes.</summary>
 public sealed record SignIn(string Subject, string DisplayName, string FirstName, HouseholdRole Role);
 
-/// <summary>A person as claiming sees them.</summary>
-public sealed record ClaimablePerson(Guid Id, string Name, bool Linked, bool ClaimableByName, DateTimeOffset CreatedAt);
-
 /// <summary>
-/// The pure half of linking a sign-in to a person: reading the sign-in's claims, choosing which
-/// unlinked person it claims by first name, and naming a new person when none matches.
+/// The pure half of making a sign-in's person: reading its claims, and naming someone new.
 /// </summary>
 public static class PersonClaims
 {
@@ -31,23 +27,10 @@ public static class PersonClaims
         return new SignIn(subject, name ?? username ?? firstName, firstName, role);
     }
 
-    /// <summary>The oldest unlinked, still claimable person whose first name matches, ignoring case.</summary>
-    public static Guid? PickToClaim(string firstName, IEnumerable<ClaimablePerson> people)
+    /// <summary>A name for a new person: what they're called, whole ("Sam 2" in Foyer is "Sam 2" here), numbered ("Sam 2") when it's taken, cut to fit.</summary>
+    public static string NewName(string called, IReadOnlySet<string> takenKeys)
     {
-        var wanted = FirstWord(firstName);
-        if (wanted.Length == 0) return null;
-        return people
-            .Where(p => !p.Linked && p.ClaimableByName && string.Equals(FirstWord(p.Name), wanted, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(p => p.CreatedAt)
-            .ThenBy(p => p.Id)
-            .Select(p => (Guid?)p.Id)
-            .FirstOrDefault();
-    }
-
-    /// <summary>A name for a new person: the first name, numbered ("Sam 2") when it's taken, cut to fit.</summary>
-    public static string NewName(string firstName, IReadOnlySet<string> takenKeys)
-    {
-        var name = Fit(FirstWord(firstName) is { Length: > 0 } word ? word : "Someone", "");
+        var name = Fit(string.Join(' ', called.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) is { Length: > 0 } whole ? whole : "Someone", "");
         if (!takenKeys.Contains(PeopleRules.NameKey(name))) return name;
         for (var n = 2; ; n++)
         {

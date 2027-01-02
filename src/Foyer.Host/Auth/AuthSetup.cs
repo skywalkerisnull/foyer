@@ -94,7 +94,7 @@ internal static class AuthSetup
                 oidc.TokenValidationParameters.RoleClaimType = Roles.ClaimType;
                 oidc.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 oidc.SignedOutRedirectUri = "/";
-                // Link the sign-in to its person as it arrives (by first name, else a new person).
+                // Link the sign-in to its person as it arrives (Home/SignInRules).
                 oidc.Events.OnTokenValidated = context =>
                 {
                     // No role means every page is refused: say which values came, never the token or who it was (IDN-051).
@@ -218,12 +218,13 @@ internal static class AuthSetup
                 if (!string.IsNullOrWhiteSpace(o.AssistantScope)) mcp.ResourceMetadata.ScopesSupported.Add(o.AssistantScope.Trim());
             });
 
+        services.AddScoped<IAuthorizationHandler, ConfirmedAdultHandler>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var id in permissions.Select(p => p.Id)) policies.AddPolicy(id, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.May(id)));
         policies
             .AddPolicy(Policies.Member, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child))
             .AddPolicy(Assistants.McpSetup.Policy, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.IsAssistant()))
-            .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult))
+            .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult).AddRequirements(new ConfirmedAdult()))
             .AddPolicy(Policies.RunsFoyer, p => p.RequireAuthenticatedUser().RequireAssertion(c => ServersOwn.Names(configuration, RunsFoyer.Key, c.User)))
             // Deny by default (IDN-032): anything not explicitly public needs a household role.
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child).Build());
