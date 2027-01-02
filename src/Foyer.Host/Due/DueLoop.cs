@@ -126,11 +126,11 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
         var moments = new Moments(clock.GetUtcNow(), row.Used);
         try
         {
-            var tidy = false;
+            var (tidy, rest) = (false, TimeSpan.Zero);
             await InHomeAsync(row.Household, async services =>
             {
                 var work = services.GetServices<IDueWork>().First(w => w.Part == row.Part && w.Name == row.Job);
-                tidy = work.IsTidy;
+                (tidy, rest) = (work.IsTidy, work.Rest);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
                 var (its, began) = (Telemetry.RoundAsync(row.Part, row.Job, () => work.RunAsync(moments, limit.Token)), clock.GetTimestamp());
                 while (await Task.WhenAny(its, Task.Delay(Taken / 2, clock, limit.Token)) != its)
@@ -154,7 +154,8 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
             });
             var (now, longest) = (clock.GetUtcNow(), row.Used && !tidy ? Hourly : Monthly);
             var at = moments.Next is { } next && next < now + longest ? next : now + longest;
-            await DoneAsync(row, at > now + Least ? at : now + Least, failures: 0);
+            if (at < now + Least) at = now + Least;
+            await DoneAsync(row, at, failures: 0, rest > TimeSpan.Zero ? at < now + rest ? at : now + rest : null);
         }
         catch (OperationCanceledException) when (stopping.IsCancellationRequested)
         {
@@ -189,13 +190,15 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
 
     /// <summary>Gives it back, with its next time where nothing was changed meanwhile: otherwise it's still due. One that somebody took over is theirs to say.</summary>
     /// <param name="next">Null to leave it as it was.</param>
-    private async Task DoneAsync(Row row, DateTimeOffset? next, int failures)
+    /// <param name="failures">In a row.</param>
+    /// <param name="rested">It isn't taken before this, whatever is changed.</param>
+    private async Task DoneAsync(Row row, DateTimeOffset? next, int failures, DateTimeOffset? rested = null)
     {
         try
         {
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<HomeDbContext>().Due.Where(d => d.Id == row.Id && d.TakenUntil == row.Until).ExecuteUpdateAsync(d => d
-                .SetProperty(x => x.At, x => x.Turn == row.Turn && next != null ? next.Value : x.At).SetProperty(x => x.TakenUntil, (DateTimeOffset?)null).SetProperty(x => x.Failures, failures), CancellationToken.None);
+                .SetProperty(x => x.At, x => x.Turn == row.Turn && next != null ? next.Value : x.At).SetProperty(x => x.TakenUntil, rested).SetProperty(x => x.Failures, failures), CancellationToken.None);
         }
         catch (Exception e)
         {

@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101232047_RecipeNotes";
+    public override string LastMigrationId => "20270102023551_ReminderTrial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2306,6 +2306,50 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 5 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3) AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 3))");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ReminderTrialEntity", b =>
+            {
+                b.Property<string>("Subject")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("About")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("DueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("due_at");
+
+                b.Property<DateTimeOffset?>("NewAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("new_at");
+
+                b.Property<DateTimeOffset?>("OldAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("old_at");
+
+                b.Property<short?>("Outcome")
+                    .HasColumnType("smallint")
+                    .HasColumnName("outcome");
+
+                b.Property<DateTimeOffset>("SeenAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("seen_at");
+
+                b.HasKey("Subject", "Kind", "About", "DueAt");
+
+                b.HasIndex("SeenAt");
+
+                b.ToTable("reminder_trial");
             });
 
         modelBuilder.Entity("Mise.Server.Data.RoastProfileEntity", b =>
