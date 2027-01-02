@@ -14,11 +14,21 @@ repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
 
 git fetch -q origin main
 if [ -n "${FOYER_PRIVATE_WORDS:-}" ]; then
-  # Each commit's own, as one that was taken out again is pushed too: what it adds, its files' names, and its message.
-  words=$(grep -v '^[[:space:]]*$' "$FOYER_PRIVATE_WORDS") || { echo "There are no words in $FOYER_PRIVATE_WORDS."; exit 1; }
-  if git log -p -m --no-color --no-ext-diff --text --format='+%B' origin/main..HEAD | grep -E '^(\+|[^-+@ ])' | grep -niE -f <(echo "$words"); then
-    echo "Not pushed: the lines above have words from the private list."; exit 1
-  fi
+  # Every commit's own, as what was taken out again is pushed too: its message, the names of its files and what it adds. What's in a file that
+  # isn't text is read as if it were, and -a has grep go on past it: without, it stops there and says nothing of the rest.
+  words=$(tr -d '\r' < "$FOYER_PRIVATE_WORDS" | grep -v '^[[:space:]]*$') || { echo "Not pushed: there are no words in $FOYER_PRIVATE_WORDS."; exit 1; }
+  work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+  { echo "$try"; git log --format=%B "origin/main..$commit"; } > "$work/all"
+  git log -p -m -U0 --format= --no-color --no-ext-diff --no-textconv --text --no-renames "origin/main..$commit" > "$work/changes"
+  LC_ALL=C sed '/^-/d' "$work/changes" >> "$work/all"
+  there=$(wc -l < "$work/all"); read=$(LC_ALL=C.UTF-8 grep -ac '' "$work/all" || true)
+  [ "$read" = "$there" ] || { echo "Not pushed: only $read of $there lines were read for private words."; exit 1; }
+  found=0; LC_ALL=C.UTF-8 grep -aniE -f <(echo "$words") "$work/all" > "$work/found" || found=$?
+  case $found in
+    0) cut -c1-300 "$work/found" | tr -cd '[:print:]\n'; echo "Not pushed: the lines above have words from the private list."; exit 1 ;;
+    1) echo "None of the private words in $there lines of $(git rev-list --count "origin/main..$commit") commits" ;;
+    *) echo "Not pushed: the private words couldn't be looked for."; exit 1 ;;
+  esac
 fi
 
 git push origin "$commit:refs/heads/$try" || { echo "Not pushed. If $try has commits this branch no longer has, delete it there first: git push origin --delete '$try'"; exit 1; }
@@ -34,7 +44,7 @@ address=https://github.com/$repo/actions/runs/$run
 echo "$address"
 
 until [ "$(gh run view "$run" -R "$repo" --json status --jq .status 2> /dev/null)" = completed ]; do sleep 20; done
-said=$(mktemp -d); trap 'rm -rf "$said"' EXIT
+said=$(mktemp -d); trap 'rm -rf "$said" "${work:-}"' EXIT
 if gh run download "$run" -R "$repo" --name said --dir "$said" 2> /dev/null; then cat "$said/said.md"; fi
 ended=$(gh run view "$run" -R "$repo" --json conclusion --jq .conclusion)
 gh run view "$run" -R "$repo" --json jobs --jq '.jobs[] | select(.conclusion != "success") | "\(.name): \(.conclusion)"'
