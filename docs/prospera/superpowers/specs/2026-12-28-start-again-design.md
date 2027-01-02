@@ -17,9 +17,9 @@ before being quick or handsome.
 
 **Starting again**
 
-1. Lock every table (below). Refuse if somebody has started again or put something back since the page was opened.
+1. Hold all that's the home's (below). Refuse if somebody has started again or put something back since the page was opened.
 2. Drop uploaded files nobody has imported, and everyone's agreement to assistants.
-3. Copy each table's rows to a table of the same name in a new schema, `prospera_kept_<id>`. Count both sides, and stop if they differ.
+3. Copy each table's rows to `kept_rows`, each as JSON with its table's name, and to `kept_tables` which columns they had. Both have the home, as every table has ([homes kept apart](../../../design/homes-apart.md)). Count both sides, and stop if they differ.
 4. Delete the rows, children before parents, and put back what a new installation starts with.
 5. Write down who, when, and until when the copy is kept.
 
@@ -36,6 +36,7 @@ remembering to; a test lists the tables by name, and fails until somebody has lo
 | `__EFMigrationsHistory` | It says what the tables look like, which doesn't change. |
 | `household_version` | It only moves forward. Were it to go back, an answer remembered from before could be taken for today's. |
 | `start_agains` | The record itself. |
+| `kept_rows`, `kept_tables` | What's kept. |
 
 Two that could have gone either way:
 
@@ -44,7 +45,10 @@ Two that could have gone either way:
 - **`sent_forms` goes with the rest.** Its rows are about forms of people who are no longer there, and a cleared Prospera should be as a new one. Put back, a form from before is still known to have been sent.
   What it can't do is stop *this* form being done twice, since clearing removes the row. So each request carries an id of its own, which is the record's key: the same id again is answered and not done.
 
-Foyer's own schema (`home`) and the other parts' are never named. Who is let in stays. People in Prospera choose their name again.
+Only the home's own rows are copied, cleared and put back: every question names it. What goes back is the home's that puts it back.
+
+Nobody in `home` is changed. Who somebody is in Foyer (`people.person_id`) comes back as it is by then: two who were made one there are so in the copy as well, and someone who has gone is nobody there. While a copy has them,
+Prospera says it has something of theirs. Who is let in stays. People in Prospera choose their name again.
 
 ### What a new installation starts with
 
@@ -58,9 +62,9 @@ they began with. DELETE also moves `household_version` through the trigger on ea
 
 ### Someone else at work
 
-Every table is locked in EXCLUSIVE mode: reading goes on, and anything that writes waits, a row lock included. The locks are asked for all at once and never waited for while some are held, so they can't
-deadlock with somebody's save. If they can't be had within five seconds it is refused, in plain words, with nothing changed. So is putting back while
-the nightly backup reads the copy that would be dropped; the cleaner leaves that to its next round.
+Whoever writes moves one of their home's 32 counts in `household_version` and holds it until they've saved. So whoever clears takes all 32, and then every row of the home's: nobody is in the middle of a save then, and whoever
+begins one waits. Reading goes on, and so does every other home. They are asked for all at once and never waited for while some are held, so they can't deadlock with somebody's save. If they can't be had within five seconds it is
+refused, in plain words, with nothing changed.
 
 A save that was waiting then finds its account, person or category gone and is answered as for anything deleted meanwhile. The foreign keys see to it that nothing is attached to what isn't there.
 
@@ -78,7 +82,7 @@ refuses it in the same words, and the copy stays. A unit test fails for a migrat
 
 ### Getting rid of it
 
-`KeptCopyCleaner` drops what is past its 7 days every ten minutes, and at start-up, also while Prospera is turned off, as with uploaded files. One that is past its time and not yet dropped can't be put back.
+`KeptCopyCleaner` deletes what is past its 7 days every ten minutes, and at start-up, also while Prospera is turned off, as with uploaded files. One that is past its time and not yet dropped can't be put back.
 
 Three copies are kept at most. At the limit starting again is refused, and says when the oldest goes: none is ever dropped to make room. Putting back swaps one for one, so it always works.
 
@@ -87,8 +91,13 @@ Three copies are kept at most. At the limit starting again is refused, and says 
 **Agreement to AI assistants.** A person agrees for themselves. In between they may have thought better of it, and somebody else's press shouldn't agree for them. So it isn't brought back, and
 everyone is asked again, as when a sign-in is unlinked.
 
-**The backups.** Backups are of the whole database and are kept for a while. One has the kept schemas in it as well, so the old
+**The backups.** Backups are of the whole database and are kept for a while. One has what's kept in it as well, so the old
 data stays in those made until it is deleted, for as long as the last of them is kept. The page says this.
+
+**Copies from before.** Until January 2027 each copy was a schema of its own, `prospera_kept_<id>`. One that's there can be put back until its days are over, and is dropped then. The nightly backup holds its tables while it reads
+them: putting it back is refused meanwhile, and the cleaner leaves it to its next round. The code for them can go once every home has had a version with rows for a week.
+
+**Going back a version.** The version before refuses to clear or put back, as it doesn't know of `people.person_id`, and changes nothing. A copy past its days it marks as gone and leaves the rows, which this version then deletes.
 
 ### Nothing remembered survives
 
