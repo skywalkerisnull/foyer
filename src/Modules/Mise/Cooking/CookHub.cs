@@ -15,11 +15,11 @@ namespace Mise.Server.Cooking;
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class CookHub(MiseDbContext db) : Hub
 {
-    /// <summary>The group every watcher of a session is in.</summary>
-    public static string Group(Guid id) => $"cook-session:{id}";
+    /// <summary>The group every watcher of a session is in, of the home it's in.</summary>
+    public static string Group(Guid id) => LiveGroups.Mine($"cook-session:{id}");
 
-    /// <summary>The group every page showing kitchen timers is in (the Cook tab and cook mode).</summary>
-    public const string KitchenGroup = "kitchen-timers";
+    /// <summary>The group every page showing this home's kitchen timers is in (the Cook tab and cook mode).</summary>
+    public static string KitchenGroup => LiveGroups.Mine("kitchen-timers");
 
     /// <summary>
     /// Hear about changes to a session, finished or not, and get the version it is at. The connection joins the group

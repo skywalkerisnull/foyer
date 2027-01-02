@@ -17,8 +17,6 @@ public static class FeedingCore
         // Server-side nonce guard against tap-twice and network-retry duplicates on Create calls.
         services.AddMemoryCache();
         services.AddSingleton<SubmissionDedupService>();
-        services.AddSingleton<SleepStateSingleton>();
-        services.AddSingleton<IKeptInMemory>(sp => sp.GetRequiredService<SleepStateSingleton>());
         services.AddSingleton<WhoGrowthChartService>();
 
         services.AddScoped<FeedingService>();
@@ -91,7 +89,7 @@ public static class FeedingCore
 
     /// <summary>Hears and tells of changes made by the other program on this database. Needs an <see cref="Npgsql.NpgsqlDataSource"/>.</summary>
     public static IServiceCollection AddChangeSignal(this IServiceCollection services) => services
-        .AddSingleton(sp => new ChangeSignal(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetServices<IKeptInMemory>, sp.GetRequiredService<ILogger<ChangeSignal>>()))
+        .AddSingleton(sp => new ChangeSignal(sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<ILogger<ChangeSignal>>()))
         .AddSingleton<IChangeSignal>(sp => sp.GetRequiredService<ChangeSignal>())
         .AddHostedService(sp => sp.GetRequiredService<ChangeSignal>());
 }

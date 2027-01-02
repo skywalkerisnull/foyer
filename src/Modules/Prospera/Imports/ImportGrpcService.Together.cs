@@ -18,8 +18,8 @@ public sealed partial class ImportGrpcService
 {
     private const int MaxWords = 200;
 
-    /// <summary>Planning holds every row of an account's files, so one plan is worked out at a time, whoever asks.</summary>
-    private static readonly SemaphoreSlim OnePlan = new(1);
+    /// <summary>Planning holds every row of an account's files, so one plan is worked out at a time, whoever asks, and homes take turns.</summary>
+    private static readonly HomesInTurn OnePlan = new();
 
     /// <summary>A plan, and the drafts it is of, without their files.</summary>
     private sealed record Planned(GetImportPlanResponse Answer, IReadOnlyDictionary<Guid, ImportEntity> Drafts);
@@ -33,15 +33,8 @@ public sealed partial class ImportGrpcService
         var ct = context.CancellationToken;
         var asked = request.ImportIds.Select(i => RpcErrors.ParseId("import_ids", i)).ToHashSet();
         var me = (await current.GetAsync(ct))?.Id ?? Guid.Empty;
-        await OnePlan.WaitAsync(ct);
-        try
-        {
-            return (await PlanDraftsAsync(asked, me, ct)).Answer;
-        }
-        finally
-        {
-            OnePlan.Release();
-        }
+        using var mine = await OnePlan.WaitAsync(ct);
+        return (await PlanDraftsAsync(asked, me, ct)).Answer;
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -51,21 +44,14 @@ public sealed partial class ImportGrpcService
         var ids = request.ImportIds.Select(i => RpcErrors.ParseId("import_ids", i)).ToHashSet();
         if (ids.Count == 0) throw RpcErrors.Invalid("import_ids", "Choose at least one file.");
         var me = await current.RequireAsync(ct);
-        await OnePlan.WaitAsync(ct);
-        try
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            await db.Imports.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
-            var (shown, drafts) = await PlanDraftsAsync(ids, me.Id, ct);
-            if (shown.PlanToken != request.PlanToken) throw RpcErrors.Stale();
-            var answer = await PrepareAsync(shown, drafts, request, ct);
-            await transaction.CommitAsync(ct);
-            return answer;
-        }
-        finally
-        {
-            OnePlan.Release();
-        }
+        using var mine = await OnePlan.WaitAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.Imports.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
+        var (shown, drafts) = await PlanDraftsAsync(ids, me.Id, ct);
+        if (shown.PlanToken != request.PlanToken) throw RpcErrors.Stale();
+        var answer = await PrepareAsync(shown, drafts, request, ct);
+        await transaction.CommitAsync(ct);
+        return answer;
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]

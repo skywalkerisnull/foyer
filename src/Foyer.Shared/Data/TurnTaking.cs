@@ -1,50 +1,37 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Infrastructure;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Foyer;
 
-/// <summary>One at a time for a piece of work that has no row of its own to hold, by a name such as "mise.coles-send". Kept until the transaction ends.</summary>
+/// <summary>
+/// One at a time for a piece of work that has no row of its own to hold, by a name such as "mise.coles-send". Kept until the transaction ends. A turn is the home's it's taken in, as its name is put in front (ADR-0028): two homes never
+/// wait for each other. Without a home it fails.
+/// </summary>
 public static class TurnTaking
 {
-    public static Task TakeTurnAsync(this DbContext db, string name, CancellationToken ct)
+    public static Task TakeTurnAsync(this DbContext db, string name, CancellationToken ct) => TakeAsync(db, Mine(name), ct);
+
+    /// <summary>
+    /// The installation's own, which every home waits for. Only for what has to be done before any home is known, or once for all of them. Never in a request: there one home would hold up the others.
+    /// </summary>
+    public static Task TakeInstallationsTurnAsync(this DbContext db, string name, CancellationToken ct) => TakeAsync(db, "foyer/" + name, ct);
+
+    private static Task TakeAsync(DbContext db, string key, CancellationToken ct)
     {
         Started(db);
-        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({name}, 0))", ct);
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", ct);
     }
 
     /// <summary>Beside others who only share it, and never beside one who has taken it.</summary>
     public static Task ShareTurnAsync(this DbContext db, string name, CancellationToken ct)
     {
         Started(db);
-        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({name}, 0))", ct);
+        return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({Mine(name)}, 0))", ct);
     }
 
-    /// <summary>Whether someone has taken it now.</summary>
-    public static async Task<bool> IsTurnTakenAsync(this DbContext db, string name, CancellationToken ct)
-    {
-        // PostgreSQL shows a turn's number in two halves.
-        var taken = db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                AND (classid::bigint << 32 | objid::bigint) = hashtextextended({name}, 0)) AS "Value"
-            """);
-        return await taken.SingleAsync(ct);
-    }
+    private static string Mine(string name) => $"{CurrentHome.Id:N}/{name}";
 
-    /// <summary>Holds a whole table until the transaction ends: others still read it, and nobody writes to it. For a rule about every row, where the row that would break it isn't there yet to hold.</summary>
-    public static Task HoldTableAsync<T>(this DbContext db, CancellationToken ct) where T : class
-    {
-        Started(db);
-        var type = db.Model.FindEntityType(typeof(T)) ?? throw new InvalidOperationException($"{typeof(T).Name} isn't in {db.GetType().Name}.");
-        var table = db.GetService<ISqlGenerationHelper>().DelimitIdentifier(type.GetTableName() ?? throw new NotSupportedException($"{typeof(T).Name} isn't a table."), type.GetSchema());
-#pragma warning disable EF1002 // The table's name, from the model.
-        table = table.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal); // Not a parameter.
-        return db.Database.ExecuteSqlRawAsync($"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE", ct);
-#pragma warning restore EF1002
-    }
-
-    /// <summary>The longest it waits for any row, table or turn, until the transaction ends. After that PostgreSQL gives up with <c>LockNotAvailable</c>.</summary>
+    /// <summary>The longest it waits for any row or turn, until the transaction ends. After that PostgreSQL gives up with <c>LockNotAvailable</c>.</summary>
     public static Task WaitAtMostAsync(this DbContext db, TimeSpan longest, CancellationToken ct)
     {
         Started(db);

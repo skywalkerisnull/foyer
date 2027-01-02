@@ -63,6 +63,7 @@ internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, Perso
             await db.UpsertAsync(new PersonAccessEntity { PersonId = person.Id, What = what, Allowed = allowed, UpdatedAt = clock.GetUtcNow() }, ct);
         }
 
+        await turn.StillMineAsync(db, ct);
         await transaction.CommitAsync(ct);
         parts.Forget();
         return new UpdatePersonAccessResponse { Access = await ReadAsync(person, context) };

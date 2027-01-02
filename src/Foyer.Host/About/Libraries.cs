@@ -33,6 +33,7 @@ public static partial class Libraries
         new("Noda Time", "Time zones in calendars", "NodaTime"),
         new("AngleSharp", "Reads recipes from web pages", "AngleSharp"),
         new("Markdig", "Lays out what Lumen writes", "Markdig"),
+        new("StackExchange.Redis", "Talks to Valkey, if you run one", "StackExchange.Redis", "Pipelines.Sockets.Unofficial"),
         new("AWS SDK for .NET", "Keeps photos in S3-compatible storage", "AWSSDK."),
         new("Azure SDK for .NET", "Keeps photos in Azure Blob Storage", "Azure.", "Microsoft.Identity.Client", "System.ClientModel", "System.Memory.Data", "System.Security.Cryptography.ProtectedData"),
         new("SkiaSharp", "Makes photos smaller", "SkiaSharp"),

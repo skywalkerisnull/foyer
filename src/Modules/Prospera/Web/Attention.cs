@@ -25,21 +25,15 @@ public sealed record AttentionItem(AttentionAbout About, bool Urgent, string Ico
 /// <param name="IsKept">Whether something that was cleared can be put back. Everyone is told but whoever did it, so who did is asked for each.</param>
 internal sealed record AttentionFound(IReadOnlyList<AttentionItem> Before, IReadOnlyList<Occurrence> Dues, IReadOnlyList<AttentionItem> After, bool IsKept);
 
-/// <summary>What <see cref="Attention"/> found last, for everyone: both people see the same household.</summary>
-internal sealed class AttentionMemory
-{
-    /// <summary>One at a time: after a change every open page asks at once.</summary>
-    public SemaphoreSlim Turn { get; } = new(1);
-
-    public (HouseholdMoment Moment, AttentionFound Found)? Last { get; set; }
-}
-
 /// <summary>
 /// "Needs a look": the one list of what waits for a person, from what the pages say already. It is worked out when somebody asks and kept
 /// until any record, the date or a setting changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
 /// </summary>
-internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, HouseholdClock household, IHttpContextAccessor accessor, HomeChoices home)
+internal sealed class Attention(ProsperaApiClient api, HomeMemory homes, HouseholdMoments moments, PersonClock theirs, HouseholdClock household, IHttpContextAccessor accessor, HomeChoices home)
 {
+    /// <summary>For everyone: both people see the same household. A change has it worked out again, so no more than a few are remembered.</summary>
+    private static readonly Remembered<AttentionFound> Found = new("prospera.attention", TimeSpan.FromHours(1), f => 1_000L * (f.Before.Count + f.Dues.Count + f.After.Count)) { Shared = true };
+
     /// <summary>How many days ahead of the household's a person's date, or a bill's, can be: a day in one zone begins up to 26 hours before it does in another.</summary>
     private const int DaysAhead = 2;
 
@@ -58,21 +52,9 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
 
     private async Task<AttentionFound> EverythingAsync(CancellationToken ct)
     {
+        // By the moment from before it was read: a change since then has it worked out again. After a change every open page asks at once, and one works it out.
         var now = await moments.NowAsync(ct);
-        if (memory.Last is { } last && last.Moment == now) return last.Found;
-        await memory.Turn.WaitAsync(ct);
-        try
-        {
-            if (memory.Last is { } meanwhile && meanwhile.Moment == now) return meanwhile.Found;
-            var found = await FindAsync(now.Today, ct);
-            // Kept with the version from before it was read: a change since then has it worked out again.
-            memory.Last = (now, found);
-            return found;
-        }
-        finally
-        {
-            memory.Turn.Release();
-        }
+        return await homes.OfAsync(Found, now.Name, reading => FindAsync(now.Today, reading), ct);
     }
 
     private async Task<AttentionFound> FindAsync(DateOnly today, CancellationToken ct)

@@ -54,10 +54,14 @@ internal sealed class AssistantTurns
     /// <summary>The tools that run a forecast. Goals are held against one.</summary>
     private static readonly HashSet<string> Forecasts = ["get_forecast", "compare_what_ifs", "try_what_if", "list_goals"];
 
-    private readonly ConcurrentDictionary<SignIn, bool> busy = [];
+    private readonly ConcurrentDictionary<(Guid Home, SignIn Person), bool> busy = [];
 
     /// <returns>The turn, to dispose of when the tool is done; null when this person's assistant has one already.</returns>
-    public IDisposable? Take(string tool, SignIn person) => !Forecasts.Contains(tool) ? new Turn(() => { }) : busy.TryAdd(person, true) ? new Turn(() => busy.TryRemove(person, out _)) : null;
+    public IDisposable? Take(string tool, SignIn person)
+    {
+        var mine = (CurrentHome.Id, person);
+        return !Forecasts.Contains(tool) ? new Turn(() => { }) : busy.TryAdd(mine, true) ? new Turn(() => busy.TryRemove(mine, out _)) : null;
+    }
 
     private sealed class Turn(Action done) : IDisposable
     {

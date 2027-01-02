@@ -17,15 +17,16 @@ public sealed record PlanActivity(PlanActivityKind What, Guid EntryId, string Ac
 /// </summary>
 public sealed class NotificationQueue
 {
-    private readonly Channel<PlanActivity> channel = Channel.CreateBounded<PlanActivity>(new BoundedChannelOptions(500)
+    private readonly Channel<(Guid Home, PlanActivity Activity)> channel = Channel.CreateBounded<(Guid Home, PlanActivity Activity)>(new BoundedChannelOptions(500)
     {
         FullMode = BoundedChannelFullMode.DropOldest,
         SingleReader = true,
     });
 
-    public void Post(PlanActivity activity) => channel.Writer.TryWrite(activity);
+    /// <summary>It's about the home of whoever posts it, and is sent to nobody else's.</summary>
+    public void Post(PlanActivity activity) => channel.Writer.TryWrite((CurrentHome.Id, activity));
 
-    public ChannelReader<PlanActivity> Reader => channel.Reader;
+    public ChannelReader<(Guid Home, PlanActivity Activity)> Reader => channel.Reader;
 }
 
 /// <summary>Sends one piece of plan activity to everyone who has plan activity on, except whoever did it.</summary>
@@ -102,8 +103,9 @@ public sealed class NotificationWorker(IServiceScopeFactory scopes, Notification
     {
         try
         {
-            await foreach (var activity in queue.Reader.ReadAllAsync(ct))
+            await foreach (var (home, activity) in queue.Reader.ReadAllAsync(ct))
             {
+                using var here = CurrentHome.Be(home);
                 try
                 {
                     await Telemetry.RoundAsync(MiseModule.Id, "plan activity", async () =>

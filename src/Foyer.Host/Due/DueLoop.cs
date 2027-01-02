@@ -1,4 +1,5 @@
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
@@ -181,6 +182,8 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
     {
         using var here = household is { } home ? CurrentHome.Be(home) : CurrentHome.None();
         await using var scope = scopes.CreateAsyncScope();
+        // As a request does: nobody may have used this home since Foyer started.
+        if (household is not null) await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().KnowAsync(CancellationToken.None);
         await work(scope.ServiceProvider);
     }
 

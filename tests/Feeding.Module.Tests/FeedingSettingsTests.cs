@@ -238,6 +238,7 @@ public class FeedingSettingsTests(Containers containers)
     {
         async Task<TimeSpan> KeptAsync(TimeSpan? chosen)
         {
+            using var home = CurrentHome.Be(Guid.NewGuid());
             var keeps = new Keeping();
             var dedup = chosen is { } said ? new Feeding.Services.SubmissionDedupService(keeps) { TimeToLive = () => said } : new Feeding.Services.SubmissionDedupService(keeps);
             await dedup.RunIdempotentAsync("dose", Guid.NewGuid(), () => Task.FromResult("one"));
@@ -632,6 +633,7 @@ public class FeedingSettingsTests(Containers containers)
         // As big as it may be, it's read, and is refused for what's in it.
         Assert.DoesNotContain("That file is over", await SentAsync(1572864), StringComparison.Ordinal);
         var keeps = new Keeping();
+        using var home = CurrentHome.Be(Guid.NewGuid());
         FileEndpoints.Hold(keeps, new(new System.Security.Claims.ClaimsIdentity([new("sub", "sam")], "test")), [1], ways.Get(FeedingSettings.FileHeld));
         Assert.Equal(TimeSpan.FromMinutes(2), keeps.For);
     }
@@ -658,6 +660,7 @@ public class FeedingSettingsTests(Containers containers)
         // The round itself, on a clock of its own.
         var clock = new Hands();
         var watchers = new CameraWatchers(app.Services.GetRequiredService<IHttpClientFactory>(), app.Services.GetRequiredService<Ways>(), clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<CameraWatchers>.Instance);
+        using var home = CurrentHome.Be(Guid.NewGuid());
         watchers.Began("5e55-10", "sam", gateway.Address);
         clock.On(TimeSpan.FromSeconds(70));
         var before = gateway.Asked.Count;

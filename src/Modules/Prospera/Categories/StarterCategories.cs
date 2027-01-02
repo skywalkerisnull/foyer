@@ -20,6 +20,9 @@ internal static class StarterCategories
         (CategoryKind.Spending, "Other", ["Subscriptions", "Holidays", "Professional memberships and events", "Fees", "Loan interest", "Other spending"]),
     ];
 
+    /// <summary>For whatever adds a category or renames one: another with its name may be on its way.</summary>
+    public const string Turn = "prospera.categories";
+
     /// <summary>Adds them when there are no categories at all. Safe when two servers start at once.</summary>
     public static async Task AddStarterCategoriesAsync(this IServiceProvider services)
     {
@@ -33,7 +36,7 @@ internal static class StarterCategories
     /// <summary>The same, in a transaction that is open already.</summary>
     public static async Task AddStarterCategoriesAsync(this ProsperaDbContext db, CancellationToken ct)
     {
-        await db.HoldTableAsync<CategoryEntity>(ct);
+        await db.TakeTurnAsync(Turn, ct);
         if (await db.Categories.AnyAsync(ct)) return;
         db.Categories.AddRange(All.SelectMany(g => g.Names.Select(name =>
             new CategoryEntity { Id = Guid.CreateVersion7(), Name = name, Group = g.Group, Kind = g.Kind })));

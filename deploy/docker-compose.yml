@@ -76,6 +76,10 @@ services:
       Files__Account: ${FOYER_FILES_ACCOUNT:-}
       Files__AccountKey: ${FOYER_FILES_ACCOUNT_KEY:-}
       Files__Container: ${FOYER_FILES_CONTAINER:-}
+      # What's worked out is remembered in Foyer's own memory. valkey has it in Valkey too, so that several containers share it (docs/adr/0028, section 7). One container gains little.
+      Memory__Store: ${FOYER_MEMORY_STORE:-}
+      Memory__Address: ${FOYER_MEMORY_ADDRESS:-}
+      Memory__Password: ${FOYER_MEMORY_PASSWORD:-}
     volumes:
       - foyer-keys:/var/lib/foyer/keys
       # A folder of the server's own instead, when FOYER_FILES_FOLDER names one. It has to belong to uid 1654.
@@ -108,6 +112,21 @@ services:
       AWS_SECRET_ACCESS_KEY: ${FOYER_FILES_SECRET_KEY:-}
     volumes:
       - foyer-s3:/data
+    networks:
+      - files
+
+  # A memory that several Foyer containers share, for whoever runs more than one: only with the profile `valkey`. Foyer alone can reach it. Nothing is only there, so it writes nothing to disk and needs no backup.
+  valkey:
+    profiles: [valkey]
+    image: valkey/valkey:9.2-alpine
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru", "--requirepass", "${FOYER_MEMORY_PASSWORD:-}"]
+    user: valkey
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/data, /tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
     networks:
       - files
 

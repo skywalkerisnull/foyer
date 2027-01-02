@@ -7,20 +7,15 @@ using Prospera.Server.Web;
 
 namespace Prospera.Server.Recurring;
 
-/// <summary>The bills as they were found last, and when, so that they're only worked out again once something has changed.</summary>
-internal sealed class ComingBillsMemory
-{
-    public Found? Last { get; set; }
-
-    public sealed record Found(HouseholdMoment Moment, IReadOnlyList<ComingBill> Bills);
-}
-
 /// <summary>
 /// Tells people of the bills that are coming up, each once for each <see cref="BillTelling"/>, and takes that back once there's no reason for it. All there is to tell someone in a round
 /// is one notice, so a first round, or one after an import, never brings a burst. Amounts and names are only in the notice's words, which Foyer keeps closed.
 /// </summary>
-internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, ISettings settings, IZones zones, HouseholdClock household, HouseholdMoments moments, ComingBillsMemory memory, ComingBills coming, TimeProvider clock, ILogger<BillReminders> logger)
+internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, ISettings settings, IZones zones, HouseholdClock household, HouseholdMoments moments, HomeMemory homes, ComingBills coming, TimeProvider clock, ILogger<BillReminders> logger)
 {
+    /// <summary>So that they're only worked out again once something has changed.</summary>
+    private static readonly Remembered<IReadOnlyList<ComingBill>> Coming = new("prospera.coming_bills", TimeSpan.FromHours(1), b => 500L * b.Count) { Shared = true };
+
     /// <summary>Not at any hour: quiet hours hold it. It stays on the list for as long as Foyer keeps one.</summary>
     public static NotificationKind Kind { get; } = new("bills", "Bills coming up", "What's due, when, and what it was last time. Bigger bills are said earlier.",
         GoodFor: TimeSpan.FromHours(12), ListedFor: NotificationKind.MostListed);
@@ -62,12 +57,9 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
 
     private async Task<IReadOnlyList<ComingBill>> BillsAsync(CancellationToken ct)
     {
-        // Kept with the moment from before it was read: a change since then has it worked out again.
+        // By the moment from before it was read: a change since then has it worked out again.
         var now = await moments.NowAsync(ct);
-        if (memory.Last is { } last && last.Moment == now) return last.Bills;
-        var bills = await coming.FindAsync(ct);
-        memory.Last = new(now, bills);
-        return bills;
+        return await homes.OfAsync(Coming, now.Name, coming.FindAsync, ct);
     }
 
     /// <returns>How many notices were sent.</returns>

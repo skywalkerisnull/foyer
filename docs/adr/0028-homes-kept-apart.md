@@ -144,7 +144,15 @@ Today each job wakes by itself, mostly every 30 seconds. One quiet home costs 11
 
 ### 7. Memory has one limit, for all homes together
 
-- Everything remembered for a home is in one store, with the home in its key. **The limit is for the whole store** (128 MiB where there are many homes), and the home longest unused goes first. A home left for 15 minutes is forgotten.
+- Everything remembered for a home is in one store, with the home in its key. **The limit is for the whole store** (128 MiB in each container), and what's longest unused goes first.
+- **The store is .NET's own `HybridCache`**, not one of ours: memory in front, and behind it nothing or any store .NET has a driver for. One class, `HomeMemory`, is the only way to it. It makes the cache itself and puts it nowhere else, so no part can get round it. It puts the home in every key and as a tag on every entry, and fails without a home.
+- **Behind it is nothing, or Valkey,** as whoever runs Foyer says (`Memory__Store`, `memory` or `valkey`). Nothing is the usual, and one container needs no more. Valkey is BSD-3 and the client MIT. Anything else that speaks Redis's protocol does as well, as only old commands are used. PostgreSQL isn't offered as a third: it would save little of what it costs, as a page's answers come from there anyway.
+- **Who may open what, and a home's settings, stay in each container's memory, and never go to Valkey.** They decide what somebody may do. From a store that several write to, an old answer could come back after a newer one, for as long as it's kept. In one container they're as new as one short question to the database a second. So that the others don't wait for that second, a container that changes them says so through PostgreSQL's `NOTIFY` (`ContainersSignal`), which home and which kind, and the others read again.
+- **What is in Valkey is never out of date,** because its key says what it was worked out from: the version of the records, the date, the settings, who asks, and which build of Foyer worked it out. So nothing has to be taken out when something changes, and a new release never reads an old one's.
+- **Everything in Valkey is locked and signed** with the keys that Foyer's sign-ins are locked with, together with the name it's under. It holds people's money, and such a server often has no password, no encryption on the way and somebody else's things beside it. Whoever reads it learns which home has something, and not what. Whoever can write there can't pass anything off as Foyer's, or give one home what's another's. Tokens, passwords and keys aren't put there even so.
+- **So containers that use Valkey need the same keys.** Without a folder for them, Foyer says at start that it can't use Valkey, and why. With a folder that isn't shared, each container's keys are its own, and every entry would fail one by one without a word. So each leaves a small locked mark there. One that can't open the mark it finds says so as an error and keeps to its own memory.
+- **Valkey away is never a fault.** Nothing is only there. Foyer reads from the database, says it once, and looks for Valkey every five seconds. A page waits half a second at most, and only the first does.
+- **What's going on isn't remembered:** work under way, turns, open connections, what may be used once. That's in fields of its own, each with its home, listed by a test. Four of them are wrong with two containers and go in the database: section 8.
 - **Large work is done one at a time in a container,** and homes take turns. Comparing 30 years in Prospera holds about 280 MB. Two at once wouldn't fit beside Foyer's own 470 MB.
 - A test lists every singleton and static that can change, and fails for a new one that hasn't said whose it is.
 
@@ -203,6 +211,8 @@ One container, one database user, one address, no new setting and no new step. A
 
 ## Considered
 
+- **A store of our own for what's remembered,** as it was first built. It did the same with one container. But it was ours to keep right, and couldn't be put in Valkey.
+- **`HybridCache` with its own ways between containers.** It reads once when a tag was taken away and never looks again, so the other containers would go on with what was forgotten. That's why they're told.
 - **A database for each home.** Apart by itself, and easy to delete. But 500 pools, or a new connection for every page, and 500 migrations at each deploy. Not with 35 connections.
 - **A schema for each home.** The same migrations, and 130,000 tables.
 - **A container for each home.** That's Foyer alone, many times over. Each takes about 470 MB.

@@ -128,8 +128,8 @@ public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson 
         return new();
     }
 
-    /// <summary>The order is every goal's, so one change to the goals is made at a time. Reading isn't held up.</summary>
-    private Task LockOrderAsync(CancellationToken ct) => db.HoldTableAsync<GoalEntity>(ct);
+    /// <summary>The order is every goal's, so one change to the home's goals is made at a time, and each takes this first. Reading isn't held up.</summary>
+    private Task LockOrderAsync(CancellationToken ct) => db.TakeTurnAsync("prospera.goals", ct);
 
     /// <summary>An envelope with its budget locked, as every change to one does, so that it stays set aside until the goal is saved.</summary>
     private async Task<EnvelopeEntity?> LockEnvelopeAsync(Guid id, CancellationToken ct)

@@ -16,8 +16,8 @@ public static class PhotoMaker
 
     private const int Quality = 85;
 
-    // They're large once unpacked, so one at a time however many are cooking.
-    private static readonly SemaphoreSlim Turn = new(1, 1);
+    // They're large once unpacked, so one at a time however many are cooking, and homes take turns.
+    private static readonly HomesInTurn Turn = new();
 
     public static string TooBig(int most) => $"That photo is bigger than {most / (1024 * 1024)} MB. Choose a smaller one.";
     public const string NotAPhoto = "That isn't a photo Foyer can read. Choose a JPEG, PNG or WebP photo.";
@@ -30,15 +30,8 @@ public static class PhotoMaker
     {
         if (IsHeic(file)) return (null, Heic);
         if (!IsKnown(file)) return (null, NotAPhoto);
-        await Turn.WaitAsync(ct);
-        try
-        {
-            return await Task.Run(() => Read(file, side), ct);
-        }
-        finally
-        {
-            Turn.Release();
-        }
+        using var turn = await Turn.WaitAsync(ct);
+        return await Task.Run(() => Read(file, side), ct);
     }
 
     private static (MadePhoto?, string?) Read(byte[] file, int side)

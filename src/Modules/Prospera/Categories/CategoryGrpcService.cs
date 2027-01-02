@@ -183,11 +183,15 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<DeleteRuleResponse> DeleteRule(DeleteRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var rule = await FindRuleAsync(RpcErrors.ParseId("id", request.Id), ct);
+        var id = RpcErrors.ParseId("id", request.Id);
         await current.RequireAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockRulesAsync(ct);
+        var rule = await FindRuleAsync(id, ct);
         changes.Record(RecordTypes.Rule, rule.Id, "deleted", FieldChange.Between(Describe(rule, await db.BudgetNamesAsync(ct)), []));
         db.CategoryRules.Remove(rule);
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         return new();
     }
 
@@ -248,7 +252,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         read.ThrowIfInvalid();
 
         // One at a time, so two people adding the same name at once don't both find it free.
-        await db.HoldTableAsync<CategoryEntity>(ct);
+        await db.TakeTurnAsync(StarterCategories.Turn, ct);
         if (await db.Categories.AnyAsync(c => c.Id != category.Id && c.Kind == kind && c.Group.ToUpper() == group.ToUpper() && c.Name.ToUpper() == name.ToUpper(), ct))
         {
             throw RpcErrors.Invalid("name", "This group already has a category with this name. It may be archived.");
@@ -264,8 +268,8 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         (category.Name, category.Group, category.Kind) = (name, group, kind);
     }
 
-    /// <summary>One change to the rules' order at a time.</summary>
-    private Task LockRulesAsync(CancellationToken ct) => db.HoldTableAsync<CategoryRuleEntity>(ct);
+    /// <summary>One change to the rules' order at a time. Whatever adds, moves, changes or deletes one takes it first.</summary>
+    private Task LockRulesAsync(CancellationToken ct) => db.TakeTurnAsync("prospera.rules", ct);
 
     private Task<List<CategoryRuleEntity>> OrderedRulesAsync(CancellationToken ct) => db.CategoryRules.OrderBy(r => r.Position).ThenBy(r => r.Id).ToListAsync(ct);
 

@@ -214,7 +214,7 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         using var home = await CreateAsync(fixture, host);
         var chosen = new Chosen().With(Server.ProsperaSettings.ForecastsRemembered, 10).With(Server.ProsperaSettings.ForecastMemory, 4);
         var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(),
-            new HttpContextAccessor(), new HomeChoices(chosen));
+            new HttpContextAccessor(), new HomeChoices(chosen), new Foyer.HomeMemory(1L << 30), Microsoft.Extensions.Logging.Abstractions.NullLogger<HouseholdMemory>.Instance);
 
         for (var i = 0; i < 15; i++) await AskAsync($"{i}", 1);
         Assert.Equal(10, memory.Kept.Count);
