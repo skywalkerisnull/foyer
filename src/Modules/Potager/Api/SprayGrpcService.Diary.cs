@@ -98,9 +98,10 @@ public sealed partial class SprayGrpcService
         // The chore it was, unless that's gone, or is for something else now.
         var chore = Guid.TryParse(request.ChoreId, out var choreId) ? await db.Chores.Where(c => c.Id == choreId && c.Kind == (short)ChoreKind.Spray).ForUpdate().FirstOrDefaultAsync(ct) : null;
         if (chore is not null && await chores.RecordAsync(chore, on, skipped: false, spray.SprayedBy, ct) is { } finished) (finished.SprayId, finished.PersonId) = (spray.Id, spray.SprayedBy);
-        var who = Subject(user);
+        var mine = Mine(spray.SprayedBy, user);
         // What was waited for is done, whoever was waiting. "Anything" is only what they were waiting for themselves.
-        await db.SprayWaits.Where(w => w.ProductId == product.Id || (w.ProductId == null && w.Subject == who)).ExecuteDeleteAsync(ct);
+        await db.SprayWaits.Where(w => w.ProductId == product.Id).ExecuteDeleteAsync(ct);
+        await mine.Where(w => w.ProductId == null).ExecuteDeleteAsync(ct);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -140,27 +141,40 @@ public sealed partial class SprayGrpcService
     [NeedsFeature(Switches.Spraying)]
     public override async Task<AskForSprayWindowResponse> AskForSprayWindow(AskForSprayWindowRequest request, ServerCallContext context)
     {
-        var (ct, who) = (context.CancellationToken, Subject(context.User()));
+        var ct = context.CancellationToken;
         Guid? product = request.ProductId.Length == 0 ? null : Rpc.Id(request.ProductId, "Product");
         if (product is not null && !await db.SprayProducts.AnyAsync(p => p.Id == product && !p.PutAway, ct)) throw Rpc.NotFound("Product");
         var until = Revisions.At(clock.Now.AddDays(settings.Get(GardenSettings.SprayWaits)));
-        await db.UpsertAsync(new SprayWaitEntity { Id = Guid.CreateVersion7(), ProductId = product, Subject = who, Until = until }, ct, on: w => new { w.Subject, w.ProductId }, change: w => w.Until);
+        var (person, subject) = (await gardeners.WhoAsync(context.User(), ct), Subject(context.User()));
+        if (person is { } me) await signIns.BeforeWritingAsync(subject, me, ct);
+        // They may have asked by a sign-in they had before.
+        if (await Mine(person, context.User()).Where(w => w.ProductId == product).ExecuteUpdateAsync(s => s.SetProperty(w => w.Until, until), ct) == 0)
+            await db.UpsertAsync(new SprayWaitEntity { Id = Guid.CreateVersion7(), ProductId = product, PersonId = person, Subject = subject, Until = until }, ct, on: w => new { w.Subject, w.ProductId }, change: w => new { w.PersonId, w.Until });
         return new() { Wait = (await WaitsAsync(context.User(), ct)).First(w => w.ProductId == (product?.ToString() ?? "")) };
     }
 
     [Authorize(Policy = PotagerPolicies.Spray)]
     public override async Task<StopAskingForSprayWindowResponse> StopAskingForSprayWindow(StopAskingForSprayWindowRequest request, ServerCallContext context)
     {
-        var (id, who) = (Rpc.Id(request.Id, "Wait"), Subject(context.User()));
-        if (await db.SprayWaits.Where(w => w.Id == id && w.Subject == who).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Wait");
+        var (id, ct) = (Rpc.Id(request.Id, "Wait"), context.CancellationToken);
+        var mine = Mine(await gardeners.WhoAsync(context.User(), ct), context.User());
+        if (await mine.FirstOrDefaultAsync(w => w.Id == id, ct) is not { } wait) throw Rpc.NotFound("Wait");
+        await mine.Where(w => w.ProductId == wait.ProductId).ExecuteDeleteAsync(ct);
         return new();
     }
 
     private async Task<List<SprayWait>> WaitsAsync(ClaimsPrincipal user, CancellationToken ct)
     {
-        var (who, now) = (Subject(user), clock.Now);
-        return [.. (await db.SprayWaits.AsNoTracking().Include(w => w.Product).Where(w => w.Subject == who && w.Until > now).ToListAsync(ct)).OrderBy(w => w.Product?.NameKey ?? "", StringComparer.Ordinal)
+        var now = clock.Now;
+        return [.. (await Mine(await gardeners.WhoAsync(user, ct), user).Include(w => w.Product).Where(w => w.Until > now).OrderBy(w => w.Id).ToListAsync(ct)).DistinctBy(w => w.ProductId).OrderBy(w => w.Product?.NameKey ?? "", StringComparer.Ordinal)
             .Select(w => new SprayWait { Id = w.Id.ToString(), ProductId = w.ProductId?.ToString() ?? "", ProductName = w.Product?.Name ?? "", Until = Iso(w.Until) })];
+    }
+
+    /// <summary>What they're waiting for, and what their sign-in asked before Foyer knew whose it was, or in the version before.</summary>
+    private IQueryable<SprayWaitEntity> Mine(Guid? person, ClaimsPrincipal user)
+    {
+        var (waits, subject) = (db.SprayWaits.AsNoTracking(), Subject(user));
+        return waits.Where(w => (person != null && w.PersonId == person) || (w.PersonId == null && w.Subject == subject));
     }
 
     private static string Subject(ClaimsPrincipal user) => user.FindFirstValue("sub") ?? user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";

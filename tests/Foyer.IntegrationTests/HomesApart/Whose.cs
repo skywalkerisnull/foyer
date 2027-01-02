@@ -32,6 +32,7 @@ public static class Whose
         ["feeding.DistributedCache"] = "a cache of the app Feeding was. Nothing writes it now",
         ["feeding.SeedHistory"] = "which seeds ran, in the app Feeding was",
         ["potager.plant_figures"] = "the figures as each release shipped them, to tell what a home has changed. Nothing in it is a home's",
+        ["potager.plant_months"] = "when each plant is sown in each climate, as each release shipped it. Only a migration writes it: a home that takes them, or has its own, has them on its `plants`",
     };
 
     /// <summary>
@@ -50,12 +51,6 @@ public static class Whose
     /// <summary>A home's tables with no home in them yet, or not in each key and index: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
     public static readonly Dictionary<string, string[]> NotYet = new()
     {
-        ["potager"] =
-        [
-            "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moved", "moving_answers",
-            "plant_months", "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays",
-            "supports",
-        ],
         ["prospera"] =
         [
             "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts", "assistant_agreements", "assistant_calls",
@@ -98,6 +93,11 @@ public static class Whose
             "recipe_change_lines", "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts",
             "saved_meals", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places", "week_change_meals", "week_changes",
         ],
+        ["potager"] =
+        [
+            "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moving_answers",
+            "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays", "supports",
+        ],
     };
 
     /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each goes the way of the others, and comes off here as its old key goes (step 14).</summary>
@@ -118,8 +118,7 @@ public static class Whose
         ["mise.roast_profiles"] = "the guides for roasting",
         ["mise.roast_timings"] = "their times",
         ["mise.shopping_began"] = "when the list for the shop began: one row",
-        ["potager.plant_months"] = "when each plant is sown and picked",
-        ["potager.plants"] = "the plants to begin with",
+        ["potager.plants"] = "the plants to begin with. Each home's own, as it renames them, notes on them and chooses among them. Another home's get ids of their own, as the first's are written in the migrations; `key` says which plant each is, and is how a later migration finds it",
         ["prospera.budgets"] = "the house's own budget",
         ["prospera.categories"] = "the categories to begin with",
         ["prospera.household_version"] = "one row for each kind of thing that changes",

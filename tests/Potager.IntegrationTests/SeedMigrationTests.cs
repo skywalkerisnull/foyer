@@ -1,3 +1,4 @@
+using Foyer;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -15,9 +16,8 @@ public sealed class SeedMigrationTests(Services services)
     public async Task A_garden_in_use_keeps_what_it_has_and_a_renamed_plant_gets_no_seed_years()
     {
         var ct = TestContext.Current.CancellationToken;
-        await using var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(await services.NewDatabaseAsync(), n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
-        // All that the garden's own tables need of the home's.
-        await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", ct);
+        await using var db = Garden.TablesOn(await services.WithAHomeAsync());
+        using var home = CurrentHome.Be(await db.HomeThereAsync());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261227105346_Garden", ct);
 

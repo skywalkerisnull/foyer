@@ -217,6 +217,7 @@ public sealed partial class SwitchTests(Services services)
 
         await FillAsync(daysAgo: 21);
         await TurnAsync(api, Switches.Wicking, false);
+        using (foyer.InItsHome())
         await using (var scope = foyer.Of("potager").Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
         await TurnAsync(api, Switches.Wicking, true);
 

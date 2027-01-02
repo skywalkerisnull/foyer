@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Potager.Data;
 
-/// <summary>The garden only notes who did a job, picked, filled, sprayed, moved or added something, and whose job it is. That isn't a record about them, so it never stops anyone being removed.</summary>
+/// <summary>The garden only notes who did a job, picked, filled, sprayed, moved or added something, whose job it is, and who has been told or is waiting to be. That isn't a record about them, so it never stops anyone being removed.</summary>
 public sealed class GardenPeople(PotagerDbContext db) : IAboutPeople
 {
     public string Module => PotagerModule.Id;

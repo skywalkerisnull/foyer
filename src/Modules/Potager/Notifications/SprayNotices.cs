@@ -19,19 +19,25 @@ public sealed class SprayNotices(PotagerDbContext db, INotifier notifier, Garden
         await db.SprayWaits.Where(w => w.Until <= now).ExecuteDeleteAsync(ct);
         var waits = await db.SprayWaits.AsNoTracking().Include(w => w.Product).ToListAsync(ct);
         if (waits.Count == 0) return 0;
-        var listeners = (await notifier.ListenersAsync(PotagerModule.Id, Kind, ct)).Select(l => l.Subject).ToHashSet();
+        var listeners = (await notifier.ListenersAsync(PotagerModule.Id, Kind, ct)).DistinctBy(l => l.PersonId).ToDictionary(l => l.PersonId, l => l.Subject);
+        // One with no person was asked for before Foyer knew whose the sign-in is, or in the version before.
+        var bySignIn = listeners.ToDictionary(l => l.Value, l => l.Key);
+        Guid? Whose(SprayWaitEntity w) => w.PersonId is { } who ? listeners.ContainsKey(who) ? who : null : bySignIn.TryGetValue(w.Subject, out var its) ? its : null;
         var sent = 0;
-        foreach (var asked in waits.Where(w => listeners.Contains(w.Subject)).GroupBy(w => w.ProductId))
+        foreach (var asked in waits.Where(w => Whose(w) is not null).GroupBy(w => w.ProductId))
         {
             var product = asked.First().Product;
             var limits = weather.Limits(product);
             if (await weather.ReadAsync(limits, ct) is not { } home || weather.TooOld(home)) continue;
             if (SprayWindows.Tell(now, clock.Zone, SprayRules.In(SprayRules.Assess(home, now, clock.Zone, limits)), settings.SprayHours()) is not { } window) continue;
-            foreach (var wait in asked)
+            // Somebody who was two people until they were made one may have asked twice: they're told once.
+            foreach (var its in asked.GroupBy(w => Whose(w)!.Value))
             {
+                var (wait, subject) = (its.MinBy(w => w.Id)!, listeners[its.Key]);
                 // Remembered by the wait, so it's said once however the forecast wavers.
-                if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, wait.Subject, wait.Id.ToString(), wait.Until, Words(wait.Subject, window, product), ct)) sent++;
-                await db.SprayWaits.Where(w => w.Id == wait.Id).ExecuteDeleteAsync(ct);
+                if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, subject, wait.Id.ToString(), wait.Until, Words(subject, window, product), ct)) sent++;
+                Guid[] told = [.. its.Select(w => w.Id)];
+                await db.SprayWaits.Where(w => told.Contains(w.Id)).ExecuteDeleteAsync(ct);
             }
         }
 

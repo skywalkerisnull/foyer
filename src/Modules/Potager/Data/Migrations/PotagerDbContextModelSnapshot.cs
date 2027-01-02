@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101092421_LeftWithAHome";
+    public override string LastMigrationId => "20270102060653_ByPerson";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -38,6 +38,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("MoveId");
 
                 b.ToTable("moved", "potager");
@@ -52,6 +58,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Way")
                     .HasColumnType("smallint")
@@ -74,6 +86,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("AddedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("added_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("LeftWith")
                     .HasColumnType("uuid")
@@ -137,6 +155,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("area_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("MadeRevision")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("made_revision");
@@ -186,6 +210,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("HasFloat")
                     .HasColumnType("boolean")
                     .HasColumnName("has_float");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -360,6 +390,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("ground_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
@@ -520,6 +556,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("ground_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
@@ -645,6 +687,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("found");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset?>("LowFrom")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("low_from");
@@ -687,7 +735,22 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("empty");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("FillId", "Subject", "Empty");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("FillId", "PersonId", "Empty")
+                    .IsUnique();
 
                 b.ToTable("fill_notices", "potager");
             });
@@ -710,7 +773,22 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("called_off");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("Night", "Subject");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("Night", "PersonId")
+                    .IsUnique();
 
                 b.ToTable("frost_nights", "potager");
             });
@@ -730,6 +808,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("AreaId")
                     .HasColumnType("uuid")
                     .HasColumnName("area_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -821,6 +905,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("numeric(9,3)")
                     .HasColumnName("amount");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset?>("InPantryAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("in_pantry_at");
@@ -901,6 +991,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("done_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Kind", "About", "DoneOn");
 
                 b.HasIndex("DoneBy");
@@ -932,6 +1028,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("FromRevision")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("from_revision");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int?>("LengthCm")
                     .HasColumnType("integer")
@@ -990,6 +1092,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("plant_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("MadeRevision")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("made_revision");
@@ -1029,6 +1137,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("Id");
 
@@ -1075,6 +1189,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short?>("HeightCm")
                     .HasColumnType("smallint")
                     .HasColumnName("height_cm");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Key")
                     .HasMaxLength(40)
@@ -1287,6 +1407,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("ended_on");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("SupportId")
                     .HasColumnType("uuid")
                     .HasColumnName("support_id");
@@ -1327,6 +1453,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("FinishedOn")
                     .HasColumnType("date")
                     .HasColumnName("finished_on");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Layout")
                     .ValueGeneratedOnAdd()
@@ -1449,6 +1581,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("from_bed_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateOnly>("LeftOn")
                     .HasColumnType("date")
                     .HasColumnName("left_on");
@@ -1497,6 +1635,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short?>("DepthMm")
                     .HasColumnType("smallint")
                     .HasColumnName("depth_mm");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("KeptIn")
                     .IsRequired()
@@ -1593,7 +1737,22 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("last_weeks");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("PlantId", "PersonId", "FromOn", "LastWeeks")
+                    .IsUnique();
 
                 b.ToTable("sow_notices", "potager");
             });
@@ -1607,6 +1766,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Tree")
                     .HasColumnType("boolean")
@@ -1632,6 +1797,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("AskedToCheck")
                     .HasColumnType("boolean")
                     .HasColumnName("asked_to_check");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short?>("KeepOffHours")
                     .HasColumnType("smallint")
@@ -1695,6 +1866,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("ground_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("SprayId", "GroundId");
 
                 b.HasIndex("GroundId");
@@ -1712,6 +1889,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("planting_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("SprayId", "PlantingId");
 
                 b.HasIndex("PlantingId");
@@ -1728,6 +1911,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("BeeWarning")
                     .HasColumnType("boolean")
                     .HasColumnName("bee_warning");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short?>("KeepOffHours")
                     .HasColumnType("smallint")
@@ -1812,6 +2001,16 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
                 b.Property<Guid?>("ProductId")
                     .HasColumnType("uuid")
                     .HasColumnName("product_id");
@@ -1826,6 +2025,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("until");
 
                 b.HasKey("Id");
+
+                b.HasIndex("PersonId");
 
                 b.HasIndex("ProductId");
 
@@ -1862,6 +2063,12 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("HeightCm")
                     .HasColumnType("smallint")
                     .HasColumnName("height_cm");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -2040,6 +2247,19 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("FillId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Potager.Data.FrostNightEntity", b =>
+            {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
         modelBuilder.Entity("Potager.Data.GroundEntity", b =>
@@ -2194,6 +2414,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
             {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.PlantEntity", null)
                     .WithMany()
                     .HasForeignKey("PlantId")
@@ -2274,6 +2499,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.SprayWaitEntity", b =>
             {
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
                 b.HasOne("Potager.Data.SprayProductEntity", "Product")
                     .WithMany()
                     .HasForeignKey("ProductId")

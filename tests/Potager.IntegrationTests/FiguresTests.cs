@@ -154,6 +154,7 @@ public sealed partial class FiguresTests(Services services)
         await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'");
         using var api = await foyer.ApiAsync("parent");
         var id = (string)(await PlantsAsync(api))["Tomatoes"]["id"]!;
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PotagerDbContext>();
         await using var saving = await db.Database.BeginTransactionAsync(Ct);

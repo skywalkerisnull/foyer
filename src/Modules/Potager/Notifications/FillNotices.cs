@@ -10,7 +10,7 @@ namespace Potager.Notifications;
 /// Tells whoever wants to know that wicking boxes need filling, at the time they chose: once when a box is low, or will be by the next day, and once more when it's
 /// probably empty. All of a morning's boxes are said together. What's been said is remembered with the fill it follows, so filling a box starts it again, and so does its being well above low for any other reason.
 /// </summary>
-public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes, IFeatures features)
+public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes, IFeatures features, SignInRows signIns)
 {
     public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12), Feature: Switches.Wicking);
 
@@ -42,14 +42,14 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
         var better = await MarkAsync(all, today, ct);
         var listeners = await notifier.ListenersAsync(PotagerModule.Id, Kind, ct);
         Guid[] fills = [.. all.Select(b => b.Began!.Id)];
-        var told = (await db.FillNotices.AsNoTracking().Where(n => fills.Contains(n.FillId)).ToListAsync(ct)).Select(n => (n.FillId, n.Subject, n.Empty)).ToHashSet();
+        var told = (await db.FillNotices.AsNoTracking().Where(n => fills.Contains(n.FillId)).ToListAsync(ct)).Select(n => (n.FillId, n.PersonId, n.Empty)).ToHashSet();
         foreach (var to in listeners)
         {
             // Whatever the time: it may be low again by the next one.
-            Guid[] well = [.. all.Where(b => told.Any(t => t.FillId == b.Began!.Id && t.Subject == to.Subject) && Reservoir.IsWell(b.Level!, (to.Lead ?? Kind.Lead!).DaysBefore, today)).Select(b => b.Began!.Id)];
+            Guid[] well = [.. all.Where(b => told.Any(t => t.FillId == b.Began!.Id && t.PersonId == to.PersonId) && Reservoir.IsWell(b.Level!, (to.Lead ?? Kind.Lead!).DaysBefore, today)).Select(b => b.Began!.Id)];
             if (well.Length == 0) continue;
-            await db.FillNotices.Where(n => n.Subject == to.Subject && well.Contains(n.FillId)).ExecuteDeleteAsync(ct);
-            told.RemoveWhere(t => t.Subject == to.Subject && well.Contains(t.FillId));
+            await db.FillNotices.Where(n => n.PersonId == to.PersonId && well.Contains(n.FillId)).ExecuteDeleteAsync(ct);
+            told.RemoveWhere(t => t.PersonId == to.PersonId && well.Contains(t.FillId));
             better = true;
         }
 
@@ -63,7 +63,7 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
             var due = GardenClock.At(today, lead.Time, clock.Zone);
             if (due > at || at - due > Kind.GoodFor) continue;
             var wanting = all.Where(b => b.Level!.FillBy is { } by && by.AddDays(-lead.DaysBefore) <= today).ToList();
-            if (wanting.All(b => told.Contains((b.Began!.Id, to.Subject, b.Level!.Empty)))) continue;
+            if (wanting.All(b => told.Contains((b.Began!.Id, to.PersonId, b.Level!.Empty)))) continue;
             // Every box that wants it, though only one is new: it's one trip with the hose.
             // One told ahead isn't low yet: another on another day is something new.
             var occasion = Occasion(wanting.Select(b => (b.Began!.LowFrom ?? GardenClock.At(today, TimeOnly.MinValue, clock.Zone), b.Began.EmptyFrom))) + (wanting.Any(b => b.Level!.FillBy > today) ? " ahead" : "");
@@ -75,10 +75,11 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
             said.AddRange(wanting);
             // Held until it's kept: one removed meanwhile has nothing to keep.
             await using var held = await db.Database.BeginTransactionAsync(ct);
+            await signIns.BeforeWritingAsync(to.Subject, to.PersonId, ct);
             Guid[] began = [.. wanting.Select(b => b.Began!.Id)];
             var there = await db.Fills.Where(f => began.Contains(f.Id)).OrderBy(f => f.Id).ForKeyShare().Select(f => f.Id).ToListAsync(ct);
             // One that's empty needn't be said to be low as well, if a little rain falls on it.
-            await db.InsertAllMissingAsync(wanting.Where(b => there.Contains(b.Began!.Id)).SelectMany(b => (b.Level!.Empty ? (bool[])[false, true] : [false]).Select(empty => new FillNoticeEntity { FillId = b.Began!.Id, Subject = to.Subject, Empty = empty })), ct);
+            await db.InsertAllMissingAsync(wanting.Where(b => there.Contains(b.Began!.Id)).SelectMany(b => (b.Level!.Empty ? (bool[])[false, true] : [false]).Select(empty => new FillNoticeEntity { FillId = b.Began!.Id, PersonId = to.PersonId, Subject = to.Subject, Empty = empty })), ct);
             await held.CommitAsync(ct);
         }
 

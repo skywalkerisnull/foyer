@@ -24,6 +24,8 @@ public sealed partial class PersonColumnsTests
         [typeof(Feeding.Data.FeedingContext)] = _ => [],
     };
 
+    private const string Beside = "a sign-in, beside the person whose it is, for the version before until step 14";
+
     /// <summary>Columns of an id that isn't a person's, or a name that is one and may stay as it was written: what each is, by column or by table and column.</summary>
     private static readonly Dictionary<string, string> Others = new()
     {
@@ -42,7 +44,7 @@ public sealed partial class PersonColumnsTests
         ["scenario_changes.from_account_id"] = "an account", ["scenario_changes.to_account_id"] = "an account", ["scenario_changes.paid_from_account_id"] = "an account", ["scenario_changes.super_account_id"] = "an account", ["scenario_changes.subject_id"] = "what a plan is about",
         // The rest are kept by a sign-in's subject, which goes to whoever is kept.
         ["people.subject"] = "the sign-in itself", ["people.subject_name"] = "a sign-in's", ["sign_ins.subject"] = "the sign-in itself", ["kept_sign_ins.subject"] = "a sign-in",
-        ["fill_notices.subject"] = "a sign-in", ["frost_nights.subject"] = "a sign-in", ["sow_notices.subject"] = "a sign-in", ["spray_waits.subject"] = "a sign-in",
+        ["fill_notices.subject"] = Beside, ["frost_nights.subject"] = Beside, ["sow_notices.subject"] = Beside, ["spray_waits.subject"] = Beside,
         ["absences.created_by"] = "a sign-in", ["coles_sends.sent_by"] = "a sign-in", ["cook_once.said_by"] = "a sign-in", ["meal_entries.created_by"] = "a sign-in", ["meal_votes.voter_subject"] = "a sign-in", ["meal_votes.voter_name"] = "as they were called then",
         ["shopped_weeks.shopped_by"] = "a sign-in", ["shopping_got.by"] = "a sign-in", ["shopping_home.by"] = "a sign-in", ["shopping_sends.by"] = "a sign-in", ["shopping_starts.by"] = "a sign-in", ["shopping_starts.undone_by"] = "a sign-in",
         ["ChatConversations.CreatedByUserId"] = "a sign-in", ["ChatConversations.CreatedByName"] = "as they were called then", ["ChatMessages.DraftConfirmedBy"] = "as they were called then",

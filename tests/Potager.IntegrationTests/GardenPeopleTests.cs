@@ -21,6 +21,7 @@ public class GardenPeopleTests(Services services)
             (await api.GetAsync("/v1/people/me/access", Ct)).EnsureSuccessStatusCode();
         }
 
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var people = (await scope.ServiceProvider.GetRequiredService<IPeople>().AllAsync(Ct)).Everyone;
         var (from, to) = (people[1].Id, people[0].Id);

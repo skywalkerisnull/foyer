@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foyer;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -298,7 +299,7 @@ public sealed partial class AdviceTests(Services services)
         Assert.Equal("Sow kale", foyer.Pushes.Sent.Last().Notice.Title);
     }
 
-    /// <summary>What someone has been told is kept by their sign-in, which goes with them when they're made one with another entry: they aren't told again, and it can still be taken back.</summary>
+    /// <summary>What someone has been told is theirs, and goes with them when they're made one with another entry: they aren't told again, and it can still be taken back.</summary>
     [Fact]
     public async Task What_someone_was_told_goes_with_them_when_two_are_made_one()
     {
@@ -324,8 +325,8 @@ public sealed partial class AdviceTests(Services services)
         (await api.PostAsJsonAsync($"/v1/people/{keep}:merge", new { otherId = other }, Ct)).EnsureSuccessStatusCode();
         Assert.DoesNotContain(await PeopleAsync(), p => (string)p!["id"]! == other);
 
-        // Only by what the garden remembers of it.
-        await SqlAsync(foyer, "DELETE FROM home.notifications_sent");
+        // Only by what the garden remembers of it, and whatever sign-in it was written by.
+        await SqlAsync(foyer, "DELETE FROM home.notifications_sent; UPDATE potager.frost_nights SET subject = 'before'; UPDATE potager.sow_notices SET subject = 'before'");
         Assert.Equal((0, 0), (await RunAsync<FrostNotices>(foyer), await RunAsync<SowNotices>(foyer)));
         Assert.Equal(1, await ListedAsync(foyer, "frost"));
         await SqlAsync(foyer, "UPDATE home.weather_hours SET temperature_c = 9");
@@ -354,6 +355,7 @@ public sealed partial class AdviceTests(Services services)
 
     private static async Task<int> RunAsync<T>(Arrangement foyer) where T : notnull
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var notices = scope.ServiceProvider.GetRequiredService<T>();
         return notices is FrostNotices frost ? await frost.RunOnceAsync(Ct) : await ((SowNotices)(object)notices).RunOnceAsync(Ct);
@@ -376,8 +378,8 @@ public sealed partial class AdviceTests(Services services)
     [Fact]
     public async Task A_garden_in_use_keeps_its_months_and_a_renamed_plant_is_left_alone()
     {
-        await using var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(await services.NewDatabaseAsync(), n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
-        await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", Ct);
+        await using var db = Garden.TablesOn(await services.WithAHomeAsync());
+        using var home = CurrentHome.Be(await db.HomeThereAsync());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261228070603_Families", Ct);
         await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'; UPDATE potager.plants SET sow_from = 10, sow_to = 3 WHERE name_key = 'beans'", Ct);
