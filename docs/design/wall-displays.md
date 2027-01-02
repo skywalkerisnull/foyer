@@ -339,16 +339,21 @@ Words and lines are always drawn at the panel's whole 1200 by 1600, whatever the
 
 The inks differ from one panel to the next and with the cold, and a room's light matters too. So each display keeps a **colour profile**: how each of the six inks really looks, how much a dot spreads, the thinnest whole line and the smallest readable words. Every display starts with its model's.
 
-"Check the colours", on the display's page, puts a test picture up. An adult looks at it from where they usually stand and answers on the phone:
+**By a photo.** "Check the colours", on the display's page, puts a test picture up. An adult takes a photo of it with their phone, with a sheet of white paper held beside the frame, and Foyer measures it:
 
-1. Which of three patches looks most like its name, for grey, orange, purple, teal, pink and brown. This corrects the mix.
-2. Where a row from pale to full stops looking like plain paper. This sets the palest tint that's used, and how much dots spread.
-3. Which is the thinnest line that's whole, in black, blue and red.
-4. Which is the smallest line of words that can be read, on a tint.
+1. **Find it.** Four marks in the corners say where the picture is. It's turned straight and every patch is found by its place. A photo that's blurred, cut off, too dark, or has shine on it is refused, with what to do about it.
+2. **Take the light and the phone out of it.** A phone corrects colours by itself, and a room's light falls unevenly. The plain patches all over the picture show how the light falls. The sheet of paper says what white is. Every blend is measured against the whole inks **in the same photo**, so most of what a phone does to colours falls away.
+3. **Work out the profile.** The whole patches give the six inks. The five rows from pale to full give how much dots spread. The mixed patches check both. The lines give the thinnest that's whole.
+4. **Look again.** The same picture goes up with the correction, and a second photo says how much closer it came. If it's no closer, the old profile stays. Two rounds at most, as each takes the wall about half a minute.
 
-Then the calendar is shown with the new profile, to keep or put back. A wall takes about half a minute to change each time, so there are at most three rounds. Lines and words only ever get thicker or larger than section 4's least, never smaller. An answer changes that display alone. **Later, perhaps:** a photo of the test picture in place of the answers. A phone corrects its own colours, so that needs a printed white and grey beside it to be worth anything.
+Then the calendar is shown, to keep or put back.
 
-The profile is fields of `Display` (`DisplayColours`), changed with `UpdateDisplayColours` and put up with `ShowTestPicture`; the draft in section 3 gains both when it's built.
+- **Plain arithmetic, no model and nobody else.** The marks and patches have known places, so nothing has to be recognised. The photo goes only to Foyer, is measured in memory and isn't kept: a photo of a kitchen wall is the home's own. Its file is read as any other picture sent in, with its size limited and where it was taken thrown away.
+- **What paper can't settle:** paper isn't quite white, and phones differ, so the inks come out close and not exact. How the blends sit against the inks comes out well, and that's what the eye sees.
+- **Without a camera,** or if the photo won't do, the same is asked by eye: which of three patches looks most like its name, where a row stops looking like plain paper, which line is whole. What can be read from across the room is always asked, as a photo can't say.
+- Lines and words only ever get thicker or larger than this section's least, never smaller. It changes that display alone. A second display starts from the first one's profile if they're the same model, and can be measured by itself.
+
+The profile is fields of `Display` (`DisplayColours`), measured with `MeasureDisplayColours` (the photo), changed by hand with `UpdateDisplayColours`, and the picture is put up with `ShowTestPicture`; the draft in section 3 gains both when it's built.
 
 **To find out on the real panel:** the inks' true colours, how far a dot spreads, whether single pixels are even, how the blend looks from half a metre and from two, and whether a picture full of dots takes longer to change or leaves more of the last one behind.
 
