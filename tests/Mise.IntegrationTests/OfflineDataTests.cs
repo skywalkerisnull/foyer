@@ -41,6 +41,60 @@ public class OfflineDataTests(MiseFixture fixture)
         Assert.Single(Regex.Matches(await client.GetStringAsync("/mise/pantry", Ct), $"row__title\">{name}<"));
     }
 
+    /// <summary>A container can stop after recording something and before it's said to be done, and the next one then does it again. The record and the phone's id for it are written together, so the second finds it.</summary>
+    [Fact]
+    public async Task What_was_recorded_as_a_container_stopped_isnt_recorded_again()
+    {
+        var client = await ParentAsync();
+        var api = await fixture.ApiClientAsync("parent");
+        var name = $"stopped{Guid.NewGuid():N}"[..14];
+        var made = await api.PostAsJsonAsync("/mise/v1/recipes", new { title = name, servings = 2 }, Ct);
+        Assert.True(made.IsSuccessStatusCode, await made.Content.ReadAsStringAsync(Ct));
+        var recipe = (string)JsonNode.Parse(await made.Content.ReadAsStringAsync(Ct))!["id"]!;
+        var token = await TokenAsync(client);
+        await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        async Task<long> AskAsync(string sql)
+        {
+            await using var command = data.CreateCommand(sql);
+            return Convert.ToInt64(await command.ExecuteScalarAsync(Ct), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        async Task TwiceAsync(string url, params (string, string)[] fields) => await TwiceWithAsync(url, null, fields);
+        async Task TwiceWithAsync(string url, Func<Task<long>>? between, params (string, string)[] fields)
+        {
+            var change = Guid.NewGuid();
+            for (var time = 0; time < 2; time++)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = new FormUrlEncodedContent(fields.Append(("__RequestVerificationToken", token)).Select(f => KeyValuePair.Create(f.Item1, f.Item2))) };
+                request.Headers.Add("X-Foyer-Change", change.ToString());
+                using var answer = await client.SendAsync(request, Ct);
+                // Done by this one too: it can't know.
+                Assert.True((int)answer.StatusCode is 302 or 303, $"{url}: {answer.StatusCode}");
+                Assert.DoesNotContain("rror=", answer.Headers.Location!.ToString());
+                Assert.Equal(1, await AskAsync($"WITH s AS (UPDATE home.sent_changes SET under_way_at = now() - interval '1 minute' WHERE id = '{change}' RETURNING 1) SELECT count(*) FROM s"));
+                if (time == 0 && between is not null) Assert.Equal(1, await between());
+            }
+        }
+
+        await TwiceAsync("/mise/freezer", ("name", name), ("containers", "1"), ("portions", "6"));
+        Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.freezer_batches WHERE name = '{name}'"));
+        Guid batch;
+        await using (var its = data.CreateCommand($"SELECT id FROM mise.freezer_batches WHERE name = '{name}'")) batch = (Guid)(await its.ExecuteScalarAsync(Ct))!;
+        await TwiceAsync($"/mise/freezer/{batch}/adjust", ("delta", "-1"));
+        Assert.Equal(5, await AskAsync($"SELECT portions FROM mise.freezer_batches WHERE id = '{batch}'"));
+        await TwiceAsync($"/mise/recipes/{recipe}/notes", ("text", "Less salt"));
+        Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.recipe_notes WHERE recipe_id = '{recipe}'"));
+        // A meal and a dish of it: two calls. It stops after both, and then between them.
+        (string, string)[] meal = [("kind", "recipe"), ("date", "2027-06-05"), ("slot", "4"), ("pick", "r:" + recipe), ("pick", "f:" + batch)];
+        await TwiceAsync("/mise/plan/2027-06-05/entries", meal);
+        Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NULL"));
+        Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NOT NULL"));
+        await AskAsync($"WITH d AS (DELETE FROM mise.meal_entries WHERE title = '{name}' RETURNING id) SELECT count(*) FROM d");
+        await TwiceWithAsync("/mise/plan/2027-06-05/entries", () => AskAsync($"WITH d AS (DELETE FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NOT NULL RETURNING id), s AS (DELETE FROM mise.sent_changes WHERE id IN (SELECT id FROM d) RETURNING id) SELECT count(*) FROM s"), meal);
+        Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries d JOIN mise.meal_entries m ON d.with_entry_id = m.id WHERE d.title = '{name}' AND m.title = '{name}'"));
+        Assert.Equal(2, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}'"));
+    }
+
     [Fact]
     public async Task The_data_needs_a_sign_in_and_every_address_it_lists_opens()
     {
