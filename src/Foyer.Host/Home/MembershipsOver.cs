@@ -8,33 +8,19 @@ namespace Foyer.Host.Home;
 /// Somebody whose membership is over can't get in from their next request on (<see cref="Auth.PlaceHere"/>). They may never ask again, so this sees to what goes on without them: what their phones are
 /// told, and what's read for them. The front's work.
 /// </summary>
-internal sealed class MembershipsOver(IServiceScopeFactory scopes, IZones zones, TimeProvider clock, ILogger<MembershipsOver> log) : BackgroundService
+internal sealed class MembershipsOver(IServiceProvider services, IZones zones) : IDueWork
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public string Part => ModuleSet.Home;
+    public string Name => "memberships-over";
+
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync("home", "memberships over", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        await RunAsync(scope.ServiceProvider, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime), stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't see to those whose membership is over; trying again in a minute");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
+        var here = TimeZoneInfo.ConvertTime(moments.Now, zones.Home);
+        var today = DateOnly.FromDateTime(here.DateTime);
+        await RunAsync(services, today, ct);
+        // As the next one's last day ends. An hour early, where the clocks go back that night, it only looks again.
+        if (await services.GetRequiredService<HomeDbContext>().Memberships.Where(m => m.EndsOn >= today).MinAsync(m => m.EndsOn, ct) is { } last)
+            moments.LookAgainAt(moments.Now + (last.AddDays(1).ToDateTime(default) - here.DateTime));
     }
 
     internal static async Task RunAsync(IServiceProvider services, DateOnly today, CancellationToken ct)

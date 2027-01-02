@@ -220,7 +220,7 @@ public sealed class KnowsItsHomeTests(Services services)
     [InlineData("potager", "/potager/garden", "ready notices")]
     [InlineData("tablinum", "/tablinum/things", "upkeep reminders")]
     [InlineData("feeding", "/feeding/baby", "room readings")]
-    [InlineData("home", "/people", "after quiet hours")]
+    [InlineData("home", "/people", "after-quiet")]
     public async Task A_part_says_its_home_itself_when_nobody_around_it_does(string part, string page, string job)
     {
         using var nobody = TheirHome.Nobody();
@@ -262,7 +262,8 @@ public sealed class KnowsItsHomeTests(Services services)
 
         for (var i = 0; i < 300 && !rounds.Any(r => r.Part == part && r.Job == job); i++) await Task.Delay(100, Ct);
         Assert.Contains(rounds, r => r == (part, job, foyer.Home, null));
-        Assert.All(rounds.Where(r => r.Part == part), r => Assert.Equal((r.Job, foyer.Home), (r.Job, r.Home)));
+        // Looking after the store is the whole installation's, and in no home. What it does for a part is in one.
+        Assert.All(rounds.Where(r => r.Part == part), r => Assert.Equal((r.Job, r.Job == Foyer.Host.Files.FilesWatch.Job ? (Guid?)null : foyer.Home), (r.Job, r.Home)));
         Assert.Null(CurrentHome.IdOrNone);
     }
 

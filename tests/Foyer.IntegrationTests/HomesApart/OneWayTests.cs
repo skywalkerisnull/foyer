@@ -462,9 +462,7 @@ public sealed class OneWayTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         var pages = ((IEndpointRouteBuilder)foyer.Front).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<Microsoft.AspNetCore.Components.Endpoints.ComponentTypeMetadata>() is not null)
-            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Distinct()
-            // With no move planned it fails, however many connections there are.
-            .Where(p => p != "/moving/preview").Order(StringComparer.Ordinal).ToList();
+            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Distinct().Order(StringComparer.Ordinal).ToList();
         Assert.True(pages.Count > 80, $"Only {pages.Count} pages were found.");
         var failed = new ConcurrentBag<string>();
         // A part that got none is only said not to answer, so each time is counted where it happens.

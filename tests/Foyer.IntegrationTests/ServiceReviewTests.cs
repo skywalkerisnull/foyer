@@ -6,6 +6,7 @@ using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Lumen;
 using Foyer.Host.Models;
+using Foyer.Host.Remembering;
 using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
@@ -26,9 +27,23 @@ public sealed class ServiceReviewTests(Services services)
     private const string At = "http://gateway.example:4000", Elsewhere = "http://other.example:4000", Near = "Nobody Pty Ltd";
     private static readonly string[] Files = [RunBy, .. Arrangement.WithLumen];
 
-    private async Task<Arrangement> StartAsync(string database, params string[] extra)
+    private Task<Arrangement> StartAsync(string database, params string[] extra) => StartAsync(database, null, extra);
+
+    /// <summary>One that hears of what another changed only when a test has it look. Neither of these can look first, however slow the machine is: the watch for settings, and the work that's due, some of which looks too.</summary>
+    private async Task<Arrangement> StartUntoldAsync(string database)
     {
-        var foyer = await Arrangement.StartOnAsync(database, services, false, ["alpha"], () => [new Alpha()], null, extra);
+        var foyer = await StartAsync(database, s =>
+        {
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(SettingsWatch) || d.ImplementationType == typeof(Foyer.Host.Due.DueLoop)).ToList()) s.Remove(own);
+        }, RunBy, Slow);
+        // Nor does another container tell it.
+        await foyer.Front.Services.GetRequiredService<MemorySignal>().StopAsync(Ct);
+        return foyer;
+    }
+
+    private async Task<Arrangement> StartAsync(string database, Action<IServiceCollection>? also, params string[] extra)
+    {
+        var foyer = await Arrangement.StartOnAsync(database, services, false, ["alpha"], () => [new Alpha()], also, extra);
         foyer.Gateway.Aliases = ["mock"];
         foyer.Gateway.Does = (_, _) => new("""{"best":"peas","count":1}""");
         return foyer;
@@ -89,7 +104,7 @@ public sealed class ServiceReviewTests(Services services)
     public async Task A_change_that_couldnt_be_read_is_read_again()
     {
         var database = await services.NewDatabaseAsync();
-        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var one = await StartUntoldAsync(database);
         await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
         using var api = await other.ApiAsync("parent");
         await SaveAsync(api, At, MockGateway.Key);
@@ -188,7 +203,7 @@ public sealed class ServiceReviewTests(Services services)
     public async Task A_yes_isnt_taken_for_a_gateway_that_has_changed_meanwhile()
     {
         var database = await services.NewDatabaseAsync();
-        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var one = await StartUntoldAsync(database);
         await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
         using var here = await one.ApiAsync("parent");
         using var there = await other.ApiAsync("parent");
@@ -307,7 +322,7 @@ public sealed class ServiceReviewTests(Services services)
     public async Task A_read_that_fails_takes_up_neither_the_choices_nor_the_services()
     {
         var database = await services.NewDatabaseAsync();
-        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var one = await StartUntoldAsync(database);
         await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
         using var api = await other.ApiAsync("parent");
         await SaveAsync(api, At, MockGateway.Key);
@@ -329,7 +344,7 @@ public sealed class ServiceReviewTests(Services services)
     public async Task When_another_gateway_comes_into_use_the_old_yeses_are_already_gone()
     {
         var database = await services.NewDatabaseAsync();
-        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var one = await StartUntoldAsync(database);
         await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
         using var api = await other.ApiAsync("parent");
         await SaveAsync(api, At, MockGateway.Key);
@@ -379,7 +394,7 @@ public sealed class ServiceReviewTests(Services services)
     public async Task A_question_goes_to_the_gateway_its_yes_was_checked_for(bool chat)
     {
         var database = await services.NewDatabaseAsync();
-        await using var one = await StartAsync(database, RunBy, Slow);
+        await using var one = await StartUntoldAsync(database);
         await using var other = await StartAsync(database, RunBy, "--DataProtection:KeysPath=" + one.Keys);
         using var there = await other.ApiAsync("parent");
         await SaveAsync(there, At, MockGateway.Key);

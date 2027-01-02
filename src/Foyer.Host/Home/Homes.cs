@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Foyer.Host.Data;
+using Foyer.Host.Due;
 
 namespace Foyer.Host.Home;
 
@@ -12,6 +13,9 @@ internal sealed class Homes
 
     /// <summary>The one home there is, which every address leads to.</summary>
     public Guid One => one ?? throw new InvalidOperationException("Foyer hasn't started yet: it isn't known which home is here.");
+
+    /// <summary>For what's the whole installation's and has to ask each home. One that's missing here would have its files taken for nobody's.</summary>
+    public IReadOnlyList<Guid> All => [One, .. more.Keys];
 
     public bool Has(Guid home) => home == One || more.ContainsKey(home);
 
@@ -59,6 +63,9 @@ internal sealed class Homes
         await using var scope = services.CreateAsyncScope();
         foreach (var part in scope.ServiceProvider.GetServices<IBeginsAHome>()) await part.BeginAsync(ct);
         more[home] = true;
+        // Last, as its work may ask Foyer itself, which answers from now on.
+        var work = scope.ServiceProvider.GetServices<IDueWork>().ToList();
+        if (work.Count > 0) await scope.ServiceProvider.GetRequiredService<DueTimes>().AddAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), work, [home], ct);
     }
 
     private void OnlyInTests()

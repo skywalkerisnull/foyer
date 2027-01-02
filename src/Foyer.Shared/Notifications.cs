@@ -66,7 +66,7 @@ public interface INotifier
 
     /// <summary>
     /// Tells one person, once: the same kind, <paramref name="about"/> and due time is never told again, across restarts and
-    /// containers. Returns whether this call did.
+    /// containers. Returns whether this call did. When a container stopped as it was sending one, the next call about it sends it, for as long as the part still asks.
     /// </summary>
     Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct);
 

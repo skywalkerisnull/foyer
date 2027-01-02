@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
@@ -297,7 +298,7 @@ public sealed partial class SwitchHomesTests(Services services)
         Assert.Contains("This is in Home", asks);
 
         await CountAsync(foyer, $"WITH over AS (UPDATE home.memberships SET ends_on = '2020-01-01' WHERE household_id = '{b}' RETURNING 1) SELECT count(*) FROM over");
-        await Arrangement.SettleAsync();
+        SecondHome.Tell(foyer, b);
         using (var out_ = await alex.GetAsync("/people", Ct)) Assert.StartsWith("/homes?to=", out_.Headers.Location?.OriginalString, StringComparison.Ordinal);
         Assert.DoesNotContain("The Shack", await alex.GetStringAsync("/homes", Ct));
     }
@@ -321,16 +322,19 @@ public sealed partial class SwitchHomesTests(Services services)
         Assert.Contains("more than one home", await said.Content.ReadAsStringAsync(Ct));
 
         // One that names a home is for that, whatever the request says itself, and needs to be in it.
-        foreach (var (home, person, other) in new[] { (foyer.Home, "tests", "Shack"), (b, "Lex", "tests") })
+        foreach (var (home, page) in new[] { (foyer.Home, b), (b, foyer.Home) })
         {
             using var named = await foyer.ApiInAsync(home.ToString());
-            var page = other == "tests" ? foyer.Home : b;
             using var ask = Ask(HttpMethod.Get, $"/v1/people?home={page}&foyer-home={page}", null, ("X-Foyer-Home", page.ToString()));
-            Assert.Contains(person, await (await named.SendAsync(ask, Ct)).Content.ReadAsStringAsync(Ct));
+            using var people = await named.SendAsync(ask, Ct);
+            Assert.Equal(HttpStatusCode.OK, people.StatusCode);
+            var id = JsonNode.Parse(await people.Content.ReadAsStringAsync(Ct))!["people"]!.AsArray().Select(p => (string)p!["id"]!).ToList();
+            Assert.Equal(1, await CountAsync(foyer, $"SELECT count(DISTINCT household_id) FROM home.people WHERE id = ANY('{{{string.Join(',', id)}}}') AND household_id = '{home}'"));
+            Assert.Equal(0, await CountAsync(foyer, $"SELECT count(*) FROM home.people WHERE id = ANY('{{{string.Join(',', id)}}}') AND household_id <> '{home}'"));
         }
 
         await CountAsync(foyer, $"WITH over AS (UPDATE home.memberships SET ends_on = '2020-01-01' WHERE household_id = '{b}' RETURNING 1) SELECT count(*) FROM over");
-        await Arrangement.SettleAsync();
+        SecondHome.Tell(foyer, b);
         foreach (var home in new[] { b.ToString(), Guid.NewGuid().ToString(), "the shack" })
         {
             using var named = await foyer.ApiInAsync(home);

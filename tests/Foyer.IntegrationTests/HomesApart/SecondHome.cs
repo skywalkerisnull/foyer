@@ -1,5 +1,6 @@
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -71,6 +72,14 @@ public static class SecondHome
         db.People.Add(person);
         await records.WriteAsync(person, new SignIn(subject, "Lex", adult, issuer, objectId), ct);
         await db.SaveChangesAsync(ct);
+        Tell(foyer, home);
+    }
+
+    /// <summary>What a page that changes who's in a home says to every container, where a test has written it itself.</summary>
+    public static void Tell(Arrangement foyer, Guid home)
+    {
+        using var _ = CurrentHome.Be(home);
+        foreach (var server in foyer.Servers) server.Services.GetRequiredService<PartsStore>().Forget();
     }
 
     /// <summary>The same browser or assistant, and all it asks from now on, in that home.</summary>

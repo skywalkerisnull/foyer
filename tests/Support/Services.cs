@@ -42,11 +42,11 @@ public sealed class Services : IAsyncLifetime
         var brief = config["tokenCallbacks"]![0]!.DeepClone();
         (brief["issuerId"], brief["tokenExpiry"]) = ("foyer-short", 8);
         config["tokenCallbacks"]!.AsArray().Add(brief);
-        // One that names a home, for who asks with "home".
+        // As the usual one for a parent, but it names a home: for who asks with "home".
         config["tokenCallbacks"]![0]!["requestMappings"]!.AsArray().Insert(0, new JsonObject
         {
             ["requestParam"] = "home", ["match"] = ".+",
-            ["claims"] = new JsonObject { ["sub"] = "${clientId}", ["name"] = "${clientId}", ["aud"] = new JsonArray("foyer-api"), ["roles"] = new JsonArray("parent"), ["home"] = "${home}" },
+            ["claims"] = new JsonObject { ["sub"] = "test-parent", ["name"] = "Test parent", ["aud"] = new JsonArray("foyer-api"), ["roles"] = new JsonArray("parent"), ["home"] = "${home}" },
         });
         config["tokenCallbacks"]!.AsArray().Add(new JsonObject
         {

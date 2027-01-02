@@ -183,9 +183,9 @@ public sealed partial class WhoTests
         await using var foyer = await StartAsync(services, split: false);
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         var alex = await foyer.SignInAsync("alex");
-        await AddAsync(alex, "Granny", 1);
         if (signsIn) await foyer.SignInAsync("gran");
         else await AddAsync(alex, "gran", 1);
+        await AddAsync(alex, "Granny", 1);
         var (keep, other) = (await IdAsync(data, "Granny"), await IdAsync(data, "gran"));
         await SqlAsync(data, """
             CREATE FUNCTION home.other() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN UPDATE home.changing_people SET holder = gen_random_uuid(), until = now() + interval ''1 minute''; RETURN NULL; END';

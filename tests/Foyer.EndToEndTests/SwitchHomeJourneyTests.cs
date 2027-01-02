@@ -175,7 +175,7 @@ public class SwitchHomeJourneyTests(Services services, Browser browser)
             await ends.ExecuteNonQueryAsync(Ct);
         }
 
-        await Arrangement.SettleAsync();
+        SecondHome.Tell(foyer, second);
         await page.Context.UnrouteAsync(Add);
         await page.GotoAsync(foyer.Address.ToString());
         await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Couldn't save “A note”. You aren't in the home it was for any more.");

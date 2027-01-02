@@ -23,18 +23,24 @@ internal sealed class Settles(TimeProvider clock, bool longerIsSafe)
     }
 }
 
-/// <summary>When to say again that the parts here are running. Asked every second, so a change to how often counts at once.</summary>
+/// <summary>When to say again that the parts here are running. Asked every second, so a change to how often counts at once. One that couldn't be said is tried again sooner: until it's said, a part that has just started is taken to be stopped.</summary>
 internal sealed class Beats(ISettings settings, TimeProvider clock)
 {
+    internal static readonly TimeSpan Again = TimeSpan.FromSeconds(5);
     private readonly Settles every = new(clock, longerIsSafe: false);
     private long? last;
+    private bool missed;
 
     public bool IsDue()
     {
         var beat = every.Now(settings.Get(PartSettings.Beat));
+        if (missed && Again < beat) beat = Again;
         // A second's timer is never quite a second.
         if (last is { } at && clock.GetElapsedTime(at) < beat - TimeSpan.FromMilliseconds(500)) return false;
-        last = clock.GetTimestamp();
+        (last, missed) = (clock.GetTimestamp(), false);
         return true;
     }
+
+    /// <summary>It couldn't be said.</summary>
+    public void Missed() => missed = true;
 }
