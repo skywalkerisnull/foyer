@@ -9,7 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : HarvestService.HarvestServiceBase
+public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, Sprayings sprayings, IFeatures features, ISettings settings) : HarvestService.HarvestServiceBase
 {
     private int PantryDays => settings.Get(GardenSettings.ToPantryWithin);
     private static bool IsWaiting(HarvestEntity h) => h.PantryWanted && h.InPantryAt is null;
@@ -74,6 +74,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         if (id == Guid.Empty || await BeforeAsync(harvest, ct) is null)
         {
             db.Harvests.Add(harvest);
+            if (planting is not null) db.TakeBack(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()));
             if (request.SaveSeed) db.SeedPackets.Add(kept = SeedGrpcService.Kept(plant!, planting, on, harvest.PickedBy, clock.Now));
             try
             {
@@ -86,7 +87,6 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
             }
         }
 
-        if (planting is not null) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct: CancellationToken.None);
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
         return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "", SeedSays = hidden ? Switches.SeedKept : "" };

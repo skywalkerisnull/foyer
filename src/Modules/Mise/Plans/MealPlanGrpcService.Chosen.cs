@@ -52,8 +52,8 @@ public sealed partial class MealPlanGrpcService
         await SayOfMadeAsync(entry, chosen, ct);
         // Named eaters leave the other meals in the slot; a freezer meal there gives back what they'd have had.
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
+        if (request.AsOption) await NotifyAsync(Notifications.PlanActivityKind.Suggested, entry.Id, context);
         await tx.CommitAsync(ct);
-        if (request.AsOption) Notify(Notifications.PlanActivityKind.Suggested, entry.Id, context);
 
         var response = new PlanSavedMealResponse();
         foreach (var id in dishes.Prepend(entry.Id)) response.Entries.Add(await ContractAsync(await LoadAsync(id, ct), subject, ct));
@@ -148,11 +148,11 @@ public sealed partial class MealPlanGrpcService
         var roasts = await SayOfMadeAsync(entry, chosen, ct);
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], ct);
         var cooking = await cooks.PizzasChangedAsync(entry, ct);
+        if (newMain) await listeners.TakeBackAsync(Notifications.MealNotices.Part(id), ct);
+        if (roasts) await listeners.TakeBackAsync(Notifications.MealNotices.Start(id), ct);
+        if (going.Count > 0) await listeners.TakeBackMealsAsync(going.Select(d => d.Id), ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(cooking);
-        if (newMain) await listeners.WithdrawAsync(Notifications.MealNotices.Part(id));
-        if (roasts) await listeners.WithdrawAsync(Notifications.MealNotices.Start(id));
-        if (going.Count > 0) await listeners.WithdrawMealsAsync(going.Select(d => d.Id));
 
         db.ChangeTracker.Clear();
 

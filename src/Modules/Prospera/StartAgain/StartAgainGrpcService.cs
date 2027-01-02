@@ -12,7 +12,7 @@ namespace Prospera.Server.StartAgain;
 
 /// <summary>Clearing all of Prospera and putting it back. <see cref="KeptCopies"/> does the work; this says who may, and when.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ISettings settings, INotifier notifier, ILogger<StartAgainGrpcService> logger)
+public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ISettings settings, ILogger<StartAgainGrpcService> logger)
     : StartAgainService.StartAgainServiceBase
 {
     /// <summary>What has to be typed.</summary>
@@ -88,10 +88,10 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
                 Id = id, Act = act, At = now, ByName = person?.DisplayName ?? by.DisplayName, ByIssuer = by.Issuer, BySubject = by.Subject,
                 CopyOf = copyOf, KeptUntil = now.AddDays(keptDays), Accounts = counts.Accounts, Transactions = counts.Transactions,
             });
+            // What people were told of bills that aren't here any more.
+            foreach (var notice in notices) db.TakeBack(ProsperaModule.Id, notice);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            // What people were told of bills that aren't here any more.
-            foreach (var notice in notices) await notifier.WithdrawAsync(ProsperaModule.Id, notice, ct: CancellationToken.None);
         }
         catch (ProsperaBusyException)
         {

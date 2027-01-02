@@ -42,13 +42,16 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
     {
         var (sent, ct, baby) = (request.Medicine ?? new(), context.CancellationToken, WhoseRecords.Baby);
         var also = request.AlsoBabyIds.Distinct().Where(id => id != baby).ToList();
-        var made = await turns.TakeAsync(Names, async () =>
+        var wrong = new Problems();
+        var clientId = wrong.ClientId(sent.ClientId);
+        wrong.ThrowIfAny();
+        var made = await turns.TakeAsync(Names, () => records.MakeOnceAsync(clientId, What, Any, async () =>
         {
             var problems = new Problems();
             await using var db = await contexts.CreateDbContextAsync(ct);
             problems.Unless(also.Count == 0 || await db.Babies.CountAsync(b => also.Contains(b.Id), ct) == also.Count, "also_baby_ids", "Choose from the children there are.");
             problems.Unless(also.All(b => new Used(features, b)[Switches.Medicines]), "also_baby_ids", "Medicines is turned off for one of them in Foyer's settings.");
-            var row = new MedicineRow();
+            var row = new MedicineRow { ClientId = clientId };
             var theirs = new TheirsRow { BabyId = baby, Given = sent.Active };
             if (sent.ForBaby is { } own) ApplyOwn(theirs, own, problems, await OnlyOneAsync(db, ct));
             Apply(row, sent, await TakenAsync(db, sent, ct), problems);
@@ -56,7 +59,7 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
             row.ForBabies = [theirs, .. also.Select(id => new TheirsRow { BabyId = id, Given = true })];
             using var each = WhoseRecords.Everyone();
             return await medicines.CreateMedicineAsync(row);
-        }, ct);
+        }, ct), ct);
         return new() { Medicine = await ReadAsync(made.Id, ct) };
     }
 

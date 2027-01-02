@@ -35,7 +35,7 @@ public class MealsMigrationTests(MiseFixture fixture)
         var connection = new Npgsql.NpgsqlConnectionStringBuilder(fixture.Database) { Database = "before_meals" };
         await using (var server = Npgsql.NpgsqlDataSource.Create(fixture.Database))
         await using (var make = server.CreateCommand("CREATE DATABASE before_meals")) await make.ExecuteNonQueryAsync(Ct);
-        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer);
+        await using var home = new MiseFactory(connection.ConnectionString, fixture.Issuer) { Rounds = false };
         using var who = home.CreateClient();
         who.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.TokenForAsync("parent"));
 

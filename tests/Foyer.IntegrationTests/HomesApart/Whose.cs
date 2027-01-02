@@ -60,8 +60,8 @@ public static class Whose
         [
             "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
             "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
-            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
-            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
+            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "plan_news", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
+            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "reminder_trial", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
             "sent_changes", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
             "week_change_meals", "week_changes",
         ],
@@ -203,7 +203,7 @@ public static class Whose
         ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
         ["Foyer.Host.Parts.PartsStore"] = "by home, then by subject: what's on, who may open what, zones, who's confirmed. By subject alone one account in two homes would have one home's rights in the other",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
+        ["Mise.Server.Notifications.ReminderTrial"] = "by home: what was noted already, by subject. It goes with the trial, in a week or so",
         ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
         ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
@@ -230,7 +230,6 @@ public static class Whose
         ["Foyer.Host.Infrastructure.RequestLimits"] = "each container counts by itself, so a limit is as many times larger. Let be: it's against floods",
         ["Foyer.Host.Notifications.PagesSent"] = "the same",
         ["Foyer.Host.Parts.Presence"] = "each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5. Let be",
-        ["Mise.Server.Notifications.NotificationQueue"] = "what waits in it goes with its container. It becomes work that's due, in the database",
         ["Feeding.Module.Web.CameraWatchers"] = "each container closes only what it opened. Let be",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "each works an answer out for itself. Let be: it goes by the home's version",
     };
@@ -281,7 +280,6 @@ public static class Whose
     /// <summary>Files that make a queue in memory.</summary>
     public static readonly Dictionary<string, string> Channels = new()
     {
-        ["Modules/Mise/Notifications/PlanActivity.cs"] = "each item has to name its home",
     };
 
     /// <summary>Live pages.</summary>

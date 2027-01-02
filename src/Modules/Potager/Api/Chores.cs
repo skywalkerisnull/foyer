@@ -25,8 +25,11 @@ public sealed class Chores(PotagerDbContext db, GardenClock clock, IWeather weat
     /// <summary>What a chore is, to Foyer: in "Needs a look" and in what people are told of it.</summary>
     public static string AboutOf(Guid chore) => $"chore:{chore}";
 
-    /// <summary>After something's done to it, nobody needs telling.</summary>
+    /// <summary>It's been done since people were told.</summary>
     internal Task WithdrawAsync(Guid chore) => notifier.WithdrawAsync(PotagerModule.Id, AboutOf(chore), ct: CancellationToken.None);
+
+    /// <summary>After something's done to it, nobody needs telling. Saved by the SaveChanges that follows.</summary>
+    internal void TakeBack(Guid chore) => db.TakeBack(PotagerModule.Id, AboutOf(chore));
 
     internal ChoreWeather Home => new(settings.Get(GardenSettings.ChoreDry), settings.Get(GardenSettings.ChoreRain), settings.Get(GardenSettings.ChoreWind));
 

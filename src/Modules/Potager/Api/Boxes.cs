@@ -22,7 +22,7 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone, IReadOnlyDictionary<Guid, DateOnly> Watered);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
-public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people, IFeatures features, ISettings settings)
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, IPeople people, IFeatures features, ISettings settings)
 {
     private static double? Area(BedEntity bed) => bed is not { WidthCm: { } width, LengthCm: { } length } ? null : (bed.Round() ? Math.PI / 4 : 1) * width * length / 10_000;
 
@@ -128,10 +128,10 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         bed.WaterFactor = learned;
         Guid[] earlier = [.. since.Select(f => f.Id)];
         var told = await db.FillNotices.AnyAsync(n => earlier.Contains(n.FillId), ct);
+        // The others that want filling are still in "Needs a look".
+        if (told && (!onlyLooked || Reservoir.IsPlenty((FoundLeft)found, settings.Filling().Low))) db.TakeBack(PotagerModule.Id, FillNotices.About);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
-        // The others that want filling are still in "Needs a look".
-        if (told && (!onlyLooked || Reservoir.IsPlenty((FoundLeft)found, settings.Filling().Low))) await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
         return fill;
     }
 
