@@ -34,7 +34,7 @@ internal sealed class HomeGate(RequestDelegate next, Homes homes, OwnCall own, M
     private Guid? Of(HttpRequest request)
     {
         if (own.Home(request.Headers[OwnCall.Header]) is { } said) return homes.Has(said) ? said : null;
-        return modules.IsFront || IsFromTheVersionBefore(request) ? homes.One : null;
+        return modules.IsFront || IsFromTheVersionBefore(request) ? homes.For(request) : null;
     }
 
     /// <summary>
