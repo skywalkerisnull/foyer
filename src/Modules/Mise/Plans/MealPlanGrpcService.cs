@@ -19,7 +19,7 @@ namespace Mise.Server.Plans;
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
-    Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners, MealParts parts, MealPreps preps, CookSessionStore cooks, CookSessionNotifier cookNews) : MealPlanService.MealPlanServiceBase
+    Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners, MealParts parts, MealPreps preps, CookSessionStore cooks, CookSessionNotifier cookNews, IPeople foyer) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short Candidate = (short)MealEntryStatus.Candidate;
@@ -175,6 +175,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ServeTime = serveTime,
             Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })],
             CreatedBy = Caller(context).Subject,
+            CreatedByPersonId = await MyIdAsync(context),
             CreatedAt = clock.GetUtcNow(),
             PlacedAt = clock.GetUtcNow(),
         };
@@ -348,6 +349,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        var myId = await MyIdAsync(context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var starts = await weekRule.HoldAsync(db, ct);
         MealEntryEntity New(BatchDay day, short kind, string title) => new()
@@ -363,6 +365,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ServingsOverride = request.Servings > 0 ? request.Servings : null,
             Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })],
             CreatedBy = subject,
+            CreatedByPersonId = myId,
             CreatedAt = now,
             PlacedAt = now,
         };
@@ -473,6 +476,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        var myId = await MyIdAsync(context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await AlreadyAsync(asked, request, date, subject, ct) is { } already) return already;
         var starts = await weekRule.HoldAsync(db, ct);
@@ -491,6 +495,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ExtraToFreeze = i == 0 ? request.ExtraToFreeze : 0,
             Eaters = i == 0 ? [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })] : [],
             CreatedBy = subject,
+            CreatedByPersonId = myId,
             CreatedAt = now,
             PlacedAt = now,
         }).ToList();
@@ -1496,6 +1501,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
     }
 
     private static Guid ParseId(string id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Meal");
+
+    /// <summary>Foyer's id for whoever is asking, written beside their sign-in.</summary>
+    private async Task<Guid?> MyIdAsync(ServerCallContext context) => (await foyer.MeAsync(context.GetHttpContext().User, context.CancellationToken))?.Id;
 
     private static (string Subject, string Name) Caller(ServerCallContext context)
     {

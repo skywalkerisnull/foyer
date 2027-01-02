@@ -52,6 +52,8 @@ public sealed class MealEntryEntity
     /// <summary>Why it was moved or skipped.</summary>
     public string Reason { get; set; } = "";
     public string CreatedBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? CreatedByPersonId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     /// <summary>
     /// When it was put in its day and slot (added, chosen, or moved there): the slot's order. The first planned meal with
@@ -166,6 +168,8 @@ public sealed class CookOnceEntity
     /// <summary>What the later meal had picked before it became leftovers, to put back; null for the recipe's defaults.</summary>
     public string[]? Picks { get; set; }
     public string SaidBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? SaidByPersonId { get; set; }
     public DateTimeOffset SaidAt { get; set; }
 }
 
@@ -272,6 +276,8 @@ public sealed class ShoppedWeekEntity
     /// <summary>The <c>ShoppedVia</c>: 1 done, 2 Coles.</summary>
     public short Via { get; set; }
     public string ShoppedBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ShoppedByPersonId { get; set; }
     public DateTimeOffset ShoppedAt { get; set; }
 }
 
@@ -283,6 +289,8 @@ public sealed class ColesSendEntity
     public string Name { get; set; } = "";
     public int Quantity { get; set; }
     public string SentBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? SentByPersonId { get; set; }
     public DateTimeOffset SentAt { get; set; }
 }
 
@@ -348,6 +356,8 @@ public sealed class WeekChangeEntity
     /// <summary>It undid the change before it, so the lists are as they were before both.</summary>
     public bool PutBack { get; set; }
     public string ChangedBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ChangedByPersonId { get; set; }
     public DateTimeOffset ChangedAt { get; set; }
 }
 

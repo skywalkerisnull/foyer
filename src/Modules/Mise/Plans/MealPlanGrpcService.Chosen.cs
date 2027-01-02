@@ -42,7 +42,7 @@ public sealed partial class MealPlanGrpcService
         {
             Id = asked ?? Guid.CreateVersion7(), Date = date, Slot = (short)request.Slot, Status = request.AsOption ? Candidate : Planned, ShoppingWeek = Weeks.StartOf(date, starts),
             SavedMealId = saved.Id, MealName = saved.Name, ExtraToFreeze = request.ExtraToFreeze, ServingsOverride = request.Servings > 0 ? request.Servings : null,
-            Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })], CreatedBy = subject, CreatedAt = now, PlacedAt = now,
+            Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })], CreatedBy = subject, CreatedByPersonId = await MyIdAsync(context), CreatedAt = now, PlacedAt = now,
         };
         Put(entry, plan, chosen);
         db.MealEntries.Add(entry);
@@ -273,7 +273,7 @@ public sealed partial class MealPlanGrpcService
             {
                 Id = Guid.CreateVersion7(), Date = meal.Date, Slot = meal.Slot, Status = meal.Status, ShoppingWeek = meal.ShoppingWeek, CookAheadOn = meal.CookAheadOn, CookAheadAt = meal.CookAheadAt, WithEntryId = meal.Id, ForChoice = true,
                 Kind = choice.Batch is null ? RecipeKind : FreezerKind, RecipeId = choice.Recipe?.Id, FreezerBatchId = choice.Batch, Title = choice.Title, Course = (short)choice.Course,
-                ServingsOverride = choice.Servings, CreatedBy = meal.CreatedBy, CreatedAt = meal.CreatedAt, PlacedAt = meal.PlacedAt,
+                ServingsOverride = choice.Servings, CreatedBy = meal.CreatedBy, CreatedByPersonId = meal.CreatedByPersonId, CreatedAt = meal.CreatedAt, PlacedAt = meal.PlacedAt,
             };
             db.MealEntries.Add(dish);
             await db.SaveChangesAsync(ct);

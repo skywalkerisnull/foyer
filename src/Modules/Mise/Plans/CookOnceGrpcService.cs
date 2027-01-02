@@ -12,7 +12,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Offers to cook a recipe once for two meals (<see cref="CookOnce"/>), and what's said to them (ADR-0013).</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, MealServings servings, ISettings settings, WeekRule weekRule, Notifications.Listeners listeners)
+public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, MealServings servings, ISettings settings, WeekRule weekRule, Notifications.Listeners listeners, IPeople foyer)
     : CookOnceService.CookOnceServiceBase
 {
     private const int MostDays = 62;
@@ -60,7 +60,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var pair = contract(offer);
         pair.Etag = "";
 
-        db.CookOnce.Add(new CookOnceEntity { FirstEntryId = firstId, LaterEntryId = laterId, State = CookOnceEntity.Accepted, Picks = later.Picks, SaidBy = Caller(context), SaidAt = clock.GetUtcNow() });
+        db.CookOnce.Add(new CookOnceEntity { FirstEntryId = firstId, LaterEntryId = laterId, State = CookOnceEntity.Accepted, Picks = later.Picks, SaidBy = Caller(context), SaidByPersonId = await MyIdAsync(context), SaidAt = clock.GetUtcNow() });
         var entry = await db.MealEntries.FirstAsync(m => m.Id == laterId, ct);
         (entry.Kind, entry.RecipeId, entry.Picks, entry.LeftoversOfEntryId, entry.Title) = (LeftoversKind, null, null, firstId, LeftoversRules.Title(pair.RecipeTitle));
         await db.SaveChangesAsync(ct);
@@ -102,7 +102,7 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
         var (first, later) = await LockAsync(firstId, laterId, ct);
         if (first.RecipeId is null || first.RecipeId != later.RecipeId) throw RpcErrors.FailedPrecondition(Changed);
         // Said twice, or by two at once, it's still no.
-        await db.InsertMissingAsync(new CookOnceEntity { FirstEntryId = firstId, LaterEntryId = laterId, State = CookOnceEntity.Declined, SaidBy = Caller(context), SaidAt = clock.GetUtcNow() }, ct);
+        await db.InsertMissingAsync(new CookOnceEntity { FirstEntryId = firstId, LaterEntryId = laterId, State = CookOnceEntity.Declined, SaidBy = Caller(context), SaidByPersonId = await MyIdAsync(context), SaidAt = clock.GetUtcNow() }, ct);
         await tx.CommitAsync(ct);
         return new DeclineCookOnceResponse();
     }
@@ -183,6 +183,8 @@ public sealed class CookOnceGrpcService(MiseDbContext db, TimeProvider clock, IZ
     }
 
     private static Guid Id(string id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Meal");
+
+    private async Task<Guid?> MyIdAsync(ServerCallContext context) => (await foyer.MeAsync(context.GetHttpContext().User, context.CancellationToken))?.Id;
 
     private static string Caller(ServerCallContext context)
     {

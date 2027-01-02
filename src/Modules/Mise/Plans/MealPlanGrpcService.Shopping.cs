@@ -52,15 +52,15 @@ public sealed partial class MealPlanGrpcService
         var start = await ParseWeekAsync(request.WeekStart, ct, writes: true);
         await db.TakeTurnAsync(ShoppingTurn, ct);
         var mark = (await ShoppedMarks.ReadAsync(db, [start], ct)).GetValueOrDefault(start);
-        var (now, by) = (clock.GetUtcNow(), Caller(context).Subject);
+        var (now, by, byPerson) = (clock.GetUtcNow(), Caller(context).Subject, await MyIdAsync(context));
         if (!request.Shopped)
         {
             // What "Got everything" ticked goes with its start.
             await db.ShoppingStarts.Where(s => s.WeekStart == start && s.Kind == ShoppingStartEntity.Done && s.UndoneAt == null)
-                .ExecuteUpdateAsync(u => u.SetProperty(s => s.UndoneAt, now).SetProperty(s => s.UndoneBy, by), ct);
+                .ExecuteUpdateAsync(u => u.SetProperty(s => s.UndoneAt, now).SetProperty(s => s.UndoneBy, by).SetProperty(s => s.UndoneByPersonId, byPerson), ct);
             // One from before there were starts is only ever said not to count.
             if ((await ShoppedMarks.ReadAsync(db, [start], ct)).ContainsKey(start))
-                await AddStartAsync(new ShoppingStartEntity { Kind = ShoppingStartEntity.NotDone, WeekStart = start, By = by }, ct);
+                await AddStartAsync(new ShoppingStartEntity { Kind = ShoppingStartEntity.NotDone, WeekStart = start, By = by, ByPersonId = byPerson }, ct);
             await tx.CommitAsync(ct);
             return new SetShoppingListShoppedResponse();
         }
@@ -347,7 +347,7 @@ public sealed partial class MealPlanGrpcService
         // One made before a list was unticked, and sent since, was there to be unticked.
         var clearedBy = made is null ? null : read.Starts.FirstOrDefault(s => s.Kind == ShoppingStartEntity.Untick && s.UndoneAt is null && s.At > made)?.Number;
         var at = made ?? (read.Starts.Count > 0 && read.Starts.Max(s => s.At) is var start && start >= now ? start.AddTicks(10) : now);
-        var (press, by) = (Guid.CreateVersion7(), Caller(context).Subject);
+        var (press, by, byPerson) = (Guid.CreateVersion7(), Caller(context).Subject, await MyIdAsync(context));
         var got = new List<ShoppingGotEntity>();
         var home = new List<ShoppingHomeEntity>();
 
@@ -375,7 +375,7 @@ public sealed partial class MealPlanGrpcService
             var met = item?.Needs.Where(n => n.Met && (n.GotAt is null || n.ByOld || !(n.GotAt < read.Fresh))).Select(n => n.Need.Key).ToHashSet() ?? [];
             got.AddRange(needs.Where(n => !met.Contains(n.Key)).Select(n => new ShoppingGotEntity
             {
-                Press = press, EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Quantity = n.Quantity, At = at, By = by, ClearedBy = clearedBy,
+                Press = press, EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Quantity = n.Quantity, At = at, By = by, ByPersonId = byPerson, ClearedBy = clearedBy,
             }));
         }
 
@@ -386,7 +386,7 @@ public sealed partial class MealPlanGrpcService
             if (rows.Exists(g => !(g.At < read.Fresh))) rows.RemoveAll(g => g.At < read.Fresh);
             var ids = rows.Select(g => g.Id).ToList();
             if (ids.Count > 0) await db.ShoppingGot.Where(g => ids.Contains(g.Id)).ExecuteDeleteAsync(ct);
-            got.AddRange(Unticked(item, read, press, at, by, null));
+            got.AddRange(Unticked(item, read, press, at, by, byPerson, null));
             // Said at home, or taken to be: it needs buying after all.
             if (item.Needs.Any(n => n.Home == HomeAnswer.Have || (item.Item.Check != ShoppingItemCheck.Unspecified && n.Home != HomeAnswer.Need))) Say(item.Built.Needs, HomeAnswer.Need);
         }
@@ -397,7 +397,7 @@ public sealed partial class MealPlanGrpcService
             var (first, last) = (needs.Min(n => n.Day), needs.Max(n => n.Day));
             home.AddRange(needs.Select(n => n.Ingredient).Distinct(StringComparer.Ordinal).Select(i => new ShoppingHomeEntity
             {
-                Ingredient = i, FromDate = first < scope.From ? first : scope.From, UntilDate = last > scope.Until ? last : scope.Until, Answer = (short)answer, At = at, By = by, ClearedBy = clearedBy,
+                Ingredient = i, FromDate = first < scope.From ? first : scope.From, UntilDate = last > scope.Until ? last : scope.Until, Answer = (short)answer, At = at, By = by, ByPersonId = byPerson, ClearedBy = clearedBy,
             }));
         }
     }
@@ -405,9 +405,9 @@ public sealed partial class MealPlanGrpcService
     private static bool Same(ShoppingGotEntity got, ShoppingNeed need) => got.Ingredient == need.Ingredient && got.Early == need.Early && got.EntryId.ToString() == need.Entry;
 
     /// <summary>Says that what an old record covers of an item wasn't got: the old record itself is never changed.</summary>
-    private static IEnumerable<ShoppingGotEntity> Unticked(CoveredItem item, Read read, Guid press, DateTimeOffset at, string by, int? from) =>
+    private static IEnumerable<ShoppingGotEntity> Unticked(CoveredItem item, Read read, Guid press, DateTimeOffset at, string by, Guid? byPerson, int? from) =>
         item.Built.Needs.Where(n => read.HasOld(item.Built, n)).DistinctBy(n => (n.Entry, n.Ingredient, n.Early))
-            .Select(n => new ShoppingGotEntity { Press = press, EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Needed = true, At = at, By = by, FromStart = from });
+            .Select(n => new ShoppingGotEntity { Press = press, EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Needed = true, At = at, By = by, ByPersonId = byPerson, FromStart = from });
 
     /// <summary>Adds a start, after everything that's there: what was done before it and after it is told by time.</summary>
     private async Task<ShoppingStartEntity> AddStartAsync(ShoppingStartEntity start, CancellationToken ct)
@@ -427,11 +427,11 @@ public sealed partial class MealPlanGrpcService
         await db.TakeTurnAsync(ShoppingTurn, ct);
         var read = await ReadListAsync(scope, ct);
         List<CoveredItem> left = onlyTicked ? [] : [.. read.Items.Where(i => Web.ShoppingCheckText.IsToBuy(i.Item))];
-        var start = await AddStartAsync(new ShoppingStartEntity { Kind = ShoppingStartEntity.Done, WeekStart = week, Via = via, Count = left.Count, By = Caller(context).Subject }, ct);
+        var start = await AddStartAsync(new ShoppingStartEntity { Kind = ShoppingStartEntity.Done, WeekStart = week, Via = via, Count = left.Count, By = Caller(context).Subject, ByPersonId = await MyIdAsync(context) }, ct);
         var press = Guid.CreateVersion7();
         await db.BulkInsertAsync(left.SelectMany(i => i.Left).Select(n => new ShoppingGotEntity
         {
-            Press = press, EntryId = Guid.Parse(n.Need.Entry), Ingredient = n.Need.Ingredient, Early = n.Need.Early, Unit = n.Need.Unit, Quantity = n.Need.Quantity, At = start.At, By = start.By, FromStart = start.Number,
+            Press = press, EntryId = Guid.Parse(n.Need.Entry), Ingredient = n.Need.Ingredient, Early = n.Need.Early, Unit = n.Need.Unit, Quantity = n.Need.Quantity, At = start.At, By = start.By, ByPersonId = start.ByPersonId, FromStart = start.Number,
         }), ct);
         return start;
     }
@@ -444,14 +444,14 @@ public sealed partial class MealPlanGrpcService
         var read = await ReadListAsync(scope, ct);
         var changing = Changing(read.Items.Select(i => i.Item), kind, settings.Get(MiseSettings.FreshShopKeepsHome));
         if (changing.Count == 0) throw RpcErrors.FailedPrecondition("There's nothing ticked on this list.");
-        var start = await AddStartAsync(new ShoppingStartEntity { Kind = (short)kind, Count = changing.Count, By = Caller(context).Subject }, ct);
+        var start = await AddStartAsync(new ShoppingStartEntity { Kind = (short)kind, Count = changing.Count, By = Caller(context).Subject, ByPersonId = await MyIdAsync(context) }, ct);
         var items = read.Items.Where(i => changing.Contains(i.Item)).ToList();
         var press = Guid.CreateVersion7();
         if (kind == ShoppingStartKind.Unticked)
         {
             var ids = read.Got.Where(g => !g.Needed && !(g.At < read.Fresh) && items.Exists(i => i.Needs.Any(n => Same(g, n.Need)))).Select(g => g.Id).ToList();
             await db.ShoppingGot.Where(g => ids.Contains(g.Id)).ExecuteUpdateAsync(u => u.SetProperty(g => g.ClearedBy, start.Number), ct);
-            await db.BulkInsertAsync(items.SelectMany(i => Unticked(i, read, press, start.At, start.By, start.Number)), ct);
+            await db.BulkInsertAsync(items.SelectMany(i => Unticked(i, read, press, start.At, start.By, start.ByPersonId, start.Number)), ct);
         }
 
         // What's at home is asked again: about everything that was unticked, or everything there is when a fresh shop doesn't remember it.
@@ -459,7 +459,7 @@ public sealed partial class MealPlanGrpcService
             .Where(i => i.Needs.Any(n => n.Home != HomeAnswer.Ask)).SelectMany(i => i.Needs).GroupBy(n => n.Need.Ingredient);
         await db.BulkInsertAsync(asked.Select(g => new ShoppingHomeEntity
         {
-            Ingredient = g.Key, FromDate = Least(g.Min(n => n.Need.Day), scope.From), UntilDate = Most(g.Max(n => n.Need.Day), scope.Until), Answer = (short)HomeAnswer.Ask, At = start.At, By = start.By, FromStart = start.Number,
+            Ingredient = g.Key, FromDate = Least(g.Min(n => n.Need.Day), scope.From), UntilDate = Most(g.Max(n => n.Need.Day), scope.Until), Answer = (short)HomeAnswer.Ask, At = start.At, By = start.By, ByPersonId = start.ByPersonId, FromStart = start.Number,
         }), ct);
         return start;
 
@@ -479,7 +479,7 @@ public sealed partial class MealPlanGrpcService
         if (start.UndoneAt is not null) return;
         var now = clock.GetUtcNow();
         if (start.At <= now - UndoFor) throw RpcErrors.FailedPrecondition("That was more than a day ago, so it can't be undone.");
-        (start.UndoneAt, start.UndoneBy) = (now, Caller(context).Subject);
+        (start.UndoneAt, start.UndoneBy, start.UndoneByPersonId) = (now, Caller(context).Subject, await MyIdAsync(context));
         await db.SaveChangesAsync(ct);
     }
 
@@ -496,11 +496,12 @@ public sealed partial class MealPlanGrpcService
             throw RpcErrors.FailedPrecondition(trolley.Sent.Count > 0 ? "It's all been sent to Coles already." : "There's nothing to send to Coles yet.");
 
         var (press, by, now) = (Guid.CreateVersion7(), Caller(context).Subject, clock.GetUtcNow());
+        var byPerson = await MyIdAsync(context);
         if (read.Starts.Count > 0 && read.Starts.Max(s => s.At) is var last && last >= now) now = last.AddTicks(10);
         var needs = read.Items.Where(i => Web.ShoppingCheckText.IsToBuy(i.Item) && ColesTrolleyLink.CodeOf(i.Item) is not null).ToLookup(i => ColesTrolleyLink.CodeOf(i.Item)!, StringComparer.Ordinal);
         db.ShoppingSends.AddRange(trolley.Lines.Select(l => new ShoppingSendEntity
         {
-            Press = press, SentTo = ShoppingSendEntity.Trolley, Again = again, Stockcode = l.Stockcode, Name = l.Name, Quantity = l.Quantity, At = now, By = by,
+            Press = press, SentTo = ShoppingSendEntity.Trolley, Again = again, Stockcode = l.Stockcode, Name = l.Name, Quantity = l.Quantity, At = now, By = by, ByPersonId = byPerson,
             Shares = [.. needs[l.Stockcode].SelectMany(i => i.Left).Select(n => n.Need).DistinctBy(n => n.Key).Select(n => new ShoppingSendShareEntity { EntryId = Guid.Parse(n.Entry), Ingredient = n.Ingredient, Early = n.Early, Unit = n.Unit, Quantity = n.Quantity })],
         }));
         await db.SaveChangesAsync(ct);

@@ -37,7 +37,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
         Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use, ImproveUse.Use], Calendar: new("Meals on the plan"),
-        Plain: new("Meals", "Recipes, a plan for the week and the shopping list."));
+        Plain: new("Meals", "Recipes, a plan for the week and the shopping list."), AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
@@ -64,6 +64,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddSingleton<WeekRule>();
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
         services.AddScoped<PersonDirectory>();
+        services.AddScoped<PeopleByPerson>();
+        services.AddScoped<IAboutPeople, MisePeople>();
         services.AddScoped<MealServings>();
         services.AddScoped<NamesToHide>();
         services.AddScoped<MealCooking>();
@@ -142,5 +144,6 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
         await services.GetRequiredService<WeekRule>().ReadAsync(db, ct);
         await RecipeEquipment.FillAsync(db, ct);
+        await ModuleDatabase.InTurnAsync(services, () => scope.ServiceProvider.GetRequiredService<PeopleByPerson>().FillAsync(ct), ct);
     }
 }

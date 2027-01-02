@@ -13,6 +13,9 @@ namespace Mise.Server.Household;
 /// </summary>
 public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvider clock, ISettings settings)
 {
+    /// <summary>One at a time across requests and instances, for whatever says who somebody is.</summary>
+    public const string Turn = "mise.claim-person";
+
     /// <summary>The OIDC subject of a sign-in, or null when it carries none.</summary>
     public static string? SubjectOf(ClaimsPrincipal user) => PersonClaims.Read(user)?.Subject;
 
@@ -20,13 +23,14 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
     public async Task<PersonEntity> EnsureCallerAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var signIn = PersonClaims.Read(user) ?? throw RpcErrors.PermissionDenied("Sign in again.");
-        if (await db.People.FirstOrDefaultAsync(p => p.Subject == signIn.Subject, ct) is { } linked) return linked;
+        if (await db.People.FirstOrDefaultAsync(p => p.Subject == signIn.Subject, ct) is { HomePersonId: not null } linked) return linked;
 
+        var me = await foyer.MeAsync(user, ct);
         for (var attempt = 1; ; attempt++)
         {
             try
             {
-                return await AddAsync(signIn, (await foyer.MeAsync(user, ct))?.Name ?? signIn.FirstName, ct);
+                return await AddAsync(signIn, me, ct);
             }
             catch (DbUpdateException ex) when (attempt < 3 && ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
@@ -38,22 +42,44 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
         }
     }
 
-    /// <param name="called">What Foyer calls them, so they have the one name in both.</param>
-    private async Task<PersonEntity> AddAsync(SignIn signIn, string called, CancellationToken ct)
+    /// <summary>
+    /// The person this sign-in has; else the one Foyer says they are, under whatever sign-in that was before; else a new one. Called by what Foyer calls them, so they have the one name in both.
+    /// </summary>
+    private async Task<PersonEntity> AddAsync(SignIn signIn, HomePerson? me, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // One at a time across requests and instances, so two first sign-ins can't take the same person.
-        await db.TakeTurnAsync("mise.claim-person", ct);
+        // So two first sign-ins can't take the same person.
+        await db.TakeTurnAsync(Turn, ct);
 
         var people = await db.People.ToListAsync(ct);
+        var theirs = me is null ? null : people.FirstOrDefault(p => p.HomePersonId == me.Id);
+        var now = clock.GetUtcNow();
+        var shown = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName;
         if (people.FirstOrDefault(p => p.Subject == signIn.Subject) is { } linked)
         {
+            if (linked.HomePersonId is null && me is not null && theirs is null)
+            {
+                linked.HomePersonId = me.Id;
+                await db.SaveChangesAsync(ct);
+            }
+
             await transaction.CommitAsync(ct);
             return linked;
         }
 
-        var now = clock.GetUtcNow();
-        var name = PersonClaims.NewName(called, people.Select(p => p.NameKey).ToHashSet());
+        if (theirs is not null)
+        {
+            // Their sign-in has another subject now: their allergies, days out and votes are still theirs.
+            (theirs.Subject, theirs.SubjectName, theirs.UpdatedAt) = (signIn.Subject, shown, now);
+            await db.SaveChangesAsync(ct);
+            // A vote is kept by the subject it was cast under, as the version before reads it.
+            var subject = signIn.Subject;
+            await db.MealVotes.Where(v => v.PersonId == theirs.Id && v.VoterSubject != subject).ExecuteUpdateAsync(u => u.SetProperty(v => v.VoterSubject, subject), ct);
+            await transaction.CommitAsync(ct);
+            return theirs;
+        }
+
+        var name = PersonClaims.NewName(me?.Name ?? signIn.FirstName, people.Select(p => p.NameKey).ToHashSet());
         var person = new PersonEntity
         {
             Id = Guid.CreateVersion7(),
@@ -63,7 +89,8 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
             Portion = PeopleRules.DefaultPortion(signIn.Role, settings),
             AvatarColour = (short)PeopleRules.NextColour(people.Select(p => (int)p.AvatarColour)),
             Subject = signIn.Subject,
-            SubjectName = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName,
+            SubjectName = shown,
+            HomePersonId = me?.Id,
             CreatedAt = now,
             UpdatedAt = now,
         };
