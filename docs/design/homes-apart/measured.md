@@ -156,6 +156,12 @@ The question that took 13 seconds above, payments that wait for their other side
 | The longest a write waited | 0.3 s | 4.1 s, while the indexes are made |
 | The longest a reading waited | 0.3 s | 1.2 s |
 
+That was before three small indexes and the statistics below were added to them.
+
+**A new column has no statistics,** and PostgreSQL then takes a home's rows for a few. Confirming an import of 8,000 rows took 8 s before the two things this showed were mended, and undoing one 11 s; now up to 3.6 and 3.4. `ANALYZE` is part of the migrations since, for the tables that have rows.
+
+**"Start again",** the version before beside this one, 54,820 payments: clearing took 3.5 s and 5.1 s, putting back 4.3 and 3.2. With 1,480,140 it took 85 and 138 s. For some minutes after that, four questions took longer than the 15 s they may, until PostgreSQL had tidied up. Then every answer was as before, but for an import that hadn't been finished, which no copy keeps.
+
 ## Not measured
 
 - A release build on half a processor, or a database across a network.
