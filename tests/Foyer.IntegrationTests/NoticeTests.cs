@@ -306,7 +306,7 @@ public sealed class NoticeTests(Services services)
     {
         var board = new Delta.Board();
         await using var foyer = await StartAsync(split: false, board);
-        using var alex = await foyer.SignInAsync("alex");
+        using var alex = await foyer.ApiAsync("parent");
         await ComeInAsync(alex);
         async Task<string> ToldAsync() => await SqlAsync(foyer, "SELECT string_agg(about, ' ' ORDER BY about) FROM home.notices");
         foreach (var n in new[] { 1, 2, 3 }) await TellAsync(foyer, Dose with { Tag = "dose-" + n, About = "dose:" + n }, "dose" + n);
