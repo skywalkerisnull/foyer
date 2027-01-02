@@ -28,7 +28,7 @@ public class ServerSettingsTests
     {
         Assert.Equal(
         [
-            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
+            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "memory_most 128 MB", "memory_unused 15m", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
             "calendar_refresh 15m", "calendar_late 40m", "web_calendar_refresh 60m", "web_calendar_late 210m", "calendar_wait 4s", "web_calendars_each 10", "web_calendar_size 5 MB", "web_calendar_events 4200",
             "weather_refresh 240m", "house_weather_refresh 60m", "weather_kept 40",
             "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s", "files_wait 20s",
@@ -191,6 +191,35 @@ public class ServerSettingsTests
         Assert.Equal((23, 3), Of(OpenMeteo.Client));
         Assert.Equal((24, 9), Of(Microsoft365Link.Client));
         Assert.Equal(25, Of("IPushTransport").Item1);
+    }
+
+    [Fact]
+    [Setting("home.memory_most"), Setting("home.memory_unused")]
+    public async Task How_much_is_remembered_of_homes_and_for_how_long_is_what_was_said_last()
+    {
+        var clock = new Clock();
+        await using var app = App();
+        var reader = app.Services.GetRequiredService<SettingsReader>();
+        var memory = new HomeMemory(clock, () => reader.Get(ServerSettings.MemoryMost), () => reader.Get(ServerSettings.MemoryUnused));
+        void Remember(int mb)
+        {
+            using var _ = CurrentHome.Be(Guid.NewGuid());
+            memory.Weighs("a", memory.Of("a", () => new object()), (long)mb << 20);
+            clock.Now += Seconds(61);
+        }
+
+        for (var i = 0; i < 5; i++) Remember(40);
+        Assert.Equal(3, memory.Holds.Homes);
+        Say(reader, ("home.memory_most", $"{64 << 20}"));
+        Remember(20);
+        Assert.Equal((2, 60L << 20), memory.Holds);
+        Say(reader, ("home.memory_unused", "300"));
+        clock.Now += Seconds(300);
+        Remember(1);
+        Assert.Equal(1, memory.Holds.Homes);
+        // The one Foyer has is made the same way.
+        using var home = CurrentHome.Be(Guid.NewGuid());
+        Assert.Same(app.Services.GetRequiredService<HomeMemory>().Of("a", () => new object()), app.Services.GetRequiredService<HomeMemory>().Of("a", () => new object()));
     }
 
     private sealed class Lines : ILoggerProvider, ILogger

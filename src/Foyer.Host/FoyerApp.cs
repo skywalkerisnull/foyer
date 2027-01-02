@@ -42,6 +42,8 @@ public static class FoyerApp
         services.AddSingleton<Assets>();
         services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
         services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
+        // Asked for late: the settings are remembered by home too.
+        services.AddSingleton(sp => new HomeMemory(sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryMost), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryUnused)));
         services.AddSingleton<PartsStore>();
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
