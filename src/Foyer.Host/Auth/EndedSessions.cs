@@ -1,11 +1,23 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Foyer.Host.Accounts;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Auth;
+
+internal static class EndingsPipeline
+{
+    /// <summary>Straight after signing in is worked out, in the front.</summary>
+    public static void UseEndings(this WebApplication app, ModuleSet modules)
+    {
+        var ended = app.Services.GetRequiredService<EndedSessions>();
+        app.Use((context, next) => RequestLimits.IsOngoing(context.Request, modules) ? ended.GoOnAsync(context, () => next(context)) : next(context));
+    }
+}
 
 /// <summary>
 /// Which sessions of Foyer's own accounts have ended, in every container: a cookie or a token given under one is refused in a second or two, and not when its ten minutes are over. Asked at a request and kept
@@ -24,13 +36,25 @@ internal sealed class EndedSessions(IServiceScopeFactory scopes, ISettings setti
         return [.. await scope.ServiceProvider.GetRequiredService<HomeDbContext>().EndedSessions.Where(s => s.EndsAt > now).Select(s => s.Id).ToListAsync(ct)];
     });
 
+    /// <summary>What goes on being answered, by the session it was opened with: nobody asks who it is again.</summary>
+    private readonly ConcurrentDictionary<HttpContext, Guid> going = new();
+    private HashSet<Guid>? looked;
+
+    private static void Stop(ConcurrentDictionary<HttpContext, Guid> going, IReadOnlyCollection<Guid> ended)
+    {
+        foreach (var (request, session) in going) if (ended.Contains(session)) request.Abort();
+    }
+
     /// <summary>Whether this cookie or token was given under one that has ended.</summary>
     public async Task<bool> HasAsync(ClaimsPrincipal? who, CancellationToken ct)
     {
         if (!isHere || AccountSessions.Id(who) is not { } id) return false;
         try
         {
-            return (await kept.GetAsync(ct)).Contains(id);
+            var all = await kept.GetAsync(ct);
+            // Said by another front, if there are several.
+            if (!ReferenceEquals(Interlocked.Exchange(ref looked, all), all)) Stop(going, all);
+            return all.Contains(id);
         }
         catch (PartsUnknownException)
         {
@@ -56,6 +80,32 @@ internal sealed class EndedSessions(IServiceScopeFactory scopes, ISettings setti
         }
 
         kept.Forget();
+        Stop(going, ended);
+    }
+
+    /// <summary>
+    /// A live page, or a picture that goes on, is asked who it is once, as it's opened. Each is here for as long as it's open, and is cut off when its session ends. Every part's go through the front, which is
+    /// where sessions end, so nothing else has to be told.
+    /// </summary>
+    public async Task GoOnAsync(HttpContext context, Func<Task> next)
+    {
+        if (AccountSessions.Id(context.User) is not { } id)
+        {
+            await next();
+            return;
+        }
+
+        going[context] = id;
+        try
+        {
+            // Ended since it was let in, and before it was here to be found.
+            if (await HasAsync(context.User, context.RequestAborted)) context.Abort();
+            else await next();
+        }
+        finally
+        {
+            going.TryRemove(context, out _);
+        }
     }
 
     /// <summary>They stand again after all.</summary>

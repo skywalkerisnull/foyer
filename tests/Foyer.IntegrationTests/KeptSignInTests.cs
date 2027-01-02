@@ -206,7 +206,14 @@ public sealed class KeptSignInTests(Services services)
 
         Assert.Contains("__Host-foyer.session", had, StringComparison.Ordinal);
         Assert.Contains("__Host-foyer.af=", had, StringComparison.Ordinal);
-        var old = had.Replace("__Host-", "", StringComparison.Ordinal);
+        // As it was given before the names were changed: without what's in every one given since.
+        var format = foyer.Front.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>().Get("Cookies").TicketDataFormat;
+        var planted = had.Replace("__Host-", "", StringComparison.Ordinal);
+        var asGiven = System.Text.RegularExpressions.Regex.Match(had, "__Host-foyer\\.session=([^;]+)").Groups[1].Value;
+        Assert.DoesNotContain("chunks-", asGiven, StringComparison.Ordinal);
+        var ticket = format.Unprotect(asGiven)!;
+        Assert.True(ticket.Properties.Items.Remove("foyer.named"));
+        var old = planted.Replace(asGiven, format.Protect(ticket), StringComparison.Ordinal);
         using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = foyer.Address };
         async Task<(System.Net.HttpStatusCode Status, string[] Set)> SendAsync(HttpMethod how, string path, string cookies, params (string Key, string Value)[] form)
         {
@@ -238,6 +245,8 @@ public sealed class KeptSignInTests(Services services)
         var (ended, gone) = await SendAsync(HttpMethod.Post, "/signout", old, ("__RequestVerificationToken", token));
         Assert.Equal(System.Net.HttpStatusCode.Redirect, ended);
         Assert.Contains(gone, c => c.StartsWith("foyer.session=;", StringComparison.Ordinal));
+        // One that was given by the new name was never kept by the old one: another site beside this one put it there.
+        Assert.Equal(System.Net.HttpStatusCode.Redirect, (await SendAsync(HttpMethod.Get, "/", planted)).Status);
         // An old one beside a new one may be anybody's.
         Assert.Equal(System.Net.HttpStatusCode.Redirect, (await SendAsync(HttpMethod.Get, "/", "__Host-foyer.session=nonsense; " + old)).Status);
     }

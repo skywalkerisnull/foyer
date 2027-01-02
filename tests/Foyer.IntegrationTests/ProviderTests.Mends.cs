@@ -247,38 +247,17 @@ public sealed partial class ProviderTests
         foreach (var says in new[] { "A way in was added to your account lately", "Added today" }) Assert.Contains(says, page, StringComparison.Ordinal);
     }
 
-    /// <summary>The thief still has the lost phone when its owner comes back by a code. They may sign in with it, as it isn't removed yet, and then take nothing away without showing who they are.</summary>
+    /// <summary>How they came back is no one's business outside their account.</summary>
     [Fact]
-    public async Task Only_whoever_typed_the_code_says_whats_lost_without_being_asked()
+    public async Task No_token_says_that_somebody_came_back_by_a_code()
     {
         var (foyer, browser, phone) = await SignedInAsync(services);
         await using var _ = foyer;
         var paper = await PaperOfAsync(foyer, browser, phone);
         var back = await OnAPhoneAsync(foyer);
         Assert.Equal(AgainPages.Again, (await RecoverAsync(back, "alex", paper[0])).To);
-        var page = (await back.GoAsync(AgainPages.Again)).Body;
-        var made = new MadeUpAuthenticator("foyer.home.example");
-        Assert.Equal(CodesPages.Codes, (await PostAsync(back, AgainPages.Again, TokenIn(page), ("answer", made.Make(OptionsIn(page), Public)))).To);
+        await NewWayAsync(back);
         await WriteDownAsync(back, "/");
-        Assert.Equal(AgainPages.Lost, (await back.GoAsync("/account")).Path);
-
-        var thief = new Browser(foyer);
-        var lost = await SignInAsync(thief, phone, "/account");
-        Assert.Equal(AgainPages.Lost, lost.Path);
-        Assert.Contains("Somebody came back to this account", lost.Body, StringComparison.Ordinal);
-        var token = TokenIn(lost.Body);
-        foreach (var sure in new (string, string)[][] { [], [("sure", "1")] })
-        {
-            Assert.Contains("Is it still you", (await PostAsync(thief, AgainPages.Lost + "/remove", token, [("id", IdOf(made)), .. sure])).Body, StringComparison.Ordinal);
-            Assert.Contains("Is it still you", (await PostAsync(thief, AgainPages.Lost, token, sure)).Body, StringComparison.Ordinal);
-        }
-
-        Assert.Equal((2L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts WHERE recovered_at IS NOT NULL")));
-        // Shown, it's theirs to do. And the one who came back does it at once.
-        Assert.Contains("Is it still you", (await PostAsync(thief, AgainPages.Lost, token, ("sure", "1"), ("answer", await StillAsync(thief, phone, token, AccountPages.Adding)))).Body, StringComparison.Ordinal);
-        Assert.Equal(AgainPages.Lost, (await PostAsync(back, AgainPages.Lost + "/remove", TokenIn((await back.GoAsync(AgainPages.Lost)).Body), ("id", IdOf(phone)))).To);
-        Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"));
-        Assert.Equal(SignInPages.SignIn, (await thief.GoAsync("/account")).Path);
         Assert.DoesNotContain("came-back", Access(await TokensAfterAsync(foyer, back)), StringComparison.Ordinal);
     }
 
@@ -405,6 +384,31 @@ public sealed partial class ProviderTests
         Assert.InRange(await UntilRefusedAsync(sitting, SignInPages.SignIn), 120, 120 * 3);
         using var others = await From(foyer, "192.0.2.8").Http.GetAsync(SignInPages.SignIn, Ct);
         Assert.Equal(HttpStatusCode.OK, others.StatusCode);
+    }
+
+    /// <summary>What another site's page asks for, or sends somebody's browser to, uses up nothing of what a home needs to sign in. Nor does whatever else the home asks for.</summary>
+    [Fact]
+    public async Task Another_site_keeps_nobody_from_signing_in()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public, "--Home:RateSignedOut=120"));
+        var phone = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"));
+        using var http = From(foyer, "192.0.2.7").Http;
+        async Task<HttpStatusCode> FromElsewhereAsync(string page, string what, string how)
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Get, page) { Headers = { { "Sec-Fetch-Dest", what }, { "Sec-Fetch-Mode", how }, { "Sec-Fetch-Site", "cross-site" } } };
+            using var got = await http.SendAsync(ask, Ct);
+            return got.StatusCode;
+        }
+
+        foreach (var page in new[] { SignInPages.SignIn, FirstPages.Code, "/v1/people" }) for (var n = 0; n < 400; n++) await FromElsewhereAsync(page, "image", "no-cors");
+        for (var n = 0; n < 400; n++) await FromElsewhereAsync(SignInPages.SignIn, "document", "navigate");
+        Assert.Equal(HttpStatusCode.TooManyRequests, await FromElsewhereAsync(SignInPages.SignIn, "document", "navigate"));
+        // All of it: the page, what its script asks, and what's sent.
+        var sitting = From(foyer, "192.0.2.7");
+        var token = TokenIn((await sitting.GoAsync(SignInPages.SignIn)).Body);
+        var asked = await PostAsync(sitting, SignInPages.Ask, token);
+        Assert.Equal(HttpStatusCode.OK, asked.Status);
+        Assert.Equal((HttpStatusCode.Redirect, "/account"), (await PostAsync(sitting, SignInPages.SignIn, token, ("answer", phone.Answer(asked.Body, Public)), ("to", "/account"))) is var (status, to, _) ? (status, to) : default);
     }
 
     /// <summary>What the browser sent to each container, as it came.</summary>

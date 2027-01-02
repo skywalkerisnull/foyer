@@ -72,10 +72,16 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     public Counted? OfProvider(HttpContext context, bool page) => Again(context) || IsOurOwn(context) ? null : Of(SignedOut, (page ? "\rpage " : "\r") + Address(context.Connection.RemoteIpAddress));
 
     /// <summary>
-    /// Foyer's own pages for signing in, once an address has used what everything signed out may. As many again, for these alone: whatever else asks from a home locks nobody out, and nobody there can keep the
-    /// accounts' one connection busy with these either.
+    /// Foyer's own pages for signing in and for an account, opened or sent by somebody signed out. Twice as many, for these alone: whatever else asks from a home locks nobody out, and nobody there can keep the
+    /// accounts' one connection busy with these either. What another site's page asks for is refused before it's counted (<see cref="Accounts.StrictPages"/>). It can still have somebody's browser come here,
+    /// again and again, so whoever comes from one is counted by themselves.
     /// </summary>
-    public Counted OfSignInPages(HttpContext context) => Of(SignedOut, "\rsign-in " + Address(context.Connection.RemoteIpAddress));
+    public Counted? OfSignInPages(HttpContext context)
+    {
+        if (Again(context) || IsOurOwn(context)) return null;
+        var elsewhere = context.Request.Headers["Sec-Fetch-Site"].ToString() is not ("same-origin" or "none" or "");
+        return Of(SignedOut, (elsewhere ? "\rsign-in from elsewhere " : "\rsign-in ") + Address(context.Connection.RemoteIpAddress)) with { Most = settings.Get(SignedOut) * 2 };
+    }
 
     /// <summary>
     /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there, or
@@ -96,6 +102,9 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     public static bool MaySignIn(HttpContext context) => HttpMethods.IsGet(context.Request.Method) && context.User.Identity?.IsAuthenticated != true && IsPage(context.Request)
         && !AuthSetup.IsApiRequest(context.Request) && !AuthSetup.IsHubRequest(context.Request) && !context.Request.Path.StartsWithSegments("/health");
 
+    /// <summary>A page that waits for news, or a picture that goes on.</summary>
+    internal static bool IsOngoing(HttpRequest request, ModuleSet modules) => AuthSetup.IsHubRequest(request) || modules.Known.SelectMany(m => m.Ongoing ?? []).Any(o => request.Path.StartsWithSegments(o));
+
     public Counted? Now(HttpContext context)
     {
         var (path, user) = (context.Request.Path, context.User);
@@ -106,7 +115,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
         if (!user.IsMember()) return Of(SignedOut, "\n" + who.Subject);
         if (user.FindFirst(Roles.AssistantClaim)?.Value is { } assistant) return Of(Assistant, who.Subject + "\n" + assistant);
         // Asking again is what keeps these going, so one turned away would end what somebody is watching.
-        if (AuthSetup.IsHubRequest(context.Request) || path.StartsWithSegments("/health") || modules.Known.SelectMany(m => m.Ongoing ?? []).Any(o => path.StartsWithSegments(o))) return null;
+        if (path.StartsWithSegments("/health") || IsOngoing(context.Request, modules)) return null;
         return Of(Person, who.Subject);
     }
 
@@ -189,15 +198,15 @@ internal static class RequestLimitsPipeline
         var limits = app.Services.GetRequiredService<RequestLimits>();
         app.Use(async (context, next) =>
         {
-            if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
+            if (Accounts.StrictPages.IsStrict(context) && context.User.Identity?.IsAuthenticated != true)
+            {
+                if (limits.OfSignInPages(context) is { } own && limits.Take(own) is { } more) await RefuseAsync(context, more);
+                else await next(context);
+            }
+            else if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
             else if (!RequestLimits.MaySignIn(context)) await RefuseAsync(context, wait);
             // Where those the provider won't let in are sent, and where Foyer's own asks who they are. To sign in again they'd come straight back.
             else if (context.Request.Path == "/denied") await next(context);
-            else if (context.Request.Path.StartsWithSegments(Accounts.SignInPages.SignIn) || context.Request.Path.StartsWithSegments(Accounts.FirstPages.Code))
-            {
-                if (limits.Take(limits.OfSignInPages(context)) is { } more) await RefuseAsync(context, more);
-                else await next(context);
-            }
             else await context.ChallengeAsync();
         });
     }

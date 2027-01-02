@@ -1,6 +1,6 @@
 <Sheet Title="Is anything lost?" In="true">
     <div class="in-page">
-        <div class="say"><h1>Is anything lost?</h1><p>@(Asks ? "Somebody came back to this account with a code from its paper. " : null)Each of these still opens Foyer. If you've lost your phone, remove it here.</p></div>
+        <div class="say"><h1>Is anything lost?</h1><p>Each of these still opens Foyer. If you've lost your phone, remove it here.</p></div>
         <section>
             <div class="sh"><h2>Your ways in</h2></div>
             @foreach (var way in Ways)
@@ -15,14 +15,7 @@
         </section>
         <form method="post" action="@AgainPages.Lost">
             <AntiforgeryToken />
-            @if (Asks)
-            {
-                <p class="n">Everywhere else is signed out.</p>
-            }
-            else
-            {
-                <label class="pick"><input type="checkbox" name="others" value="1" checked />Sign out everywhere else</label>
-            }
+            <label class="pick"><input type="checkbox" name="others" value="1" checked />Sign out everywhere else</label>
             <div class="does"><button class="btn big p">Done</button></div>
         </form>
     </div>
@@ -31,6 +24,4 @@
 @code {
     [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];
     [Parameter] public bool HasPassword { get; set; }
-    /// <summary>They didn't type the code themselves, so they're asked who they are before anything is done.</summary>
-    [Parameter] public bool Asks { get; set; }
 }

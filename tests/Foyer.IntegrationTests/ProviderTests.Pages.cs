@@ -151,7 +151,7 @@ public sealed partial class ProviderTests
         using var got = await browser.Http.GetAsync(path, Ct);
         var (body, policy) = (await got.Content.ReadAsStringAsync(Ct), got.Headers.GetValues("Content-Security-Policy").Single());
         Assert.True(got.StatusCode == HttpStatusCode.OK, path + ": " + got.StatusCode + " " + got.Headers.Location);
-        Assert.Equal($"default-src 'none'; script-src {Public}/_foyer/js/accounts.js; style-src {Public}/_foyer/css/foyer.css {Public}/_foyer/css/accounts.css; img-src {Public}/_foyer/icons/; font-src {Public}/_foyer/fonts/; "
+        Assert.Equal($"default-src 'none'; script-src {Public}/_foyer/strict/js/accounts.js; style-src {Public}/_foyer/strict/css/foyer.css {Public}/_foyer/strict/css/accounts.css; img-src {Public}/_foyer/strict/icons/; font-src {Public}/_foyer/strict/fonts/; "
             + $"connect-src {Public}{asks}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'", policy);
         Assert.Equal(("DENY", true), (got.Headers.GetValues("X-Frame-Options").Single(), got.Headers.CacheControl!.NoStore));
         Assert.Equal(("same-origin", false), (got.Headers.GetValues("Cross-Origin-Opener-Policy").Single(), got.Headers.Contains("Permissions-Policy")));
@@ -161,11 +161,61 @@ public sealed partial class ProviderTests
         Assert.DoesNotMatch("(?i)<style|<[^>]+\\s(style|on[a-z]+)\\s*=\\s*[\"']|javascript:|<iframe|<[^>]+\\shx-", body);
         Assert.Equal([StrictPages.ShellSheet, StrictPages.Sheet], Regex.Matches(body, "rel=\"stylesheet\" href=\"([^\"?]+)").Select(m => m.Groups[1].Value));
         // Every other address in it that a browser would fetch by itself is one that the policy lets it.
-        Assert.All(Regex.Matches(body, "<img[^>]+src=\"([^\"]+)"), m => Assert.StartsWith("/_foyer/icons/", m.Groups[1].Value, StringComparison.Ordinal));
+        Assert.All(Regex.Matches(body, "<img[^>]+src=\"([^\"]+)"), m => Assert.StartsWith("/_foyer/strict/icons/", m.Groups[1].Value, StringComparison.Ordinal));
+        await KeptByNobodyAsync(browser, path, body);
 
         using var piece = new HttpRequestMessage(HttpMethod.Get, path) { Headers = { { "HX-Request", "true" }, { "HX-Boosted", "true" } } };
         using var sent = await browser.Http.SendAsync(piece, Ct);
         Assert.Equal((HttpStatusCode.NoContent, path), (sent.StatusCode, sent.Headers.GetValues("HX-Redirect").Single()));
+    }
+
+    /// <summary>What the service worker keeps, any page's script may change. So it leaves the page and every file of it alone, and the browser is told what's in each that could do something.</summary>
+    private static async Task KeptByNobodyAsync(Browser browser, string path, string body)
+    {
+        var worker = Regex.Match((await browser.GoAsync("/sw.js")).Body, @"if \(/(.+)/\.test\(url\.pathname\)\) return;").Groups[1].Value.Replace("\\/", "/", StringComparison.Ordinal);
+        Assert.NotEmpty(worker);
+        Assert.Matches(worker, path.Split('?')[0]);
+        var files = Regex.Matches(body, "<(?:script|link|img|source|image|use)\\b[^>]*?\\s(?:src|href)=\"([^\"#]+)\"[^>]*>");
+        Assert.True(files.Count > 4);
+        foreach (Match file in files)
+        {
+            var at = WebUtility.HtmlDecode(file.Groups[1].Value);
+            Assert.Matches(worker, at.Split('?')[0]);
+            var isPicture = !file.Value.StartsWith("<script", StringComparison.Ordinal) && !file.Value.Contains("stylesheet", StringComparison.Ordinal);
+            var what = await browser.Http.GetByteArrayAsync(at, Ct);
+            if (!isPicture) Assert.Contains($" integrity=\"sha384-{Convert.ToBase64String(System.Security.Cryptography.SHA384.HashData(what))}\"", WebUtility.HtmlDecode(file.Value), StringComparison.Ordinal);
+            // What a sheet asks for itself is beside it.
+            if (at.Contains(".css", StringComparison.Ordinal)) Assert.All(Regex.Matches(System.Text.Encoding.UTF8.GetString(what), "url\\(\"?([^)\"]+)"), m => Assert.StartsWith("../fonts/", m.Groups[1].Value, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>No other file of Foyer's can be made the worker for some of its addresses, whoever put it there.</summary>
+    [Fact]
+    public async Task Only_Foyers_own_worker_is_given_as_one()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, true, null, Own(Public));
+        var browser = new Browser(foyer);
+        async Task<HttpStatusCode> AsWorkerAsync(string path)
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Get, path) { Headers = { { "Service-Worker", "script" } } };
+            return (await browser.Http.SendAsync(ask, Ct)).StatusCode;
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await AsWorkerAsync("/sw.js"));
+        foreach (var path in new[] { "/_foyer/js/foyer.js", "/_foyer/strict/js/accounts.js", "/account/x.js", "/alpha/_assets/alpha.js", "/v1/people" }) Assert.Equal((path, HttpStatusCode.Forbidden), (path, await AsWorkerAsync(path)));
+    }
+
+    /// <summary>A site beside this one can write the old names of the cookies. With Foyer's own accounts nobody ever had one by them.</summary>
+    [Fact]
+    public async Task A_session_by_its_old_name_is_nobodys()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var thief = new Browser(foyer);
+        await SignInAsync(thief, await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult)), "/");
+        var victim = new Browser(foyer);
+        foreach (var (name, value) in thief.Jar.Where(c => c.Key.StartsWith("__Host-foyer.session", StringComparison.Ordinal))) victim.Jar[name["__Host-".Length..]] = value;
+        Assert.NotEmpty(victim.Jar);
+        Assert.Equal(SignInPages.SignIn, (await victim.GoAsync("/")).Path);
     }
 
     [Fact]

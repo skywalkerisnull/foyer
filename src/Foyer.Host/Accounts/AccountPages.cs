@@ -45,7 +45,7 @@ internal static class AccountPages
             }
 
             // The question "is it still you?" goes with any of them that asks it.
-            if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first) && !(first == AgainPages.Lost && http.Request.Path == Ask)) return Results.LocalRedirect(first);
+            if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first) && !(first == Password && http.Request.Path == Ask)) return Results.LocalRedirect(first);
             // Leave to choose a password is for its own pages. Anywhere else of these they've gone on to something else, and it's over.
             if (http.Request.Cookies.ContainsKey(ClosedCookies.Name(NewPasswords.Cookie)) && !http.Request.Path.StartsWithSegments(NewPassword) && !http.Request.Path.StartsWithSegments(AgainPages.Password)) NewPasswords.Forget(http);
             http.Items[Item] = who;
@@ -61,7 +61,7 @@ internal static class AccountPages
         pages.MapGet(Account, async (HttpContext http, AccountsDbContext db, Attempts attempts, IZones zones, TimeProvider clock, CancellationToken ct) =>
         {
             var (_, account) = http.Who();
-            return StrictPages.Page<YourAccount>(new { account.Username, HasPassword = account.PasswordHash is not null, PasswordIsNew = await NewPasswordAsync(db, zones, clock, account, ct), Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = await WaysAsync(db, zones, clock, account, ct) });
+            return StrictPages.Page<YourAccount>(new { account.Username, PaperUsed = account.RecoveryLeft is not null, HasPassword = account.PasswordHash is not null, PasswordIsNew = await NewPasswordAsync(db, zones, clock, account, ct), Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = await WaysAsync(db, zones, clock, account, ct) });
         });
 
         pages.MapGet(Passkeys + "/{id}", async (string id, string? wrong, HttpContext http, AccountsDbContext db, CancellationToken ct) =>
@@ -110,7 +110,9 @@ internal static class AccountPages
             || await services.GetRequiredService<AccountManager>().FindByIdAsync(http.Who().Account.Id.ToString()) is not { } account) return null;
         var names = await db.Passkeys.Where(p => p.AccountId == account.Id && p.Name != null).Select(p => p.Name!).ToListAsync(ct);
         var id = await services.GetRequiredService<Passkeys>().AddAsync(http, account, answer, NewName(answer, DeviceKind.Of(http.Request), names), ct);
-        if (id is not null) await transaction.CommitAsync(ct);
+        if (id is null) return null;
+        await services.GetRequiredService<Recovery>().MarkAsync(account.Id, id, ct);
+        await transaction.CommitAsync(ct);
         return id;
     }
 

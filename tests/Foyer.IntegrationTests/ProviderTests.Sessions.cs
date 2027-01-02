@@ -4,6 +4,10 @@ using System.Text.RegularExpressions;
 using Foyer.Host.Accounts;
 using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Http.Connections;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.Client;
 
 namespace Foyer.IntegrationTests;
 
@@ -63,6 +67,45 @@ public sealed partial class ProviderTests
 
         Assert.Equal(Good, await ApiAsync(foyer, mine));
         foreach (var page in new[] { "/", "/alpha/plan", AccountPages.Account }) Assert.Equal(page, (await browser.GoAsync(page)).Path);
+    }
+
+    /// <summary>A live page is asked who it is once, as it's opened. When its session ends it hears nothing more, in every part that has one and however it's connected, and nobody else's is cut off.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_live_page_is_cut_off_when_its_session_ends(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["mise", "feeding", "prospera", "potager", "tablinum"],
+            () => [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], null, Own(Public));
+        var phone = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"));
+        var hubs = (split ? new[] { "foyer", "mise", "feeding", "prospera", "potager", "tablinum" } : ["foyer"]).SelectMany(c => ((IEndpointRouteBuilder)(c == "foyer" ? foyer.Front : foyer.Of(c))).DataSources.SelectMany(d => d.Endpoints))
+            .OfType<RouteEndpoint>().Where(e => e.Metadata.GetMetadata<HubMetadata>() is not null && !e.RoutePattern.RawText!.EndsWith("/negotiate", StringComparison.Ordinal)).Select(e => "/" + e.RoutePattern.RawText!.Trim('/')).Distinct().ToList();
+        Assert.True(hubs.Count >= 2, string.Join(' ', hubs));
+        var (here, there) = (await OnAPhoneAsync(foyer, phone), await OnAPhoneAsync(foyer, phone));
+        await there.GoAsync("/");
+        await here.GoAsync("/");
+        string Cookies(Browser of) => string.Join("; ", of.Jar.Select(c => $"{c.Key}={c.Value}"));
+        var open = new List<(string What, HubConnection Hub, TaskCompletionSource Cut, bool Ends)>();
+        foreach (var at in hubs)
+            foreach (var way in new[] { HttpTransportType.WebSockets, HttpTransportType.LongPolling, HttpTransportType.ServerSentEvents })
+                foreach (var (whose, ends) in new[] { (there, true), (here, false) })
+                {
+                    var hub = new HubConnectionBuilder().WithUrl(new Uri(foyer.Address, at), way, o => o.Headers["Cookie"] = Cookies(whose)).Build();
+                    var cut = new TaskCompletionSource();
+                    hub.Closed += _ => { cut.TrySetResult(); return Task.CompletedTask; };
+                    await hub.StartAsync(Ct);
+                    open.Add(($"{at} {way}", hub, cut, ends));
+                }
+
+        try
+        {
+            var list = (await here.GoAsync(AccountPages.SignedIn)).Body;
+            await PostAsync(here, AccountPages.SignedIn + "/end-others", TokenIn(list));
+            foreach (var (what, _, cut, _) in open.Where(o => o.Ends)) Assert.True(await Task.WhenAny(cut.Task, Task.Delay(TimeSpan.FromSeconds(10), Ct)) == cut.Task, what + " goes on.");
+            Assert.All(open.Where(o => !o.Ends), o => Assert.Equal((o.What, HubConnectionState.Connected), (o.What, o.Hub.State)));
+        }
+        finally
+        {
+            foreach (var (_, hub, _, _) in open) await hub.DisposeAsync();
+        }
     }
 
     /// <summary>After a recovery the others are out until it's said that nothing is lost. Then what they had is good again.</summary>

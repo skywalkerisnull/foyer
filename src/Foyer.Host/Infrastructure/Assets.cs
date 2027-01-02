@@ -13,14 +13,25 @@ public sealed class Assets(ModuleSet modules) : IAssets
 {
     public const string ShellPath = "/_foyer";
 
+    /// <summary>The shell's again, for the pages for signing in and for an account (Accounts/StrictPages). The service worker leaves everything under here alone: what it keeps, a script in any page can change.</summary>
+    public const string StrictPath = ShellPath + "/strict";
+
     private readonly ConcurrentDictionary<string, string?> hashes = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> integrities = new(StringComparer.Ordinal);
     private readonly IFileProvider shell = new ManifestEmbeddedFileProvider(typeof(Assets).Assembly, "assets");
 
     public IEnumerable<(string At, IFileProvider Files)> All =>
-        [(ShellPath, shell), .. modules.Here.Where(m => m.Assets is not null).Select(m => ($"/{m.Info.Id}/_assets", m.Assets!))];
+        [(ShellPath, shell), (StrictPath, shell), .. modules.Here.Where(m => m.Assets is not null).Select(m => ($"/{m.Info.Id}/_assets", m.Assets!))];
 
     /// <summary>"/_foyer/css/foyer.css" becomes "/_foyer/css/foyer.css?v=3f2a…". One in another container is left as it is, and asked about each time.</summary>
     public string Url(string path) => HashOf(path) is { } hash ? $"{path}?v={hash}" : path;
+
+    /// <summary>What's in the file, for a page to name beside its address: the browser runs nothing else from there, wherever it got it.</summary>
+    public string Integrity(string path) => integrities.GetOrAdd(path, p =>
+    {
+        using var stream = All.Where(a => p.StartsWith(a.At + "/", StringComparison.Ordinal)).Select(a => a.Files.GetFileInfo(p[a.At.Length..])).First(f => f.Exists).CreateReadStream();
+        return "sha384-" + Convert.ToBase64String(SHA384.HashData(stream));
+    });
 
     /// <summary>Different when the shell's own files are: a page still open then loads the next one whole.</summary>
     public string ShellHash => HashOf($"{ShellPath}/css/foyer.css") + HashOf($"{ShellPath}/js/foyer.js") + HashOf($"{ShellPath}/js/offline.js") + HashOf($"{ShellPath}/js/htmx.min.js");
@@ -36,7 +47,7 @@ public sealed class Assets(ModuleSet modules) : IAssets
     })!;
 
     public string CacheControl(HttpRequest request) =>
-        request.Path.StartsWithSegments(ShellPath + "/fonts") || (request.Query["v"] is [{ Length: > 0 } asked] && asked == HashOf(request.Path.Value!))
+        request.Path.StartsWithSegments(ShellPath + "/fonts") || request.Path.StartsWithSegments(StrictPath + "/fonts") || (request.Query["v"] is [{ Length: > 0 } asked] && asked == HashOf(request.Path.Value!))
             ? "public, max-age=31536000, immutable"
             : "no-cache";
 

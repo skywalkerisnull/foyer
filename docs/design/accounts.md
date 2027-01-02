@@ -146,7 +146,7 @@ Near the codes it also says where to keep them, and what's lost without them: "W
 |---|---|---|
 | I can't get in | Let's get you back in. Which of these do you have? | My paper with the ten codes (You're in straight away) · Another adult at home (They can let you in again) · The server Foyer runs on (For whoever looks after it) · I have none of these |
 | A recovery code | Type one of your codes. Any one you haven't crossed out. *Your username, Recovery code* | **Let me in** · I don't have my paper |
-| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password is gone. First, make a new way in on this phone. Then you'll get ten new codes, and the old paper can go. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
+| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password doesn't work any more. First, make a new way in on this phone. Then you'll get ten new codes, and the old paper can go. Finish within half an hour, or you'll have to begin again. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
 | Another adult | Ask somebody at home. Another adult opens Foyer, goes to People, and sends you a new invitation. You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages. | **I have my invitation** · Go back |
 | None of these | Then this account can't be opened. Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again. You can still come home. An adult there can invite you again. Living alone? Whoever looks after the server can let you in. | **Go back** |
 
@@ -283,6 +283,23 @@ What holds for all of them:
 **By email only.** They ask, and give a code from the mail. A wait of seven days begins, with a mail at the start, after three days and on the last. Then a new link, and a passkey. Anyone in their homes sees "Sam is getting back in", and **each home that has another confirmed adult asks that adult "Is this Sam?" before Sam's place opens**.
 So a stolen mailbox by itself gets nobody into a home with two adults. In a home with one, the seven days and the warnings are all there is. Somebody may turn recovery by email off for themselves, when they have two other methods.
 
+### A code from paper, and who else has what
+
+Somebody else may have the phone, or the paper. So a code begins a recovery that **has to be finished within 30 minutes**, by "Done" on "Is anything lost?":
+
+- **While it lasts** only whoever typed the code opens the account: the browser it's in, and any way in made in it. An old passkey or password, however right, gets a page that says somebody is getting back in and how long that may take. Another code goes on with the same 30 minutes, and what was made before it is gone.
+- **Finished,** the old paper and the old password are gone for good.
+- **Not finished in time,** it never was: the old ways in, the old sessions and the rest of the paper work again, and what was made in it is gone. Only an old passkey that was removed in it stays removed. `/account` says that somebody used a code. A code used is used.
+- **Then no code begins another for 30 minutes more**, so whoever has the other ways in always has that long to sign in and get new codes, and the paper is worth nothing. Having to wait doesn't use a code up.
+
+| | What they can do to the owner | What the owner does |
+|---|---|---|
+| **Somebody has the phone, and can unlock it** | Before a recovery, whatever the owner could do in the account. During it, nothing. If the owner doesn't finish, they're back in | Types a code, makes a new way in and new codes, takes the phone off the list, "Done". Half an hour is enough, and another code begins again an hour after the first |
+| **Somebody has the paper, with the username on it** | Keeps the owner out for 30 minutes at a time, with at least 30 between, as often as there are codes left. **Or finishes, takes the owner's passkeys off, and has the account** | Signs in as always when the time is over, reads what happened and gets new codes. That ends it. If the thief has finished, and the owner's ways in are gone: another adult, or the server's command (step 8) |
+| **One has the phone and the other the paper** | The paper is the stronger. The phone can't stop a recovery, only outlast one that isn't finished | As above |
+
+That the paper alone is enough is the plan's choice for a home of its own ("In at once"). Step 8's notices are what tells the owner while there's still time, which is one more reason why no real home has this before them.
+
 **Another adult.** ADR-0014 has this already, as moving a sign-in. The place, and the home's records of them, go to the new account. Connections, calendars, private choices and assistants don't, and every part that's only for those let in is shut to it. The old account stays as it was, and may still be recovered. This is for a real loss, and the old account is told. So that one adult can't quietly take another's place:
 
 - **Everybody is told at once:** every other adult, and the person by every way we have. Until those notices exist (step 8) it's offered nowhere.
@@ -363,6 +380,21 @@ A passkey belongs to a domain name, the relying party's id. A page may use it if
 - **No file that somebody uploaded is ever shown as a page from that origin.** A picture of the few kinds Foyer knows may be shown. Everything else is a download (`Content-Disposition: attachment`, `nosniff`), with a policy that allows nothing should a browser open it all the same (`GivenFile.Policy`, there now). That's also so for what comes from a mailbox, a feed or a shop.
 - **"Is it still you?"** for what's sensitive, in the table above. What they're shown and agree to is for that act. A script can begin one, but not put a finger on the phone.
 - **The same policy as now on every other page**, which allows no script written into it.
+
+**What such a script can change before one of these pages opens,** and what stops it:
+
+| It could | So |
+|---|---|
+| Change what the service worker keeps, which answers for files | These pages and all their files (`/_foyer/strict/`, the same files at a path of their own) are left alone by the worker, and the script and sheets say what's in them (`integrity`). A test finds the files from the pages |
+| Have another worker for `/account` | A worker has to be a script from Foyer's own address. The browser says when it asks for one (`Service-Worker`), and only `/sw.js` is given. So nothing anybody uploads, and no other file, can be one |
+| Have Foyer's own worker for `/account` alone | It's the same worker, and leaves these pages alone |
+| Plant a cookie | A session's can't be read or written over by a script. One that isn't there can be planted, by pushing out the others: somebody is then signed in as the attacker. **Stays.** `/account` says whose it is |
+| Change what's kept in the browser (`localStorage` and the like) | These pages read none of it |
+| Draw a page that looks like these, at the same address in the bar | **Stays.** A passkey asked for there is good for nothing, as the question comes only from these pages. A password or a code typed there is the script's. It's one more reason for passkeys |
+| Hold on to a window it opened | `Cross-Origin-Opener-Policy: same-origin` cuts the two apart |
+| Be a bookmark that somebody presses on one of these | **Stays.** Browsers let a person's own bookmarks past a page's rules. A script can't make one, only talk somebody into it |
+
+`Clear-Site-Data` would add nothing: what it clears isn't used here.
 
 What's left is a script that waits in the ten minutes after somebody has shown who they are. **Proposed:** adding or removing a way in, new recovery codes and closing an account ask every time, with no ten minutes, and the answer counts for that act alone. Those are what would give an account away for good.
 
@@ -567,12 +599,12 @@ How 4 came out:
 - **A password and its app are saved together**, when the app's first numbers are right. Before that both are in such a cookie too.
 - **The wrong tries** (`Attempts`) are counted before anything is checked, so that many at once count as many, and a right one is taken off again. Five are free; then one minute, five, 15, and an hour each time, until a day goes by with none. They're counted for a name at an address (for IPv6, its /64), or for a name on a device that has signed in with it: a stranger can't hold that one up. A hundred a day for one name, from everywhere, holds a password on other devices only, and `/account` says so. Twenty different names an hour from one address. Recovery codes wait by the first and third. Passkeys never wait.
 - **A name nobody has** costs the same work: one slow hash for a password and ten for a recovery code, however many are left. Two are worked out at a time in a container, so that guessing can't take the whole computer; what waits for it is passwords and codes, and never passkeys.
-- **Coming back by a code** forgets the devices and takes the password and its app away, and no session from before it stands. The session it gives opens nothing but making a new way in, then ten new codes, and then **"Is anything lost?"** (`/account/lost`): each passkey by name with when it was last used and "Remove" beside it, and "Sign out everywhere else", ticked. Left unfinished, the others stay out. Removing one ends them whatever is ticked. Only when nothing was removed and the tick taken away do they stand again.
-- **What's taken away takes with it whoever was using it.** Signing in, removing a way in, changing a password and coming back each lock the account's row and look there again, in the transaction that saves. So a sign-in that was under way when its passkey went gets no session, and a page opened before saves nothing. The codes an account made end with it too.
+- **Coming back by a code** forgets the devices and puts the password and its app aside, and no session from before it stands. The session it gives opens nothing but making a new way in, then ten new codes, and then **"Is anything lost?"** (`/account/lost`): each passkey by name with when it was last used and "Remove" beside it, and "Sign out everywhere else", ticked. Removing one ends them whatever is ticked. Only when nothing was removed and the tick taken away do they stand again. It has half an hour, see "A code from paper, and who else has what".
+- **What's taken away takes with it whoever was using it.** Signing in, removing a way in, changing a password and coming back each lock the account's row and look there again, in the transaction that saves. So a sign-in that was under way when its passkey went gets no session, and a page opened before saves nothing. The codes an account made end with it too, as they do when one place is signed out from the list. So does its word for somebody who has used one and is still waiting for their place: that account goes.
 - **Leave to choose a password** is asked for by itself, lasts ten minutes and ends with the password or on any other page of the account. `/account` says for two weeks that a way in was added.
 - **The pages for signing in** have an allowance of their own for an address, as large as the one for everything signed out, and ask the database nothing until there's something to ask about.
 - **Breached passwords** are asked about with five characters of a hash and with padding, for three seconds at most. `Auth:AskAboutPasswords=false` turns that off. Found at a later sign-in, the password has to be changed before anything else.
-- **Another adult** lets somebody back in from that person's page: a code, good once and for seven days, typed at `/sign-in/invitation`. Whoever made it has to be a confirmed adult still when it's used. The new account takes the place, with what was shut to the old one still shut, and nothing it had been let into. Being marked as running Foyer doesn't follow. The accounts and the home have a connection each, so the account is saved first and says what place it has still to take (`LetBackIn.SettleAsync`). Cut short, it's put right by their next page or by the next start; refused by then, the account goes, as it was never anywhere. Then an adult is asked whether it's really them (ADR-0014).
+- **Another adult** lets somebody back in from that person's page: a code, good once and for seven days, typed at `/sign-in/invitation`. Whoever made it has to be a confirmed adult still when it's used. The new account takes the place, with what was shut to the old one still shut, and nothing it had been let into. Being marked as running Foyer doesn't follow. The accounts and the home have a connection each, so the account is saved first and says what place it has still to take (`LetBackIn.SettleAsync`). Cut short, it's put right by their next page or by the next start; refused by then, the account goes, as it was never anywhere, and the code is good again. What the home would refuse is looked at before that, when it's made and when it's used, and the adult is told why. Then an adult is asked whether it's really them (ADR-0014).
 - **Left for step 8:** with the notices, offering to let somebody back in at all (`LetBackIn.Offer`, off in the code), the day's wait, the second adult and the 30 days; telling the account's other devices, "This wasn't me", the three days afterwards, and `foyer let-in`. The pages don't promise any of them yet.
 
 How 5 came out, for Foyer's own accounts:
@@ -581,7 +613,8 @@ How 5 came out, for Foyer's own accounts:
 - **It's said after it's saved**, as it's another connection. Cut short between the two, or with the database away, whoever was put out is out at the next renewal, in ten minutes at most.
 - **`/account/signed-in`** lists each place by what people call it ("iPhone, Safari"), this one first, with "End" beside the others and "Sign out everywhere else". Ending one makes that browser a stranger's again. It isn't asked again who they are: what a thief could do with it is undone by signing in.
 - **After a recovery** the others are out at once, and in again at once if nothing was lost.
-- **Left:** the same for a home on Entra ID, whose sessions end with the hour as before; a page that was open and waits for news goes on getting it until it's closed (`LivePages`, once that's here); and assistants in the list, with step 9.
+- **A live page is cut off** when its session ends, and so is a picture that goes on (`EndedSessions.GoOnAsync`). It's asked who it is once, as it's opened, so the front remembers which session each was opened with. Every part's go through the front. With several fronts, another one cuts off its own when it next reads the list, at its next request.
+- **Left:** the same for a home on Entra ID, whose sessions end with the hour as before; and assistants in the list, with step 9.
 
 **To prove early**, as throwaway work, as each could change the plan:
 

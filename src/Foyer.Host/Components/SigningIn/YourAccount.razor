@@ -5,6 +5,10 @@
         {
             <p class="tell">Somebody has tried to guess your password many times today. Until tomorrow it's only taken on devices you've signed in on before. Your passkeys and codes work as always.</p>
         }
+        @if (PaperUsed)
+        {
+            <p class="tell">Somebody used one of your recovery codes, and didn't finish. If that wasn't you, they have your paper: get <a href="@CodesPages.New">new recovery codes</a> now, and it's no good to them.</p>
+        }
         @if (PasswordIsNew is not null || Ways.Any(w => w.New is not null))
         {
             <p class="tell">A way in was added to your account lately. If that wasn't you, remove it here, and get new recovery codes.</p>
@@ -45,6 +49,8 @@
     [Parameter] public string? PasswordIsNew { get; set; }
     /// <summary>Wrong tries from everywhere have reached a day's worth.</summary>
     [Parameter] public bool Held { get; set; }
+    /// <summary>A code from their paper was used, and nobody finished.</summary>
+    [Parameter] public bool PaperUsed { get; set; }
     /// <summary>How many of their recovery codes haven't been used.</summary>
     [Parameter] public int Codes { get; set; }
     [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];

@@ -182,6 +182,6 @@ public sealed partial class ProviderTests
         // The one page that answers a form.
         using var form = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("answer", await StillAsync(browser, phone, token, AccountPages.Adding))]);
         using var got = await browser.Http.PostAsync(AccountPages.Add, form, Ct);
-        Assert.StartsWith($"default-src 'none'; script-src {Public}/_foyer/js/accounts.js;", got.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
+        Assert.StartsWith($"default-src 'none'; script-src {Public}/_foyer/strict/js/accounts.js;", got.Headers.GetValues("Content-Security-Policy").Single(), StringComparison.Ordinal);
     }
 }

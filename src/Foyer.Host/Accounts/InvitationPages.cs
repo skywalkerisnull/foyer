@@ -31,12 +31,12 @@ internal static class InvitationPages
         // From the person's page, which is an ordinary one and can send nothing here.
         pages.MapGet(LetIn + "/{person:guid}/cancel", async (Guid person, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {
-            var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct);
+            var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct, toCancel: true);
             return yes is { } may ? (IResult)StrictPages.Page<BeforeCancelling>(new { Person = person, may.Who.Name }) : StrictPages.Page<CantLetIn>(new { Why = why });
         });
         pages.MapPost(LetIn + "/{person:guid}/cancel", async (Guid person, [FromForm(Name = Token)] string? _, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {
-            if ((await letting.MayAsync(http.Who().Account, person, ct)).Yes is not null) await letting.CancelAsync(person, ct);
+            if ((await letting.MayAsync(http.Who().Account, person, ct, toCancel: true)).Yes is not null) await letting.CancelAsync(person, ct);
             return Results.LocalRedirect("/people/" + person);
         });
     }

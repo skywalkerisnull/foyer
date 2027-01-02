@@ -13,6 +13,7 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
     public DbSet<Account> Accounts => Set<Account>();
     public DbSet<PasskeyEntity> Passkeys => Set<PasskeyEntity>();
     public DbSet<AuthenticatorKeyEntity> AuthenticatorKeys => Set<AuthenticatorKeyEntity>();
+    public DbSet<PasswordAsideEntity> PasswordsAside => Set<PasswordAsideEntity>();
     public DbSet<RecoveryCodeEntity> RecoveryCodes => Set<RecoveryCodeEntity>();
     public DbSet<OneTimeCodeEntity> OneTimeCodes => Set<OneTimeCodeEntity>();
     public DbSet<SpentEntity> Spent => Set<SpentEntity>();
@@ -49,6 +50,12 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
             e.ToTable("authenticator_keys");
             e.HasKey(k => k.AccountId);
             e.HasOne<Account>().WithOne().HasForeignKey<AuthenticatorKeyEntity>(k => k.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<PasswordAsideEntity>(e =>
+        {
+            e.ToTable("passwords_aside");
+            e.HasKey(k => k.AccountId);
+            e.HasOne<Account>().WithOne().HasForeignKey<PasswordAsideEntity>(k => k.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<RecoveryCodeEntity>(e =>
         {

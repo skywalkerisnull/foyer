@@ -55,10 +55,13 @@ internal sealed class PaperCodes(AccountsDbContext db, AccountManager accounts, 
         if (!await spent.OnceAsync("paper-codes", shown.Id.ToString("N"), Lasts, ct)) return true;
         var (hashes, now) = (await slow.DoAsync(() => shown.Codes.Select(c => hasher.HashPassword(account, c)).ToList(), ct), clock.GetUtcNow());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await sessions.HoldAsync(session, ct) is null) return false;
-        await db.RecoveryCodes.Where(c => c.AccountId == account.Id).ExecuteDeleteAsync(ct);
+        if (await sessions.HoldAsync(session, ct) is not { } held) return false;
+        // In a recovery the old paper is only over once they've finished: what goes now is what this one made before.
+        var began = held.RecoveryBegan;
+        if (held.RecoveredAt > now) now = held.RecoveredAt.Value;
+        await db.RecoveryCodes.Where(c => c.AccountId == account.Id && (began == null || c.MadeAt >= began)).ExecuteDeleteAsync(ct);
         await db.BulkInsertAsync(hashes.Select(h => new RecoveryCodeEntity { Id = Guid.CreateVersion7(), AccountId = account.Id, Hash = h, MadeAt = now }).ToList(), ct);
-        await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, false).SetProperty(x => x.Version, x => x.Version + 1), ct);
+        await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, false).SetProperty(x => x.RecoveryLeft, (DateTimeOffset?)null).SetProperty(x => x.Version, x => x.Version + 1), ct);
         await transaction.CommitAsync(ct);
         return true;
     }
