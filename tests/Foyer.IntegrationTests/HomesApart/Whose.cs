@@ -85,6 +85,14 @@ public static class Whose
         ],
     };
 
+    /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each is on <see cref="NotYet"/> as well, and comes off both together.</summary>
+    public static readonly Dictionary<string, string> FixedKeys = new()
+    {
+        ["home.weather_place"] = "one row. Step 6, with home's tables, puts a key with the home beside it, and step 14 drops this one",
+        ["prospera.assumptions"] = "one row, held to one id by `ck_assumptions_one_row`. Step 6, with Prospera's tables, puts a key with the home beside it, and step 14 drops this one. The check may stay",
+        ["prospera.budgets"] = "the house's own budget has one id, by `ck_budgets_id_says_whose`. Step 6, with Prospera's tables, puts a key with the home beside it and in what points at it, and step 14 drops this one. The check may stay",
+    };
+
     public static IEnumerable<string> NotYetTables => NotYet.SelectMany(s => s.Value.Select(t => s.Key + "." + t));
 
     /// <summary>A home's tables with rows in them before anyone has signed in. Each home is given its own as it begins (step 9).</summary>

@@ -85,6 +85,11 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
         Say("Each home needs its own, given as it begins and not by a migration.");
         Say();
         Table(["Table", "Rows", "What"], Whose.BeginsWith.Select(t => new[] { t.Key, Number((int)found.Filled[t.Key]), t.Value }));
+        Say("### Keys that are the same in every home");
+        Say();
+        Say("A second home couldn't have its row until the key has the household.");
+        Say();
+        Table(["Table", "Key", "Held by", "Then"], all.Fixed.Where(f => House(f.Table) && !Whose.Both.ContainsKey(f.Table)).Select(f => new[] { f.Table, f.Column, $"`{f.By}`", Whose.FixedKeys[f.Table] }));
         Say("## Foreign keys");
         Say();
         Say($"{all.Points.Count} in all. {inside.Count} join two tables of a household's and take the household. They point at {inside.Select(p => p.At + string.Join(',', p.AtColumns)).Distinct().Count()} different keys, each of which needs a unique index with the household first. {inside.Count(p => p.Gone == "n")} set their column to nothing when the other row goes, and must name that one column. {inside.Count(p => Part(p.Table) != Part(p.At))} cross from a part into `home`.");
@@ -101,7 +106,7 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
         Say("## Unique indexes");
         Say();
         Say($"{all.Uniques.Count} in all, {all.Uniques.Count(u => u.IsKey)} of them primary keys. {all.Uniques.Count(u => House(u.Table) && u.HasId)} of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.");
-        Say($"These {said.Count} are only of what people say, a date or a fixed number, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. {said.Count(u => u.IsKey)} are primary keys.");
+        Say($"These {said.Count} are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. {said.Count(u => u.IsKey)} are primary keys.");
         Say();
         foreach (var g in said.GroupBy(u => Part(u.Table)))
         {
