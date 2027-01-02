@@ -41,6 +41,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddSingleton<GardenClock>();
         services.AddScoped<Gardeners>();
         services.AddScoped<SignInRows>();
+        services.AddScoped<IBeginsAHome, StartingPlants>();
         services.AddScoped<Boxes>();
         services.AddScoped<Sprayings>();
         services.AddScoped<Chores>();
