@@ -220,7 +220,31 @@ public sealed class DueLoopTests(Services services)
         Assert.Equal(true, await SqlAsync(foyer, "SELECT at BETWEEN now() + interval '59 minutes' AND now() + interval '61 minutes' FROM home.due"));
     }
 
-    /// <summary>Foyer's own work says when there's next something to do, so it needn't look until then.</summary>
+    /// <summary>Clearing up that ran as Foyer started, with nobody there, isn't left for the month once somebody comes back: it's for that night. Coming again doesn't put it off.</summary>
+    [Fact]
+    public async Task A_home_thats_used_again_is_cleared_up_that_night()
+    {
+        var runs = 0;
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, Only(new Made("home", "tidy", (moments, _) =>
+        {
+            runs++;
+            moments.LookAgainTonight(TimeZoneInfo.Utc);
+            return Task.CompletedTask;
+        }, tidy: true)));
+        await UntilAsync(() => runs == 1, "It wasn't run as Foyer started.");
+        await IdleAsync(foyer);
+        Assert.Equal(true, await SqlAsync(foyer, "SELECT at > now() + interval '29 days' FROM home.due"));
+        using var alex = await foyer.ApiAsync("parent");
+        (await alex.GetAsync("/v1/parts", Ct)).EnsureSuccessStatusCode();
+        // In the small hours by the home's own clock, and not at once.
+        var at = (DateTime)(await SqlAsync(foyer, "SELECT at FROM home.due"))!;
+        Assert.InRange(at, DateTime.UtcNow, DateTime.UtcNow.AddHours(25));
+        Assert.Equal(3, TimeZoneInfo.ConvertTimeFromUtc(at, foyer.Front.Services.GetRequiredService<IZones>().Home).Hour);
+        (await alex.GetAsync("/v1/parts", Ct)).EnsureSuccessStatusCode();
+        Assert.Equal((at, 1), ((DateTime)(await SqlAsync(foyer, "SELECT at FROM home.due"))!, runs));
+    }
+
+    /// <summary>One with a rest is run once for all that was changed meanwhile.</summary>
     [Fact]
     public async Task Changed_all_the_time_its_run_once_for_all_of_it_and_what_it_said_is_due_is_still_done_then()
     {
@@ -246,6 +270,7 @@ public sealed class DueLoopTests(Services services)
         Assert.True(runs.ToArray()[2] - times[1] >= TimeSpan.FromSeconds(5.9), "It wasn't left to rest.");
     }
 
+    /// <summary>Foyer's own work says when there's next something to do, so it needn't look until then.</summary>
     [Fact]
     public async Task Each_of_Foyers_own_says_when_its_next_due()
     {
