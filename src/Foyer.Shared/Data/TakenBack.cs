@@ -107,7 +107,9 @@ internal sealed class TakenBackInterceptor(IServiceProvider services) : ISaveCha
         if (saved.Count == 0) return;
         Forget(db, saved);
         // The change is saved, so whoever asked for it leaving doesn't stop this.
-        foreach (var part in saved.GroupBy(t => t.Part)) await services.GetRequiredService<INotifier>().TakenBackAsync(part.Key, [.. part.Select(t => t.Id)], CancellationToken.None);
+        // With a context of its own: this one still has the transaction that was just committed, and would ask in it.
+        await using var scope = services.CreateAsyncScope();
+        foreach (var part in saved.GroupBy(t => t.Part)) await scope.ServiceProvider.GetRequiredService<INotifier>().TakenBackAsync(part.Key, [.. part.Select(t => t.Id)], CancellationToken.None);
     }
 
     /// <summary>Without looking through everything else that's tracked for changes.</summary>
