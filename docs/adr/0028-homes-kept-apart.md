@@ -15,33 +15,42 @@ Today nothing in Foyer says which home a row, a figure in memory, a job or a fil
 
 ## Decision
 
-### 1. An address for each home
+### 1. One address, and the home is in the sign-in
 
-`maple.homes.example`, under one name, with one wildcard certificate. Accounts are somewhere else, `accounts.foyer.example` (ADR-0029).
+**Changed on 2 January 2027.** At first each home was to have an address of its own. Now there's one for everything, accounts included: nothing to choose, to change or to set up again, one certificate, one app on a phone. What the browser would have kept apart by itself we now have to, and this says how.
 
-| | **An address for each home** | One address, and the home is chosen |
+**The sign-in says which home it's for, and the membership whether they're in it, and as what.**
+
+- **The home is in the encrypted cookie, and a signed claim (`home`) in each token.** It's never read from an address, a header, a field or a query. Adult or child is in neither: the membership is looked up at every request.
+- **Signing in with one home goes straight there.** With several it's the last one used on that device, or else a choice. What the device remembers decides nothing.
+- **Signed in with no home chosen,** only "Which home?", `/account` and signing out open. A home somebody isn't in is never named to them.
+
+**Switching home** is a form that's posted, with the token against forged ones. The membership is looked up, a new session and a new cookie are made, and the old session is ended on the server, so a copy of its cookie is refused. That's for this browser only: other devices, assistants and the phone app keep theirs. **An assistant's token is for one home,** chosen when it's let in, and never follows a switch. An answer to the old cookie that comes late, be it a renewal or something slow, sets no cookie.
+
+**One home at a time in a browser,** as its tabs share the cookie. So a tab can be of a home that isn't the sign-in's any more:
+
+- **Each page carries the home it was drawn for, and says it with everything it asks:** forms, htmx, live connections, changes made offline, and what it only reads. So an old tab never shows a piece of the new home either.
+- **It gives nobody anything.** It's compared with the sign-in's home and never used in its place. If they differ it's refused, and nothing is saved or shown.
+- **What comes from a page of ours and leaves it out is refused** as well, and isn't taken for the sign-in's home. A first visit or a link from elsewhere comes from no page, and gets the sign-in's home.
+- The page then says "You're in X now", with "Go to X" and "Switch back to Y". **What was typed stays on it.** After trying to save, it's "Switch back to Y and save": that switches, with a new session as always, and sends the same form again, in Y.
+
+**What the browser keeps is kept by home and by person:** saved pages, IndexedDB, and the queue of changes. A change made in A is only sent while in A, and till then is shown as waiting. Switching with some waiting says so first. In B nothing of A's is shown, offline either.
+
+**Notices come from every home somebody is in,** as a device belongs to the person in each. One for another home than the one that's open names its home, and opening it asks to switch first. So does a link somebody in another home sent.
+
+| | **One address** | An address for each home |
 |---|---|---|
-| Saved pages | The browser keeps them apart | One store. Every saved address needs the home in it |
-| Changes waiting offline | Each goes to its own home | A change made in one home could be sent after switching to the other |
-| Two tabs, two homes | Work | The last choice wins in both, unless the home is in every address |
-| Cookies | One home's never reach another | One cookie opens all |
-| The app on a phone | One for each home, with its name | One |
-| Notifications | The link opens the right home's app | The link must switch home first |
-| A bad script in one home's page | Reaches that home only | Reaches every home the person is in |
-| Passkeys | At the accounts' address, so one opens every home | The same |
-| What it costs | Two names, a wildcard certificate, a way to change address | A piece in the path of 357 pages and everything that links to them |
+| The app, certificates, passkeys | One of each | An app for each home, a wildcard certificate, two names |
+| Changing it | Nothing to change | Apps, saved pages and notices set up again |
+| Saved pages and the queue | **Ours to keep apart,** with tests | The browser does |
+| Two tabs, two homes | One at a time. The other is refused, and says so | Work |
+| A bad script in a page | Reaches the home it's signed in to. It could switch, for somebody with several | Reaches that home only |
 
-So the browser does most of the keeping apart, with no code of ours.
+The last line is the price. There's no script of anyone's in a page, and the rules for what a page may load stay as strict as they are.
 
-- **The address says which home is wanted. Membership says whether it's theirs.** The home is never read from a field, a query or a header that came from outside.
-- **An address nobody has and a home one isn't in look the same:** sign in, then "There's no home here for you".
-- The address is a plain word its home picks. Foyer suggests some, and says not to use a surname. With a wildcard certificate no home's address is in the public lists of certificates.
-- **Cookies** are `__Host-`, for that address alone. The name homes are under goes on the Public Suffix List, so no home can set a cookie for the others. It's not under the accounts' name, nor the other way round.
-- **A token is for one home,** which is its audience. Another home refuses it (IDN-033). This holds for the API, `/mcp` and the phone app.
-- **A home may change its address.** Passkeys don't notice. Apps on phones, saved pages and notifications have to be set up again, and it says so first. The old address leads to the new one for 90 days, and nobody else may have it for a year.
-- **Inside,** Foyer calls itself and its parts at `localhost`, where the address says nothing. So the home goes along with the proof that one of our own containers is asking (`OwnCall`, `FrontProof`), is part of what's signed, and is taken from nowhere else.
+**Inside,** Foyer calls itself and its parts at `localhost`. Those calls have no sign-in of somebody's browser to go by, so the home goes along with the proof that one of our own containers is asking (`OwnCall`, `FrontProof`), is part of what's signed, and is taken from nowhere else.
 
-**Alone,** the setting `Foyer:HomesUnder` is empty. Then every address leads to the one home, as now.
+**Alone,** there's one home, and a sign-in is for it. Nobody is asked, and there's nothing to switch to.
 
 ### 2. People are in a home, accounts are above it
 
@@ -60,8 +69,20 @@ ADR-0029 left this to us.
 - Every table of a home's has `household_id`, and a policy: only rows of the home that's been said. **With none said, no rows come back and none go in.**
 - **The home is in every foreign key** between two such tables. PostgreSQL checks a foreign key without asking the policy, so B could otherwise point at A's row.
 - **The home is in the unique indexes two homes could both meet,** 57 of 328. They are those made only of words, dates or fixed numbers, and one whose id may be missing, where two missing ones count as the same.
-- **The home comes first in the other indexes too,** for speed. Without that, one query took 138 ms in place of 6.
+- **The home comes first in the other indexes too,** for speed, unless they begin with somebody's id, which finds the rows by itself. Without that, one query took 138 ms in place of 6.
 - "Set to nothing" names its one column, or it would clear the home as well.
+
+**Two layers.** The policies are the one that can't be got round. Before them, each context filters by the home itself (`HomesApart.KeepHomesApart`, one line for each part):
+
+| | EF Core's filter | The policies |
+|---|---|---|
+| What they catch | Ordinary questions and saves | Everything: SQL by hand, bulk work, a filter that was forgotten or left out |
+| When | At once, in a part's own tests, and with one database user as well | Only as `foyer_app`, which a home alone needn't have |
+| With no home said | No rows. Making or saving a row fails | No rows, and none go in |
+| Another home's row | Isn't found. Saving, changing or deleting one that was read before is refused, and says so | Isn't found, and is refused |
+
+- The filter is called `home`, and parts name the filters they leave out. A test fails for one that leaves out every filter, or this one, without a reason on its list; and for a home's table without the filter.
+- The home is read as each question is asked. It's never in the model that EF Core keeps, nor in a compiled question.
 
 **Two database users:**
 
@@ -75,7 +96,7 @@ ADR-0029 left this to us.
 - **Foyer refuses a second home with one user.** At each start it looks at whom it's connected as. If that's an owner, a superuser or one that may pass by policies, it holds one home and no more.
 - A home that runs alone may use two users as well, by a second connection string.
 
-**Before a home is known** three functions, owned by the owner, answer one thing each: which home has this address, which homes this account is in, and who this sign-in is in this home. Beyond that, the app can't read across homes. `sign_ins` and `kept_sign_ins` have the home and a policy as well, so once a home is known only its own are seen, as `PartsStore` needs.
+**Before a home is known** three functions, owned by the owner, answer one thing each: which homes this account is in, who this sign-in is in a home, and which home an invitation is for. Beyond that, the app can't read across homes. `sign_ins` and `kept_sign_ins` have the home and a policy as well, so once a home is known only its own are seen, as `PartsStore` needs.
 
 **What it doesn't stop:** somebody who can run any SQL as the app can say any home. It catches a filter that was forgotten, not a break-in.
 
@@ -175,7 +196,7 @@ One container, one database user, one address, no new setting and no new step. A
 | Forced policies | Policies that are on, and not forced | Forced, the owner sees nothing either, so a migration that puts rows right would quietly do nothing. The way round needs a superuser, which a managed PostgreSQL doesn't give. **This departs from ARCH-023.** In its place Foyer checks at each start that it isn't the owner |
 | Two users always | One is enough for one home | No new steps |
 | The home is in every unique index | In the 57 that need it. In the others for speed | The rest have somebody's id in them |
-| A certificate and a line in Entra for each address | One wildcard certificate, and accounts of Foyer's own | Nobody can do that by hand for each sign-up |
+| An address, a certificate and a line in Entra for each home | One address, and accounts of Foyer's own | Nobody can do that by hand for each sign-up, and the home is in the sign-in |
 | One shared loop, a household at a time | One question for all of them, then only those with something due | 500 homes, and a container that should be idle |
 | Nothing on size, memory, connections, several containers, limits | Sections 5 to 9 | Strangers, and a small start |
 | Signing up by oneself is left out | ADR-0029's, and shut until this is done | |
@@ -185,7 +206,8 @@ One container, one database user, one address, no new setting and no new step. A
 - **A database for each home.** Apart by itself, and easy to delete. But 500 pools, or a new connection for every page, and 500 migrations at each deploy. Not with 35 connections.
 - **A schema for each home.** The same migrations, and 130,000 tables.
 - **A container for each home.** That's Foyer alone, many times over. Each takes about 470 MB.
-- **A filter in EF Core only.** SQL by hand passes by it, and so does one forgotten `IgnoreQueryFilters`. Nothing would notice.
+- **A filter in EF Core only.** SQL by hand passes by it, and so does one forgotten `IgnoreQueryFilters`. Nothing would notice. It's the first of two layers.
+- **An address for each home.** Decided at first, and given up: see section 1.
 - **One user that changes to a lesser one (`SET ROLE`).** It could change back, and would need a right that some databases don't give.
 
 ## Consequences
