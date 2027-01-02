@@ -53,7 +53,7 @@ public sealed partial class Rows(NpgsqlDataSource data, Catalogue catalogue, IRe
     {
         bool IsNumber(string table, string column) => columns[table].First(c => c.Name == column).Type is "integer" or "bigint";
         // Those without a home in them are the database's to count.
-        var found = catalogue.Uniques.Where(u => u.IsKey && u.Columns is [var one] && catalogue.WithHome.Contains(u.Table) && IsNumber(u.Table, one) && !catalogue.Fixed.Any(f => f.Table == u.Table)).Select(u => $"{u.Table}.{u.Columns[0]}").ToHashSet();
+        var found = catalogue.Uniques.Where(u => u.Columns is [var one] && catalogue.WithHome.Contains(u.Table) && IsNumber(u.Table, one) && !catalogue.Fixed.Any(f => f.Table == u.Table)).Select(u => $"{u.Table}.{u.Columns[0]}").ToHashSet();
         for (var before = 0; before < found.Count;)
         {
             before = found.Count;
@@ -69,7 +69,7 @@ public sealed partial class Rows(NpgsqlDataSource data, Catalogue catalogue, IRe
     /// <returns>The tables of which the other home got no row that could be told.</returns>
     public async Task<List<string>> PlantAsync(Guid first, Guid other, IReadOnlySet<string> same, CancellationToken ct)
     {
-        List<string> untold = [];
+        List<string> untold = [], refused = [];
         await using var connection = await data.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         async Task DoAsync(string sql, string? rows = null)
@@ -100,9 +100,19 @@ public sealed partial class Rows(NpgsqlDataSource data, Catalogue catalogue, IRe
             if (!Theirs.FoundIn(rows).Any()) untold.Add(table);
             var into = string.Join(", ", ColumnsOf(table).Where(c => !c.Made).Select(c => $"\"{c.Name}\""));
             await DoAsync($"DELETE FROM {Quoted(table)} WHERE {Catalogue.Home} = '{other}'");
-            await DoAsync($"INSERT INTO {Quoted(table)} ({into}) OVERRIDING SYSTEM VALUE SELECT {into} FROM jsonb_populate_recordset(NULL::{Quoted(table)}, $1)", rows);
+            await transaction.SaveAsync("one", ct);
+            try
+            {
+                await DoAsync($"INSERT INTO {Quoted(table)} ({into}) OVERRIDING SYSTEM VALUE SELECT {into} FROM jsonb_populate_recordset(NULL::{Quoted(table)}, $1)", rows);
+            }
+            catch (PostgresException ex)
+            {
+                refused.Add($"{table}: {ex.MessageText}");
+                await transaction.RollbackAsync("one", ct);
+            }
         }
 
+        if (refused.Count > 0) throw new InvalidOperationException("The other home couldn't have what the first has:\n" + string.Join('\n', refused));
         await transaction.CommitAsync(ct);
         return untold;
     }
