@@ -1,6 +1,7 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
@@ -9,28 +10,32 @@ using Npgsql;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, HouseholdRecords records, TimeProvider clock) : PeopleService.PeopleServiceBase
+internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, HouseholdRecords records, PersonDirectory directory, SignIns signIns, TimeProvider clock) : PeopleService.PeopleServiceBase
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
         var people = await db.People.AsNoTracking().OrderBy(p => p.Role).ThenBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(context.CancellationToken);
-        var me = Me(context);
-        return new ListPeopleResponse { People = { people.Select(p => ToContract(p, me)) } };
+        var unconfirmed = await db.SignIns.AsNoTracking().Where(s => s.Unconfirmed).ToDictionaryAsync(s => s.PersonId, context.CancellationToken);
+        var say = unconfirmed.Count > 0 ? await MaySayAsync(context) : null;
+        var merged = await MergedAsync(unconfirmed.Keys, context.CancellationToken);
+        return new ListPeopleResponse { People = { people.Select(p => ToContract(p, context, unconfirmed.GetValueOrDefault(p.Id), say, merged[p.Id])) } };
     }
 
     public override async Task<GetPersonResponse> GetPerson(GetPersonRequest request, ServerCallContext context) =>
-        new() { Person = ToContract(await FindAsync(request.Id, context.CancellationToken), Me(context)) };
+        new() { Person = await SayAsync(await FindAsync(request.Id, context.CancellationToken), context) };
 
     [Authorize(Policy = Policies.Adult)]
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
+        // They're somebody themselves before they add another, who could otherwise be them.
+        await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
         var entity = new PersonEntity { Id = Guid.CreateVersion7(), Name = "", NameKey = "", CreatedAt = clock.GetUtcNow() };
         Apply(entity, request.Person);
         if (entity.Colour == 0) entity.Colour = PeopleRules.NextColour(await db.People.Select(p => p.Colour).ToListAsync(context.CancellationToken));
         db.People.Add(entity);
         await records.WriteAsync(entity, null, context.CancellationToken);
         await SaveAsync(entity.Name, context.CancellationToken);
-        return new CreatePersonResponse { Person = ToContract(entity, Me(context)) };
+        return new CreatePersonResponse { Person = await SayAsync(entity, context) };
     }
 
     [Authorize(Policy = Policies.Adult)]
@@ -42,21 +47,144 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, House
         if (entity.Colour == 0) entity.Colour = colour;
         await records.WriteAsync(entity, null, context.CancellationToken);
         await SaveAsync(entity.Name, context.CancellationToken);
-        return new UpdatePersonResponse { Person = ToContract(entity, Me(context)) };
+        return new UpdatePersonResponse { Person = await SayAsync(entity, context) };
     }
 
     [Authorize(Policy = Policies.Adult)]
     public override async Task<DeletePersonResponse> DeletePerson(DeletePersonRequest request, ServerCallContext context)
     {
-        var entity = await FindAsync(request.Id, context.CancellationToken);
-        if (entity.Subject is not null && entity.Subject == Me(context)) throw RpcErrors.Invalid("id", "You can't remove yourself.");
-        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
-        if (await letting.RemovalStoppedByAsync(entity.Id, Me(context), context.CancellationToken) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {entity.Name}.");
-        db.People.Remove(entity);
-        await db.SaveChangesAsync(context.CancellationToken);
-        await transaction.CommitAsync(context.CancellationToken);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.RemoveAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken);
         return new DeletePersonResponse();
     }
+
+    [BeforeSayingWho]
+    public override async Task<GetSignInResponse> GetSignIn(GetSignInRequest request, ServerCallContext context)
+    {
+        var (answer, couldBe) = await directory.LookAsync(SignInOf(context), context.CancellationToken);
+        return new()
+        {
+            State = answer switch { SignInAnswer.Known => SignInState.Known, SignInAnswer.Asks => SignInState.Asking, SignInAnswer.New => SignInState.New, _ => SignInState.Refused },
+            People = { couldBe.Select(p => ToContract(p, context, null, null, [])) },
+        };
+    }
+
+    [BeforeSayingWho]
+    public override async Task<ChoosePersonResponse> ChoosePerson(ChoosePersonRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var chosen = request.PersonId.Length == 0 ? (Guid?)null : Guid.TryParse(request.PersonId, out var id) ? id : throw RpcErrors.Invalid("person_id", "Choose one of them.");
+        return new() { Person = await SayAsync(await signIns.ChooseAsync(SignInOf(context), chosen, context.CancellationToken), context) };
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<ConfirmSignInResponse> ConfirmSignIn(ConfirmSignInRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        return new() { Person = await SayAsync(await signIns.ConfirmAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken), context) };
+    }
+
+    // Anyone may give up a place that's only their own word (SignIns.MoveAsync has the rest).
+    public override async Task<MoveSignInResponse> MoveSignIn(MoveSignInRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        var to = request.ToId.Length == 0 ? (Guid?)null : Guid.TryParse(request.ToId, out var id) ? id : throw RpcErrors.Invalid("to_id", "Choose somebody in the household.");
+        return new() { Person = await SayAsync(await merging.MoveSignInAsync(IdOf(request.Id), to, me, context.GetHttpContext().User, context.CancellationToken), context) };
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<MergePeopleResponse> MergePeople(MergePeopleRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        var kept = await merging.MergeAsync(IdOf(request.Id), IdOf(request.OtherId), me, context.GetHttpContext().User, context.CancellationToken);
+        return kept is null ? new() { Waits = true } : new() { Person = await SayAsync(kept, context) };
+    }
+
+    // Nothing for one who isn't an adult who may say, rather than a refusal: Home asks for everyone.
+    public override async Task<ListMergesResponse> ListMerges(ListMergesRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var response = new ListMergesResponse();
+        if (await MaySayAsync(context) is not { Others: true }) return response;
+        var (waiting, begun) = (await merging.WaitingAsync(ct), await merging.UnfinishedAsync(ct));
+        if (waiting.Count + begun.Count == 0) return response;
+        var people = await db.People.AsNoTracking().ToDictionaryAsync(p => p.Id, ct);
+        var me = people.Values.First(p => p.Subject == Me(context)).Id;
+        foreach (var half in begun)
+        {
+            if (!people.TryGetValue(half.PersonId, out var keep) || !people.TryGetValue(half.OtherId, out var other)) continue;
+            response.Merges.Add(new Merge
+            {
+                Id = half.Id.ToString(), KeepId = keep.Id.ToString(), KeepName = keep.Name, OtherId = other.Id.ToString(), OtherName = other.Name, AskedBy = half.ByName, YoursToAnswer = true, SomebodyCanAnswer = true, Unfinished = true,
+            });
+        }
+
+        var merged = await MergedAsync([.. waiting.SelectMany(w => new[] { w.Asked.KeepId, w.Asked.OtherId })], ct);
+        var signed = await db.SignIns.AsNoTracking().ToDictionaryAsync(s => s.PersonId, ct);
+        foreach (var (asked, somebody) in waiting)
+        {
+            // Gone since they were read.
+            if (!people.TryGetValue(asked.KeepId, out var keep) || !people.TryGetValue(asked.OtherId, out var other) || !people.TryGetValue(asked.AskedBy, out var by)) continue;
+            response.Merges.Add(new Merge
+            {
+                Id = asked.Id.ToString(), KeepId = keep.Id.ToString(), KeepName = keep.Name, OtherId = other.Id.ToString(), OtherName = other.Name, AskedBy = by.Name,
+                YoursToAnswer = MergeRules.MayAnswer(asked, me), SomebodyCanAnswer = somebody,
+                Merged = { new[] { keep, other }.SelectMany(p => merged[p.Id].Select(m => Note(m, p.Name, signed.GetValueOrDefault(asked.KeepId) ?? signed.GetValueOrDefault(asked.OtherId)))) },
+            });
+        }
+
+        return response;
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<ApproveMergeResponse> ApproveMerge(ApproveMergeRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        return new() { Person = await SayAsync(await merging.ApproveAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken), context) };
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<DropMergeResponse> DropMerge(DropMergeRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.DropAsync(IdOf(request.Id), me, context.GetHttpContext().User, context.CancellationToken);
+        return new();
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<ListPeopleToLinkResponse> ListPeopleToLink(ListPeopleToLinkRequest request, ServerCallContext context)
+    {
+        var said = await merging.ToLinkAsync(context.GetHttpContext().User, context.CancellationToken);
+        return new()
+        {
+            People = { said.SelectMany(p => (p.Answer ?? []).Select(them => new PersonToLink { Part = p.Part.Id, Id = them.Id, Name = them.Name })) },
+            NotAnswering = { said.Where(p => p.Answer is null).Select(p => p.Part.Id) },
+        };
+    }
+
+    [Authorize(Policy = Policies.Adult)]
+    public override async Task<LinkPersonResponse> LinkPerson(LinkPersonRequest request, ServerCallContext context)
+    {
+        NotAnAssistant(context);
+        var me = await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
+        await merging.LinkAsync(request.Part, request.Id, Guid.TryParse(request.PersonId, out var id) ? id : throw RpcErrors.Invalid("person_id", "Choose somebody in the household."), me, context.GetHttpContext().User, context.CancellationToken);
+        return new();
+    }
+
+    private static SignIn SignInOf(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household.");
+
+    /// <summary>Whose a sign-in is, is for people to say.</summary>
+    private static void NotAnAssistant(ServerCallContext context)
+    {
+        if (context.GetHttpContext().User.IsAssistant()) throw RpcErrors.PermissionDenied("Open Foyer in a browser to say whose a sign-in is.");
+    }
+
+    private static Guid IdOf(string id) => Guid.TryParse(id, out var key) ? key : throw RpcErrors.NotFound("Person");
 
     private static string? Me(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User)?.Subject;
 
@@ -96,9 +224,39 @@ public sealed class PeopleGrpcService(HomeDbContext db, LettingIn letting, House
         }
     }
 
-    private static Person ToContract(PersonEntity p, string? me) => new()
+    private async Task<Person> SayAsync(PersonEntity p, ServerCallContext context)
     {
-        Id = p.Id.ToString(), Name = p.Name, Role = (HouseholdRole)p.Role, Colour = p.Colour, HasSignIn = p.Subject is not null, IsMe = p.Subject is not null && p.Subject == me,
-        BirthYear = p.BirthYear ?? 0, NeverSignsIn = p.NeverSignsIn,
-    };
+        var unconfirmed = await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == p.Id && s.Unconfirmed, context.CancellationToken);
+        return unconfirmed is null ? ToContract(p, context, null, null, []) : ToContract(p, context, unconfirmed, await MaySayAsync(context), (await MergedAsync([p.Id], context.CancellationToken))[p.Id]);
+    }
+
+    /// <summary>Who has been made the same person as each of these, the first first.</summary>
+    private async Task<ILookup<Guid, MergeEntity>> MergedAsync(IReadOnlyCollection<Guid> people, CancellationToken ct) =>
+        (people.Count == 0 ? [] : await db.Merges.AsNoTracking().Where(m => people.Contains(m.PersonId)).OrderBy(m => m.At).ToListAsync(ct)).ToLookup(m => m.PersonId);
+
+    /// <param name="asking">The sign-in that's to have it.</param>
+    private static MergeNote Note(MergeEntity m, string into, SignInEntity? asking) =>
+        new() { Name = m.OtherName, Into = into, By = m.ByName, ByThem = asking is not null && SignInRules.DidIt(m, asking), At = m.At.ToTimestamp() };
+
+    /// <summary>Whether the caller may confirm their own sign-in, and others'.</summary>
+    private async Task<(bool Own, bool Others)?> MaySayAsync(ServerCallContext context)
+    {
+        var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
+        if (!user.IsAdult() || user.IsAssistant() || await db.People.AsNoTracking().FirstOrDefaultAsync(p => p.Subject != null && p.Subject == Me(context), ct) is not { } me) return null;
+        return (await signIns.MaySayAsync(me.Id, me, user, ct), await signIns.MaySayAsync(null, me, user, ct));
+    }
+
+    private static Person ToContract(PersonEntity p, ServerCallContext context, SignInEntity? unconfirmed, (bool Own, bool Others)? say, IEnumerable<MergeEntity> merged)
+    {
+        var mine = p.Subject is not null && p.Subject == Me(context);
+        var yours = unconfirmed is not null && say is { } may && (mine ? may.Own : may.Others);
+        return new()
+        {
+            Id = p.Id.ToString(), Name = p.Name, Role = (HouseholdRole)p.Role, Colour = p.Colour, HasSignIn = p.Subject is not null, IsMe = mine,
+            BirthYear = p.BirthYear ?? 0, NeverSignsIn = p.NeverSignsIn,
+            SignInUnconfirmed = unconfirmed is not null, YoursToConfirm = yours, SignedInAs = yours ? unconfirmed!.LinkedBy ?? "" : "", SignedInUsername = yours ? unconfirmed!.Username ?? "" : "",
+            Merged = { yours ? merged.Select(m => Note(m, p.Name, unconfirmed)) : [] },
+            SaysNew = unconfirmed is not null && SignInRules.IsNew(p.CreatedAt, unconfirmed.LinkedAt),
+        };
+    }
 }

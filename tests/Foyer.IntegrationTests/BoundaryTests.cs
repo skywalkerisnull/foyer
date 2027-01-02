@@ -25,6 +25,29 @@ public partial class BoundaryTests(Services services)
         return await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
     }
 
+    /// <summary>What's between containers isn't there for anyone else, signed in or not. Refused on the front before who's asking or any part comes into it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Addresses_between_containers_arent_there_for_anyone_else(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        static List<string> Inside(IEndpointRouteBuilder app) =>
+            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Except(["/_framework/opaque-redirect"]).Order(StringComparer.Ordinal)];
+        // All there are, but for one Blazor adds for its script, which no page here has: that's refused too. Another needs a proof of its own, and a line in Pipeline.IsInside.
+        Assert.Equal(["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Front));
+        Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Of("alpha")));
+
+        using var app = await foyer.ApiAsync("parent");
+        foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
+        {
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_models/show", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            {
+                Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
+                // Only posted to, so another way of asking for the front's own doors is a page there isn't, and signing in comes first.
+                if (!path.StartsWith("/_models/", StringComparison.Ordinal)) Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.GetAsync(path, Ct)).StatusCode));
+            }
+        }
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Without_signing_in_only_public_things_answer(bool split)
     {
@@ -194,7 +217,7 @@ public partial class BoundaryTests(Services services)
     }
 
     [Fact]
-    public async Task People_api_and_the_sign_in_that_claims_one()
+    public async Task People_api_and_the_sign_in_that_says_who_it_is()
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var api = await foyer.ApiAsync("parent");
@@ -210,17 +233,24 @@ public partial class BoundaryTests(Services services)
         Assert.Contains("Enter a name.", bad);
         Assert.Contains("Choose adult or child.", bad);
 
-        // Signing in takes the person with that first name; a second sign-in of the same name gets a new one.
+        // A sign-in that isn't known says who it is, whatever its name; with nobody left it could be, the next is a new person.
         var me = await foyer.SignInAsync("sam");
+        Assert.StartsWith("/who", (await me.GetAsync("/", Ct)).Headers.Location!.OriginalString);
+        await PostAsync(me, "/who", "/who", ("person", sam.GetProperty("id").GetString()!), ("to", "/"));
         Assert.Contains("aria-label=\"Sam: your menu\"", await me.GetStringAsync("/", Ct));
         var other = await foyer.SignInAsync("sam jones");
         Assert.Contains("aria-label=\"sam 2: your menu\"", await other.GetStringAsync("/", Ct));
         var list = (await Read(await api.GetAsync("/v1/people", Ct))).GetProperty("people").EnumerateArray().ToList();
-        Assert.Equal(["Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
+        // "Test" is the app that added Sam.
+        Assert.Equal(["Test", "Sam", "sam 2"], list.Select(p => p.GetProperty("name").GetString()));
         Assert.All(list, p => Assert.True(p.GetProperty("hasSignIn").GetBoolean()));
 
-        // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
+        // Until another adult says it's Sam, they can change nobody.
         var id = sam.GetProperty("id").GetString()!;
+        Assert.Equal(HttpStatusCode.Redirect, (await me.GetAsync("/people/new", Ct)).StatusCode);
+        (await api.PostAsJsonAsync($"/v1/people/{id}/sign-in:confirm", new { }, Ct)).EnsureSuccessStatusCode();
+
+        // On the pages: a mistake is shown on the form, a good one saved, and nobody removes themselves.
         var wrong = await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Sam"), ("Form.Role", "1"), ("Form.Colour", "2"));
         Assert.Contains("already someone called Sam", await wrong.Content.ReadAsStringAsync(Ct));
         Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Robin"), ("Form.Role", "2"), ("Form.Colour", "3"))).StatusCode);

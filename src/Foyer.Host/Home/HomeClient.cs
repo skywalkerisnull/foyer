@@ -11,6 +11,19 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         ? SendAsync<Person>(HttpMethod.Post, "v1/people", person, ct)
         : SendAsync<Person>(HttpMethod.Put, "v1/people/" + Uri.EscapeDataString(person.Id), person, ct);
     public Task RemoveAsync(string id, CancellationToken ct = default) => SendAsync<DeletePersonResponse>(HttpMethod.Delete, "v1/people/" + Uri.EscapeDataString(id), null, ct);
+    public Task<GetSignInResponse> SignInAsync(CancellationToken ct = default) => SendAsync<GetSignInResponse>(HttpMethod.Get, "v1/people/me/sign-in", null, ct);
+    public Task ChooseAsync(string id, CancellationToken ct = default) => SendAsync<Person>(HttpMethod.Post, "v1/people/me/sign-in:choose", new ChoosePersonRequest { PersonId = id }, ct);
+    /// <summary>Every merge waiting that this person may know of: their own too, which isn't theirs to answer.</summary>
+    public async Task<IReadOnlyList<Merge>> MergesAsync(CancellationToken ct = default) => (await SendAsync<ListMergesResponse>(HttpMethod.Get, "v1/merges", null, ct)).Merges;
+    public async Task<IReadOnlyList<Merge>> MergesToAnswerAsync(CancellationToken ct = default) => [.. (await MergesAsync(ct)).Where(m => m.YoursToAnswer)];
+    public Task ApproveMergeAsync(string id, CancellationToken ct = default) => SendAsync<Person>(HttpMethod.Post, $"v1/merges/{Uri.EscapeDataString(id)}:approve", new ApproveMergeRequest(), ct);
+    public Task DropMergeAsync(string id, CancellationToken ct = default) => SendAsync<DropMergeResponse>(HttpMethod.Delete, "v1/merges/" + Uri.EscapeDataString(id), null, ct);
+    public Task<MergePeopleResponse> MergeAsync(string keep, string other, CancellationToken ct = default) => SendAsync<MergePeopleResponse>(HttpMethod.Post, $"v1/people/{Uri.EscapeDataString(keep)}:merge", new MergePeopleRequest { OtherId = other }, ct);
+    public Task<ListPeopleToLinkResponse> PeopleToLinkAsync(CancellationToken ct = default) => SendAsync<ListPeopleToLinkResponse>(HttpMethod.Get, "v1/people-to-link", null, ct);
+    public Task LinkPersonAsync(string part, string id, string person, CancellationToken ct = default) =>
+        SendAsync<LinkPersonResponse>(HttpMethod.Post, $"v1/people-to-link/{Uri.EscapeDataString(part)}/{Uri.EscapeDataString(id)}:link", new LinkPersonRequest { PersonId = person }, ct);
+    public Task ConfirmSignInAsync(string id, CancellationToken ct = default) => SendAsync<Person>(HttpMethod.Post, $"v1/people/{Uri.EscapeDataString(id)}/sign-in:confirm", new ConfirmSignInRequest(), ct);
+    public Task<Person> MoveSignInAsync(string id, string to, CancellationToken ct = default) => SendAsync<Person>(HttpMethod.Post, $"v1/people/{Uri.EscapeDataString(id)}/sign-in:move", new MoveSignInRequest { ToId = to }, ct);
     public Task<PersonAccess> AccessAsync(string id, CancellationToken ct = default) => SendAsync<PersonAccess>(HttpMethod.Get, $"v1/people/{Uri.EscapeDataString(id)}/access", null, ct);
     public Task<PersonAccess> SetAccessAsync(string id, IDictionary<string, bool> changes, CancellationToken ct = default) =>
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);

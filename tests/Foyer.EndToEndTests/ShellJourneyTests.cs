@@ -517,6 +517,38 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("input[name=username]")).ToBeVisibleAsync();
     }
 
+    /// <summary>Someone added before they first signed in says who they are, once, and an adult says it's so. The same without JavaScript.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Someone_new_says_who_they_are_and_goes_on_to_the_page_they_wanted(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await SignInAsync(foyer, "alex");
+        await alex.GotoAsync(foyer.Address + "people/new");
+        await alex.GetByLabel("Name").FillAsync("Gran");
+        await alex.GetByLabel("An adult").CheckAsync();
+        await alex.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Expect(alex.Locator("main")).ToContainTextAsync("Gran");
+
+        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, ViewportSize = new() { Width = 390, Height = 844 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address + "alpha/notes");
+        await page.Locator("input[name=username]").FillAsync("margaret");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Who are you?");
+        await Expect(page.Locator("#switcher")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Button, new() { Name = "I'm Gran" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/notes");
+        await Expect(page.Locator("#me > summary")).ToHaveAttributeAsync("aria-label", "Gran: your menu");
+
+        await alex.GotoAsync(foyer.Address + "attention");
+        await Expect(alex.Locator("main")).ToContainTextAsync("Is this Gran?");
+        await alex.GetByRole(AriaRole.Button, new() { Name = "Yes, that's Gran" }).ClickAsync();
+        await Expect(alex.Locator("main")).Not.ToContainTextAsync("Is this Gran?");
+    }
+
     [Fact] // Split only: whole, a part can't stop by itself.
     public async Task A_part_that_stops_leaves_the_rest_usable()
     {
@@ -702,6 +734,10 @@ public class ShellJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, "alex");
         // As one that's stuck: made by somebody else, so it isn't sent.
         await page.EvaluateAsync("() => localStorage.setItem('foyer.outbox', JSON.stringify([{ id: crypto.randomUUID(), url: '/alpha/notes/add', fields: [['text', 'x']], label: 'Note', user: 'robin' }]))");
+        // It says why it's still there, and what can be done.
+        await page.EvaluateAsync("() => foyer.refresh()");
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("made with another sign-in");
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Remove those" })).ToBeVisibleAsync();
         var said = new List<string>();
         var agree = false;
         page.Dialog += async (_, d) => { said.Add(d.Message); await (agree ? d.AcceptAsync() : d.DismissAsync()); };

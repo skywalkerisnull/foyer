@@ -92,7 +92,7 @@ public sealed partial class SettingsTabsTests
         var context = new DefaultHttpContext { User = new(new ClaimsIdentity([new(Roles.ClaimType, adult ? Roles.Adult : Roles.Child), new("preferred_username", "alex")], "test")) };
         context.Request.Path = path;
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(runs ? [new("Foyer:RunBy", "alex")] : []).Build();
-        await using var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(configuration).AddSingleton<AntiforgeryStateProvider, NoToken>().AddSingleton<IZones, Here>().AddSingleton<NavigationManager>(moves)
+        await using var services = new ServiceCollection().AddLogging().AddAuthorizationCore(o => o.AddPolicy(Policies.Adult, p => p.RequireClaim(Roles.ClaimType, Roles.Adult))).AddSingleton<IConfiguration>(configuration).AddSingleton<AntiforgeryStateProvider, NoToken>().AddSingleton<IZones, Here>().AddSingleton<NavigationManager>(moves)
             .AddSingleton(Modules()).AddSingleton(new HomeClient(new HttpClient(api) { BaseAddress = new("http://foyer/") })).AddCascadingValue<HttpContext>(_ => context)
             .AddSupplyValueFromQueryProvider().BuildServiceProvider();
         var asks = new[] { ("q", query), ("at", at), ("saved", saved), ("show", show) }.Where(a => a.Item2 is not null).Select(a => $"{a.Item1}={Uri.EscapeDataString(a.Item2!)}");

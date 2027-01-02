@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
+using Foyer.Host.Components;
 
 namespace Foyer.Host.Home;
 
@@ -21,9 +23,26 @@ internal static class HomeEndpoints
         var anyone = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
         app.MapPost("/people/remove", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
-            await api.RemoveAsync(id, ct);
-            return Results.LocalRedirect("/people");
+            try
+            {
+                await api.RemoveAsync(id, ct);
+                return Results.LocalRedirect("/people");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?kept={Uri.EscapeDataString(ex.Message)}#remove");
+            }
         }).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge", ([FromForm] string? keep, [FromForm] string? other, HomeClient api, CancellationToken ct) =>
+            SameAsync(keep, other, async () => (await api.MergeAsync(keep!, other!, ct)).Waits ? "waits" : "merged")).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge/approve", ([FromForm] string id, [FromForm] string? from, HomeClient api, CancellationToken ct) => AnswerAsync(from ?? "attention", () => api.ApproveMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge/drop", ([FromForm] string id, [FromForm] string? from, HomeClient api, CancellationToken ct) => AnswerAsync(from, () => api.DropMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/link", ([FromForm] string part, [FromForm] string id, [FromForm] string? person, HomeClient api, CancellationToken ct) =>
+            SameAsync(id, person, async () =>
+            {
+                await api.LinkPersonAsync(part, id, person!, ct);
+                return "linked";
+            })).RequireAuthorization(Policies.Adult);
 
         // The form says which switches it showed and which were on, so only those moved are changed: not another adult's change since.
         app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? was, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
@@ -40,6 +59,50 @@ internal static class HomeEndpoints
 
             return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
         }).RequireAuthorization(Policies.Adult);
+
+        // Someone whose sign-in isn't known says who they are (WhoGate).
+        app.MapPost(WhoGate.Page, async ([FromForm] string? person, [FromForm] string? to, HomeClient api, CancellationToken ct) =>
+        {
+            var next = to is not null && ComeBack.IsOurs(to) ? to : "/";
+            try
+            {
+                await api.ChooseAsync(person ?? "", ct);
+                return Results.LocalRedirect(next);
+            }
+            catch (ApiValidationException)
+            {
+                // Somebody else is them by now, or they've chosen already. The page knows which.
+                return Results.LocalRedirect(QueryHelpers.AddQueryString(WhoGate.Page, new Dictionary<string, string?> { ["to"] = next, ["again"] = "1" }));
+            }
+        }).RequireAuthorization(Policies.Member).WithMetadata(new BeforeSayingWhoAttribute());
+
+        app.MapPost("/people/sign-in/confirm", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.ConfirmSignInAsync(id, ct);
+                return Results.LocalRedirect("/attention");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/attention?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).RequireAuthorization(Policies.Adult);
+
+        app.MapPost("/people/sign-in/move", async ([FromForm] string id, [FromForm] string? to, [FromForm] string? from, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                // "new", so a form sent without a choice isn't one for a new person.
+                if (string.IsNullOrEmpty(to)) throw new ApiValidationException("Choose who it belongs to.", new Dictionary<string, string>());
+                var now = await api.MoveSignInAsync(id, to == "new" ? "" : to, ct);
+                return Results.LocalRedirect(from == "people" ? "/people" : "/people/" + Uri.EscapeDataString(now.Id));
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect((from is "attention" or "people" ? "/" + from : "/people/" + Uri.EscapeDataString(id)) + "?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }).RequireAuthorization(Policies.Member);
 
         app.MapPost("/time-zone", async ([FromForm] string? zone, HomeClient api, CancellationToken ct) =>
         {
@@ -320,21 +383,22 @@ internal static class HomeEndpoints
             if (chosen == settings.Get(HouseSettings.Theme, Whom.Person(http.User))) http.Response.Cookies.Delete(HouseSettings.Theme.Cookie!);
             else http.Response.Cookies.Append(HouseSettings.Theme.Cookie!, chosen, new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
             return Results.LocalRedirect(ComeBack.To(http));
-        }).RequireAuthorization(anyone);
+        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
 
         app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
         {
             http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        }).RequireAuthorization(anyone);
+        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
 
         // The number on the bell: what the page behind it lists. The page doesn't wait for it.
-        app.MapGet("/attention/count", async (HomeClient api, CancellationToken ct) =>
+        app.MapGet("/attention/count", async (HomeClient api, HttpContext http, CancellationToken ct) =>
         {
             var (look, asks) = (api.AttentionAsync(ct), api.AssistantAsksAsync(ct));
             await Task.WhenAll(look, asks);
-            return Results.Content((await look).Items.Count + (await asks).Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> waiting</span></b>" : "", "text/html");
+            var toAnswer = http.User.IsAdult() ? SignInsToCheck.For(await api.PeopleAsync(ct)).Count + (await api.MergesToAnswerAsync(ct)).Count : 0;
+            return Results.Content((await look).Items.Count + (await asks).Count + toAnswer is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> waiting</span></b>" : "", "text/html");
         });
 
         // Each form says what its page showed, so "Clear all" never takes something that has come since.
@@ -402,6 +466,35 @@ internal static class HomeEndpoints
             shortcuts = shortcuts.Length > 0 ? shortcuts : null,
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json");
         }).AllowAnonymous();
+    }
+
+    /// <summary>An answer to a merge that waits, and back to where it was given.</summary>
+    private static async Task<IResult> AnswerAsync(string? from, Func<Task> answer)
+    {
+        var page = from == "attention" ? "/attention" : "/people/same";
+        try
+        {
+            await answer();
+            return Results.LocalRedirect(page);
+        }
+        catch (ApiValidationException ex)
+        {
+            return Results.LocalRedirect(page + "?error=" + Uri.EscapeDataString(ex.Message));
+        }
+    }
+
+    /// <summary>One of the forms of "Are these the same people?", and back to it.</summary>
+    private static async Task<IResult> SameAsync(string? one, string? two, Func<Task<string>> save)
+    {
+        if (string.IsNullOrEmpty(one) || string.IsNullOrEmpty(two)) return Results.LocalRedirect("/people/same?error=" + Uri.EscapeDataString("Choose who it is."));
+        try
+        {
+            return Results.LocalRedirect("/people/same?done=" + await save());
+        }
+        catch (ApiValidationException ex)
+        {
+            return Results.LocalRedirect("/people/same?error=" + Uri.EscapeDataString(ex.Message));
+        }
     }
 
     private sealed record Tapped(string? Key);

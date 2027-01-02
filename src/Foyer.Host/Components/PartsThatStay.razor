@@ -1,0 +1,32 @@
+@* Which parts are asked about someone, and which keep people of their own and can't say yet (ModuleInfo.AboutPeople). Said before anyone goes. *@
+@inject ModuleSet Modules
+@if (Merging && asked.Count > 0) { <p class="n">What moves: everything in Foyer itself, and in @List(asked).</p> }
+@if (stay.Count > 0)
+{
+    <p class="n">
+        @if (Merging)
+        {
+            <text>@List(stay) @(stay.Count == 1 ? "stays as it is" : "stay as they are"): any people @(stay.Count == 1 ? "it has are its own" : "they have are their own"). Someone who's there twice is made one there too.</text>
+        }
+        else
+        {
+            <text>@List(stay) can't say yet whether @(stay.Count == 1 ? "it has" : "they have") anything of @(Name)'s, so look there first. Whatever's there stays there.</text>
+        }
+    </p>
+}
+
+@code {
+    [Parameter] public bool Merging { get; set; }
+    /// <summary>Whoever would be removed.</summary>
+    [Parameter] public string Name { get; set; } = "";
+    private IReadOnlyList<string> asked = [], stay = [];
+
+    protected override void OnParametersSet()
+    {
+        var installed = Modules.Known.Where(m => Modules.IsInstalled(m.Id)).ToList();
+        (asked, stay) = ([.. installed.Where(m => m.AboutPeople).Select(m => m.Name)], [.. installed.Where(m => !m.AboutPeople).Select(m => m.Name)]);
+    }
+
+    /// <summary>"Mise, Prospera and Feeding".</summary>
+    public static string List(IReadOnlyList<string> names) => names.Count < 2 ? string.Concat(names) : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+}

@@ -139,15 +139,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (subject, subjectName) = (other.Subject, other.SubjectName);
-        // Their absences move across, except meals the kept person is already out for (those go with the other).
-        await db.Absences.Where(a => a.PersonId == other.Id && !db.Absences.Any(t => t.PersonId == target.Id && t.Date == a.Date && t.Slot == a.Slot))
-            .ExecuteUpdateAsync(u => u.SetProperty(a => a.PersonId, target.Id), ct);
-        await db.MealVotes.Where(v => v.PersonId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(v => v.PersonId, target.Id), ct);
-        await db.RecipeNotes.Where(n => n.PersonId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(n => n.PersonId, target.Id), ct);
-        await db.RecipeChanges.Where(c => c.MadeBy == other.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.MadeBy, target.Id), ct);
-        // The meals they were named on are the kept person's now (once each); the rest go with the other.
-        await db.MealEntryEaters.Where(e => e.PersonId == other.Id && !db.MealEntryEaters.Any(t => t.PersonId == target.Id && t.EntryId == e.EntryId))
-            .ExecuteUpdateAsync(u => u.SetProperty(e => e.PersonId, target.Id), ct);
+        await MergedPeople.GiveAsync(db, other.Id, target.Id, ct);
         // Remove the other first: its sign-in and name are unique, and may be about to move.
         db.People.Remove(other);
         await db.SaveChangesAsync(ct);
@@ -355,7 +347,6 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
             SignInName = p.SubjectName,
             IsMe = p.Subject is not null && p.Subject == me,
             CreateTime = Timestamp.FromDateTimeOffset(p.CreatedAt),
-            ClaimableByName = p.ClaimableByName,
             AllergiesSaid = p.AllergiesSaid,
         };
         person.Allergies.AddRange(p.Allergies);

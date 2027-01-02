@@ -208,7 +208,7 @@ public sealed class SetupTests(Services services)
         using var api = await foyer.ApiAsync("parent");
         foreach (var (name, role, never) in new[] { ("Robin", 1, false), ("Kit", 2, true) }) (await api.PostAsJsonAsync("/v1/people", new { name, role, neverSignsIn = never }, Ct)).EnsureSuccessStatusCode();
         var page = await PageAsync(alex, "/setup/people");
-        foreach (var words in new[] { "Adult, you", "Adult, hasn’t signed in yet", "Child, only in the records", "can’t send an invitation", ">localhost</strong>", "same first name" }) Assert.Contains(words, page, StringComparison.Ordinal);
+        foreach (var words in new[] { "Adult, you", "Adult, hasn’t signed in yet", "Child, only in the records", "can’t send an invitation", ">localhost</strong>", "Foyer asks which of you they are" }) Assert.Contains(words, page, StringComparison.Ordinal);
         Assert.Contains(foyer.Address.ToString().TrimEnd('/'), page, StringComparison.Ordinal);
         Assert.Contains("href=\"/setup/people\">Cancel", await PageAsync(alex, "/people/new?setup=true"), StringComparison.Ordinal);
         Assert.Contains("href=\"/people\">Cancel", await PageAsync(alex, "/people/new"), StringComparison.Ordinal);
