@@ -102,8 +102,7 @@ internal static class SignInPages
     /// <summary>They've shown who they are, by the whole of a method: this browser is theirs, and nobody else's who was signed in to Foyer in it.</summary>
     internal static async Task BeginAsync(HttpContext http, Account account, string[] methods, AccountSessions sessions, KnownDevices devices, CancellationToken ct)
     {
-        await sessions.BeginAsync(http, account, methods, ct);
-        await devices.RememberAsync(http, account, ct);
+        await sessions.BeginAsync(http, account, methods, ct, await devices.RememberAsync(http, account, ct));
         if (http.User.FindFirst("sub")?.Value is { } before && before != account.Subject) await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
 

@@ -43,6 +43,7 @@ internal static class AgainPages
                     // As when one is removed on /account: whoever has that phone is out, whatever is ticked below.
                     await sessions.EndOthersAsync(http.Who().Account, http.Who().Session.Id, ct);
                     await transaction.CommitAsync(ct);
+                    await sessions.SayAsync(http.Who().Account, ct);
                 }
             }
 
@@ -56,6 +57,8 @@ internal static class AgainPages
             if (others is not null) await sessions.EndOthersAsync(account, session.Id, ct);
             await db.Accounts.Where(a => a.Id == account.Id && a.RecoveredAt == account.RecoveredAt).ExecuteUpdateAsync(a => a.SetProperty(x => x.RecoveredAt, (DateTimeOffset?)null), ct);
             await transaction.CommitAsync(ct);
+            if (others is not null) await sessions.SayAsync(account, ct);
+            else await sessions.StandAgainAsync(account, ct);
             return Results.LocalRedirect("/");
         });
 

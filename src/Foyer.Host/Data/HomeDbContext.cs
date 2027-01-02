@@ -13,6 +13,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
     public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
+    public DbSet<EndedSessionEntity> EndedSessions => Set<EndedSessionEntity>();
     public DbSet<MergeEntity> Merges => Set<MergeEntity>();
     public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
@@ -163,6 +164,13 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(s => new { s.Issuer, s.Subject }).IsUnique().AreNullsDistinct(false);
             e.HasIndex(s => new { s.Issuer, s.ObjectId }).IsUnique().HasFilter("object_id IS NOT NULL");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<EndedSessionEntity>(e =>
+        {
+            e.ToTable("ended_sessions");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(s => s.EndsAt).HasColumnName("ends_at");
         });
         model.Entity<KeptSignInEntity>(e =>
         {

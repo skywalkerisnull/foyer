@@ -25,6 +25,7 @@
                 <p class="n">That's as many as there can be. Remove one to add another.</p>
             }
         </section>
+        <section><a class="link" href="@AccountPages.SignedIn"><Icon Name="phone" /><span class="grow"><strong>Where you're signed in</strong></span><Icon Name="right" /></a></section>
         @if (Username is not null)
         {
             <p class="n">Your username: <strong>@Username</strong> <a href="@AccountPages.Username" aria-label="Change your username">Change</a></p>

@@ -17,6 +17,7 @@ public static class Whose
         ["tablinum.__migrations"] = "which migrations have run",
         ["home.households"] = "the list of homes. Reached through functions alone",
         ["home.sign_ins"] = "joins an account to the person they are in each home, and is read before a home is known (ADR-0029). Gains the home, in its unique indexes too, and a policy. Across homes it's reached through functions alone",
+        ["home.ended_sessions"] = "sessions of the accounts, which are the installation's, by their random ids. Every container reads which have ended (ADR-0029)",
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.setting_trials"] = "trials of the installation's own settings",

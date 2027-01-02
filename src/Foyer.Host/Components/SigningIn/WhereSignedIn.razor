@@ -1,0 +1,27 @@
+<Sheet Title="Where you're signed in" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Where you're signed in</h1><p>Don't know one of these? End it.</p></div>
+        <section>
+            @foreach (var place in Places)
+            {
+                <div class="li"><Icon Name="phone" /><span class="grow"><strong>@place.Name</strong><small>@(place.Here ? "You're using this one" : place.Said)</small></span>
+                    @if (!place.Here)
+                    {
+                        <form method="post" action="@(AccountPages.SignedIn + "/end")"><AntiforgeryToken /><input type="hidden" name="id" value="@place.Id" /><button class="btn" aria-label="End @place.Name">End</button></form>
+                    }
+                </div>
+            }
+        </section>
+        <div class="does">
+            @if (Places.Count > 1)
+            {
+                <form method="post" action="@(AccountPages.SignedIn + "/end-others")"><AntiforgeryToken /><button class="btn big p">Sign out everywhere else</button></form>
+            }
+            <a class="plain" href="@AccountPages.Account">Go back</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter] public IReadOnlyList<SignedInAt> Places { get; set; } = [];
+}

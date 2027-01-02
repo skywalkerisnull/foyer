@@ -19,13 +19,16 @@ internal sealed class KnownDevices(AccountsDbContext db, TimeProvider clock)
     internal static byte[]? HashIn(HttpContext http) => http.Request.Cookies[Cookie] is { Length: > 0 and < 100 } word ? Hashes.Of(Purpose, word) : null;
 
     /// <summary>They've just signed in here. Whoever's it was before, it's theirs from now on.</summary>
-    public async Task RememberAsync(HttpContext http, Account account, CancellationToken ct)
+    /// <returns>What it's known by.</returns>
+    public async Task<byte[]> RememberAsync(HttpContext http, Account account, CancellationToken ct)
     {
         // A new word each time, so a copy of an old one is good for nothing.
         var (word, now, before) = (WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32)), clock.GetUtcNow(), HashIn(http));
         await db.Devices.Where(d => d.Hash == before).ExecuteDeleteAsync(ct);
-        await db.BulkInsertAsync([new DeviceEntity { Hash = Hashes.Of(Purpose, word), AccountId = account.Id, UsedAt = now }], ct);
+        var hash = Hashes.Of(Purpose, word);
+        await db.BulkInsertAsync([new DeviceEntity { Hash = hash, AccountId = account.Id, UsedAt = now }], ct);
         http.Response.Cookies.Append(Cookie, word, Options(Lasts));
+        return hash;
     }
 
     /// <summary>Whose it is. Null for one Foyer hasn't seen, or that was forgotten.</summary>

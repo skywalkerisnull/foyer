@@ -110,6 +110,10 @@ public sealed class SessionEntity
     public DateTimeOffset ProvedAt { get; set; }
     public DateTimeOffset UsedAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
+    /// <summary>What it's signed in on, as its browser said: "iPhone, Safari".</summary>
+    public string? Device { get; set; }
+    /// <summary>The browser it's in, as <see cref="DeviceEntity"/> has it. Ended from elsewhere, that browser is a stranger's again.</summary>
+    public byte[]? KnownBy { get; set; }
     /// <summary>It was ended before its time.</summary>
     public DateTimeOffset? EndedAt { get; set; }
 }

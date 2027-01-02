@@ -20,5 +20,19 @@ public sealed record DeviceKind(string Word, string Name)
         bool Has(string word) => says.Contains(word, StringComparison.Ordinal);
     }
 
+    /// <summary>With the browser, for the list of where they're signed in: "iPhone, Safari".</summary>
+    public string Said(HttpRequest request) => Said(request.Headers.UserAgent.ToString());
+
+    internal string Said(string says)
+    {
+        // Most say they're several. What each alone says comes first.
+        foreach (var (word, name) in new[] { ("SamsungBrowser", "Samsung Internet"), ("Edg", "Edge"), ("OPR/", "Opera"), ("FxiOS", "Firefox"), ("Firefox", "Firefox"), ("CriOS", "Chrome"), ("Chrome", "Chrome"), ("Safari", "Safari") })
+        {
+            if (says.Contains(word, StringComparison.Ordinal)) return $"{Name}, {name}";
+        }
+
+        return Name;
+    }
+
     public bool IsComputer => Word == "computer";
 }

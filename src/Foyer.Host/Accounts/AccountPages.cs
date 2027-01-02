@@ -49,6 +49,7 @@ internal static class AccountPages
             return await next(context);
         });
 
+        MapSignedIn(pages);
         pages.MapCodes();
         pages.MapAgain();
         pages.MapLetIn();
@@ -105,6 +106,7 @@ internal static class AccountPages
             await sessions.EndOthersAsync(account, session.Id, ct);
             await devices.ForgetOthersAsync(http, account, ct);
             await transaction.CommitAsync(ct);
+            await sessions.SayAsync(account, ct);
             return Results.LocalRedirect(Account);
         });
     }
@@ -173,6 +175,7 @@ internal static class AccountPages
             }
 
             await transaction.CommitAsync(ct);
+            await services.GetRequiredService<AccountSessions>().SayAsync(account, ct);
             return Account;
         });
 
@@ -191,7 +194,40 @@ internal static class AccountPages
             await sessions.EndOthersAsync(account, session.Id, ct);
             await devices.ForgetOthersAsync(http, account, ct);
             await transaction.CommitAsync(ct);
+            await sessions.SayAsync(account, ct);
             return Results.LocalRedirect(Account);
+        });
+    }
+
+    public const string SignedIn = Account + "/signed-in";
+
+    private static void MapSignedIn(RouteGroupBuilder pages)
+    {
+        pages.MapGet(SignedIn, async (HttpContext http, AccountSessions sessions, IZones zones, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (here, account) = http.Who();
+            var (zone, now) = (await zones.OfAsync(account.Subject, ct), clock.GetUtcNow());
+            return StrictPages.Page<WhereSignedIn>(new { Places = (IReadOnlyList<SignedInAt>)[.. (await sessions.AllAsync(account, ct)).OrderByDescending(s => s.Id == here.Id)
+                .Select(s => new SignedInAt(s.Id, s.Device ?? "A device", $"Since {Day(s.MadeAt, zone, now)}. {Used(s.UsedAt, zone, now)}", s.Id == here.Id))] });
+        });
+        pages.MapPost(SignedIn + "/end", async ([FromForm(Name = Token)] string? _, [FromForm] Guid? id, HttpContext http, AccountSessions sessions, CancellationToken ct) =>
+        {
+            // This one is left by signing out.
+            if (id is { } which && which != http.Who().Session.Id) await sessions.EndOneAsync(http.Who().Account, which, ct);
+            return Results.LocalRedirect(SignedIn);
+        });
+        pages.MapPost(SignedIn + "/end-others", async ([FromForm(Name = Token)] string? _, HttpContext http, AccountSessions sessions, KnownDevices devices, AccountsDbContext db, CancellationToken ct) =>
+        {
+            var (session, account) = http.Who();
+            await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+            {
+                await sessions.EndOthersAsync(account, session.Id, ct);
+                await devices.ForgetOthersAsync(http, account, ct);
+                await transaction.CommitAsync(ct);
+            }
+
+            await sessions.SayAsync(account, ct);
+            return Results.LocalRedirect(SignedIn);
         });
     }
 
@@ -287,13 +323,21 @@ internal static class AccountPages
     internal static string Used(DateTimeOffset? at, TimeZoneInfo zone, DateTimeOffset now)
     {
         if (at is not { } used) return "Not used yet";
-        var (day, today) = (DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(used, zone).DateTime), DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
-        return day == today ? "Used today" : "Used " + day.ToString(day.Year == today.Year ? "d MMMM" : "d MMMM yyyy", CultureInfo.InvariantCulture);
+        return "Used " + Day(used, zone, now);
+    }
+
+    private static string Day(DateTimeOffset at, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        var (day, today) = (DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime), DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
+        return day == today ? "today" : day.ToString(day.Year == today.Year ? "d MMMM" : "d MMMM yyyy", CultureInfo.InvariantCulture);
     }
 }
 
 /// <summary>One of somebody's ways in, as their page shows it.</summary>
 public sealed record WayIn(string Id, string Name, string Used);
+
+/// <summary>One of the places somebody is signed in, as the page shows it.</summary>
+public sealed record SignedInAt(Guid Id, string Name, string Said, bool Here);
 
 /// <summary>"Is it still you?": who's asked, and how they can show it.</summary>
 /// <param name="Name">What they're called.</param>

@@ -112,6 +112,7 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
             await transaction.CommitAsync(ct);
         }
 
+        await sessions.SayAsync(account, ct);
         await attempts.StartAgainAsync(one, ct);
         await sessions.BeginAsync(http, account, [AccountSessions.Recovered], ct);
         // Whoever was signed in to Foyer in this browser, themselves from before perhaps.

@@ -25,7 +25,7 @@ namespace Foyer.Host.Auth;
 /// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
 /// </summary>
 internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
-    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log, Accounts.FoyerItself? itself = null, Accounts.OwnProvider? own = null)
+    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log, EndedSessions ended, Accounts.FoyerItself? itself = null, Accounts.OwnProvider? own = null)
 {
     private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
 
@@ -85,6 +85,13 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     public async Task CheckAsync(CookieValidatePrincipalContext context)
     {
         var (session, now) = (context.Properties, clock.GetUtcNow());
+        var leaves = HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/signout";
+        if (!leaves && await ended.HasAsync(context.Principal, context.HttpContext.RequestAborted))
+        {
+            context.RejectPrincipal();
+            return;
+        }
+
         // One of the shorter kind ends by itself.
         if (!session.Items.TryGetValue(IdItem, out var said)) return;
         if (!Guid.TryParse(said, out var key) || !Read(session, AskItem, out var askAt) || !Read(session, GoodItem, out var goodUntil) || context.Principal?.FindFirst("sub")?.Value is not { } subject)
@@ -100,7 +107,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         }
 
         // Whoever wants out is let out, whatever the provider would say, and whether or not it can.
-        if (now < askAt || (HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/signout")) return;
+        if (now < askAt || leaves) return;
         var answer = await OnceAsync(key, subject);
         if (answer is { Who: { } who, Tokens: { } tokens })
         {

@@ -39,7 +39,7 @@ internal static class AuthSetup
         var certificate = ClientAssertion.Of(o);
 
         services.AddSingleton<PlaceHere>();
-        services.AddSingleton<KeptSignIns>();
+        services.AddSingleton<KeptSignIns>().AddSingleton<EndedSessions>();
         if (own) services.AddOwnProviderClient(configuration);
 
         services.AddAuthentication(a =>
@@ -208,10 +208,11 @@ internal static class AuthSetup
                 jwt.Events = new JwtBearerEvents
                 {
                     OnMessageReceived = context => own ? context.HttpContext.RequestServices.GetRequiredService<OwnProvider>().KnowAsync(Sent(context.Request), context.HttpContext.RequestAborted) : Task.CompletedTask,
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
+                        if (await context.HttpContext.RequestServices.GetRequiredService<EndedSessions>().HasAsync(context.Principal, context.HttpContext.RequestAborted)) context.Fail("The session it was given under has ended.");
                         // An assistant's: good at /mcp, and beyond it only for the call its tool was allowed (ADR-0006).
-                        if (ApiScope.ClientOf(context.Principal!) is { } client && o.Assistants.Keys.FirstOrDefault(k => k.Equals(client, StringComparison.OrdinalIgnoreCase)) is { } assistant)
+                        else if (ApiScope.ClientOf(context.Principal!) is { } client && o.Assistants.Keys.FirstOrDefault(k => k.Equals(client, StringComparison.OrdinalIgnoreCase)) is { } assistant)
                         {
                             if (!context.HttpContext.RequestServices.GetRequiredService<ISettings>().Get(Home.HomeSettings.Assistants)) context.Fail("Assistants are turned off.");
                             else if (string.IsNullOrWhiteSpace(o.AssistantScope) || !ApiScope.IsMet(context.Principal!, [o.AssistantScope])) context.Fail("The token isn't one for assistants.");
@@ -222,7 +223,6 @@ internal static class AuthSetup
                         else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
                         // Lumen's tools use the person's own token, and are held to the methods they name all the same (ADR-0011).
                         else if (context.Request.Headers.ContainsKey(AssistantCall.Header) && !context.HttpContext.RequestServices.GetRequiredService<Assistants.AssistantProof>().Covers(context.HttpContext)) context.Fail("The call isn't one its tool said it makes.");
-                        return Task.CompletedTask;
                     },
                     OnChallenge = async context =>
                     {
