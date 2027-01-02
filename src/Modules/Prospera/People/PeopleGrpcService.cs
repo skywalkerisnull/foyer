@@ -12,13 +12,14 @@ namespace Prospera.Server.People;
 
 /// <summary>The people in the household and which sign-in each one uses.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IPeople foyer) : PeopleService.PeopleServiceBase
 {
-    public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context) => new()
+    public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context)
     {
-        Person = await current.GetAsync(context.CancellationToken) is { } person ? ToMessage(person) : null,
-        SuggestedDisplayName = current.SignIn.DisplayName,
-    };
+        var person = await current.GetAsync(context.CancellationToken);
+        if (person is not null) await ProsperaPeople.SayWhoAsync(db, foyer, context.GetHttpContext().User, person, context.CancellationToken);
+        return new() { Person = person is null ? null : ToMessage(person), SuggestedDisplayName = current.SignIn.DisplayName };
+    }
 
     public override async Task<LinkMeResponse> LinkMe(LinkMeRequest request, ServerCallContext context)
     {
@@ -146,7 +147,7 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         if (person.Subject is null) return new() { Person = ToMessage(person) };
         if ((await current.GetAsync(ct))?.Id != person.Id) throw RpcErrors.Precondition("Only they can unlink their own sign-in.");
         var before = Describe(person);
-        (person.Issuer, person.Subject) = (null, null);
+        (person.Issuer, person.Subject, person.HomePersonId) = (null, null, null);
         // Nobody can speak for them now. What is theirs is left out of what others' assistants see, as for anyone who hasn't agreed.
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == person.Id, ct);
         if (agreement is not null) db.AssistantAgreements.Remove(agreement);

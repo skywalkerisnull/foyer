@@ -13,6 +13,7 @@ public class SharedSpendingMigrationTests(ProsperaFixture fixture) : IClassFixtu
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226173137_ImportAmounts", ct);
         var (account, row) = (Guid.NewGuid(), Guid.NewGuid());
@@ -38,6 +39,7 @@ public class SharedSpendingMigrationTests(ProsperaFixture fixture) : IClassFixtu
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261226184433_AddSharedSpending", ct);
         var sam = Guid.NewGuid();

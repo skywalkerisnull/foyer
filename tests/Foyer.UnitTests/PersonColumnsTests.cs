@@ -19,8 +19,9 @@ public sealed partial class PersonColumnsTests
         [typeof(Mise.Server.Data.MiseDbContext)] = Mise.Server.Household.MergedPeople.Naming,
         [typeof(Potager.Data.PotagerDbContext)] = Potager.Data.GardenPeople.Naming,
         [typeof(Tablinum.Data.TablinumDbContext)] = Tablinum.Data.HousePeople.Naming,
-        // Their people are their own until they're linked, and nobody can be made one there yet (ADR-0014, steps 5 and 6 of its order).
-        [typeof(Prospera.Server.Data.ProsperaDbContext)] = db => db.PersonColumns<Prospera.Server.Data.PersonEntity>(),
+        // Who each of its people is in Foyer. What names one of its own people stays as it is: there's one for each person, and two are never made one there.
+        [typeof(Prospera.Server.Data.ProsperaDbContext)] = db => [.. Prospera.Server.People.ProsperaPeople.Naming(db), .. db.PersonColumns<Prospera.Server.Data.PersonEntity>()],
+        // Its people are its own until they're linked, and nobody can be made one there yet.
         [typeof(Feeding.Data.FeedingContext)] = _ => [],
     };
 
@@ -40,7 +41,7 @@ public sealed partial class PersonColumnsTests
         ["beds_before_move.area_id"] = "an area", ["plantings_before_move.bed_id"] = "a bed", ["plantings_before_move.support_id"] = "a support",
         ["chore_records.who"] = "as they were called then", ["chores.booked_who"] = "a tradesperson", ["work.person_name"] = "as they were called then",
         ["bill_reminders.what"] = "a bill", ["sent_forms.id"] = "a form that was sent, once for each person", ["changes.record_id"] = "what was changed", ["feed_left_out.payment"] = "a payment", ["feed_turns.claimed_by"] = "a container", ["feed_connections.limited_by"] = "a bank's limit", ["feed_paces.limited_by"] = "a bank's limit",
-        ["imports.batch_id"] = "an import", ["imports.group_id"] = "an import", ["start_agains.copy_of"] = "a copy", ["scenario_changes.subject_name"] = "what a plan is about", ["transactions.settled_by"] = "a payment", ["transactions.settled_for"] = "a budget", ["transactions.transfer_id"] = "a transfer",
+        ["imports.batch_id"] = "an import", ["imports.group_id"] = "an import", ["start_agains.copy_of"] = "a copy", ["kept_rows.copy_id"] = "a copy, and whom its rows name is found in them", ["kept_tables.copy_id"] = "a copy", ["scenario_changes.subject_name"] = "what a plan is about", ["transactions.settled_by"] = "a payment", ["transactions.settled_for"] = "a budget", ["transactions.transfer_id"] = "a transfer",
         ["scenario_changes.from_account_id"] = "an account", ["scenario_changes.to_account_id"] = "an account", ["scenario_changes.paid_from_account_id"] = "an account", ["scenario_changes.super_account_id"] = "an account", ["scenario_changes.subject_id"] = "what a plan is about",
         // The rest are kept by a sign-in's subject, which goes to whoever is kept.
         ["people.subject"] = "the sign-in itself", ["people.subject_name"] = "a sign-in's", ["sign_ins.subject"] = "the sign-in itself", ["kept_sign_ins.subject"] = "a sign-in",
@@ -51,7 +52,7 @@ public sealed partial class PersonColumnsTests
         ["week_changes.changed_by"] = "Mise's, a sign-in; Prospera's is one of its own people",
     };
 
-    /// <summary>Prospera's own people, kept by id without a foreign key: they can't be made one yet, and when they can these move too (ADR-0014, step 6).</summary>
+    /// <summary>Prospera's own people, kept by id without a foreign key. Two of them are never made one, so these never move (ADR-0014, step 6).</summary>
     private static readonly HashSet<string> Apart =
     [
         "assistant_calls.person_id", "assistant_calls.person_name", "changes.person_id", "changes.person_name", "imports.created_by", "imports.removed_by", "scenario_change_owners.person_id", "scenario_changes.person_id", "sent_forms.person_id",

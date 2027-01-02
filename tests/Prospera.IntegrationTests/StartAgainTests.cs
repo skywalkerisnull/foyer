@@ -194,7 +194,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         var again = await PutBackAsync(swapped.LatestId);
         Assert.Equal(["Second"], await NamesAsync());
         Assert.Equal("Alex", again.Events[0].ByName);
-        Assert.Equal(1L, await SchemasAsync());
+        Assert.Equal(1L, await CopiesAsync());
         await SendPutBackAsync(first, again.LatestId).AssertRefusedAsync(StatusCode.NotFound);
     }
 
@@ -209,7 +209,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await SendClearAsync("", Phrase, "not an id").AssertRefusedAsync(StatusCode.InvalidArgument);
         await SendClearAsync(Guid.NewGuid().ToString(), Phrase).AssertRefusedAsync(StatusCode.FailedPrecondition);
         Assert.Equal(["Everyday"], await NamesAsync());
-        Assert.Equal(0L, await SchemasAsync());
+        Assert.Equal(0L, await CopiesAsync());
 
         // A phone writes a capital by itself.
         (await SendClearAsync("", " Clear everything ")).EnsureSuccessStatusCode();
@@ -249,12 +249,12 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await AccountAsync("New");
         (await SendClearAsync("", Phrase, id)).EnsureSuccessStatusCode();
         Assert.Equal(["New"], await NamesAsync());
-        Assert.Equal(1L, await SchemasAsync());
+        Assert.Equal(1L, await CopiesAsync());
 
         var latest = (await StatusAsync()).LatestId;
         var both = await Task.WhenAll(SendClearAsync(latest, Phrase), SendClearAsync(latest, Phrase));
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.BadRequest], both.Select(b => b.StatusCode).Order());
-        Assert.Equal(2L, await SchemasAsync());
+        Assert.Equal(2L, await CopiesAsync());
     }
 
     [Fact]
@@ -274,7 +274,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
 
         var after = await RowsAsync();
         foreach (var table in rows.Keys) Assert.Equal(rows[table], after[table]);
-        Assert.Equal(0L, await SchemasAsync());
+        Assert.Equal(0L, await CopiesAsync());
         await ClearAsync();
     }
 
@@ -330,13 +330,14 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         Assert.Equal(HouseholdVersion.AnotherHousehold, (await Assert.ThrowsAsync<PostgresException>(() => write.ExecuteNonQueryAsync(Ct))).SqlState);
     }
 
-    /// <summary>As the nightly backup does, which reads the kept copies too.</summary>
+    /// <summary>What the version before kept is a schema. It's put back until its days are over, and goes then. The nightly backup holds its tables while it reads them.</summary>
     [Fact]
-    public async Task While_a_copy_is_being_read_it_is_neither_put_back_nor_deleted()
+    public async Task A_copy_of_the_version_before_goes_back_or_goes_and_while_it_is_being_read_it_is_neither_put_back_nor_deleted()
     {
         await LinkAsync("Alex");
         await AccountAsync("Everyday");
         var cleared = (await ClearAsync()).LatestId;
+        await AsBeforeAsync(cleared);
         await using (var other = await db.OpenConnectionAsync(Ct))
         await using (var reading = await other.BeginTransactionAsync(Ct))
         {
@@ -348,12 +349,93 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
 
             await RunAsync("UPDATE prospera.start_agains SET kept_until = now() - interval '1 second'");
             await KeptCopyCleaner.RoundAsync(host.Services, Ct);
-            Assert.Equal((1L, 1L), (await SchemasAsync(), await ScalarAsync("SELECT count(*) FROM prospera.start_agains WHERE gone_at IS NULL")));
+            Assert.Equal((1L, 1L), (await CopiesAsync(), await ScalarAsync("SELECT count(*) FROM prospera.start_agains WHERE gone_at IS NULL")));
             await RunAsync("UPDATE prospera.start_agains SET kept_until = now() + interval '1 day'");
         }
 
         await PutBackAsync(cleared);
         Assert.Equal(["Everyday"], await NamesAsync());
+
+        // What was there is kept as rows by now, and the schema is gone.
+        Assert.Equal((1L, 0L), (await CopiesAsync(), await ScalarAsync("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'")));
+        cleared = (await ClearAsync()).LatestId;
+        await AsBeforeAsync(cleared);
+        await RunAsync("UPDATE prospera.start_agains SET kept_until = now() - interval '1 second'");
+        await KeptCopyCleaner.RoundAsync(host.Services, Ct);
+        Assert.Equal(0L, await CopiesAsync());
+    }
+
+    /// <summary>The version before, gone back to, marks a copy past its days as gone, and knows nothing of its rows.</summary>
+    [Fact]
+    public async Task Rows_of_a_copy_that_was_marked_gone_go_too()
+    {
+        await LinkAsync("Alex");
+        await ClearAsync();
+        await RunAsync("UPDATE prospera.start_agains SET gone_at = now()");
+        Assert.Equal(1L, await CopiesAsync());
+        await KeptCopyCleaner.RoundAsync(host.Services, Ct);
+        Assert.Equal((0L, 0L), (await CopiesAsync(), await ScalarAsync("SELECT count(*) FROM prospera.kept_rows")));
+    }
+
+    /// <summary>Somebody else's home in the same tables, from step 14 on: what's theirs stays, they aren't kept waiting, and what they save in the middle of it lands.</summary>
+    [Fact]
+    public async Task Another_homes_records_stay_as_they_are_and_it_goes_on_writing()
+    {
+        var theirs = Guid.NewGuid();
+        await LinkAsync("Alex");
+        await AccountAsync("Everyday");
+        await RunAsync($"""
+            ALTER TABLE prospera.household_version DROP CONSTRAINT household_version_pkey;
+            INSERT INTO home.households (id, name, created_at) VALUES ('{theirs}', 'Another', now());
+            INSERT INTO prospera.people (household_id, id, display_name, created_at) VALUES ('{theirs}', gen_random_uuid(), 'Robin', now());
+            """);
+        var (ours, before) = (await VersionAsync(), await TheirsAsync());
+        await using var other = await db.OpenConnectionAsync(Ct);
+        await using (var saving = await other.BeginTransactionAsync(Ct))
+        {
+            await using var write = new NpgsqlCommand($"INSERT INTO prospera.people (household_id, id, display_name, created_at) VALUES ('{theirs}', gen_random_uuid(), 'Kim', now())", other, saving);
+            await write.ExecuteNonQueryAsync(Ct);
+            Assert.Equal(ours, await VersionAsync());
+
+            var cleared = (await ClearAsync()).LatestId;
+            Assert.Equal(before, await TheirsAsync());
+            await PutBackAsync(cleared);
+            await saving.CommitAsync(Ct);
+        }
+
+        Assert.Equal(["Everyday"], await NamesAsync());
+        Assert.Equal(2L, await ScalarAsync($"SELECT count(*) FROM prospera.people WHERE household_id = '{theirs}'"));
+        Assert.Equal((1L, 0L), (await ScalarAsync("SELECT count(DISTINCT household_id) FROM prospera.kept_rows"), await ScalarAsync($"SELECT count(*) FROM prospera.kept_rows WHERE household_id = '{theirs}' OR row::text LIKE '%Robin%'")));
+
+        async Task<object?> TheirsAsync() => await ScalarAsync($"SELECT to_jsonb(p)::text FROM prospera.people p WHERE household_id = '{theirs}' AND display_name = 'Robin'");
+    }
+
+    /// <summary>Whom a copy names in Foyer goes along when two there are made one, and is nobody once they've gone.</summary>
+    [Fact]
+    public async Task Who_someone_is_in_Foyer_comes_back_as_it_is_now()
+    {
+        await LinkAsync("Alex");
+        var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
+        foreach (var (id, name) in new[] { (one, "One"), (two, "Two") }) await RunAsync($"INSERT INTO home.people (id, name, name_key, role, colour, never_signs_in, created_at, updated_at) VALUES ('{id}', '{name}', '{name}', 1, 1, false, now(), now())");
+        // Whoever asks is known there as well, or they'd be shown the door.
+        await RunAsync($"INSERT INTO home.people (id, name, name_key, role, subject, colour, never_signs_in, created_at, updated_at) VALUES (gen_random_uuid(), 'Alex', 'alex', 1, '{alex}', 1, false, now(), now())");
+        await RunAsync($"UPDATE prospera.people SET person_id = '{one}'");
+        var cleared = (await ClearAsync()).LatestId;
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var about = scope.ServiceProvider.GetServices<Foyer.IAboutPeople>().Single(a => a.Module == "prospera");
+            Assert.Equal((true, false), (await about.HoldsAsync(one, Ct), await about.HoldsAsync(two, Ct)));
+            await about.MoveAsync(one, two, Ct);
+            Assert.Equal((false, true), (await about.HoldsAsync(one, Ct), await about.HoldsAsync(two, Ct)));
+        }
+
+        cleared = (await PutBackAsync(cleared)).LatestId;
+        Assert.Equal(two, await ScalarAsync("SELECT person_id FROM prospera.people"));
+
+        cleared = (await ClearAsync()).LatestId;
+        await RunAsync($"DELETE FROM home.people WHERE id = '{two}'");
+        await PutBackAsync(cleared);
+        Assert.Equal((1L, 0L), (await ScalarAsync("SELECT count(*) FROM prospera.people"), await ScalarAsync("SELECT count(person_id) FROM prospera.people")));
     }
 
     /// <summary>As when the server or the database stops half way.</summary>
@@ -363,13 +445,13 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await LinkAsync("Alex");
         await AccountAsync("Everyday");
         await CutOffAsync("DELETE", () => SendClearAsync("", Phrase));
-        Assert.Equal(0L, await SchemasAsync());
+        Assert.Equal(0L, await CopiesAsync());
 
         var cleared = (await ClearAsync()).LatestId;
         await LinkAsync("Alex");
         await AccountAsync("Since");
         await CutOffAsync("INSERT", () => SendPutBackAsync(cleared, cleared));
-        Assert.Equal(1L, await SchemasAsync());
+        Assert.Equal(1L, await CopiesAsync());
 
         await PutBackAsync(cleared);
         Assert.Equal(["Everyday"], await NamesAsync());
@@ -398,15 +480,15 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await LinkAsync("Alex");
         await AccountAsync("Everyday");
         var cleared = (await ClearAsync()).LatestId;
-        var list = $"prospera_kept_{Guid.Parse(cleared):N}.\"__EFMigrationsHistory\"";
+        const string list = "table_name = '__EFMigrationsHistory'", id = "row->>'MigrationId'";
 
-        await RunAsync($"CREATE TABLE public.whole AS SELECT * FROM {list}; DELETE FROM {list} WHERE \"MigrationId\" LIKE '%_ZoneOfABill'");
+        await RunAsync($"CREATE TABLE public.whole AS SELECT * FROM prospera.kept_rows WHERE {list}; DELETE FROM prospera.kept_rows WHERE {list} AND {id} LIKE '%_ZoneOfABill'");
         var refused = await SendPutBackAsync(cleared, cleared).AssertRefusedAsync(StatusCode.FailedPrecondition);
         Assert.Contains("update", refused.GetProperty("message").GetString(), StringComparison.Ordinal);
         Assert.Equal(KeptCopyState.Kept, (await StatusAsync()).Events[0].Copy);
-        Assert.Equal(1L, await SchemasAsync());
+        Assert.Equal(1L, await CopiesAsync());
 
-        await RunAsync($"DELETE FROM {list}; INSERT INTO {list} SELECT * FROM public.whole WHERE \"MigrationId\" NOT LIKE '%_StartAgain'");
+        await RunAsync($"DELETE FROM prospera.kept_rows WHERE {list}; INSERT INTO prospera.kept_rows SELECT * FROM public.whole WHERE {id} NOT LIKE '%_StartAgain'");
         await PutBackAsync(cleared);
         Assert.Equal(["Everyday"], await NamesAsync());
     }
@@ -505,7 +587,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             foreach (var table in Gone) Assert.Equal(since[table], after[table]);
         }
 
-        await RunAsync("ALTER TABLE prospera.accounts ADD COLUMN extra int NOT NULL DEFAULT 7; CREATE TABLE prospera.added (id int PRIMARY KEY); INSERT INTO prospera.added VALUES (1)");
+        await RunAsync("ALTER TABLE prospera.accounts ADD COLUMN extra int NOT NULL DEFAULT 7; CREATE TABLE prospera.added (id int PRIMARY KEY, household_id uuid NOT NULL); INSERT INTO prospera.added SELECT 1, id FROM home.households");
         await PutBackAsync(cleared);
         Assert.Equal(["Everyday"], await NamesAsync());
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.accounts WHERE extra = 7"));
@@ -560,7 +642,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             var after = await RowsAsync();
             foreach (var table in Gone) Assert.Equal(before[table], after[table]);
             Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM other.precious"));
-            Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"));
+            Assert.Equal(1L, await CopiesAsync());
         }
     }
 
@@ -580,13 +662,13 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         // At the limit it still swaps.
         var oldest = status.Events[^1].Id;
         status = await PutBackAsync(status.Events[0].Id);
-        Assert.Equal(3L, await SchemasAsync());
+        Assert.Equal(3L, await CopiesAsync());
 
         await RunAsync("UPDATE prospera.start_agains SET kept_until = kept_until - interval '4 days 1 second'");
         await SendPutBackAsync(oldest, status.LatestId).AssertRefusedAsync(StatusCode.NotFound);
         await KeptCopyCleaner.RoundAsync(host.Services, Ct);
 
-        Assert.Equal(2L, await SchemasAsync());
+        Assert.Equal(2L, await CopiesAsync());
         status = await StatusAsync();
         Assert.Equal(KeptCopyState.Deleted, status.Events[^1].Copy);
         await ClearAsync();
@@ -608,8 +690,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         }
 
         var cleared = await ClearAsync();
-        Assert.Equal(0L, await ScalarAsync($"SELECT count(*) FROM prospera_kept_{Guid.Parse(cleared.LatestId):N}.imports WHERE content IS NOT NULL"));
-        Assert.Equal(0L, await ScalarAsync($"SELECT count(*) FROM prospera_kept_{Guid.Parse(cleared.LatestId):N}.share_reports WHERE content IS NOT NULL"));
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.kept_rows WHERE table_name = 'imports' AND row->>'content' IS NOT NULL"));
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.kept_rows WHERE table_name = 'share_reports' AND row->>'content' IS NOT NULL"));
         await PutBackAsync(cleared.LatestId);
         Assert.Equal(1L, await ScalarAsync("SELECT count(*) FROM prospera.imports WHERE state = 'Discarded' AND content IS NULL"));
         Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM prospera.assistant_agreements"));
@@ -722,7 +804,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         var rows = new Dictionary<string, List<string>>();
         foreach (var table in await TablesAsync(source))
         {
-            await using var read = source.CreateCommand($"SELECT (to_jsonb(t){(made ? " - 'id'" : "")})::text FROM prospera.\"{table}\" t ORDER BY 1");
+            await using var read = source.CreateCommand($"SELECT (to_jsonb(t){(made ? " - 'id' - 'household_id'" : "")})::text FROM prospera.\"{table}\" t ORDER BY 1");
             await using var each = await read.ExecuteReaderAsync(Ct);
             var found = rows[table] = [];
             while (await each.ReadAsync(Ct)) found.Add(each.GetString(0));
@@ -750,7 +832,19 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
 
     private async Task<long> VersionAsync() => (long)(await ScalarAsync("SELECT sum(moves)::bigint FROM prospera.household_version"))!;
 
-    private async Task<long> SchemasAsync() => (long)(await ScalarAsync("SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"))!;
+    /// <summary>Of both kinds: rows, and the schemas of the version before.</summary>
+    private async Task<long> CopiesAsync() => (long)(await ScalarAsync("SELECT (SELECT count(DISTINCT copy_id) FROM prospera.kept_tables) + (SELECT count(*) FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%')"))!;
+
+    /// <summary>Makes of a copy what the version before would have: a schema, with a table for each.</summary>
+    private async Task AsBeforeAsync(string id)
+    {
+        var (copy, schema) = (Guid.Parse(id), $"prospera_kept_{Guid.Parse(id):N}");
+        var tables = (string)(await ScalarAsync($"SELECT string_agg(name, ' ') FROM prospera.kept_tables WHERE copy_id = '{copy}'"))!;
+        await RunAsync($"CREATE SCHEMA {schema}; " + string.Concat(tables.Split(' ').Select(t => $"""
+            CREATE TABLE {schema}."{t}" AS SELECT r.* FROM prospera.kept_rows k CROSS JOIN LATERAL jsonb_populate_record(NULL::prospera."{t}", k.row) r WHERE k.copy_id = '{copy}' AND k.table_name = '{t}';
+            ALTER TABLE {schema}."{t}" DROP COLUMN IF EXISTS household_id;
+            """)) + $" ALTER TABLE {schema}.people DROP COLUMN person_id; DELETE FROM {schema}.\"__EFMigrationsHistory\" WHERE \"MigrationId\" >= '20270102055601'; DELETE FROM prospera.kept_rows WHERE copy_id = '{copy}'; DELETE FROM prospera.kept_tables WHERE copy_id = '{copy}'");
+    }
 
     private async Task<object?> ScalarAsync(string sql)
     {

@@ -51,16 +51,6 @@ public static class Whose
     /// <summary>A home's tables with no home in them yet, or not in each key and index: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
     public static readonly Dictionary<string, string[]> NotYet = new()
     {
-        ["prospera"] =
-        [
-            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts", "assistant_agreements", "assistant_calls",
-            "assumptions", "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "categories", "category_rules", "changed_fields", "changes", "envelope_accounts",
-            "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals",
-            "holding_entries", "household_version", "import_answers", "import_files", "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details",
-            "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items",
-            "rental_details", "rental_flows", "rule_counts", "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms",
-            "share_report_numbers", "share_report_recognised", "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
-        ],
     };
 
     /// <summary>
@@ -93,6 +83,16 @@ public static class Whose
             "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moving_answers",
             "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays", "supports",
         ],
+        ["prospera"] =
+        [
+            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "assistant_agreements", "assumptions", "bank_categories",
+            "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "category_rules", "changed_fields", "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves",
+            "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries", "household_version", "import_answers",
+            "import_given_ids", "import_recognised", "imports", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values",
+            "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts", "scenario_change_owners", "scenario_changes", "scenarios",
+            "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports", "transaction_splits", "transactions",
+            "week_changes",
+        ],
         ["tablinum"] =
         [
             "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moving_answers", "paper_files", "papers", "purchases", "room_checks",
@@ -104,8 +104,8 @@ public static class Whose
     public static readonly Dictionary<string, string> FixedKeys = new()
     {
         ["home.weather_place"] = "one row. Step 6, with home's tables, puts one with the home beside it, and step 14 drops this one",
-        ["prospera.assumptions"] = "one row, held to one id by `ck_assumptions_one_row`. Step 6, with Prospera's tables, puts one with the home beside it, and step 14 drops this one. The check may stay",
-        ["prospera.budgets"] = "the house's own budget has one id, by `ck_budgets_id_says_whose`. Step 6, with Prospera's tables, puts a key with the home beside it and in what points at it, and step 14 drops this one. The check may stay",
+        ["prospera.assumptions"] = "one row, held to one id by `ck_assumptions_one_row`, which may stay. A key with the home is beside it, and step 14 drops this one",
+        ["prospera.budgets"] = "the house's own budget has one id, by `ck_budgets_id_says_whose`, which may stay. A key with the home is beside it and in what points at it, and step 14 drops this one",
     };
 
     public static IEnumerable<string> NotYetTables => NotYet.SelectMany(s => s.Value.Select(t => s.Key + "." + t));
@@ -121,7 +121,7 @@ public static class Whose
         ["potager.plants"] = "the plants to begin with. Each home's own, as it renames them, notes on them and chooses among them. Another home's get ids of their own, as the first's are written in the migrations; `key` says which plant each is, and is how a later migration finds it",
         ["prospera.budgets"] = "the house's own budget",
         ["prospera.categories"] = "the categories to begin with",
-        ["prospera.household_version"] = "one row for each kind of thing that changes",
+        ["prospera.household_version"] = "the counts that its version is the sum of. Another home's are made with its first write, by the trigger",
     };
 
     /// <summary>Of those, what a home that begins later doesn't get, and why. All the others come from the part's <c>IBeginsAHome</c>, and have to be the same as the first home's were.</summary>
@@ -130,7 +130,7 @@ public static class Whose
     /// <summary>Functions that triggers call.</summary>
     public static readonly Dictionary<string, string> Triggers = new()
     {
-        ["prospera.household_moved"] = "moves rows of `household_version`, of which each home needs its own",
+        ["prospera.household_moved"] = "moves the counts of the home whose row it is, in `household_version`, and makes them the first time",
         ["home.copy_part"] = "copies to `running_parts` what's the installation's. All five that copy go a release after step 5",
         ["home.copy_setting_value"] = "copies to `server_setting_values`, and moves their version",
         ["home.copy_setting_change"] = "copies to `server_setting_changes`",
@@ -310,11 +310,11 @@ public static class Whose
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
         ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "who says it, and the home's id; listens on a connection with no home",
         ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
-        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "a version for each home, and the owner's connection for its triggers",
+        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "the home's own version, by its id, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
-        ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "makes schemas, which the app may no longer do: copies become rows with a household",
-        ["Modules/Prospera/Transactions/StraightThrough.cs"] = "through the home's connection, and the policy holds",
-        ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "through the home's connection, and the policy holds",
+        ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "a home's own rows, by its id. It still reads and drops the schemas that the version before made of a copy, which is the owner's to do: out once a release is a week old, and before the app has a role of its own (step 10)",
+        ["Modules/Prospera/Transactions/StraightThrough.cs"] = "names the home, and the policy holds",
+        ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "names the home, and the policy holds",
     };
 
     /// <summary>Files that open a connection of their own, beside the one way to the database (ModuleDatabase). Nothing else may.</summary>

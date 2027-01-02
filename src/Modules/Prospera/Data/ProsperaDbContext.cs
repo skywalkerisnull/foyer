@@ -67,11 +67,11 @@ public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext
     public DbSet<RuleCountEntity> RuleCounts => Set<RuleCountEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();
     public DbSet<StartAgainEntity> StartAgains => Set<StartAgainEntity>();
+    public DbSet<KeptTableEntity> KeptTables => Set<KeptTableEntity>();
+    public DbSet<KeptRowEntity> KeptRows => Set<KeptRowEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
+    public DbSet<HouseholdMovesEntity> HouseholdMoves => Set<HouseholdMovesEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
-
-    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
-    public override bool HasNoHomeYet(Type row) => true;
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>
     protected override void OnPartModelCreating(ModelBuilder model)

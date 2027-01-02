@@ -263,6 +263,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await ProsperaFixture.TablesAsync(fixture.NewDatabase());
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225214504_AddGoals", ct);
         var (account, goal) = (Guid.NewGuid(), Guid.NewGuid());

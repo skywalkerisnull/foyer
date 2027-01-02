@@ -72,7 +72,13 @@ internal static class HoldingBooksQuery
         var entries = (await db.HoldingEntries.AsNoTracking().Where(e => securityIds.Contains(e.SecurityId)).ToListAsync(ct)).ToLookup(e => e.SecurityId);
         var splits = (await db.SecuritySplits.AsNoTracking().Where(s => securityIds.Contains(s.SecurityId)).ToListAsync(ct)).ToLookup(s => s.SecurityId);
         var wanted = db.SecurityPrices.AsNoTracking().Where(p => securityIds.Contains(p.SecurityId));
-        if (onlyOn is { } day) wanted = wanted.Where(p => p.Date == db.SecurityPrices.Where(q => q.SecurityId == p.SecurityId && q.Date <= day).Max(q => (DateOnly?)q.Date));
+        if (onlyOn is { } day)
+        {
+            // Each one's last day in one pass, and not looked up again for each price.
+            var last = db.SecurityPrices.Where(p => securityIds.Contains(p.SecurityId) && p.Date <= day).GroupBy(p => p.SecurityId).Select(g => new { SecurityId = g.Key, Date = g.Max(p => p.Date) });
+            wanted = wanted.Join(last, p => new { p.SecurityId, p.Date }, l => new { l.SecurityId, l.Date }, (p, _) => p);
+        }
+
         var prices = (await wanted.ToListAsync(ct)).ToLookup(p => p.SecurityId);
         var stopped = await db.Securities.Where(s => securityIds.Contains(s.Id) && s.NoLongerTradesFrom != null).ToDictionaryAsync(s => s.Id, s => s.NoLongerTradesFrom, ct);
         return securityIds.ToDictionary(id => id, id => new SecurityBook(entries[id], splits[id], prices[id]) { StoppedOn = stopped.GetValueOrDefault(id) });
