@@ -205,6 +205,8 @@ a link that works once, for seven days, and only for a sign-in with that email. 
 
 ## Stage 3: several households
 
+**Brought up to date by [ADR-0028](0028-homes-kept-apart.md)** for homes that don't know each other. Where the two differ, that one holds.
+
 ### In the database
 
 - **Two roles.** `foyer_owner` owns the tables, runs migrations and passes by the policies. `foyer_app` does everything else, owns nothing and can't. Every household's table has ARCH-023's column and forced policy.
