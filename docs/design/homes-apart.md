@@ -2,7 +2,7 @@
 
 **Agreed, not started.** 2 January 2027. What is decided and why is in [ADR-0028](../adr/0028-homes-kept-apart.md). This is how it's built: small pull requests, each leaving main fit to run for the one home there is.
 
-- [The inventory](homes-apart/inventory.md): every table, key, singleton, job, file name and outside address, written by [a program](homes-apart/inventory.cs) from the code and a migrated database.
+- [The inventory](homes-apart/inventory.md): every table, key, singleton, job, file name and outside address, and what becomes of each. Found in the code and a database just made, and held by tests (step 1).
 - [What was measured](homes-apart/measured.md).
 
 ## Rules for every step
@@ -35,30 +35,30 @@
 | 16 | Export, closing, deleting, putting one back | |
 | 17 | The rehearsal of a shared Foyer, and then a second home may be begun | |
 
-Before step 1: step 4, and `people-3-sign-ins` and `people-4-merging` are merged, and the inventory is run again. It's from before these, and the last changes many of its answers:
-
-- `people-merging` adds `home.merges` and `home.merge_requests`, both a home's, and a column on `home.sign_ins`.
-- Recipe notes (main, `338874ad`) add `mise.recipe_notes`, `mise.recipe_changes` and `mise.recipe_change_lines`, all a home's, and two columns.
-- Step 4 adds `home.due`, the installation's, and takes the place of most background services.
+Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land before or after step 4, which adds `home.due` and takes the place of most background services: whichever is second answers for it in the lists.
 
 ---
 
 ### 1. The lists, as tests
 
-**Changes:** nothing that runs. What `inventory.cs` says by hand moves into `tests/Foyer.IntegrationTests/HomesApart/`, as lists with a reason for each line.
+**Changes:** nothing that runs. In `tests/Foyer.IntegrationTests/HomesApart/`:
 
-**Tests, each of which fails for something new that isn't on a list:**
+- `Found` starts Foyer whole, with its real parts, on an empty database, and finds everything there is.
+- `Whose` is all that's decided by hand: whose each thing is, and what becomes of it.
+- `HomesApartTests` holds the one against the other. What's new and has no answer fails, and so does an answer for what's gone.
+- `InventoryTests` writes the inventory from both, when asked.
 
 | Read from | Every |
 |---|---|
-| A migrated database | table: the installation's or a home's. Foreign key, unique index, trigger, view |
-| The running app's services | background service. Singleton with something that changes in it |
-| The built code | static that can change. Hub, channel, memory cache |
-| The sources | SQL by hand (`RawSqlTests` has it already), connection opened by hand, name of a file in the store, turn, whole-table lock |
-| The settings | setting: whose it is, and whether a home may set it |
-| `AddHttpClient`, and what's beside it | outside address: whose, and through `SafeHttp` or not |
+| The database | table. Rows that come with one. Trigger, view that reads as its owner, rule of overlap |
+| The running app | background service. Singleton with something in it that changes. Part that keeps files |
+| The built code | static that can change. Key that only the server's files may say |
+| The sources | SQL by hand, connection opened by hand, whole table held, shared cache, queue, hub and what tells it something, outside address |
 
-Tables that aren't yet kept apart are on a third list, **"not yet"**. Each later step makes it shorter. Step 10 needs it empty.
+- **Foreign keys and unique indexes need no list.** A table on no list has to be kept apart already: it has the home, and so has each key that two homes could meet in. That rule has a test of its own, on tables that break it one way each.
+- **Settings need none either:** each declares who may set it.
+- **`Whose.NotYet`** has the home's tables that aren't kept apart. Each part's share of step 6 takes its own off, and the test says when one can go. Step 10 needs it empty.
+- In the same way, lines move from "has to change" to "is fine" as steps 2, 3, 4, 7 and 8 are done.
 
 **Taken back by:** reverting. Nothing was deployed.
 
@@ -158,7 +158,7 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 ### 7. Memory, live pages and turns by home
 
-- One store, `HomeMemory`, with one limit for all homes. What's in bold in the inventory's "Kept in memory" moves to it, a part at a time.
+- One store, `HomeMemory`, with one limit for all homes. What "has to change" in the inventory's "Kept in memory" moves to it, a part at a time.
 - A SignalR group for each home. `ChangeSignal` says which home.
 - **`PartsStore` keeps who's who by subject alone:** what somebody may open, their time zone, and whether they're confirmed. With one account in two homes, what one home allowed would hold in the other. It's kept by home, and then by subject. It's the one to do first, as it decides who may see what.
 - **`ChangingPeople`** ("home.who") is one lock for the whole database, held while every part is asked, so a merge in one home would stop all the others for its length. Putting the home in its name isn't enough: it also keeps a connection all that time, and there are only six. It becomes a row for each home, with who has it and until when, made longer while the work goes on. Whoever finishes looks that it's still theirs, in the same transaction as the last change. The short lock on signing in (`home.people`) gets the home in its name.
@@ -288,12 +288,12 @@ Every part fills homes A and B with the same things under the same names. A's wo
 
 | What | From | Today |
 |---|---|---|
-| Methods | The gRPC services' own descriptions | 699, of which 527 take an id |
-| Pages and other addresses | `EndpointDataSource` | 357 pages, 679 others |
-| Tools | `tools/list` | 352 |
+| Methods | The gRPC services' own descriptions | 718, of which 543 take an id |
+| Pages and other addresses | `EndpointDataSource` | 360 pages, 693 others |
+| Tools | `tools/list` | 358 |
 | Jobs | What's registered as `IDueWork` or a background service | 26 |
 | Singletons and statics | The services and the built code | In the inventory |
-| Tables | PostgreSQL's catalogue | 263 |
+| Tables | PostgreSQL's catalogue | 268 |
 
 - **Each id in a request must say what it's an id of.** Field names and route values are matched to a kind of thing (`recipe_id`: a recipe). One with no match fails the test, by name. So a new method is in the test the day it's written, or the build is red.
 - **The test must be able to fail.** Each call is also made as A, with A's ids, and has to find something. What doesn't is on a list with a reason, and that list is counted and may only get shorter.

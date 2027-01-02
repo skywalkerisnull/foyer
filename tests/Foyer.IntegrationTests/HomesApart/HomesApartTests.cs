@@ -1,0 +1,170 @@
+using System.Text.RegularExpressions;
+using Foyer.Host.Parts;
+using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Foyer.IntegrationTests.HomesApart;
+
+/// <summary>
+/// Whose everything is, a home's or the installation's (ADR-0028). Each test finds what there is and holds it against <see cref="Whose"/>: something new that nobody has given an answer fails here, and not the day one
+/// home sees another's. What's gone comes off its list too, so the lists stay true.
+/// </summary>
+public sealed partial class HomesApartTests(Found found, Services services) : IClassFixture<Found>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static void Same(IEnumerable<string> there, IEnumerable<string> answered, string list)
+    {
+        var (have, said) = (there.ToHashSet(StringComparer.Ordinal), answered.ToList());
+        var (unsaid, gone) = (have.Except(said).Order(StringComparer.Ordinal).ToList(), said.Except(have).Order(StringComparer.Ordinal).ToList());
+        Assert.True(said.Distinct().Count() == said.Count, $"Twice in Whose.{list}: {string.Join(", ", said.GroupBy(s => s).Where(g => g.Count() > 1).Select(g => g.Key))}");
+        Assert.True(unsaid.Count == 0, $"New, and nobody has said whose it is. Say so in Whose.{list}: {string.Join(", ", unsaid)}");
+        Assert.True(gone.Count == 0, $"Not there any more, so take it off Whose.{list}: {string.Join(", ", gone)}");
+    }
+
+    [Fact]
+    public void Every_table_is_a_homes_or_the_installations()
+    {
+        var apart = found.Catalogue.Tables.Except(Whose.NotYetTables).Where(t => !Whose.Installations.ContainsKey(t) && !Whose.Both.ContainsKey(t)).ToList();
+        var above = Whose.Installations.Keys.ToHashSet();
+        // One on no list has to be kept apart already, as a new one made with the home in it is.
+        var lacking = apart.SelectMany(t => found.Catalogue.Lacks(t, above)).ToList();
+        Assert.True(lacking.Count == 0, $"Not kept apart, and not on a list (Whose.Installations with why, or Whose.NotYet):\n{string.Join('\n', lacking)}");
+        Same(found.Catalogue.Tables, [.. apart, .. Whose.Installations.Keys, .. Whose.Both.Keys, .. Whose.NotYetTables], "Installations, Both or NotYet");
+        var done = Whose.NotYetTables.Where(t => !found.Catalogue.Lacks(t, above).Any()).ToList();
+        Assert.True(done.Count == 0, $"Kept apart by now, so take it off Whose.NotYet: {string.Join(", ", done)}");
+    }
+
+    /// <summary>The rule itself, on tables that break it one way each: it decides who comes off the list.</summary>
+    [Fact]
+    public async Task A_table_is_kept_apart_only_with_the_home_in_all_that_could_let_two_meet()
+    {
+        await using var data = NpgsqlDataSource.Create(await services.NewDatabaseAsync());
+        await using (var make = data.CreateCommand("""
+            CREATE SCHEMA t; CREATE TABLE t.homes (id uuid PRIMARY KEY);
+            CREATE TABLE t.good (id uuid PRIMARY KEY, household_id uuid NOT NULL REFERENCES t.homes, name text NOT NULL, UNIQUE (household_id, id), UNIQUE (household_id, name));
+            CREATE TABLE t.child (id int GENERATED ALWAYS AS IDENTITY PRIMARY KEY, household_id uuid NOT NULL, good_id uuid, day date, FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE SET NULL (good_id), UNIQUE (good_id, day));
+            CREATE TABLE t.none (id uuid PRIMARY KEY); CREATE TABLE t.maybe (id uuid PRIMARY KEY, household_id uuid);
+            CREATE TABLE t.named (household_id uuid NOT NULL, name text PRIMARY KEY);
+            CREATE TABLE t.missing (household_id uuid NOT NULL, good_id uuid, UNIQUE NULLS NOT DISTINCT (good_id));
+            CREATE TABLE t.points (household_id uuid NOT NULL, good_id uuid REFERENCES t.good);
+            CREATE TABLE t.clears (household_id uuid NOT NULL, good_id uuid, FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE SET NULL);
+            CREATE TABLE t.crossed (household_id uuid NOT NULL, other uuid NOT NULL, FOREIGN KEY (other, household_id) REFERENCES t.good (household_id, id));
+            """)) await make.ExecuteNonQueryAsync(Ct);
+        var catalogue = await Catalogue.ReadAsync(data, "('t')");
+        string Lacks(string table) => string.Join('|', catalogue.Lacks("t." + table, new HashSet<string> { "t.homes" }));
+        Assert.Equal("", Lacks("good"));
+        Assert.Equal("", Lacks("child"));
+        Assert.Contains("no household_id", Lacks("none"), StringComparison.Ordinal);
+        Assert.Contains("may be empty", Lacks("maybe"), StringComparison.Ordinal);
+        Assert.Contains("only one home", Lacks("named"), StringComparison.Ordinal);
+        Assert.Contains("only one home", Lacks("missing"), StringComparison.Ordinal);
+        Assert.Contains("points at another home's row", Lacks("points"), StringComparison.Ordinal);
+        Assert.Contains("clear the home too", Lacks("clears"), StringComparison.Ordinal);
+        Assert.Contains("points at another home's row", Lacks("crossed"), StringComparison.Ordinal);
+    }
+
+    /// <summary>A second home needs its own of these, given as it begins: a migration runs once for all.</summary>
+    [Fact]
+    public void Rows_that_come_with_a_table_are_known() =>
+        Same(found.Filled.Keys.Where(t => !Whose.Installations.ContainsKey(t) && !Whose.Both.ContainsKey(t)), Whose.BeginsWith.Keys, nameof(Whose.BeginsWith));
+
+    [Fact]
+    public async Task Triggers_views_and_rules_of_overlap_are_known()
+    {
+        Same((await found.AskAsync($"SELECT DISTINCT n.nspname || '.' || p.proname FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_proc p ON p.oid = t.tgfoid WHERE NOT t.tgisinternal AND n.nspname IN {Found.Schemas}")).Select(r => r[0]), Whose.Triggers.Keys, nameof(Whose.Triggers));
+        Same((await found.AskAsync($"SELECT n.nspname || '.' || con.conname FROM pg_constraint con JOIN pg_namespace n ON n.oid = con.connamespace WHERE con.contype = 'x' AND n.nspname IN {Found.Schemas}")).Select(r => r[0]), Whose.Overlaps.Keys, nameof(Whose.Overlaps));
+        // A view reads as its owner does, who passes by the policies, unless it says otherwise. A materialized one can't say so.
+        var views = (await found.AskAsync($"SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('v','m') AND n.nspname IN {Found.Schemas} AND NOT (c.relkind = 'v' AND coalesce(c.reloptions::text, '') ~ 'security_invoker=(true|on|1)')")).Select(r => r[0]).ToList();
+        Assert.True(views.Count == 0, $"Would read every home's rows; give it security_invoker: {string.Join(", ", views)}");
+    }
+
+    [Fact]
+    public void What_is_kept_in_memory_says_whose_it_is() => Same([.. found.Kept.Keys, .. found.Statics.Keys], [.. Whose.MemoryIsFine.Keys, .. Whose.MemoryHasToChange.Keys], "MemoryIsFine or MemoryHasToChange");
+
+    [Fact]
+    public void What_two_containers_would_get_wrong_is_still_there() => Assert.Empty(Whose.SeveralContainers.Keys.Except(found.Kept.Keys));
+
+    [Fact]
+    public void Every_background_service_says_whose_work_it_does()
+    {
+        Same(found.Workers, [.. Whose.WorkIsFine.Keys, .. Whose.WorkHasToChange.Keys], "WorkIsFine or WorkHasToChange");
+        Same(found.Each(Worker()).Select(w => w.What).Where(c => found.Workers.All(w => !w.EndsWith("." + c, StringComparison.Ordinal))), Whose.NeverStarted, nameof(Whose.NeverStarted));
+    }
+
+    [Fact]
+    public void Shared_caches_channels_and_live_pages_are_known()
+    {
+        Same(found.In(Cache()), Whose.Caches.Keys, nameof(Whose.Caches));
+        Same(found.In(Channel()), Whose.Channels.Keys, nameof(Whose.Channels));
+        Same(found.Each(Hub()).Select(h => h.What), Whose.Hubs.Keys, nameof(Whose.Hubs));
+        Same(found.In(ToldByHub()), Whose.ToldByHubs.Keys, nameof(Whose.ToldByHubs));
+    }
+
+    [Fact]
+    public void Sql_connections_turns_and_whole_tables_are_known()
+    {
+        var listed = Listed().Matches(File.ReadAllText(Path.Combine(Found.Root, "tests/Foyer.UnitTests/RawSqlTests.cs"))).Select(m => m.Groups[1].Value).ToList();
+        Assert.NotEmpty(listed);
+        Same(listed, Whose.Sql.Keys, nameof(Whose.Sql));
+        Same(found.In(Opens()), Whose.OpensByHand.Keys, nameof(Whose.OpensByHand));
+        Same(found.Each(WholeTable()).Where(t => !t.File.EndsWith("TurnTaking.cs", StringComparison.Ordinal)).Select(t => $"{t.File}: {t.What}").Distinct(), Whose.WholeTables.Keys, nameof(Whose.WholeTables));
+        // Every other turn goes through TurnTaking, which is the one place that has to put the home in its name.
+        Same(found.In(Advisory()), ["Foyer.Shared/Data/TurnTaking.cs", "Foyer.Shared/ModuleDatabase.cs"], "… nowhere: a turn goes through TakeTurnAsync");
+    }
+
+    [Fact]
+    public void Every_part_that_keeps_files_is_known()
+    {
+        using var scope = found.Foyer.Front.Services.CreateScope();
+        Same(scope.ServiceProvider.GetServices<IFilesInUse>().Select(f => f.Part), Whose.Files.Keys, nameof(Whose.Files));
+    }
+
+    [Fact]
+    public void What_Foyer_connects_to_is_known()
+    {
+        Same(found.Each(Client()).Select(c => c.What).Distinct(), Whose.Clients.Keys, nameof(Whose.Clients));
+        Same(found.In(Socket()), Whose.Sockets.Keys, nameof(Whose.Sockets));
+    }
+
+    [Fact]
+    public void What_only_the_servers_files_say_is_known()
+    {
+        var keys = (string[])typeof(ServersOwn).GetField("Keys", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null)!;
+        Same(keys, Whose.ServersFiles.Keys, nameof(Whose.ServersFiles));
+    }
+
+    [GeneratedRegex(@"class (\w+)[^\n{]*[:,] ?BackgroundService")]
+    private static partial Regex Worker();
+
+    [GeneratedRegex(@"\bIMemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b")]
+    private static partial Regex Cache();
+
+    [GeneratedRegex(@"Channel\.Create")]
+    private static partial Regex Channel();
+
+    [GeneratedRegex(@"MapHub<(\w+)>")]
+    private static partial Regex Hub();
+
+    [GeneratedRegex(@"\bClients\.\w+|Groups\.AddToGroupAsync")]
+    private static partial Regex ToldByHub();
+
+    [GeneratedRegex(@"\[""([^""]+\.cs)""\] = ")]
+    private static partial Regex Listed();
+
+    [GeneratedRegex(@"OpenConnectionAsync|\.OpenConnection\(|GetRequiredService<NpgsqlDataSource>\(\)\.CreateCommand|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(")]
+    private static partial Regex Opens();
+
+    [GeneratedRegex(@"\.HoldTableAsync<(\w+)>")]
+    private static partial Regex WholeTable();
+
+    [GeneratedRegex("pg_(try_)?advisory")]
+    private static partial Regex Advisory();
+
+    [GeneratedRegex(@"\.AddHttpClient(?:<([^>]+)>)?\((?:([A-Z][\w.]+),)?")]
+    private static partial Regex Client();
+
+    [GeneratedRegex(@"new (HttpClient|HttpMessageInvoker|Socket|TcpClient|ClientWebSocket|AmazonS3Client|BlobServiceClient|BlobContainerClient)\b")]
+    private static partial Regex Socket();
+}

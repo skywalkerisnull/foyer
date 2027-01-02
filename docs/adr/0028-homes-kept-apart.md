@@ -11,7 +11,7 @@ Foyer will run in two ways, from one image:
 - **Alone:** one home, run by someone who lives there. As easy as now.
 - **Shared:** many homes that don't know each other, run by somebody else. It starts small: one container with half a processor and 1 GiB, and a PostgreSQL with 2 GiB and about 35 connections. Containers are added when it's busy.
 
-Today nothing in Foyer says which home a row, a figure in memory, a job or a file belongs to. There are 263 tables, 318 foreign keys between homes' tables and 26 background services.
+Today nothing in Foyer says which home a row, a figure in memory, a job or a file belongs to. When this was written there were 263 tables, 318 foreign keys between homes' tables and 26 background services.
 
 ## Decision
 
