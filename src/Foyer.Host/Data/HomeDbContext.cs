@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Foyer.Host.Data;
 
 /// <summary>What every part shares, in the schema <c>home</c>. It only gains things from one version to the next: an older part may still be reading it.</summary>
-public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbContext(options)
+public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : PartDbContext(options)
 {
     public const string Schema = "home";
 
@@ -17,6 +17,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<MergeEntity> Merges => Set<MergeEntity>();
     public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
+    public DbSet<RunningPartEntity> RunningParts => Set<RunningPartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
     public DbSet<AccessChangeEntity> AccessChanges => Set<AccessChangeEntity>();
@@ -37,6 +38,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
     public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
+    public DbSet<TakenBackEntity> TakenBack => Set<TakenBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
     public DbSet<DueEntity> Due => Set<DueEntity>();
@@ -100,7 +102,29 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
         e.Property(m => m.FrostNights).HasColumnName("frost_nights").HasPrecision(4, 1);
     }
 
-    protected override void OnModelCreating(ModelBuilder model)
+    public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
+    {
+        [typeof(HouseholdEntity)] = "the list of homes",
+        [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
+        [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
+        [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
+        [typeof(FileEntity)] = "the file store, when it's the database: as in any other store, a file's name says whose it is",
+        [typeof(FilesMarkEntity)] = "whose the file store is",
+        [typeof(FilesLookedAtEntity)] = "when each part's folder was last tidied",
+        [typeof(RunningPartEntity)] = "which container runs each part",
+        [typeof(ServerSettingValueEntity)] = "what whoever runs Foyer says of a setting, for every home",
+        [typeof(ServerSettingChangeEntity)] = "the history of those",
+        [typeof(ServerSettingsVersionEntity)] = "moves with each of those",
+        [typeof(ServerMarkEntity)] = "what Foyer notes for itself",
+        [typeof(EndedSessionEntity)] = "sessions of the accounts that have ended, by their random ids: every container reads them all",
+        [typeof(DueEntity)] = "when each piece of work is next due: whose, which and when. The loop asks for every home at once",
+    };
+
+    // These hold the installation's rows and a home's, until step 10 (Whose.Both).
+    public override bool HasNoHomeYet(Type row) =>
+        row == typeof(PartEntity) || row == typeof(SettingEntity) || row == typeof(SettingValueEntity) || row == typeof(SettingChangeEntity) || row == typeof(SettingsVersionEntity);
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
         model.HasDbFunction(() => Md5("")).HasName("md5").IsBuiltIn();
@@ -652,6 +676,68 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.StartedAt).HasColumnName("started_at");
             e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
         });
+        model.Entity<RunningPartEntity>(e =>
+        {
+            e.ToTable("running_parts");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").HasMaxLength(40);
+            e.Property(p => p.IsInstalled).HasColumnName("is_installed").HasDefaultValue(true);
+            e.PrimitiveCollection(p => p.Features).HasColumnName("features").HasColumnType("text[]").HasDefaultValueSql("'{}'");
+            e.Property(p => p.Instance).HasColumnName("instance");
+            e.Property(p => p.SeenAt).HasColumnName("seen_at");
+            e.Property(p => p.StartedAt).HasColumnName("started_at");
+            e.Property(p => p.Files).HasColumnName("files").HasMaxLength(40).HasDefaultValue("");
+        });
+        model.Entity<ServerSettingValueEntity>(e =>
+        {
+            e.ToTable("server_setting_values");
+            e.HasKey(v => new { v.Setting, v.Level });
+            e.Property(v => v.Setting).HasColumnName("setting").HasMaxLength(100);
+            e.Property(v => v.Level).HasColumnName("level");
+            e.Property(v => v.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
+            e.Property(v => v.Least).HasColumnName("least");
+            e.Property(v => v.Most).HasColumnName("most");
+            e.PrimitiveCollection(v => v.Choices).HasColumnName("choices");
+            e.Property(v => v.Locked).HasColumnName("locked");
+            e.Property(v => v.FixedAt).HasColumnName("fixed_at").HasMaxLength(Setting.Longest);
+            e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.ChangedBy).HasColumnName("changed_by");
+            e.Property(v => v.ChangedAt).HasColumnName("changed_at");
+        });
+        model.Entity<ServerSettingChangeEntity>(e =>
+        {
+            e.ToTable("server_setting_changes");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id");
+            e.Property(c => c.Setting).HasColumnName("setting").HasMaxLength(100);
+            e.Property(c => c.Level).HasColumnName("level");
+            e.Property(c => c.ValueBefore).HasColumnName("value_before").HasMaxLength(Setting.Longest);
+            e.Property(c => c.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
+            e.Property(c => c.Least).HasColumnName("least");
+            e.Property(c => c.Most).HasColumnName("most");
+            e.PrimitiveCollection(c => c.Choices).HasColumnName("choices");
+            e.Property(c => c.Locked).HasColumnName("locked");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by");
+            e.Property(c => c.At).HasColumnName("at");
+            e.Property(c => c.CopyOf).HasColumnName("copy_of");
+            e.HasIndex(c => new { c.Setting, c.At });
+            e.HasIndex(c => c.CopyOf).IsUnique();
+        });
+        model.Entity<ServerSettingsVersionEntity>(e =>
+        {
+            e.ToTable("server_settings_version");
+            e.HasKey(v => v.Id);
+            e.Property(v => v.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(v => v.Version).HasColumnName("version");
+            e.Property(v => v.Began).HasColumnName("began");
+        });
+        model.Entity<ServerMarkEntity>(e =>
+        {
+            e.ToTable("server_marks");
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id").HasMaxLength(80);
+            e.Property(m => m.Value).HasColumnName("value").HasMaxLength(500);
+        });
         model.Entity<SentChangeEntity>(e =>
         {
             e.ToTable("sent_changes");
@@ -710,6 +796,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.At).HasColumnName("at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.HasTakenBack(owned: true);
+        model.Entity<TakenBackEntity>().HasOne<HouseholdEntity>().WithMany().HasForeignKey(t => t.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         model.Entity<NoticeEntity>(e =>
         {
             e.ToTable("notices");

@@ -11,7 +11,7 @@ namespace Tablinum.Upkeep;
 
 /// <summary>Each change holds the room's thing to itself first, so none waits for a round, a finish or an undo that holds something it needs.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class RoomGrpcService(TablinumDbContext db, IPeople home, HomeClock clock, UpkeepGrpcService upkeep, INotifier notifier) : RoomService.RoomServiceBase
+public sealed class RoomGrpcService(TablinumDbContext db, IPeople home, HomeClock clock, UpkeepGrpcService upkeep) : RoomService.RoomServiceBase
 {
     public override async Task<ListRoomsResponse> ListRooms(ListRoomsRequest request, ServerCallContext context)
     {
@@ -82,9 +82,9 @@ public sealed class RoomGrpcService(TablinumDbContext db, IPeople home, HomeCloc
         var gone = await db.Jobs.Where(j => j.RoomId == room.Id && j.ForBattery && j.NextDue != null).ToListAsync(ct);
         db.Jobs.RemoveRange(gone);
         db.Rooms.Remove(room);
+        foreach (var job in gone) db.TakeBack(TablinumModule.Id, Reminders.About(job.Id.ToString()));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        foreach (var job in gone) await notifier.WithdrawAsync(TablinumModule.Id, Reminders.About(job.Id.ToString()), ct: CancellationToken.None);
         return new DeleteRoomResponse();
     }
 

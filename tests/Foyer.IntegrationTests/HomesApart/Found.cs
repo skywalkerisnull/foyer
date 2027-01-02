@@ -11,7 +11,7 @@ namespace Foyer.IntegrationTests.HomesApart;
 /// <summary>Everything there is that has to belong to a home or to the installation: found in Foyer itself, whole and with its real parts, in the database it has just made, and in the sources. Nothing here is written down by hand.</summary>
 public sealed partial class Found(Services services) : IAsyncLifetime
 {
-    public const string Schemas = "('home','mise','prospera','feeding','potager','tablinum')";
+    public const string Schemas = "('home','mise','prospera','feeding','potager','tablinum','accounts')";
     private const string Holds = "Dictionary|List|Queue|HashSet|Cache|Channel|Lazy|Semaphore|Bag|TaskCompletionSource|Timer|AsyncLocal|ConditionalWeak|KeptAnswer|Settles|PartitionedRateLimiter|Lock$";
 
     private IServiceCollection registered = null!;
@@ -42,7 +42,7 @@ public sealed partial class Found(Services services) : IAsyncLifetime
             .ToDictionary(f => f, f => File.ReadAllText(Path.Combine(Root, "src", f)));
         // With a gateway named, or Lumen's services wouldn't be there to be found. Nothing answers there.
         Foyer = await Arrangement.StartAsync(services, split: false, ["mise", "prospera", "potager", "tablinum", "feeding"],
-            () => [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], s => registered = s, Arrangement.WithLumen);
+            () => [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], s => registered = s, ["--Auth:Authority=", "--Auth:Own=true", "--Auth:PublicUrl=http://localhost:{front}", .. Arrangement.WithLumen]);
         data = NpgsqlDataSource.Create(Foyer.Database);
         Catalogue = await Catalogue.ReadAsync(data, Schemas);
         var filled = new Dictionary<string, long>();

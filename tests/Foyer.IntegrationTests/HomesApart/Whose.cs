@@ -16,21 +16,45 @@ public static class Whose
         ["potager.__migrations"] = "which migrations have run",
         ["tablinum.__migrations"] = "which migrations have run",
         ["home.households"] = "the list of homes. Reached through functions alone",
-        ["home.sign_ins"] = "joins an account to the person they are in each home, and is read before a home is known (ADR-0029). Gains the home, in its unique indexes too, and a policy. Across homes it's reached through functions alone",
         ["home.ended_sessions"] = "sessions of the accounts, which are the installation's, by their random ids. Every container reads which have ended (ADR-0029)",
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.due"] = "when each piece of work is next due, the homes' and the installation's own: whose, which and when, and nothing of what. The loop asks for every home at once, and opens one at a time",
         ["home.setting_trials"] = "trials of the installation's own settings",
+        ["home.files"] = "the file store, when it's the database: as in any other store, a file's name says whose it is, and only the store reads it",
         ["home.files_mark"] = "whose the file store is: this installation's",
         ["home.files_looked_at"] = "when each part's folder was last tidied: one round over the store",
+        ["home.running_parts"] = "which parts are set up here, and which container runs each",
+        ["home.server_setting_values"] = "what the server's files and whoever runs Foyer say of a setting, for every home",
+        ["home.server_setting_changes"] = "the history of those",
+        ["home.server_settings_version"] = "moves with each of those",
+        ["home.server_marks"] = "what Foyer notes for itself: which gateway the yeses were for",
+        ["accounts.__migrations"] = "which migrations have run",
+        ["accounts.accounts"] = "who can sign in: an account may be in several homes, and home.sign_ins says which (ADR-0029)",
+        ["accounts.passkeys"] = "an account's",
+        ["accounts.authenticator_keys"] = "an account's",
+        ["accounts.passwords_aside"] = "an account's, while a new password is on trial",
+        ["accounts.recovery_codes"] = "an account's",
+        ["accounts.sessions"] = "an account's, and ended in all its homes at once",
+        ["accounts.devices"] = "an account's",
+        ["accounts.one_time_codes"] = "asked for before anyone is signed in. Gains the home it lets into, as what the code says and not as whose the row is",
+        ["accounts.attempts"] = "wrong tries, counted before anyone is known",
+        ["accounts.spent"] = "what was good once, by its hash",
+        ["accounts.signing_keys"] = "what Foyer signs its tokens with, for every home",
+        ["accounts.clients"] = "the apps that may ask for somebody's sign-in",
+        ["accounts.authorizations"] = "what an account allowed an app",
+        ["accounts.tokens"] = "an account's",
+        ["accounts.scopes"] = "what an app may ask for",
         ["feeding.DataProtectionKeys"] = "keys of the app Feeding was. Nothing writes it now",
         ["feeding.DistributedCache"] = "a cache of the app Feeding was. Nothing writes it now",
         ["feeding.SeedHistory"] = "which seeds ran, in the app Feeding was",
         ["potager.plant_figures"] = "the figures as each release shipped them, to tell what a home has changed. Nothing in it is a home's",
     };
 
-    /// <summary>Tables that hold both kinds of row today. Each becomes two (step 5).</summary>
+    /// <summary>
+    /// Tables that hold both kinds of row. The installation's are read from tables of their own, and are still here for the version before (step 5). A release later they go, with the copying, and each of these goes on
+    /// to <see cref="NotYet"/>: step 10 needs this list empty too.
+    /// </summary>
     public static readonly Dictionary<string, string> Both = new()
     {
         ["home.parts"] = "what's running is the installation's; on or off, and who may open it, is a household's",
@@ -49,18 +73,12 @@ public static class Whose
             "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
             "SolidFoodLogs", "SolidFoods",
         ],
-        ["home"] =
-        [
-            "access_changes", "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "files", "heard_back",
-            "home_months", "homes", "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices",
-            "notifications_sent", "people", "person_access", "push_devices", "sent_changes", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
-        ],
         ["mise"] =
         [
             "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
             "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
-            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
-            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
+            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "plan_news", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
+            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "reminder_trial", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
             "sent_changes", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
             "week_change_meals", "week_changes",
         ],
@@ -91,7 +109,15 @@ public static class Whose
     /// A home's tables with an old key or index still beside the new one that has the home, for the version before: step 6 puts them here as it takes them off <see cref="NotYet"/>, and step 14 takes
     /// them off. It has to be empty before a second home may be begun.
     /// </summary>
-    public static readonly Dictionary<string, string[]> OldKeys = new();
+    public static readonly Dictionary<string, string[]> OldKeys = new()
+    {
+        ["home"] =
+        [
+            "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
+            "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
+            "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
+        ],
+    };
 
     /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each goes the way of the others, and comes off here as its old key goes (step 14).</summary>
     public static readonly Dictionary<string, string> FixedKeys = new()
@@ -122,6 +148,11 @@ public static class Whose
     public static readonly Dictionary<string, string> Triggers = new()
     {
         ["prospera.household_moved"] = "moves rows of `household_version`, of which each home needs its own",
+        ["home.copy_part"] = "copies to `running_parts` what's the installation's. All five that copy go a release after step 5",
+        ["home.copy_setting_value"] = "copies to `server_setting_values`, and moves their version",
+        ["home.copy_setting_change"] = "copies to `server_setting_changes`",
+        ["home.empty_setting_copies"] = "empties the copies when a test empties the table",
+        ["home.copy_mark"] = "copies to `server_marks`",
     };
 
     /// <summary>Rules that no two rows overlap.</summary>
@@ -134,7 +165,14 @@ public static class Whose
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
         ["Foyer.Host.Auth.EndedSessions"] = "the installation's: which sessions of its accounts have ended, by an id nobody guesses",
+        ["Foyer.Host.Accounts.FirstPerson+Somebody"] = "whether anyone at all has an account yet",
+        ["Foyer.Host.Accounts.OwnProvider"] = "what Foyer's own provider says of itself",
+        ["Foyer.Host.Accounts.ProviderSetup+Tidying"] = "when the used-up tokens were last cleared away",
+        ["Foyer.Host.Accounts.Runners"] = "who runs Foyer, which is no home's to say. Looked at again after two seconds",
+        ["Foyer.Host.Accounts.SigningKeys"] = "what Foyer signs its tokens with, for every home",
+        ["Foyer.Host.Accounts.SlowHashes"] = "how many passwords are looked at at once, for the memory it takes",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
+        ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Calendar.CalendarWatch"] = "by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "by calendar, a random id",
@@ -189,7 +227,7 @@ public static class Whose
         ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
         ["Foyer.Host.Parts.PartsStore"] = "by home, then by subject: what's on, who may open what, zones, who's confirmed. By subject alone one account in two homes would have one home's rights in the other",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
+        ["Mise.Server.Notifications.ReminderTrial"] = "by home: what was noted already, by subject. It goes with the trial, in a week or so",
         ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
         ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
@@ -216,7 +254,6 @@ public static class Whose
         ["Foyer.Host.Infrastructure.RequestLimits"] = "each container counts by itself, so a limit is as many times larger. Let be: it's against floods",
         ["Foyer.Host.Notifications.PagesSent"] = "the same",
         ["Foyer.Host.Parts.Presence"] = "each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5. Let be",
-        ["Mise.Server.Notifications.NotificationQueue"] = "what waits in it goes with its container. It becomes work that's due, in the database",
         ["Feeding.Module.Web.CameraWatchers"] = "each container closes only what it opened. Let be",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "each works an answer out for itself. Let be: it goes by the home's version",
     };
@@ -267,7 +304,6 @@ public static class Whose
     /// <summary>Files that make a queue in memory.</summary>
     public static readonly Dictionary<string, string> Channels = new()
     {
-        ["Modules/Mise/Notifications/PlanActivity.cs"] = "each item has to name its home",
     };
 
     /// <summary>Live pages.</summary>
@@ -290,6 +326,7 @@ public static class Whose
     public static readonly Dictionary<string, string> Sql = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "by home: when a home's records were replaced becomes a row",
+        ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
@@ -302,14 +339,12 @@ public static class Whose
         ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "through the home's connection, and the policy holds",
     };
 
-    /// <summary>Files that open a connection of their own. The one way to the database takes their place (step 3).</summary>
+    /// <summary>Files that open a connection of their own, beside the one way to the database (ModuleDatabase). Nothing else may.</summary>
     public static readonly Dictionary<string, string> OpensByHand = new()
     {
         ["Foyer.Host/Accounts/AccountsSetup.cs"] = "the accounts' one connection. They're the installation's and no home's, with a database user of their own",
-        ["Foyer.Host/Infrastructure/Pipeline.cs"] = "the pool of Foyer's own and the newer parts: becomes the one for all",
-        ["Foyer.Shared/ModuleDatabase.cs"] = "a pool for each older part goes. Migrations open as the owner",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens, with no home",
-        ["Modules/Feeding.Module/FeedingModule.cs"] = "Feeding's own pool goes",
+        ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
+        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 

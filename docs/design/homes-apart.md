@@ -31,7 +31,7 @@
 | 12 | Limits | Yes, with 13 |
 | 13 | Several containers | Yes, with 12 |
 | 14 | What was only for going back is taken away | Yes |
-| 15 | An address for each home | |
+| 15 | The home in the sign-in, and switching | |
 | 16 | Export, closing, deleting, putting one back | |
 | 17 | The rehearsal of a shared Foyer, and then a second home may be begun | |
 
@@ -87,7 +87,7 @@ It comes here, as the accounts' step 3 and the two-household test both need it. 
 - **Every call inside has one proof, `OwnCall`, with the home signed into it:** a page to its own API, the front to a part, a part to the front. Without a home it can't be made, and that fails loudly. `FrontProof` and `ModelProof` are for one home as well: in another they aren't a proof.
 - **A part's own container refuses** what says no home, with the answer of an address that isn't there. Only our own containers ask it.
 - **Work that outlives its request** or leaves it is told the home as it begins: Lumen's answers, Feeding's, and what parts draw around a page. SignalR's hubs and the tools at `/mcp` have it from the request.
-- **Step 15** changes one thing here: at the front the home comes from the address, and `localhost` names none.
+- **Step 15** changes one thing here: at the front the home comes from the sign-in (ADR-0028, section 1), and not from `Homes.One`. An address names no home, `localhost` or any other. A call of ours still has it in its proof.
 
 **While containers of two versions run side by side,** for the moments a split install is brought up to date, or taken back:
 
@@ -114,7 +114,7 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 - **That line goes when the loop has the last of the jobs** (step 4), and must be gone before a second home (step 15).
 - **The line can't be forgotten.** As long as it's there, `Homes` takes no second home, and Foyer doesn't start on a database with two. `CurrentHomeTests` and `HouseholdRecordsTests` check both, and say what to take out first.
 - **What a test asks of a server's services itself** is done in the home that server has. `tests/Support/TheirHome.cs` sees to it wherever a test reaches for them. That would hide a job or a call that forgets its home. So for each part, and for Foyer's own, a test without any (`TheirHome.Nobody()`) asks for a page and waits for a round of background work, begun by Foyer itself (`KnowsItsHomeTests`). The tests of step 4's loop say it too.
-- The answers themselves are still kept once for the whole installation. Steps 5 and 7 keep them by home, in `SettingsReader.Of`.
+- The answers themselves are still kept once for the whole installation. Step 7 keeps them by home, in `SettingsReader.Of`.
 
 **Taken back by:** the version before. No tables change.
 
@@ -142,15 +142,16 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 
 ### 3. One way to the database, which says the home
 
-**Changes:** one `NpgsqlDataSource` for a container, in `Foyer.Shared`, and an interceptor for all six contexts:
+**Changes:** one `NpgsqlDataSource` for a container (`ModuleDatabase.Pool`), and `SaysTheHome`, an interceptor for all six contexts:
 
-- It puts `SET foyer.household` and the part's `search_path` in front of the first question after a connection opens. Before a save it asks by itself.
-- It does so again after a rollback, a rollback to a savepoint, or a question that failed, as PostgreSQL takes the setting back with them.
-- `jit=off`, and a pool of a set size: 20 alone, 6 shared.
+- It puts `SET foyer.household` and the part's `search_path` in front of **every** question, in the same message. Before a save it asks by itself.
+- **It remembers nothing of what a connection was told.** The plan was to say it once after a connection opens, and again after a rollback. [Tried](homes-apart/measured.md#the-trial-before-step-3), that gave one home another's rows when the home changed on an open connection, and none at all after a transaction was let go of without a word, which EF Core doesn't tell of. Saying it every time costs no more. A test keeps the old way, and shows that it fails.
+- `jit=off`, and a pool of 20. Where there are many homes, the connection string says `Maximum Pool Size=6`, after step 7.
+- Whatever the connection string says, a connection forgets its home when it goes back to the pool (`No Reset On Close` is off), and an error never quotes a row.
 
-The six places that open a connection by hand use it, or are the owner's (migrations).
+Outside the pool, each on a connection that goes when it's closed: migrations and the turn they take, as the owner, and Feeding's listening. What writes its own SQL uses `CommandOfItsOwn`.
 
-**Tests:** reading, saving one and many, bulk changes, upserts, SQL by hand, after a rollback and after an error, each on a small table with a policy. 20,000 questions for 500 homes over 6 connections, none wrong. A whole crawl with a pool of 2 and two readers, to find who holds one while opening another. Opening a connection anywhere else fails a build.
+**Tests:** reading, saving one and many, bulk changes, upserts, SQL by hand, after a rollback and after an error, each on a small table with a policy. 20,000 questions for 500 homes over 6 connections, none wrong. For 15 seconds, everything that can break off half way, for 30 homes over 4 connections. Every page that takes nothing in its address, with a pool of 2 and two readers, to find who holds one while opening another. Opening a connection anywhere else fails a build.
 
 **Taken back by:** the version before. **The riskiest step for the home there is before step 6, as every query goes through it.** It's deployed alone, and left for some days.
 
@@ -173,11 +174,31 @@ The six places that open a connection by hand use it, or are the owner's (migrat
 
 ### 5. What's both is split
 
-`home.parts`, `home.setting_values`, `home.setting_changes`, `home.settings_version` and `home.settings` hold both kinds of row. Each gets a table beside it for the installation's own. For one release both are written, and the new one is read.
+`home.parts`, `home.setting_values`, `home.setting_changes`, `home.settings_version` and `home.settings` hold both kinds of row. Each gets a table beside it for the installation's own:
 
-**Tests:** the same answer from both for every setting and level. The rehearsal changes settings in the old version, and they're there when it goes forward again.
+| Held both | The installation's now | The home's, where they were |
+|---|---|---|
+| `parts` | `running_parts`: set up here, its features, and which container runs it | On or off, adults only, only those let in |
+| `setting_values` | `server_setting_values`: the server's files and Running Foyer | The home's, a child's or a person's |
+| `setting_changes` | `server_setting_changes` | The same |
+| `settings_version` | `server_settings_version` | One row, and one for each home after step 6 |
+| `settings` | `server_marks`: which gateway the homes' yeses were for | Models chosen, what's agreed to, and what an older version reads |
 
-**Taken back by:** the version before, which reads the tables it knows.
+**For one release both are written, and the new one is read.** Foyer goes on writing the old tables just as the version before does, and triggers there copy what's the installation's to the new. So it doesn't matter which version writes: both find it, in the same transaction. There's no second way of writing to forget, and nothing to compare as Foyer starts.
+
+- **A change still takes the home's version first,** so changes take turns as before, and two versions can't each wait for the other. The installation's version is moved by the trigger.
+- **What's kept in memory says both versions** (`SettingsMark`). What's new is after the one for a home's rows, and after the other for the installation's.
+- **`changed_by` has no foreign key in the new tables,** as nothing of the installation's may point at a home's row. Whoever is gone is nobody there too.
+- A part that a home has no row for isn't there for that home. So beginning a home (step 9) has to make them.
+
+**Two releases follow, before step 10:**
+
+1. Foyer writes the new tables itself, and a change to the installation's no longer takes a home's version. The copying stays, for going back to this one.
+2. The triggers, the installation's rows in the old tables and their columns go. The five go from `Whose.Both` to `Whose.NotYet`, and get the home as the others do. Step 10 needs `Whose.Both` empty too.
+
+**Tests:** the same answer from both for every setting and level, and for parts, history and marks. What the version before writes is taken up by this one while both run. A database from before is brought over whole. The rehearsal changes settings in the old version, and they're there when it goes forward again.
+
+**Taken back by:** the version before, which reads the tables it knows, and finds all that was changed.
 
 ### 6. The column, the keys and the indexes
 
@@ -187,9 +208,69 @@ For each table of a home's, in this order:
 
 1. `household_id uuid NOT NULL`, **with the one home's id as its default.** So the version before, which doesn't know the column, still writes rows that are right. PostgreSQL notes it without writing the table again.
 2. A unique index on (home, id) where others point at it. There are 71.
-3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`, which lets others write. `SET NULL` names its column.
+3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`. `SET NULL` names its column.
 4. Unique indexes with the home, beside the old ones. The same for a key that's the same in every home (`Whose.FixedKeys`), and for what points at it. `Upserts.cs` names the new one.
-5. The home first in the others.
+5. The home first in the others, beside the old, unless they begin with somebody's id that's always there: that finds the rows by itself. A table with no index that begins with the home gets one of the home alone.
+
+**In three migrations for each part:** 1 and 2 with the keys `NOT VALID`; `VALIDATE`; 4 and 5. Each migration is one transaction, and what the first `ALTER` locks stays locked to its end, so `VALIDATE` in the same one lets nobody write. Tried with 235,000 rows: under a second for each part. The longest anyone waited was 0.24 seconds with one migration, and 0.07 with three.
+
+#### How a part does it
+
+Every part's context is a `PartDbContext`, and nothing else compiles. It gives each table the home's column and the filter called `home`, gives new rows the home, and refuses to save another's. **Nothing in a part reads or writes the home, or can forget to.** What's left to do is for tables that were there before:
+
+1. **The context.** Take out `HasNoHomeYet`. To go a few tables at a time, have it name those that come later. What's the installation's is in `Installations`, with why. Name the part's own filters, and name them where they're left out: `IgnoreQueryFilters([Deleted])`. Without a name all are left out, and `HomeFilterTests` fails.
+
+2. **Three migrations,** made one after the other with `dotnet ef migrations add`. The first comes with `AddColumn`s from EF Core. **Delete them all, and its `Down`:** they'd make every row nobody's. The others come empty. Then, with the same tables in each:
+
+   ```csharp
+   private static readonly string[] Tables = ["sprays", "spray_beds"];
+
+   // 1. SprayDiaryHome                                    // Down
+   migrationBuilder.AddTheHome("potager", Tables);         // migrationBuilder.TakeTheHomeAway("potager", Tables);
+   // 2. SprayDiaryHomeChecked
+   migrationBuilder.CheckTheHome("potager", Tables);       // nothing
+   // 3. SprayDiaryHomeIndexed
+   migrationBuilder.IndexTheHome("potager", Tables);       // migrationBuilder.TakeIndexesAway("potager", Tables);
+   ```
+
+   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again. The third also runs `ANALYZE` on the tables that have rows, as PostgreSQL would otherwise guess whose they are.
+
+3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
+
+4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, which makes the household too.
+
+**Good to know:**
+
+- **New rows** get the home as they're added to the context, or by `Upserts`. Without a home that fails. **Saving, changing or deleting a row of another home** is refused, and nothing is saved.
+- `Upserts` names the key with the home in `ON CONFLICT` by itself, once the one without has gone (step 14). Nothing changes for the caller.
+- **A table made from now on** is a home's by itself, and EF Core writes `household_id` into its `CreateTable`. One line goes after that, for the keys: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`. It's on no list, and a test fails without the line.
+- **A uuid isn't somebody's own just for being one.** A phone makes one for what it saves offline, a file brings its own, and two homes may be brought the same. The helper and the catalogue test trust a uuid only if it's its table's whole key, or points at a uuid or at a number the database counts. A unique index with any other gets the home, with nothing to do by hand.
+- **A new part** has a context that's a `PartDbContext`, registered with `AddModuleDatabase`, and that one line in its first migration, with all its tables. There's nothing else to do for the home.
+- **A foreign key to another part's or the installation's table** is given the home only if that table has it by then. So a part that points into `home`, which today is only Potager, comes after `home`'s own three.
+- **A key that's the same in every home,** or a table that may have one row, would refuse a second home its own. The catalogue test finds them: a check or a default that writes an id out (one, one of a few, or for some rows), a fixed number, a word or a yes, and a unique index of nothing. What points at such a row is the same in every home too. The helper changes them like any other key: the new one is the home and the fixed id, and what points at it has the home too. **The check stays as it is,** as it then says "one for each home", and so does the code that asks by the fixed id, as the filter adds the home. Until step 14 has dropped the old key a second home is still refused, so each is on `Whose.FixedKeys`:
+
+  | Table | One of | Comes with |
+  |---|---|---|
+  | `home.weather_place` | The place weather is for, id 1 | `home`, done |
+  | `prospera.assumptions` | What forecasts assume (`ck_assumptions_one_row`) | Prospera's share |
+  | `prospera.budgets` | The house's own budget (`ck_budgets_id_says_whose`), and the keys that point at it | Prospera's share |
+
+- **Prospera's share also looks at** each place that asks by `AssumptionsEntity.OnlyId` or `BudgetEntity.JointId` in SQL by hand, in a key for something kept in memory, or in a name of a turn: those have no filter, and need the home.
+- **A part that keeps files** has a table `files_to_remove`, today only Mise. Name it in the three migrations like any other: that puts the home in its key. Do it **in the same three as the tables `IFilesInUse.NamesAsync` reads,** and take both out of `HasNoHomeYet` together. Until then the list is every home's, and one home's round would forget another's line, so that file would never go. And `NamesAsync` would name every home's files, so the count of those missing would be wrong. Nothing in the part's code changes, as both are asked through the context.
+- Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
+- **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
+- `Find` and navigations are filtered as well. A row that's still in the context from before is given without asking: a context is for one home, as a request and a job are.
+- **Step 14** is one call, `DropOldKeys`. The new ones take the old ones' names, so the model never notices.
+
+**Two layers.** The filter catches ordinary questions, at once and in a part's own tests. The policies of step 10 catch the rest: SQL by hand, bulk work, a filter that was forgotten. [ADR-0028](../adr/0028-homes-kept-apart.md) has both side by side.
+
+**A question that calculates on a column can't use an index through a policy.** PostgreSQL looks at the home first, and lets nothing else near the rows before it but plain comparisons. So `-a.amount = b.amount` or `b.day >= a.day + 3` between two tables is worked out for each pair of rows. It's only ever the home's own rows, so it's slow and not unsafe. Work the value out first and compare the column as it is, with an index that begins with the home.
+
+- **Prospera's search for two payments that are one transfer** (`TransferCandidates`) is like that: half a second with one home and no policies, 13 seconds with them ([measured](homes-apart/measured.md#the-filter-beside-the-policies)). **Prospera's share mends it, and it has to be mended before step 10.** Ask for the few that wait first. Then ask for the others by those amounts and a range of days, as values. The index for it leaves out payments with a transfer, and the question doesn't, so it can't be used even today: it needs one on the home, the amount and the day where `transfer_account_id IS NULL`.
+- Three more questions add days to a date, and weren't measured by themselves. Each part looks for its own.
+- Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts.
+
+**`home.files` is the installation's.** It's the file store, when that's the database, and a file's name says whose it is there as in any other store (step 8). With a home's column and a policy, one home couldn't read the store's mark, and `files copy`, which is no home's, would see nothing. So no filter or policy is on it, and a test lets only the store read it.
 
 **In `home`, who's who** is where two homes would meet first:
 
@@ -205,7 +286,7 @@ The old ones stop a second home from having a Sam until step 14 drops them, so e
 **Then who did it, by person (6b),** a pull request for each part, after its column. Many columns say who by the raw subject of a sign-in: most of Mise's "by" columns, `meal_votes.voter_subject`, the garden's notices, spray waits and frost nights. `PersonColumnsTests` lists them as "a sign-in".
 
 - **They become `home.people` ids,** each with a foreign key that has the home in it. With the home beside it a subject would be safe between two homes, so this isn't what keeps them apart. It's for when somebody's subject changes: another provider, a provider registered afresh, or a new account let into their place. Their votes, notices and "added by" would then be nobody's.
-- A column for the id is put beside the old one. It's filled as Foyer starts, asking `IPeople` whose a subject is (a new question for it), as no part reads `home`. Both are written for a release, and the id is read. The old one goes in step 14.
+- A column for the id is put beside the old one. It's filled as Foyer starts, asking `IPeople.WhoseAsync` whose the subjects are, as no part reads `home`. Both are written for a release, and the id is read. The old one goes in step 14.
 - A subject nobody has any more leaves the id empty, and is shown as somebody who has left.
 - **Two things change.** When a sign-in moves to another person, what was done stays with the person it was done as. And two people made one are joined by id, so `MergedPeople` and `GardenPeople` take these columns in, and the "a sign-in" lines leave the list.
 - **These stay a sign-in's,** as that's what they're about: `sign_ins`, `kept_sign_ins`, `sent_changes.sent_by` (has this sign-in sent this already; kept briefly, and gains the home) and `merges.by_*` (who it was then). Feeding's old chat goes with the chat. Prospera's are step 6 of ADR-0014.
@@ -224,6 +305,7 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 - A SignalR group for each home. `ChangeSignal` says which home.
 - **`PartsStore` keeps who's who by subject alone:** what somebody may open, their time zone, and whether they're confirmed. With one account in two homes, what one home allowed would hold in the other. It's kept by home, and then by subject. It's the one to do first, as it decides who may see what.
 - **`ChangingPeople`** ("home.who") is one lock for the whole database, held while every part is asked, so a merge in one home would stop all the others for its length. Putting the home in its name isn't enough: it also keeps a connection all that time, and there are only six. It becomes a row for each home, with who has it and until when, made longer while the work goes on. Whoever finishes looks that it's still theirs, in the same transaction as the last change. The short lock on signing in (`home.people`) gets the home in its name.
+- Feeding's `Turns` hold one connection while the work opens another. There are about five names, so with `ChangingPeople` they could take all six. **So no Foyer is shared, and no pool is made 6, before this step.**
 - `TakeTurnAsync` puts the home in each name. The four whole-table locks in Prospera become turns.
 - Large work: one at a time, and homes in turn.
 
@@ -258,7 +340,7 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
 
-**Needs:** `Whose.NotYet` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
+**Needs:** `Whose.NotYet` and `Whose.Both` empty. `Whose.OldKeys` needn't be. Prospera's search for transfers mended (step 6). The two-household test whole. The rehearsal.
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 
@@ -298,19 +380,41 @@ A release or more after step 10, a pull request for each part. Old unique indexe
 
 **Taken back by:** the version before it, which already says the home. Not further.
 
-### 15. An address for each home
+### 15. The home in the sign-in, and switching
 
-`Foyer:HomesUnder`, and the address in `home.households`. Cookies as `__Host-`. Unknown home and not one's home look alike.
+[ADR-0028, section 1](../adr/0028-homes-kept-apart.md) says what holds. **The sessions, cookies, tokens, the choice of home and the switch itself are the accounts'** ([step 13](accounts.md)). This step is how a request gets its home from them, and what the browser keeps. In three pull requests:
+
+**15a. At the front.** `HomeGate` takes the home from the claim `home`, and `PlaceGate` the membership in it. Signed in with no home chosen, only what's on the accounts' short list opens. Everything else with none is refused.
+
+**15b. The page's home.**
+
+- `App.razor` writes the home a page is drawn for, once. One script says it, as a header, with every htmx request and fetch, and as a field in every form. A form sent without JavaScript has the field beside the token against forged ones, which every form has already.
+- Live connections say it as they connect. A change in the queue has it from when it was made.
+- **One middleware compares it,** after `HomeGate` and before anything is read or done. It's never given to `CurrentHome`.
+- How it knows that a page of ours is asking: anything posted; what has htmx's or our own script's header; a live connection; and a fetch, by `Sec-Fetch-Mode` and `Sec-Fetch-Site`. From one of those, no home is refused like a wrong one. What's left is a visit: `Sec-Fetch-Mode: navigate`, or a browser that says nothing of it, asking for a whole page.
+- A swapped link (`hx-boost`) says it like any htmx request. An ordinary link in an old tab is a visit, and draws a whole page of the home there is now.
+- The refusal has a status of its own (409, with the home's name only for somebody who is in it), so the script can tell it from an error. It shows "You're in X now" over the page and leaves what was typed. "Switch back to Y and save" posts the switch, fetches a new token against forged forms, and sends the same form again, once: the form has an id of its own, as a change made offline has (`sent_changes`), so it can't be done twice. Without JavaScript the refusal is a page that has what was typed in a form of its own, with the same buttons.
+
+**15c. In the browser.** The names of caches and of IndexedDB's stores have the home and the person in them. The queue only sends what's the open home's, and says how many wait for another. Signing out of Foyer clears this browser's for that person, in every home.
+
+**Notices:** one for another home than the open one has its home's name first. Opening it, or a link from another home, goes to "This is in X. Switch to X?" and not to an error. What it would show isn't said before the switch. A link names its home, which is used for that question only.
 
 **"Who are you?" comes after the home is known, and not for everyone.** It lists the names of those without a sign-in. Where there are many homes, only somebody with an invitation to this home is asked, and sees this home's names only. An invitation made for one person doesn't ask at all. Anyone else signed in gets "There's no home here for you", which names nobody. Alone it's as now, since whoever can sign in belongs there.
 
-Each link in a notification or a mail is made from the home's address. Changing between one's homes. Changing a home's address.
+**Tests,** in a browser where it says so:
 
-With it comes the accounts' step 13: each home a client, and tokens for one home.
+- **Tab A is in one home. Tab B switches. Save in A:** nothing in either home, and what was typed is still there. "Switch back and save": it's in Y, once.
+- The same tab reads a fragment, opens a live connection, and sends from the queue: refused, and nothing of the new home is in any answer.
+- Each kind of request a page makes, with its home left out: refused. A first visit and a link: the sign-in's home. Every form there is has the home, found by a test and not by a list.
+- A home in a header, field, query or path that differs from the sign-in's never changes whose rows are read.
+- A slow answer to the old cookie, with a renewal due, after the switch: still in the new home. A copy of the old cookie: refused.
+- Another device, an assistant and the phone app are where they were. An assistant's token for A is refused nothing in A and everything in B.
+- Offline in B, with A used before: no page, name or count of A. A change made in A waits, says so, and is sent once A is open again.
+- A membership that's over while its home is open: out at the next request, and "Which home?" if there are others.
+- A stranger with an account opens every page there is: no names.
+- Alone: `docker-compose.yml` as it was starts, nobody is asked anything, and a page left open over the deploy works, as it has no home in it and there's only one.
 
-**Tests:** a stranger with an account opens B's address and its "Who are you?" page, and its method: no names. In a browser, two homes at two addresses: saved pages, the queue, cookies and the installed app's name are each one's own. A change queued offline in A, with B opened meanwhile, goes to A. A's token is refused by B, at the API and at `/mcp`. With the setting empty, `docker-compose.yml` as it was starts, and any address works.
-
-**Taken back by:** emptying the setting. Then there can be one home only.
+**Taken back by:** the version before, while there's one home. With a second it refuses to start, as now.
 
 ### 16. Export, closing, deleting, putting one back
 
@@ -428,32 +532,37 @@ Each part has its own migrations and its own snapshot, so **two people collide o
 **From [the accounts](accounts.md) ([ADR-0029](../adr/0029-foyers-own-accounts.md)):**
 
 - A subject that never changes, and is one for all of somebody's homes.
-- The token's audience is one home, and it never says adult or child.
+- A token is for one home, by its claim, and never says adult or child.
 - The schema `accounts` with its own database user, and **one connection** for each container. No part reads it.
 - No question by the clock. Waits of days go in `home.due`, without a home. Ending a session "in a second or two" goes by looking when a page is asked for.
 - An invitation says which home it's for, and for whom if that's known, before "Who are you?" is shown.
 - Their plan waits for our 2c before its step 3, and for 6b before its step 8.
-- The step that begins a home calls `Homes.BeginAsync` and nothing else, and has the name of its address checked there.
-- Return addresses are read from `home.households`, and never have a wildcard.
+- The step that begins a home calls `Homes.BeginAsync` and nothing else.
+- Foyer is one client of its own provider, with one return address. The home is the claim `home`, in the session and in each token.
+- No answer to a request that came with an ended session sets a cookie.
 
 **What the two now agree on:**
 
 | | |
 |---|---|
 | People | In each home. Accounts above |
-| `sign_ins`, `kept_sign_ins`, `households` | The installation's. `memberships` are a home's |
+| `kept_sign_ins`, `households` | The installation's. `sign_ins` and `memberships` are a home's |
 | Who did it | Person ids in every part: ours, in 6b. The subject in `sign_ins`, `kept_sign_ins` and `accounts`: theirs |
-| Passkeys | At the accounts' address, which never changes and isn't where homes are |
+| Passkeys | At Foyer's one address, which never changes where it's shared |
 | Open to all | Only when this is done and people from outside have tried it |
 
 ## To try early
 
 Each could change the plan, and takes a day or less:
 
-1. Saying the home in front of a question, with Foyer's own six contexts, savepoints and a retry *(in step 3)*. It was tried with one small table, and not after a rollback.
-2. One pool for all parts, each with its own extensions and `search_path` *(in step 3)*.
-3. A wildcard certificate for a name on the Public Suffix List, at the host. Not looked into.
-4. Whether a managed PostgreSQL lets the owner make the two extensions (`btree_gist`, `pg_trgm`).
+1. **Done:** saying the home in front of a question, with Foyer's own six contexts. It changed step 3.
+2. **Done:** one pool for all parts. It works, with 20 connections and with 6.
+3. **Not needed any more:** a wildcard certificate. There's one address.
+4. **Read, not tried:** whether a managed PostgreSQL lets the owner make the two extensions. Azure's Flexible Server does, by its documentation (read in January 2027):
+   - Both are [offered](https://learn.microsoft.com/en-us/azure/postgresql/extensions/concepts-extensions-versions) for PostgreSQL 17. Whoever runs the server first names them in its setting [`azure.extensions`](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-allow-extensions): `BTREE_GIST,PG_TRGM`.
+   - Then a user who may `CREATE` in the database [can make them](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-create-extensions). Some say that only a member of `azure_pg_admin` can.
+   - `public` [belongs to `azure_pg_admin`](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control), and Prospera's extension goes there. So `foyer_owner` needs `CREATE` on `public`, or an administrator makes both extensions once, by hand.
+   - The smallest server has [35 connections](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-limits) for users, as planned for.
 
 ## Size
 

@@ -54,7 +54,7 @@ internal sealed class MovingGrpcService(HomeMover mover, HomeDbContext db, Perso
             needs.Add(new()
             {
                 Part = ModuleSet.Home, Title = name, Detail = "It may have another address on the new home’s network", Path = $"/running/services/{kind.Id}",
-                Done = await db.Set<SettingChangeEntity>().AnyAsync(c => c.Setting == history && c.At > moved, ct),
+                Done = await db.Set<ServerSettingChangeEntity>().AnyAsync(c => c.Setting == history && c.At > moved, ct),
             });
         }
 

@@ -139,7 +139,7 @@ public sealed class CurrentHomeTests
         ISettings settings;
         var reader = new SettingsReader(new ModuleSet([new Asks()], new ConfigurationBuilder().Build()));
         settings = reader;
-        reader.TakeUp(new([new(Asks.OfAHome.Id, From.Household, null, "", new(Value: "5"))], new Dictionary<string, Guid>(), 1));
+        reader.TakeUp(new([new(Asks.OfAHome.Id, From.Household, null, "", new(Value: "5"))], new Dictionary<string, Guid>(), new(1, default)));
         Action[] asks =
         [
             () => settings.Get(Asks.OfAHome), () => settings.Get(Asks.OfAHome, Whom.Home), () => settings.Get(Asks.OfAHome, Whom.Person("alex")), () => settings.Get(Asks.OfAHome, Whom.For("child-1")),

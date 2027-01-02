@@ -47,6 +47,8 @@ The switch on `/notifications` is about being interrupted. A kind that's off isn
 
 `INotifier.WithdrawAsync(module, about, occasion)` takes a notice off **everyone's** list, whoever did the job. Without an occasion it takes every one about that. Withdrawing what isn't there does nothing. A part calls it once its own change is saved, and looks again straight after telling people, for a job that was done just then.
 
+**A change takes back what it makes untrue with itself** (added 2 January 2027). Withdrawing after the change was saved lost the notice's end when Foyer stopped in between: it stayed on everyone's list until its time was up. Now the change saves a row in `home.taken_back`, in its own transaction (`db.TakeBackAsync(part, about)`). Once that's committed the notice is withdrawn at once, and the row goes. What a stop leaves, the loop does within a minute or so. `WithdrawAsync` is for a part that has just told people and finds it's no longer so.
+
 **Withdrawing never fails the change it follows.** That's saved already, and someone told it failed would do it again: two more minutes on a timer, a harvest picked twice. A failure is logged, and the notice goes when its time is up.
 
 Mise withdraws a meal's thaw and start-by reminders when it's taken off the plan, skipped, cooked or started. Another day, serve time or roasting weight withdraws the start-by, which is told again at its new time; the thaw one goes only when the meal is put off, as one brought forward may still be frozen.

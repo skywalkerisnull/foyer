@@ -6,7 +6,7 @@ using OpenIddict.EntityFrameworkCore.Models;
 namespace Foyer.Host.Accounts;
 
 /// <summary>The schema <c>accounts</c>: who can sign in, and how. The installation's and no home's (ADR-0029), so only the front opens it, with one connection of its own (<see cref="AccountsSetup"/>).</summary>
-public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : DbContext(options)
+public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext> options) : PartDbContext(options)
 {
     public const string Schema = "accounts";
 
@@ -22,7 +22,27 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
     public DbSet<AttemptEntity> Attempts => Set<AttemptEntity>();
     public DbSet<SigningKeyEntity> SigningKeys => Set<SigningKeyEntity>();
 
-    protected override void OnModelCreating(ModelBuilder model)
+    /// <summary>All of them: an account may be in several homes. Which homes is <c>home.sign_ins</c>' to say, and that's each home's (ADR-0029).</summary>
+    public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
+    {
+        [typeof(Account)] = "who can sign in. One account may be in several homes",
+        [typeof(PasskeyEntity)] = "an account's passkeys",
+        [typeof(AuthenticatorKeyEntity)] = "an account's second step",
+        [typeof(PasswordAsideEntity)] = "an account's password, while a new one is on trial",
+        [typeof(RecoveryCodeEntity)] = "an account's codes on paper",
+        [typeof(OneTimeCodeEntity)] = "asked for before anyone is signed in, so before a home is known",
+        [typeof(SpentEntity)] = "what was good once, so that it's never good twice",
+        [typeof(SessionEntity)] = "an account's sign-ins, ended in all its homes at once",
+        [typeof(DeviceEntity)] = "the devices an account was used on",
+        [typeof(AttemptEntity)] = "wrong tries, counted before anyone is known",
+        [typeof(SigningKeyEntity)] = "what Foyer signs its tokens with",
+        [typeof(OpenIddictEntityFrameworkCoreApplication<Guid>)] = "the apps that may ask for somebody's sign-in",
+        [typeof(OpenIddictEntityFrameworkCoreAuthorization<Guid>)] = "what an account allowed an app",
+        [typeof(OpenIddictEntityFrameworkCoreToken<Guid>)] = "an account's tokens, looked up by what's in them",
+        [typeof(OpenIddictEntityFrameworkCoreScope<Guid>)] = "what an app may ask for",
+    };
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
         model.Entity<Account>(e =>

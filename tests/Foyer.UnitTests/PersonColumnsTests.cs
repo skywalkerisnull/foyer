@@ -30,8 +30,9 @@ public sealed partial class PersonColumnsTests
     private static readonly Dictionary<string, string> Others = new()
     {
         ["left_with"] = "the move it was left behind in", ["move_id"] = "a move", ["thing_id"] = "a thing that's asked about in a move", ["ClientId"] = "made by the phone, so that a record sent twice is one",
-        ["press"] = "one press of a button", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in",
-        ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database",
+        ["press"] = "one press of a button", ["reminder_trial.subject"] = "a sign-in, for as long as the trial goes on", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in", ["plan_news.actor_subject"] = "a sign-in, for an hour at most",
+        ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database", ["server_settings_version.began"] = "a database", ["running_parts.instance"] = "a container",
+        ["server_setting_values.changed_by"] = "a copy of setting_values.changed_by, which the database keeps in step", ["server_setting_changes.changed_by"] = "the same",
         ["merges.other_id"] = "who is gone by now, and is meant to be", ["merges.by_name"] = "as they were called then", ["merges.by_subject"] = "a sign-in", ["merges.by_issuer"] = "a sign-in's", ["merges.by_object_id"] = "a sign-in's",
         ["access_changes.by_whom"] = "as they were called then", ["access_changes.who"] = "as they were called then", ["sign_ins.linked_by"] = "as they were called then",
         ["feature_choices.subject"] = "what a part looks after: a child's is moved by HouseholdSettings.FollowAsync", ["setting_changes.subject"] = "the same", ["setting_values.subject"] = "the same",
@@ -66,7 +67,7 @@ public sealed partial class PersonColumnsTests
         {
             Assert.True(SeenTo.TryGetValue(db.GetType(), out var naming), $"{db.GetType().Name} is new: say here what in it names somebody.");
             var seen = naming(db).Select(c => c.ToString()).ToHashSet(StringComparer.Ordinal);
-            foreach (var (type, column) in db.Model.GetEntityTypes().SelectMany(t => t.GetProperties().Select(p => (t, p))).Where(c => CouldName(c.t, c.p)))
+            foreach (var (type, column) in db.Model.GetEntityTypes().SelectMany(t => t.GetProperties().Select(p => (t, p))).Where(c => c.p.Name != HomesApart.Property && CouldName(c.t, c.p)))
             {
                 var name = $"{type.GetTableName()}.{column.GetColumnName()}";
                 if (seen.Contains(name)) continue;
@@ -112,7 +113,7 @@ public sealed partial class PersonColumnsTests
     private static List<DbContext> Contexts()
     {
         var all = Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb"))).Select(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)))
-            .SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract).ToList();
+            .SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract && t.Assembly != typeof(PersonColumnsTests).Assembly).ToList();
         Assert.Equal(SeenTo.Keys.Select(t => t.Name).Order(), all.Select(t => t.Name).Order());
         return [.. all.Select(t => (DbContext)Activator.CreateInstance(t, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(t))!).UseNpgsql("Host=nowhere").Options)!)];
     }

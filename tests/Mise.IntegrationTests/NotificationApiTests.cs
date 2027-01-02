@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Foyer;
 using Mise.Server.Notifications;
@@ -606,6 +607,101 @@ public class NotificationApiTests(MiseFixture fixture)
         // Whoever did it heard nothing of their own doing.
         Assert.DoesNotContain(To(parentPhone), p => p.Title.EndsWith($"suggested {title}", StringComparison.Ordinal) || p.Title.EndsWith($"picked {title}", StringComparison.Ordinal));
         Assert.DoesNotContain(To(childPhone), p => p.Title.EndsWith($"voted for {title}", StringComparison.Ordinal));
+    }
+
+    /// <summary>Foyer may stop between a change and the telling of it: what's left is told later, once, and for no longer than it's worth.</summary>
+    [Fact]
+    [Setting("mise.plan_news_worth")]
+    public async Task Plan_news_left_by_a_stop_is_told_once_and_only_while_its_worth_it()
+    {
+        await using var sooner = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Mise:PlanNewsWorth", "600"));
+        // It has begun by now, and looked.
+        sooner.CreateClient().Dispose();
+        var (parent, _) = await PersonAsync("parent", "Zia");
+        var (child, _) = await PersonAsync("child", "Abe");
+        var (parentPhone, childPhone) = (Endpoint(), Endpoint());
+        await SubscribeAsync(parent, parentPhone);
+        await SubscribeAsync(child, childPhone);
+        var (date, title) = (FreshDay(), Unique("Ramen "));
+        var option = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
+            new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", recipeId = await RecipeAsync(parent, title, 20), status = "MEAL_ENTRY_STATUS_CANDIDATE" }, Ct));
+        await EventuallyAsync(childPhone, $"suggested {title}");
+        var entry = Guid.Parse(option["id"]!.GetValue<string>());
+        var subject = await PlanNewsAsync(db => db.MealEntries.Where(m => m.Id == entry).Select(m => m.CreatedBy).SingleAsync(Ct));
+
+        // As a stop leaves them: rows that nothing woke the work for.
+        async Task LeftAsync(int minutesAgo)
+        {
+            await RestsAsync();
+            await PlanNewsAsync(db =>
+            {
+                db.PlanNews.Add(new() { Id = Guid.CreateVersion7(), What = PlanActivityKind.Chosen, EntryId = entry, ActorSubject = subject, ActorName = "Zia", At = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo) });
+                return db.SaveChangesAsync(Ct);
+            });
+        }
+
+        int Picked() => To(childPhone).Count(p => p.Title.EndsWith($"picked {title}", StringComparison.Ordinal));
+        async Task TellAsync(IServiceProvider services)
+        {
+            await using var scope = services.CreateAsyncScope();
+            await scope.ServiceProvider.GetServices<IDueWork>().Single(w => w.Name == "plan-news").RunAsync(new(DateTimeOffset.UtcNow), Ct);
+            Assert.Equal(0, await PlanNewsAsync(db => db.PlanNews.CountAsync(n => n.EntryId == entry, Ct)));
+        }
+
+        await LeftAsync(minutesAgo: 61);
+        await TellAsync(fixture.Factory.Services);
+        Assert.Equal(0, Picked());
+        await LeftAsync(minutesAgo: 30);
+        await TellAsync(sooner.Services);
+        Assert.Equal(0, Picked());
+        await LeftAsync(minutesAgo: 30);
+        await TellAsync(fixture.Factory.Services);
+        await TellAsync(fixture.Factory.Services);
+        Assert.Equal(1, Picked());
+        Assert.DoesNotContain(To(parentPhone), p => p.Title.EndsWith($"picked {title}", StringComparison.Ordinal));
+    }
+
+    /// <summary>A change that isn't saved isn't news: the two are one.</summary>
+    [Fact]
+    public async Task A_choice_that_fails_is_told_to_nobody()
+    {
+        var (parent, _) = await PersonAsync("parent", "Bea");
+        var (child, _) = await PersonAsync("child", "Cal");
+        var phone = Endpoint();
+        await SubscribeAsync(child, phone);
+        var (date, name) = (FreshDay(), Unique("Dumplings "));
+        var batch = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/freezer-batches", new { name, portions = 2 }, Ct));
+        var option = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries",
+            new { date = $"{date:yyyy-MM-dd}", slot = "MEAL_SLOT_DINNER", freezerBatchId = batch["id"]!.GetValue<string>(), servings = 2, status = "MEAL_ENTRY_STATUS_CANDIDATE" }, Ct));
+        await EventuallyAsync(phone, $"suggested {name}");
+        // Somebody has eaten them meanwhile.
+        await PlanNewsAsync(db => db.FreezerBatches.Where(b => b.Name == name).ExecuteUpdateAsync(b => b.SetProperty(x => x.Portions, 0), Ct));
+
+        using var refused = await parent.PostAsJsonAsync($"/mise/v1/meal-entries/{option["id"]}:choose", new { }, Ct);
+
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        await RestsAsync();
+        Assert.DoesNotContain(To(phone), p => p.Title.EndsWith($"picked {name}", StringComparison.Ordinal));
+    }
+
+    private async Task<T> PlanNewsAsync<T>(Func<Mise.Server.Data.MiseDbContext, Task<T>> ask)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        return await ask(scope.ServiceProvider.GetRequiredService<Mise.Server.Data.MiseDbContext>());
+    }
+
+    /// <summary>Until the loop has nothing of the plan's news to do, and won't look again by itself for a while.</summary>
+    private async Task RestsAsync()
+    {
+        await using var data = Npgsql.NpgsqlDataSource.Create(fixture.Database);
+        for (var i = 0; i < 200; i++)
+        {
+            await using var ask = data.CreateCommand("SELECT count(*) FROM home.due WHERE part = 'mise' AND job = 'plan-news' AND taken_until IS NULL AND at > now() + interval '2 minutes'");
+            if ((long)(await ask.ExecuteScalarAsync(Ct))! == 1) return;
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.Fail("The plan's news was still being looked for.");
     }
 
     /// <summary>Plan activity is sent in the background after the change commits: waits for it to arrive.</summary>

@@ -263,7 +263,7 @@ household's without the column, the forced policy, or the household in its keys.
 - The limits on requests and whatever else is the platform's are asked for without one, as now.
 - Nothing of this is built, and one home needs none of it.
 
-**An address for each household.** The browser keeps saved pages, the queue, cookies and the installed app apart by address, with no code of ours. A piece in the path instead would touch hundreds of pages, which write
+**An address for each household.** *(Given up in January 2027: there's one address, and the home is in the sign-in. [ADR-0028](0028-homes-kept-apart.md), section 1.)* The browser keeps saved pages, the queue, cookies and the installed app apart by address, with no code of ours. A piece in the path instead would touch hundreds of pages, which write
 their full addresses. Each address needs DNS, a certificate and a line in Entra. Certificates are listed publicly, so it's a plain word, not a surname.
 
 **Sharing across households** is being a guest there. Home shows "Also: the other house", which opens its address. Later a card or calendar may show in one's own Home, read as that guest and never copied.

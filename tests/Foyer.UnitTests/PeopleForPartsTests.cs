@@ -49,7 +49,7 @@ public partial class PeopleForPartsTests
     public void Potagers_model_has_a_persons_id_and_no_more()
     {
         using var db = new Potager.Data.PotagerDbContext(new DbContextOptionsBuilder<Potager.Data.PotagerDbContext>().UseNpgsql("Host=nowhere").Options);
-        var person = Assert.Single(db.Model.GetEntityTypes(), e => e.GetSchema() == "home");
+        var person = Assert.Single(db.Model.GetEntityTypes(), e => e.GetSchema() == "home" && e.ClrType != typeof(TakenBackEntity));
         Assert.Equal(["Id"], person.GetProperties().Select(p => p.Name));
     }
 
