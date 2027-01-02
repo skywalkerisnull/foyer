@@ -255,7 +255,9 @@ Medicine doses get tests against the present behaviour before anything moves.
 8. **Potager:** the garden, feeding Mise's pantry.
 9. **Feeding, reworked** as a module. Last, as decided 27 December.
 
-Planned for after that, and not started: [a phone app](phone-app.md).
+Planned for after that, and not started: [a phone app](phone-app.md), and [Foyer's own accounts](accounts.md).
+
+Before other features: [less work at rest](due-and-sync.md) (with two calls for phones, later), then [keeping homes apart](homes-apart.md).
 
 Designed, and not started: [pictures for displays on the wall](wall-displays.md), and [codes that open one thing without signing in](../adr/0032-short-lived-codes.md).
 
