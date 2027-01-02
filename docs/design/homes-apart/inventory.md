@@ -469,7 +469,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-336 in all, 269 of them primary keys. 254 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
+337 in all, 269 of them primary keys. 255 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
 These 59 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 35 are primary keys.
 
 <details><summary>feeding: 1</summary>
@@ -575,7 +575,7 @@ These 59 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 632 indexes, and 184 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 633 indexes, and 185 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Rule of overlap** `prospera.ex_account_offsets_days`: no two stretches for one account: its first column is an account's id, so homes can't meet there.
 - **Views**: none that reads as its owner. One made later needs `security_invoker`.
