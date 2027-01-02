@@ -17,7 +17,7 @@ namespace Mise.IntegrationTests;
 [Collection(MiseCollection.Third)]
 public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper output)
 {
-    private const string Before = "20270101232047_RecipeNotes";
+    private const string Before = "20270102082610_PlanNews";
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     private static async Task<JsonNode> MadeAsync(HttpClient who, string url, object body)
