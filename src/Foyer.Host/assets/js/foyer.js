@@ -124,7 +124,8 @@
       if (!html.includes('id="app"')) throw new Error('not a page of ours');
       return { html, build, href: r.redirected ? r.url : href, ok: r.ok };
     });
-    entry.page.then(got => { if (!got.ok && ahead[href] === entry) delete ahead[href]; }, () => { if (ahead[href] === entry) delete ahead[href]; });
+    // One that a part was too slow for isn't kept: the next may have all of it.
+    entry.page.then(got => { if ((!got.ok || got.html.includes('class="gone"')) && ahead[href] === entry) delete ahead[href]; }, () => { if (ahead[href] === entry) delete ahead[href]; });
     return ahead[href] = entry;
   };
   const fresh = href => ahead[href] && Date.now() - ahead[href].at < FRESH ? ahead[href] : null;
