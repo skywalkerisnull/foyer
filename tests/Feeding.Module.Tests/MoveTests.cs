@@ -177,7 +177,7 @@ public class MoveTests(Containers containers)
 
         // One that doesn't say whose it is can't be kept, and a child with records can't be taken out from under them.
         Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT table_name FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'BabyId' AND is_nullable = 'NO' AND column_default IS NULL")).Order(StringComparer.Ordinal));
-        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT DISTINCT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
         using var api = await app.ApiAsync();
         var baby = await api.GetAsync<Baby>("baby");
         Assert.Equal(("Invented", "2026-03-04", 3.4205, 51.25, BabySex.Female, "Eczema", false), (baby.Name, baby.BirthDate, baby.BirthWeightKg, baby.BirthLengthCm, baby.Sex, baby.Notes, baby.DetailsLost));

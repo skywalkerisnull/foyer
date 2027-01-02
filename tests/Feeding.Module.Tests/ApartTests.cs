@@ -9,13 +9,17 @@ using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Module.Api;
 using Feeding.Module.Tests.Api;
+using Feeding.Module.Web;
+using Feeding.Services;
 using Foyer;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -284,6 +288,62 @@ public partial class ApartTests(Containers containers)
         Assert.True((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).SizeBytes > before.SizeBytes);
     }
 
+    /// <summary>A page that's open is told of its own home's changes, and never that something happened in another.</summary>
+    [Fact]
+    public async Task An_open_page_hears_of_its_own_home_alone()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await using var page = new HubConnectionBuilder().WithUrl(new Uri(app.Address, "feeding/hubs/live"), o => o.Headers["Authorization"] = api.DefaultRequestHeaders.Authorization!.ToString()).Build();
+        var told = new ConcurrentQueue<string>();
+        page.On<string>("changed", told.Enqueue);
+        await page.StartAsync(Ct);
+        await UntilAsync(() => told.Count == 1);
+        var (live, signal) = (app.Services.GetRequiredService<Live>(), app.Services.GetRequiredService<IRealTimeService>());
+        string theirs;
+        using (CurrentHome.Be(Other))
+        {
+            theirs = live.Version;
+            await signal.NotifyDataChanged();
+            await UntilAsync(() => live.Version != theirs);
+            theirs = live.Version;
+        }
+
+        // One after the other on the same connection, so theirs would have come first.
+        await signal.NotifyDataChanged();
+        await UntilAsync(() => told.Count > 1);
+        Assert.Equal(live.Version, told.Last());
+        Assert.Equal(2, told.Count);
+        using (CurrentHome.Be(Other)) Assert.Equal(theirs, live.Version);
+    }
+
+    private static async Task UntilAsync(Func<bool> so)
+    {
+        for (var tries = 0; !so(); tries++)
+        {
+            Assert.True(tries < 400, "It didn't come.");
+            await Task.Delay(25, Ct);
+        }
+    }
+
+    /// <summary>What's kept between two presses is the home's: the same number, or the same person, in another home gets nothing of it.</summary>
+    [Fact]
+    public async Task What_waits_in_memory_waits_in_its_home()
+    {
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var (presses, id) = (new SubmissionDedupService(memory), Guid.NewGuid());
+        Task<string> PressAsync(string what) => presses.RunIdempotentAsync("dose", id, () => Task.FromResult(what));
+        Assert.Equal("ours", await PressAsync("ours"));
+        using (CurrentHome.Be(Other)) Assert.Equal("theirs", await PressAsync("theirs"));
+        Assert.Equal("ours", await PressAsync("again"));
+
+        var sam = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("sub", "sam"), new("iss", "https://here")], "test"));
+        FileEndpoints.Hold(memory, sam, [1], TimeSpan.FromMinutes(1));
+        var kept = memory.Keys.Count();
+        using (CurrentHome.Be(Other)) FileEndpoints.Hold(memory, sam, [2], TimeSpan.FromMinutes(1));
+        Assert.Equal(kept + 1, memory.Keys.Count());
+    }
+
     private static IEnumerable<MethodDescriptor> Methods() => typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))
         .Select(t => (FileDescriptor)t.GetProperty("Descriptor")!.GetValue(null)!).SelectMany(f => f.Services).SelectMany(s => s.Methods);
 
@@ -348,6 +408,22 @@ public partial class ApartTests(Containers containers)
     /// <summary>The answer without its figures: two that differ only in which id was asked for are the same.</summary>
     private static string Plain(string text) => Figures().Replace(text, "#");
 
+    /// <summary>What an answer says. A workbook is packed, so what's in it is taken out: packed, a word of theirs would go unseen.</summary>
+    private static async Task<string> ReadAsync(HttpResponseMessage answer)
+    {
+        var bytes = await answer.Content.ReadAsByteArrayAsync(Ct);
+        if (bytes is not [(byte)'P', (byte)'K', ..]) return Encoding.UTF8.GetString(bytes);
+        using var packed = new System.IO.Compression.ZipArchive(new MemoryStream(bytes));
+        var said = new StringBuilder();
+        foreach (var entry in packed.Entries.Where(e => e.FullName.Contains("sheet", StringComparison.Ordinal)))
+        {
+            using var text = new StreamReader(await entry.OpenAsync(Ct));
+            said.Append(entry.FullName).Append('\n').Append(await text.ReadToEndAsync(Ct)).Append('\n');
+        }
+
+        return said.ToString();
+    }
+
     /// <summary>Every method there is, asked with the other home's child, and with each id in it one of theirs. What's said is what's said of an id that nothing has, and their rows are as they were.</summary>
     [Fact]
     public async Task To_every_method_another_homes_is_as_if_it_werent_there()
@@ -366,7 +442,7 @@ public partial class ApartTests(Containers containers)
             {
                 using var ask = Ask(method, Filled(method.InputType, baby, id), baby, id);
                 using var answer = await api.SendAsync(ask, Ct);
-                return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct));
+                return (answer.StatusCode, await ReadAsync(answer));
             }
 
             asked++;
@@ -423,7 +499,7 @@ public partial class ApartTests(Containers containers)
                 }
 
                 using var answer = await adult.SendAsync(ask, Ct);
-                return (answer.StatusCode, await answer.Content.ReadAsStringAsync(Ct) + " " + answer.Headers.Location);
+                return (answer.StatusCode, await ReadAsync(answer) + " " + answer.Headers.Location);
             }
 
             foreach (var (what, baby, id, nobodys) in ((string, int, int, int)[])[("their child", Theirs, 1, Nobodys), ("their id", 1, Theirs, 1)])
