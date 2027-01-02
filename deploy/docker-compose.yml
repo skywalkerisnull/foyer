@@ -40,6 +40,8 @@ services:
       Camera__ControlPassword: ${FEEDING_CAMERA_CONTROL_PASSWORD:-}
       Modules: ${FOYER_MODULES:-foyer,mise,prospera,potager,tablinum,feeding}
       ConnectionStrings__foyer: "Host=postgres;Port=5432;Database=foyer;Username=foyer;Password=${FOYER_DB_PASSWORD:?set FOYER_DB_PASSWORD}"
+      # "false" turns off what keeps homes apart in the database, if it ever hides something. Nothing is deleted, and there can then be only one home (docs/adr/0028).
+      Policies__On: ${FOYER_POLICIES:-}
       Auth__Authority: ${FOYER_AUTH_AUTHORITY:?set FOYER_AUTH_AUTHORITY}
       Auth__ClientId: ${FOYER_AUTH_CLIENT_ID:?set FOYER_AUTH_CLIENT_ID}
       Auth__Audience: ${FOYER_AUTH_AUDIENCE:?set FOYER_AUTH_AUDIENCE}

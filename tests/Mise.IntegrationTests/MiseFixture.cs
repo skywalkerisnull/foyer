@@ -42,6 +42,7 @@ public sealed class MiseFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+        await TheApp.MakeAsync(postgres.GetConnectionString());
         Factory = new MiseFactory(postgres.GetConnectionString(), Issuer);
         _ = Factory.Server; // boot now: migrations run at startup
     }
@@ -168,7 +169,7 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:foyer", connectionString);
+        foreach (var (key, value) in TheApp.Settings(connectionString)) builder.UseSetting(key, value);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         // A page leaves a part out that takes a second, and on a busy machine the first answer can.

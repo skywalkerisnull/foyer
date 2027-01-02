@@ -49,6 +49,7 @@ public class E2eFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync(), browserServer.StartAsync());
+        await Foyer.Tests.TheApp.MakeAsync(postgres.GetConnectionString());
         var port = Foyer.Tests.Ports.Free();
         BaseUrl = $"http://localhost:{port}";
         issuer = $"http://localhost:{oidc.GetMappedPublicPort(8080)}/foyer";
@@ -56,7 +57,7 @@ public class E2eFixture : IAsyncLifetime
         factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.UseSetting("ConnectionStrings:foyer", postgres.GetConnectionString());
+            foreach (var (key, value) in Foyer.Tests.TheApp.Settings(postgres.GetConnectionString())) b.UseSetting(key, value);
             b.UseSetting("Auth:Authority", issuer);
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Self:BaseUrl", BaseUrl + "/");

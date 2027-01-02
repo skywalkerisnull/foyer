@@ -41,6 +41,7 @@ public sealed class E2eFixture : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync(), browserServer.StartAsync());
+        await Foyer.Tests.TheApp.MakeAsync(postgres.GetConnectionString());
         playwright = await Playwright.CreateAsync();
         Browser = await browserServer.ConnectAsync(playwright.Chromium);
         WebKit = await browserServer.ConnectAsync(playwright.Webkit);

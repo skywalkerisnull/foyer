@@ -46,7 +46,11 @@ public sealed class ProsperaContainers : IAsyncLifetime
 
     public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/foyer";
 
-    public async ValueTask InitializeAsync() => await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+    public async ValueTask InitializeAsync()
+    {
+        await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+        await Foyer.Tests.TheApp.MakeAsync(postgres.GetConnectionString());
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -278,7 +282,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:foyer", connectionString);
+        foreach (var (key, value) in Foyer.Tests.TheApp.Settings(connectionString)) builder.UseSetting(key, value);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         // A page leaves a part out that takes a second, and on a busy machine the first answer can.

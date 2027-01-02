@@ -39,7 +39,7 @@ public sealed class E2eHost : IAsyncDisposable
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
-            b.UseSetting("ConnectionStrings:foyer", database);
+            foreach (var (key, value) in Foyer.Tests.TheApp.Settings(database)) b.UseSetting(key, value);
             b.UseSetting("Auth:Authority", fixture.Issuer);
             b.UseSetting("Auth:RequireHttpsMetadata", "false");
             b.UseSetting("Self:BaseUrl", baseUrl + "/");

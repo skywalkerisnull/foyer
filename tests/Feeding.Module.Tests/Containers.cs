@@ -34,6 +34,7 @@ public sealed class Containers : IAsyncLifetime
     private async Task MakeTemplateAsync()
     {
         await postgres.StartAsync();
+        await TheApp.MakeAsync(postgres.GetConnectionString());
         await using (var admin = new NpgsqlConnection(postgres.GetConnectionString()))
         {
             await admin.OpenAsync();

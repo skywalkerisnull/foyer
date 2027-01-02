@@ -60,17 +60,10 @@ public sealed class Services : IAsyncLifetime
         return System.Text.Encoding.UTF8.GetBytes(config.ToJsonString());
     }
 
-    /// <summary>Whom Foyer asks as: it owns nothing, so the policies hold it (ADR-0028, section 3).</summary>
-    public const string App = "foyer_app";
-
-    public static string AsTheApp(string database) => new NpgsqlConnectionStringBuilder(database) { Username = App, Password = "made-up" }.ConnectionString;
-
     public async ValueTask InitializeAsync()
     {
         await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
-        await using var data = NpgsqlDataSource.Create(postgres.GetConnectionString());
-        await using var make = data.CreateCommand($"CREATE ROLE {App} LOGIN PASSWORD 'made-up'");
-        await make.ExecuteNonQueryAsync();
+        await TheApp.MakeAsync(postgres.GetConnectionString());
     }
 
     public async ValueTask DisposeAsync()
