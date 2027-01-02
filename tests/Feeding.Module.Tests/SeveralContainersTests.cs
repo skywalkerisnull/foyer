@@ -48,7 +48,7 @@ public partial class SeveralContainersTests(Containers containers)
         await using var other = await one.BesideAsync();
         using var here = await one.ApiAsync();
         using var there = await other.ApiAsync();
-        var drops = await here.PostAsync<Medicine>("medicines", new Medicine { Name = "Drops" });
+        var drops = await here.PostAsync<Medicine>("medicines", new Medicine { Name = "Drops", IntervalHours = 1 });
         for (var i = 0; i < 8; i++)
         {
             var dose = new Dose { MedicineId = drops.Id, Time = Rest.Ago(10 * (i + 1)), ClientId = $"{Guid.NewGuid()}" };

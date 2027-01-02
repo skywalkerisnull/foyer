@@ -169,7 +169,6 @@ public static class Whose
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
         ["Feeding.Module.Api.Turn.Held"] = "the request's own",
-        ["Feeding.Module.Live"] = "only how to ask: each home's number is in the database",
         ["Feeding.Module.ModuleChanges"] = "says which home changed",
         ["Feeding.Services.ChangeSignal"] = "one connection that listens. Each notice names its home",
         ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
