@@ -483,9 +483,9 @@ seen in the preview first. It is never done for them.
 
 ## Before others join
 
-- **Merging two people** has to move their rows in `home.setting_values` and `home.setting_changes`, with a rule for where both chose (the one who stays, unless they never did), and raise the version in the same transaction.
-  Left alone, the rows go with the person who is merged away. That is the `people` branch's to do.
-- **Before a second home**, `home.setting_values`, its history and `Whom` each need the household. Until then a household's row is the only home's.
+- **Merging two people** moves their rows in `home.setting_values` and `home.setting_changes`, those for a child too, and raises the version in the same transaction. Where both chose, the one who stays has their own, unless they
+  never did. Moving a sign-in does the same (`Home/SettingsFollow`, `docs/adr/0014`).
+- **Before a second home**, `home.setting_values`, its history and `Whom` each need the household: what that asks is in `docs/adr/0014`, stage 3. Until then a household's row is the only home's.
 
 ## Consequences
 

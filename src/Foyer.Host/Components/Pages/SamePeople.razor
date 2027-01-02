@@ -1,0 +1,98 @@
+@page "/people/same"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+<PageTitle>Are these the same people?</PageTitle>
+<div class="wrap narrow">
+    <div class="head"><h1>Are these the same people?</h1></div>
+    @if (Error is not null) { <p class="wrong" role="alert">That didn't save. @(Error.Length > 300 ? Error[..300] : Error)</p> }
+    @if (Done is "linked" or "merged") { <p class="note" role="status">@(Done == "linked" ? "Saved." : "They're one person now.")</p> }
+    @foreach (var m in waiting)
+    {
+        if (m.Unfinished)
+        {
+            <UnfinishedMerge Merge="m" From="people" />
+            continue;
+        }
+        <section aria-labelledby="waits-@m.Id">
+            <h2 id="waits-@m.Id">@m.KeepName and @m.OtherName wait for another adult</h2>
+            <p>@m.AskedBy says they're the same person. Nothing changes until another adult agrees@(m.SomebodyCanAnswer ? ", in \"Needs a look\"." : ". There isn't another adult here yet whose sign-in is confirmed, so it waits until there is.")</p>
+            <form method="post" action="/people/merge/drop" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@m.Id" /><div class="btns"><button class="btn">Don't ask any more</button></div></form>
+        </section>
+    }
+    @foreach (var part in link.People.GroupBy(p => p.Part))
+    {
+        var name = NameOf(part.Key);
+        <section aria-labelledby="in-@part.Key">
+            <h2 id="in-@part.Key">In @name</h2>
+            <p class="n">@name has people of its own. Say who each of them is here. Until then it works as it always has.</p>
+            @foreach (var them in part)
+            {
+                var alike = people.FirstOrDefault(p => string.Equals(p.Name.Trim(), them.Name.Trim(), StringComparison.CurrentCultureIgnoreCase));
+                <form method="post" action="/people/link" hx-boost="false">
+                    <AntiforgeryToken />
+                    <input type="hidden" name="part" value="@them.Part" />
+                    <input type="hidden" name="id" value="@them.Id" />
+                    <div class="field">
+                        <label for="is-@them.Part-@them.Id">@them.Name is</label>
+                        <select class="box" id="is-@them.Part-@them.Id" name="person" required>
+                            <option value="">Choose</option>
+                            @foreach (var p in people.OrderByDescending(p => p == alike)) { <option value="@p.Id">@p.Name@(p == alike ? " (the same name)" : "")</option> }
+                        </select>
+                    </div>
+                    <div class="btns"><button class="btn p" aria-label="Save who @them.Name is">Save</button></div>
+                </form>
+            }
+            <p class="n">Not here yet? <a href="/people/new">Add them</a> first.</p>
+        </section>
+    }
+    @foreach (var part in link.NotAnswering) { <p class="n">@NameOf(part) isn't answering just now, so anyone in it is missing here.</p> }
+    <section aria-labelledby="twice">
+        <h2 id="twice">Someone who's here twice</h2>
+        @if (people.Count > 1)
+        {
+            <p>What's the second's becomes the first's, and the second is removed. This can't be undone.</p>
+            <PartsThatStay Merging="true" />
+            <p class="n">What's closed to either is closed to the one kept. What the second had been let do beyond what anyone new can goes with them: look at what the first can do afterwards.</p>
+            <p class="n">If one of them is you, nothing changes until another adult agrees.</p>
+            <form method="post" action="/people/merge" hx-boost="false">
+                <AntiforgeryToken />
+                @foreach (var (field, label) in new[] { ("keep", "Keep"), ("other", "The same person as") })
+                {
+                    <div class="field">
+                        <label for="@field">@label</label>
+                        <select class="box" id="@field" name="@field" required>
+                            <option value="">Choose</option>
+                            @foreach (var p in people) { <option value="@p.Id">@p.Name@(p.IsMe ? ", you" : p.HasSignIn ? ", signs in" : "")</option> }
+                        </select>
+                    </div>
+                }
+                <div class="btns"><button class="btn danger">Make them one person</button></div>
+            </form>
+        }
+        else
+        {
+            <p>There's only you here.</p>
+        }
+    </section>
+    <div class="btns"><a class="btn" href="/people">Back to People</a></div>
+</div>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
+    private IReadOnlyList<Person> people = [];
+    private IReadOnlyList<Merge> waiting = [];
+    private ListPeopleToLinkResponse link = new();
+
+    // Drawn once before these are here, with nothing to show.
+    protected override async Task OnInitializedAsync()
+    {
+        waiting = await Api.MergesAsync(Context.RequestAborted);
+        link = await Api.PeopleToLinkAsync(Context.RequestAborted);
+        people = await Api.PeopleAsync(Context.RequestAborted);
+    }
+
+    private string NameOf(string part) => Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part;
+}

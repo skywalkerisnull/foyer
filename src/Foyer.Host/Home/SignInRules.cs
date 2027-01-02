@@ -36,6 +36,10 @@ public static class SignInRules
     private static bool Fits(KnownSignIn known, SignIn signIn) =>
         (known.Issuer is null || signIn.Issuer is null || known.Issuer == signIn.Issuer) && (known.ObjectId is null || signIn.ObjectId is null || known.ObjectId == signIn.ObjectId);
 
+    /// <summary>Whether this sign-in is the one that did it, whoever's it is now, and under another subject since.</summary>
+    public static bool DidIt(MergeEntity merge, SignInEntity signIn) =>
+        Whose(new SignIn(signIn.Subject, "", true, signIn.Issuer, signIn.ObjectId), [new KnownSignIn(merge.PersonId, merge.BySubject, merge.ByIssuer, merge.ByObjectId)], false).Answer is SignInAnswer.Known or SignInAnswer.Moved;
+
     /// <summary>Moving one's own sign-in to a person already here takes their place on one's own word, as choosing it at first does: another adult is asked.</summary>
     /// <param name="named">The server's settings name whoever is asking (<see cref="LettingIn.MayEnter"/>).</param>
     public static bool WaitsForAnother(bool own, bool toSomeoneHere, bool named) => own && toSomeoneHere && !named;

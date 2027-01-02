@@ -63,6 +63,12 @@ public static class FoyerApp
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<IWeeks, HouseWeeks>();
         services.AddScoped<IPeople, People>();
+        services.AddSingleton<FrontProof>();
+        services.AddSingleton<PartsAboutPeople>();
+        services.AddScoped<Merging>();
+        services.AddSingleton<ChangingPeople>();
+        services.AddHttpClient(PartsAboutPeople.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (PartsAboutPeople.ToMove + TimeSpan.FromSeconds(5), 1 << 20))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) });
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
         services.AddSingleton<ModelChoices>();
@@ -164,7 +170,7 @@ public static class FoyerApp
         app.UseForwardedHeaders();
         app.UseOurHeaders(builder.Configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()!, modules.Known.SelectMany(m => m.PicturesFrom ?? []).Distinct(), app.Services.GetRequiredService<BuildId>());
         app.UseOurCompression();
-        app.UseOurErrorPages();
+        app.UseOurErrorPages(modules.IsFront);
         var assets = app.Services.GetRequiredService<Assets>();
         // Where phones and browsers look for an icon whatever the page says.
         app.Use((context, next) =>
@@ -214,6 +220,7 @@ public static class FoyerApp
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
         app.MapPartsHere(modules);
+        PartsAboutPeople.MapDoor(app, modules);
         app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
         if (modules.IsFront)
         {
