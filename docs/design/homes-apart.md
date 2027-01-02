@@ -66,7 +66,7 @@ Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land befor
 
 Three pull requests.
 
-- **2a.** `CurrentHome`, for the length of a request or a job. The front sets it, to the one home there is. `OwnCall` and `FrontProof` carry it inside, signed. That's the calls a page makes to `localhost`, YARP to a part in another container, `/_models`, `_parts` and `/mcp`.
+- **2a.** `CurrentHome`, for the length of a request or a job. The front sets it, to the one home there is. `OwnCall` and `FrontProof` carry it inside, signed. That's the calls a page makes to `localhost`, YARP to a part in another container, `/_models`, `_parts` and `/mcp`. [As built](#2a-as-built).
 - **2b.** `Whom` gains the home. `Whom.Home`, `Whom.Person` and `Whom.For` must be given it, so the compiler finds each place.
 - **2c. `home.memberships` decides.** This is step 7 of ADR-0014, and it's written but not read until now. Once the home is known, whoever asks is looked up in it: no membership, or one that has ended, is not being in this home. With a provider from outside, the lower of the membership and the token's role holds, as ADR-0014 says. With Foyer's own accounts the token has no role, and the membership alone does. The role leaves the cookie.
 
@@ -76,7 +76,31 @@ It comes here, as the accounts' step 3 and the two-household test both need it. 
 
 **Tests for the others:** a call inside without a home is refused. A home in a header, field or query from outside changes nothing. Every endpoint in the app is asked once, in both arrangements, and had a home. The setting tests go on as they were.
 
-**Taken back by:** the version before, which reads the role from the token. Someone whose membership was ended is then let in again if their token still says so, so that's looked at first. No table changes. In the split arrangement all containers change version together, as now.
+**Taken back by:** the version before, which reads the role from the token. Someone whose membership was ended is then let in again if their token still says so, so that's looked at first. No table changes. In the split arrangement all containers change version together, as now; what shows while two versions run is [below](#2a-as-built).
+
+#### 2a, as built
+
+- **`HomeGate`** says the home, before signing in, limits or settings come into it. At the front, what comes from outside is for the one home there is. A call of ours is for the home in its proof, and that has to be a home that's here. Only the health checks are no home's (`NoHome`).
+- **Every call inside has one proof, `OwnCall`, with the home signed into it:** a page to its own API, the front to a part, a part to the front. Without a home it can't be made, and that fails loudly. `FrontProof` and `ModelProof` are for one home as well: in another they aren't a proof.
+- **A part's own container refuses** what says no home, with the answer of an address that isn't there. Only our own containers ask it.
+- **Work that outlives its request** or leaves it is told the home as it begins: Lumen's answers, Feeding's, and what parts draw around a page. SignalR's hubs and the tools at `/mcp` have it from the request.
+- **Step 15** changes one thing here: at the front the home comes from the address, and `localhost` names none.
+
+**While containers of two versions run side by side,** for the moments a split install is brought up to date, or taken back:
+
+| | |
+|---|---|
+| New front, part from before | Works. The part doesn't read the home |
+| Front from before, new part | Pages, forms, the API and live pages work: the part sees another version's build on the request and takes the one home. Home, search, the calendar and "Needs a look" are without that part, as when it doesn't answer. Removing, linking or merging people says it can't be reached |
+| Part from before, asking the new front | Links to other parts work, and count towards that person's own limit. A question to a model gets "didn't answer" |
+
+Nothing is saved in the wrong place or lost, and it ends when the last container is replaced. A front of the *same* version that forgot the home is refused. The leniency is one method, `HomeGate.IsFromTheVersionBefore`: it goes in the release after, and has to be gone before a second home (step 15). In one container, as Foyer is installed, none of this happens.
+
+**What 2a needs from the loop** (step 4). Background jobs have no home yet, and none of them calls inside, so none needs one until step 3. The loop then has three things to do, all where it opens a home:
+
+1. `using var _ = CurrentHome.Be(row.HouseholdId)` around the job, before its scope is made, and nothing set for a row without a home. The home is the row's, never looked up.
+2. A new row takes `CurrentHome.Id`, in a request and in a job alike.
+3. If a job is begun with no flow of its context, from a timer or a queue, that line goes inside what's begun. `CurrentHome` goes along with what's awaited and nothing else.
 
 ### 3. One way to the database, which says the home
 
@@ -103,7 +127,7 @@ The six places that open a connection by hand use it, or are the owner's (migrat
 | Step | |
 |---|---|
 | 1 | The loop, its jobs and `home.due` are found by the lists, and get an answer in them |
-| 2 | The loop sets `CurrentHome` from the row, in the one place where it opens a home |
+| 2 | The loop sets `CurrentHome` from the row, in the one place where it opens a home ([how](#2a-as-built)) |
 | 3 | The loop's own question is asked with no home. A save touches the rows, in place of the middleware in front of requests, so what has no request is covered too |
 | 9 | Two homes' jobs in the big test |
 | 12 | A limit on how long one home may take, and how often |

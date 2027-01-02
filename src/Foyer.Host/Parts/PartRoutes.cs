@@ -128,7 +128,7 @@ internal static class PartRoutes
             },
         });
         app.Lifetime.ApplicationStopped.Register(client.Dispose);
-        var asItCame = new AsItCame(app.Services.GetRequiredService<BuildId>());
+        var asItCame = new AsItCame(app.Services.GetRequiredService<BuildId>(), app.Services.GetRequiredService<OwnCall>());
         foreach (var (id, address) in modules.Remote)
         {
             var to = address.GetLeftPart(UriPartial.Authority);
@@ -152,16 +152,16 @@ internal static class PartRoutes
 
 /// <summary>
 /// The request as the browser sent it, to the address it sent it to. What a proxy in front said about the caller has been taken by now
-/// (UseForwardedHeaders), and anything left is a claim nobody checked: it's replaced.
+/// (UseForwardedHeaders), and anything left is a claim nobody checked: it's replaced. Which home it's for goes along the same way.
 /// </summary>
-internal sealed class AsItCame(BuildId build) : HttpTransformer
+internal sealed class AsItCame(BuildId build, OwnCall own) : HttpTransformer
 {
     public override async ValueTask TransformRequestAsync(HttpContext context, HttpRequestMessage request, string destination, CancellationToken ct)
     {
         await base.TransformRequestAsync(context, request, destination, ct);
         var from = context.Request;
         request.Headers.Host = from.Host.Value;
-        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value), (Infrastructure.Pipeline.BuildHeader, build.Value) })
+        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value), (Infrastructure.Pipeline.BuildHeader, build.Value), (OwnCall.Header, own.Word()) })
         {
             request.Headers.Remove(name);
             if (!string.IsNullOrEmpty(value)) request.Headers.TryAddWithoutValidation(name, value);

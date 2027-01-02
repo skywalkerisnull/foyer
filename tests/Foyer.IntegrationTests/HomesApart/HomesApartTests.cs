@@ -93,6 +93,15 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Same(found.Each(Worker()).Select(w => w.What).Where(c => found.Workers.All(w => !w.EndsWith("." + c, StringComparison.Ordinal))), Whose.NeverStarted, nameof(Whose.NeverStarted));
     }
 
+    /// <summary>Begun without what its request had, work has no home either, unless it's told.</summary>
+    [Fact]
+    public void Work_that_leaves_its_request_is_told_the_home()
+    {
+        var leaves = found.In(Leaves()).ToList();
+        Assert.NotEmpty(leaves);
+        Assert.DoesNotContain(leaves, f => Regex.Count(found.Sources[f], @"\bCurrentHome\.Be\(") < Leaves().Count(found.Sources[f]));
+    }
+
     [Fact]
     public void Shared_caches_channels_and_live_pages_are_known()
     {
@@ -137,6 +146,9 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
 
     [GeneratedRegex(@"class (\w+)[^\n{]*[:,] ?BackgroundService")]
     private static partial Regex Worker();
+
+    [GeneratedRegex(@"\(ExecutionContext\.SuppressFlow\(\)|\.Unsafe(?:QueueUserWorkItem|RegisterWaitForSingleObject|Start)\(")]
+    private static partial Regex Leaves();
 
     [GeneratedRegex(@"\bIMemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b")]
     private static partial Regex Cache();

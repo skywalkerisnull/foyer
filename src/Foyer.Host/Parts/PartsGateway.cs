@@ -15,7 +15,7 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 /// and as them, from this container or another, so the part's own rules decide what they see. All at once, a
 /// second at most, and one that fails takes only itself.
 /// </summary>
-public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, ISettings settings, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, ILogger<PartsGateway> log)
+public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, ISettings settings, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, OwnCall own, ILogger<PartsGateway> log)
 {
     public const string FormCookie = "foyer.af";
     private string firstPage = "";
@@ -105,12 +105,15 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
 
     private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, object? words, CancellationToken ct) where T : class
     {
+        // Out here: having no home to ask for is a mistake of ours, and not a part that didn't answer.
+        var ours = own.Word();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(settings.AnswerWithin());
         try
         {
             // Only ever to the addresses in our own settings: the session goes with it.
             using var request = new HttpRequestMessage(words is null ? HttpMethod.Get : HttpMethod.Post, new Uri(modules.Remote.GetValueOrDefault(part.Id) ?? configuration.SelfAddress(), $"/{part.Id}/{what}"));
+            request.Headers.Add(OwnCall.Header, ours);
             if (words is not null) request.Content = JsonContent.Create(words);
             // A card is asked for as the browser would, with the session, so its forms work. The rest with the person's token, whether that
             // came from the session or from an app.

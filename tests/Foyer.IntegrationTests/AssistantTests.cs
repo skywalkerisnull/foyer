@@ -37,7 +37,7 @@ public class AssistantTests(Services services)
         return await person.PostAsJsonAsync($"/v1/assistant-asks/{ask.GetProperty("id").GetString()}:answer", new { yes, lookOnly, hours }, Ct);
     }
 
-    private static async Task LetAsync(McpClient assistant, HttpClient person, string part, bool change)
+    internal static async Task LetAsync(McpClient assistant, HttpClient person, string part, bool change)
     {
         Assert.StartsWith("Asked.", (await CallAsync(assistant, "ask_for_access", new() { ["part"] = part, ["change"] = change })).Text);
         (await AnswerAsync(person)).EnsureSuccessStatusCode();

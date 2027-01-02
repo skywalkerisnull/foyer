@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.DataProtection;
 namespace Foyer.Host.Models;
 
 /// <summary>
-/// Goes with a question a part's container puts to the front: it's one of ours, for just this question at just this address, once, within half a minute. Made with the keys the
+/// Goes with a question a part's container puts to the front: it's one of ours, for this home and just this question at just this address, once, within half a minute. Made with the keys the
 /// containers share, so nothing outside can make one. Whether anyone is signed in doesn't come into it.
 /// </summary>
 internal sealed class ModelProof(IDataProtectionProvider keys, TimeProvider clock)
@@ -18,11 +18,11 @@ internal sealed class ModelProof(IDataProtectionProvider keys, TimeProvider cloc
     /// <summary>Those used, until they'd be too old anyway.</summary>
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> used = new();
 
-    private sealed record Said(Guid Once, string Of, DateTimeOffset Until);
+    private sealed record Said(Guid Once, string Of, DateTimeOffset Until, Guid? Home);
 
-    public string Make(string path, byte[] body) => protector.Protect(JsonSerializer.Serialize(new Said(Guid.NewGuid(), Of(path, body), clock.GetUtcNow() + Lasts)));
+    public string Make(string path, byte[] body) => protector.Protect(JsonSerializer.Serialize(new Said(Guid.NewGuid(), Of(path, body), clock.GetUtcNow() + Lasts, CurrentHome.Id)));
 
-    /// <summary>Whether it's a proof at all, before the question it's for is read.</summary>
+    /// <summary>Whether it's a proof at all, for the home this request is for, before the question it's for is read.</summary>
     public bool IsOne(string? header) => Read(header) is not null;
 
     /// <summary>Whether it's for this question and hasn't been used. It has now.</summary>
@@ -38,7 +38,7 @@ internal sealed class ModelProof(IDataProtectionProvider keys, TimeProvider cloc
         if (string.IsNullOrEmpty(header)) return null;
         try
         {
-            return JsonSerializer.Deserialize<Said>(protector.Unprotect(header)) is { } said && said.Until >= clock.GetUtcNow() ? said : null;
+            return JsonSerializer.Deserialize<Said>(protector.Unprotect(header)) is { Home: { } home } said && home == CurrentHome.IdOrNone && said.Until >= clock.GetUtcNow() ? said : null;
         }
         catch (Exception e) when (e is CryptographicException or JsonException)
         {

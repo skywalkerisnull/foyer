@@ -133,6 +133,11 @@ public sealed class Arrangement : IAsyncDisposable
         return browser;
     }
 
+    /// <summary>For what a test does itself that only a request or a job would: in the home there is.</summary>
+    public IDisposable InItsHome() => CurrentHome.Be(Home);
+
+    public Guid Home => Front.Services.GetRequiredService<Homes>().One;
+
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 
     /// <summary>What an assistant called "helper" or "other" holds for the same person as <see cref="ApiAsync"/>'s.</summary>

@@ -11,7 +11,7 @@ internal sealed record Yes(bool Is);
 /// Asks every installed part about people (<see cref="IAboutPeople"/>), one turned off in Settings too, as what it has is still there: one running here by its service, one elsewhere at an address of its container
 /// that only the front can use. Unlike <see cref="PartsGateway"/>, it isn't as the person asking, who may not be able to open the part.
 /// </summary>
-internal sealed partial class PartsAboutPeople(IHttpClientFactory clients, IServiceScopeFactory scopes, ModuleSet modules, FrontProof proof, ILogger<PartsAboutPeople> log)
+internal sealed partial class PartsAboutPeople(IHttpClientFactory clients, IServiceScopeFactory scopes, ModuleSet modules, FrontProof proof, OwnCall own, ILogger<PartsAboutPeople> log)
 {
     public const string Client = "about-people";
     public const string Door = "/_about-people/";
@@ -59,6 +59,7 @@ internal sealed partial class PartsAboutPeople(IHttpClientFactory clients, IServ
             var (path, body) = (Door + part.Id, JsonSerializer.SerializeToUtf8Bytes(question));
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(address, path)) { Content = new ByteArrayContent(body) };
             request.Headers.Add(FrontProof.Header, proof.Make(path, body));
+            request.Headers.Add(OwnCall.Header, own.Word());
             using var response = await clients.CreateClient(Client).SendAsync(request, limit.Token);
             response.EnsureSuccessStatusCode();
             return new(part, Read<T>(await response.Content.ReadAsStringAsync(limit.Token)));

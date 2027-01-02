@@ -800,6 +800,7 @@ public class ModelTests
     {
         var (keys, clock) = (new EphemeralDataProtectionProvider(), new Clock());
         var (part, front) = (new ModelProof(keys, clock), new ModelProof(keys, clock));
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var (tidy, nightly) = (Encoding.UTF8.GetBytes("""{"use":"beta.tidy"}"""), Encoding.UTF8.GetBytes("""{"use":"beta.nightly"}"""));
 
         var proof = part.Make("/a", tidy);

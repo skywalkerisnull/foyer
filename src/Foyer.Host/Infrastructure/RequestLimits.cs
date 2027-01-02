@@ -118,7 +118,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
 
     /// <summary>Foyer calling itself, on this machine or from a part's container. Whatever came through a proxy has the address it came from by now.</summary>
     private bool IsOurOwn(HttpContext context) => context.Connection.RemoteIpAddress is { } from && IPAddress.IsLoopback(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from)
-        || own.Is(context.Request.Headers[OwnCall.Header]) || questions.IsOne(context.Request.Headers[ModelProof.Header]);
+        || own.Home(context.Request.Headers[OwnCall.Header]) is not null || questions.IsOne(context.Request.Headers[ModelProof.Header]);
 
     /// <summary>One home has a whole /64 of the newer kind of address, and could use any in it.</summary>
     internal static string Address(IPAddress? from)

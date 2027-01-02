@@ -142,6 +142,7 @@ public sealed class RequestLimitsTests : IDisposable
 
         // In the middle: the last letter can stand for bits that aren't read.
         static string Flipped(string word) => word[..(word.Length / 2)] + (word[word.Length / 2] == 'A' ? 'B' : 'A') + word[(word.Length / 2 + 1)..];
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var own = new OwnCall(Keys, TimeProvider.System).Word();
         Assert.Null(limits.Now(With(OwnCall.Header, own)));
         Assert.Null(limits.Now(With(ModelProof.Header, new ModelProof(Keys, TimeProvider.System).Make("/a", []))));
@@ -153,16 +154,18 @@ public sealed class RequestLimitsTests : IDisposable
     {
         var clock = new Clock();
         var (makes, reads) = (new OwnCall(Keys, clock), new OwnCall(Keys, clock));
+        var home = Guid.NewGuid();
+        using var _ = CurrentHome.Be(home);
         var word = makes.Word();
-        Assert.True(reads.Is(word));
+        Assert.Equal(home, reads.Home(word));
         clock.Now += TimeSpan.FromMinutes(4);
         Assert.Equal(word, makes.Word());
         clock.Now += TimeSpan.FromMinutes(2);
         Assert.NotEqual(word, makes.Word());
-        Assert.True(reads.Is(word));
+        Assert.Equal(home, reads.Home(word));
         clock.Now += TimeSpan.FromMinutes(5);
-        Assert.False(reads.Is(word));
-        Assert.True(reads.Is(makes.Word()));
+        Assert.Null(reads.Home(word));
+        Assert.Equal(home, reads.Home(makes.Word()));
     }
 
     private sealed class Clock : TimeProvider

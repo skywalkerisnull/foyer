@@ -49,13 +49,14 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHostApplicat
 
     public void Start(int conversation, int question, TimeZoneInfo zone)
     {
-        // Nothing of the request goes along but whose it is: it's over long before the answer is.
-        var baby = WhoseRecords.Baby;
-        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(baby, conversation, question, zone));
+        // Nothing of the request goes along but which home and whose it is: it's over long before the answer is.
+        var (home, baby) = (CurrentHome.Id, WhoseRecords.Baby);
+        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(home, baby, conversation, question, zone));
     }
 
-    private async Task AnswerAsync(int baby, int conversation, int question, TimeZoneInfo zone)
+    private async Task AnswerAsync(Guid home, int baby, int conversation, int question, TimeZoneInfo zone)
     {
+        using var here = CurrentHome.Be(home);
         using var whose = WhoseRecords.Of(baby);
         try
         {

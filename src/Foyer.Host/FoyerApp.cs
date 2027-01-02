@@ -132,6 +132,7 @@ public static class FoyerApp
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
         services.AddSingleton<OwnCall>();
+        services.AddSingleton<Homes>();
         services.AddSingleton<RequestLimits>();
         services.AddFoyerApiClient<HomeClient>(builder.Configuration);
         services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -185,6 +186,8 @@ public static class FoyerApp
         }
 
         app.UseRouting();
+        // Before anything else of a request: signing in, settings and limits are a home's too.
+        app.UseMiddleware<HomeGate>();
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
@@ -208,8 +211,8 @@ public static class FoyerApp
         app.UseMiddleware<SentChanges>();
         app.UseAntiforgery();
 
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
         app.MapPartsHere(modules);
         PartsAboutPeople.MapDoor(app, modules);
         app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
@@ -260,7 +263,7 @@ public static class FoyerApp
         // Made before the tables are, which containers take turns at: the one that made them is then first to write what its files say, where the others read it.
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
-        await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
+        await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
