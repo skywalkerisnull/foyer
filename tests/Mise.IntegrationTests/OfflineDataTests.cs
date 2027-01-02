@@ -76,12 +76,12 @@ public class OfflineDataTests(MiseFixture fixture)
             }
         }
 
-        await TwiceAsync("/mise/freezer", ("name", name), ("containers", "1"), ("portions", "6"));
+        await TwiceAsync("/mise/freezer", ("name", name), ("containers", "9"), ("portions", "10"));
         Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.freezer_batches WHERE name = '{name}'"));
         Guid batch;
         await using (var its = data.CreateCommand($"SELECT id FROM mise.freezer_batches WHERE name = '{name}'")) batch = (Guid)(await its.ExecuteScalarAsync(Ct))!;
         await TwiceAsync($"/mise/freezer/{batch}/adjust", ("delta", "-1"));
-        Assert.Equal(5, await AskAsync($"SELECT portions FROM mise.freezer_batches WHERE id = '{batch}'"));
+        Assert.Equal(89, await AskAsync($"SELECT portions FROM mise.freezer_batches WHERE id = '{batch}'"));
         await TwiceAsync($"/mise/recipes/{recipe}/notes", ("text", "Less salt"));
         Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.recipe_notes WHERE recipe_id = '{recipe}'"));
         // A meal and a dish of it: two calls. It stops after both, and then between them.
@@ -90,7 +90,10 @@ public class OfflineDataTests(MiseFixture fixture)
         Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NULL"));
         Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NOT NULL"));
         await AskAsync($"WITH d AS (DELETE FROM mise.meal_entries WHERE title = '{name}' RETURNING id) SELECT count(*) FROM d");
-        await TwiceWithAsync("/mise/plan/2027-06-05/entries", () => AskAsync($"WITH d AS (DELETE FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NOT NULL RETURNING id), s AS (DELETE FROM mise.sent_changes WHERE id IN (SELECT id FROM d) RETURNING id) SELECT count(*) FROM s"), meal);
+        // What they took from the freezer isn't put back by that, however many are at home.
+        const string Full = "UPDATE mise.freezer_batches SET portions = 90 WHERE id = ";
+        await AskAsync($"WITH b AS ({Full}'{batch}' RETURNING id) SELECT count(*) FROM b");
+        await TwiceWithAsync("/mise/plan/2027-06-05/entries", () => AskAsync($"WITH d AS (DELETE FROM mise.meal_entries WHERE title = '{name}' AND with_entry_id IS NOT NULL RETURNING id), s AS (DELETE FROM mise.sent_changes WHERE id IN (SELECT id FROM d) RETURNING id), b AS ({Full}'{batch}' RETURNING id) SELECT count(*) FROM s"), meal);
         Assert.Equal(1, await AskAsync($"SELECT count(*) FROM mise.meal_entries d JOIN mise.meal_entries m ON d.with_entry_id = m.id WHERE d.title = '{name}' AND m.title = '{name}'"));
         Assert.Equal(2, await AskAsync($"SELECT count(*) FROM mise.meal_entries WHERE title = '{name}'"));
     }
