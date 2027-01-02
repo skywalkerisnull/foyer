@@ -44,7 +44,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var grace = NotificationRules.Grace(kind);
         var meals = await (await ToCookAsync(ct)).Include(m => m.Eaters).Include(m => m.Cooks).Include(m => m.FreezerBatch)
             // One cooked ahead is told of on the day it's cooked, and not again on the day it's eaten.
-            .Where(m => (m.CookAheadOn ?? m.Date) >= today && (m.CookAheadOn ?? m.Date) <= today.AddDays(1) && m.WithEntryId == null
+            .CookedBetween(today, today.AddDays(1)).Where(m => m.WithEntryId == null
                 // A freezer meal is started by the recipe that finishes it; with none there's nothing to start.
                 && ((m.Kind == (short)MealKind.Recipe && m.RecipeId != null) || (m.Kind == (short)MealKind.Freezer && m.FreezerBatch!.FinishRecipeId != null)
                     // One that's only a name, by what's made for it.
@@ -238,7 +238,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var kind = NotificationKinds.Thaw with { GoodFor = settings.Get(MiseSettings.ThawWorth) };
         var meals = await (await ToCookAsync(ct)).Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
             // It's wanted thawed by the day it's cooked.
-            .Where(m => (m.CookAheadOn ?? m.Date) >= today && (m.CookAheadOn ?? m.Date) <= today.AddDays(NotificationLead.MaxDays) && m.Kind == (short)MealKind.Freezer)
+            .CookedBetween(today, today.AddDays(NotificationLead.MaxDays)).Where(m => m.Kind == (short)MealKind.Freezer)
             .AsSplitQuery()
             .ToListAsync(ct);
         if (meals.Count == 0) return 0;
