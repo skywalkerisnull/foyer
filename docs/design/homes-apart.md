@@ -283,6 +283,28 @@ Weather, calendars and banks fetched only for a home that's used, or when a remi
 
 **Taken back by:** each limit is a setting.
 
+**Built.** Each is in Running Foyer, under "Limits for each home", and 0 is none. Alone it's 0 unless somebody sets it. Where `Foyer:HomesUnder` says there are many, it's the second figure unless the server's files or Running Foyer say otherwise (`ManyHomes`).
+
+| | Alone | Many | How |
+|---|---|---|---|
+| `home.rate_home` | 0 | 9000 a minute | Members and assistants of a home together, after each one's own limit. A stranger at its address uses none of it. Each container counts for itself |
+| `home.requests_at_once` | 0 | 60 | The same, side by side in one container. One more is told to come back in a second |
+| `home.question_longest` | 0 | 15 s | PostgreSQL ends the question itself, also one nobody waits for any more. Said with the home, in front of each command, so it's never left on a connection. What gives itself longer than the usual 15 s keeps its own time. Migrations have none |
+| `home.models_a_day` | 0 | 300 | Lumen's answers and the parts' own questions, by the home's day, from the two tables that count them already. Several asked side by side may each be the last, so it can go over by those |
+| `home.fetches_a_day` | 0 | 3000 | Each call to outside, counted at the one way out, by UTC's day. In memory: each container for itself, and afresh after a restart. Then it's as if the other side were away, and the last that came is used |
+
+The figures are guesses to begin with. Step 17 measures.
+
+- **Cameras and room sensors** have one address, in the server's files, which would be every home's. Where there are many they read as not set up, whatever the files or Running Foyer say. **Home Assistant** isn't offered, and giving its address is refused. One connected before can still be seen and taken away, and can't reach the network here.
+- **`SafeHttp`** was round web calendars, recipes from an address, pushes to phones and the shop search already. Where there are many it's round Home Assistant too.
+- **Mail:** Foyer sends none, so there's nothing to count. What sends it goes by [one way out](#everything-that-goes-out), and needs its daily amount then.
+
+**Not built:**
+
+- **Fetching only for a home that's used.** It waits for `home.due` (step 4), which already tells a job whether the home was used in the last day (`Moments.IsUsed`). What's needed then: the weather's job, the calendars' and the web calendars' ask to look again at their usual time only when it's used. When it isn't, they wait, except for what a reminder within the next two days goes by. The first request of a home that wasn't used brings its work forward already (`DueTimes.UsedAsync`), and the page shows what was kept, with its age. Banks are fetched by Prospera's own round, which needs the same. So does a home that may only look: its work goes on today.
+- **The size of a home's rows and files.** It needs the column of step 6 and the folders of step 8.
+- **The test of B's pages while A does its worst.** It needs two homes (step 9). That A is held back is tested.
+
 #### 12a. What a home may have: decided outside it
 
 An adult of a home turns its apps on and off. Whoever runs the installation can say two more things of a home, and nobody in it can undo them:
@@ -359,6 +381,37 @@ On a throwaway machine, with what it will have: two containers of half a process
 **It's done when:** nothing of one home is seen in another. Nothing is done twice. Never more than 32 connections. An hour of quiet costs less than the idle limits.
 
 Then, with `Whose.OldKeys` empty, a second home may be begun by whoever runs Foyer. **Signing up by oneself waits for the accounts' steps 14 and 15**, which include people from outside trying to break it.
+
+## Everything that goes out
+
+The home goes with everything that leaves Foyer, as with everything that comes in.
+
+1. **One way out.** Every call goes through `WayOut`, last before it's sent. It's for the home in `CurrentHome`, or it's the installation's own and says why: a call with `InstallationsOwn.Call("why")`, or a whole client as it's made, as signing in and the store for files do. Otherwise it isn't sent, and that's an error in the log. `EveryWayOut` puts it round every client `IHttpClientFactory` makes, whoever registered it. A test looks through the code for a client, a socket or a library's own made in another way (`OneWayOutTests`).
+2. **Nothing of one home answers another.** No client keeps cookies, as its handler is shared. Tokens from outside are kept by home.
+3. **What comes back goes to the home that asked.** What was begun at Google or Microsoft carries the home and the person, sealed, and is refused for anybody else. Foyer has no webhooks. One would need the same.
+4. **The home's id isn't told to anybody.** A call with it in the address or a header isn't sent, nor one with the proof that our containers know each other by. What's in a body isn't looked at: nobody writes it there, and that's for a review to see. Where files are kept is the exception (step 8).
+5. **Log lines, traces and measures** carry the home's id, and nothing else of it.
+
+| Way out | For | |
+|---|---|---|
+| `BankSyncClient`, `RedbarkClient` | the home, with its key | done |
+| `OpenMeteo` | the home; its place, rounded | done |
+| `HomeAssistantLink` | the home; not where there are many | done |
+| `WebCalendars` | the home | done |
+| `Microsoft365Link`, `GoogleLink`, and the way back from signing in there | the home | done |
+| `RecipeImporter` | the home | done |
+| `ProductSearch` (a shop's) | the home; tokens by home | done |
+| `IPushTransport` | the home whose notice it is | done. Mise's `NotificationQueue` has to keep the home with what waits (steps 7 and 13) |
+| `Gateway`, `ModelsAtFront`, `LiteLlmClient` (models) | the home | done |
+| `EcowittClient`, `CameraEndpoints`, `CameraSource` | the one home that runs alone | done; not there where there are many |
+| `ServiceTries`, by HTTP and the camera's socket | whoever runs Foyer, from their home | done |
+| `S3Store`, `AzureStore` | the home, which `PartFiles` asks for first; whose the store is and whether it's there are the installation's | done. Paths by home: step 8 |
+| `PartsGateway`, `PartsAboutPeople`, the parts' API clients, and requests passed on (`PartRoutes`) | our own containers, which are told the home (`OwnCall`) | done |
+| Signing in: the provider's addresses and keys (OpenID Connect) | the installation | done |
+| The database | the home, in front of every command (step 3) | done there |
+| Traces and measures (OTLP) | the installation; lines carry the home's id, and go where whoever runs Foyer says | by the library, not `WayOut` |
+| Photos of products | the browser fetches them, not Foyer | |
+| Mail | none is sent | |
 
 ## The two-household test
 

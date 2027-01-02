@@ -77,14 +77,19 @@ internal sealed partial class WayOut(string client, Func<Uri, bool> ours, ILogge
 }
 
 /// <summary>Puts <see cref="WayOut"/> round every client a part or the shell asks for, whoever registered it, and lets none of them keep cookies: a handler is shared by everyone who asks within two minutes.</summary>
-internal sealed class EveryWayOut(IConfiguration configuration, ModuleSet modules, ILoggerFactory logs) : IHttpMessageHandlerBuilderFilter
+internal sealed class EveryWayOut(IConfiguration configuration, ModuleSet modules, ILoggerFactory logs, FetchedToday fetched) : IHttpMessageHandlerBuilderFilter
 {
     private readonly ILogger log = logs.CreateLogger<WayOut>();
+
+    /// <summary>Counted otherwise, or not fetched at all: our own containers, the models' gateway, and what's sent to phones. Whatever isn't named here is counted.</summary>
+    private static readonly HashSet<string> NotFetched = [PartsAboutPeople.Client, nameof(PartsGateway), ModelsAtFront.Client, Lumen.Gateway.Client, nameof(Notifications.IPushTransport)];
 
     public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) => builder =>
     {
         next(builder);
         if (WithoutCookies(builder.PrimaryHandler)) builder.AdditionalHandlers.Add(new OwnCookies());
+        // Each time it goes out, a redirect too. Which of ours it is shows only by its address, as parts name their own clients.
+        if (!NotFetched.Contains(builder.Name ?? "")) builder.AdditionalHandlers.Add(new CountsFetches(fetched, IsOurs));
         // Last, so that it sees what the others have put on.
         builder.AdditionalHandlers.Add(new WayOut(builder.Name is { Length: > 0 } name ? name : "A client without a name", IsOurs, log));
     };

@@ -4,6 +4,7 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -50,7 +51,7 @@ public sealed partial class OneWayOutTests
     public void Another_way_would_be_seen(string made) => Assert.Matches(Making(), made);
 
     /// <summary>Foyer as it is, with every part there is.</summary>
-    internal static WebApplication Whole(Action<IServiceCollection>? instead = null) => Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=https://sign-in.example/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None", "--Lumen:LiteLlm:BaseUrl=http://localhost:1/", "--Lumen:LiteLlm:ApiKey=made-up", "--Lumen:LiteLlm:DefaultModel=made-up"],
+    internal static WebApplication Whole(Action<IServiceCollection>? instead = null, params string[] also) => Host.FoyerApp.Create([.. also, "--environment=Testing", "--Auth:Authority=https://sign-in.example/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None", "--Lumen:LiteLlm:BaseUrl=http://localhost:1/", "--Lumen:LiteLlm:ApiKey=made-up", "--Lumen:LiteLlm:DefaultModel=made-up"],
             [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()], instead);
 
     /// <summary>The real app with its real parts: whoever registered a client, and however.</summary>
@@ -177,6 +178,7 @@ public sealed partial class OneWayOutTests
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddSingleton(new ModuleSet([], configuration));
+        services.AddSingleton<ISettings>(new Chosen()).AddSingleton(TimeProvider.System).AddSingleton<FetchedToday>();
         services.AddSingleton<IHttpMessageHandlerBuilderFilter, EveryWayOut>();
         services.AddHttpClient("outside").ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
         return services.BuildServiceProvider();

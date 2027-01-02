@@ -141,7 +141,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
         return new() { Answered = answered, Says = says };
     }
 
-    private bool Installed(ServiceKind kind) => kind.Part == ModuleSet.Home || modules.IsInstalled(kind.Part);
+    private bool Installed(ServiceKind kind) => ManyHomes.Offers(configuration, kind) && (kind.Part == ModuleSet.Home || modules.IsInstalled(kind.Part));
 
     private ServiceKind Kind(string id) => ServiceKind.All.FirstOrDefault(k => k.Id == id && Installed(k)) ?? throw RpcErrors.NotFound("Service");
 

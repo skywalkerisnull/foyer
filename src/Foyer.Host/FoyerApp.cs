@@ -26,6 +26,7 @@ public static class FoyerApp
         var builder = WebApplication.CreateBuilder(args);
         var services = builder.Services;
         LumenOptions.SetUsual(builder.Configuration);
+        ManyHomes.SetUsual(builder.Configuration);
         var modules = new ModuleSet(catalogue, builder.Configuration);
 
         builder.AddTelemetry(modules.IsFront ? "foyer" : string.Join('+', modules.Here.Select(m => m.Info.Id)));
@@ -95,7 +96,9 @@ public static class FoyerApp
         services.AddScoped<ConnectionStore>();
         services.AddScoped<HomeAssistantLink>();
         services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
-        services.AddHttpClient(HomeAssistantLink.Client, Limits(ServerSettings.HouseWait, ServerSettings.HouseSize)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
+        services.AddHttpClient(HomeAssistantLink.Client, Limits(ServerSettings.HouseWait, ServerSettings.HouseSize))
+            // Where there are many homes it isn't offered, and one connected before goes nowhere but out to the internet.
+            .ConfigurePrimaryHttpMessageHandler(() => ManyHomes.Are(builder.Configuration) ? SafeHttp.CreateHandler() : HomeAssistantLink.CreateHandler());
         services.AddSingleton<AccessTokens>();
         services.AddSingleton<Calendar.CalendarReach>();
         services.AddScoped<Calendar.CalendarDesk>();
@@ -130,6 +133,7 @@ public static class FoyerApp
         if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
 
         services.AddHttpContextAccessor();
+        services.AddSingleton<FetchedToday>();
         services.AddSingleton<Microsoft.Extensions.Http.IHttpMessageHandlerBuilderFilter, EveryWayOut>();
         services.AddTransient<AccessTokenHandler>();
         services.AddSingleton<OwnCall>();

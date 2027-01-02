@@ -126,4 +126,33 @@ public sealed partial class HomeMayTests(Services services)
         Assert.False((await store.MayAsync(Ct)).OnlyLook);
         Assert.Equal(["beta"], (await store.MayAsync(Ct)).Without);
     }
+
+    /// <summary>What's on a home's own network can't be reached from a Foyer that holds many, so it isn't offered, and giving its address anyway is refused.</summary>
+    [Fact]
+    public async Task Where_there_are_many_homes_Home_Assistant_isnt_offered()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, "--Foyer:HomesUnder=homes.example");
+        var (alex, api) = (await foyer.SignInAsync("alex"), await foyer.ApiAsync("parent"));
+        Assert.DoesNotContain("home-assistant", await api.GetStringAsync("/v1/connections", Ct), StringComparison.Ordinal);
+        Assert.DoesNotContain("Home Assistant", await alex.GetStringAsync("/connections", Ct), StringComparison.Ordinal);
+        var refused = await api.PutAsJsonAsync("/v1/connections/home-assistant", new { address = "http://192.0.2.10:8123", token = "made-up" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("this Foyer isn", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+    }
+
+    /// <summary>One home at its worst is told to wait, in the words anyone else is.</summary>
+    [Fact]
+    public async Task Two_hundred_at_once_from_a_home_are_answered_a_few_at_a_time()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, "--Home:RequestsAtOnce=4", "--Alpha:Slow=1");
+        using var api = await foyer.ApiAsync("parent");
+        api.DefaultRequestHeaders.Add("X-Forwarded-For", "203.0.113.7");
+        var all = await Task.WhenAll(Enumerable.Range(0, 200).Select(_ => api.GetAsync("/v1/people", Ct)));
+        Assert.Contains(all, r => r.StatusCode == HttpStatusCode.OK);
+        var away = all.Where(r => r.StatusCode == HttpStatusCode.TooManyRequests).ToList();
+        Assert.True(away.Count > 50 && all.All(r => r.IsSuccessStatusCode || away.Contains(r)), $"{away.Count} were turned away");
+        Assert.All(away, r => Assert.Equal(TimeSpan.FromSeconds(1), r.Headers.RetryAfter!.Delta));
+        // And then none are left taken.
+        Assert.Equal(HttpStatusCode.OK, (await api.GetAsync("/v1/people", Ct)).StatusCode);
+    }
 }
