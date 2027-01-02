@@ -83,10 +83,10 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
         {
             if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart. Whatever fails before it's sent leaves the marks.
+            // Marked as being said before it is, as every notification is, so one container says it. The marks go once it's said, and if this one stops first the next says it. What's held meanwhile has no such mark, and is counted apart.
             var marked = await db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held).OrderBy(n => n.DueAt).ThenBy(n => n.Kind).ThenBy(n => n.About).ForUpdate().ToListAsync(ct);
-            // Off these and no others: one that's held meanwhile hasn't been counted.
-            foreach (var n in marked) n.Held = false;
+            if (marked.Count == 0 || marked.Any(n => n.PushSince + Notifier.SendingTakes(settings) > now)) continue;
+            foreach (var n in marked) n.PushSince = now;
             await db.SaveChangesAsync(ct);
             var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => new { n.Item, n.Part }).ToListAsync(ct);
             var letIn = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
@@ -97,10 +97,15 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
                     && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
                 .Select(h => h.Item is { } item && listed.Any(l => l.Item == item) ? h : h with { Item = null }).ToList();
             await transaction.CommitAsync(ct);
-            if (held.Count == 0) continue;
+            var said = db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held && n.PushSince != null);
             bool AdultsOnly(Held h) => parts.GetValueOrDefault(h.Part) is { } part && (part.NoChildren || part.AdultsOnly && !letIn.ContainsKey(part.Id));
             // A kind that's named says what its part does, so it goes to no phone that part's kept from.
-            await notifier.SendAsync(person.Id, ModuleSet.Home, QuietHours.Over, Says(held, k => (kinds[k].Part, kinds[k].Kind.Title)), null, held.All(AdultsOnly) || held.Any(h => h.Item is null && AdultsOnly(h)), ct);
+            if (held.Count > 0)
+            {
+                await notifier.SendAsync(person.Id, ModuleSet.Home, QuietHours.Over, Says(held, k => (kinds[k].Part, kinds[k].Kind.Title)), null, held.All(AdultsOnly) || held.Any(h => h.Item is null && AdultsOnly(h)), ct, still: () => said.ExecuteUpdateAsync(s => s.SetProperty(n => n.PushSince, services.GetRequiredService<TimeProvider>().GetUtcNow()), ct));
+            }
+
+            await said.SettleAsync(CancellationToken.None);
         }
     }
 

@@ -238,6 +238,45 @@ public sealed class HomeSettingsTests(Services services)
         Assert.Equal(5, foyer.Pushes.Sent.Count);
     }
 
+    /// <summary>A container that stops as it says what there was: it isn't lost, and the next says it.</summary>
+    [Fact]
+    public async Task Stopped_as_it_said_what_there_was_the_next_says_it()
+    {
+        var pushes = new NotificationTests.CutOff();
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, s => s.AddSingleton<IPushTransport>(pushes));
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/quiet", p256dh = System.Buffers.Text.Base64Url.EncodeToString([0x04, .. new byte[64]]), auth = System.Buffers.Text.Base64Url.EncodeToString(new byte[16]) }, Ct)).EnsureSuccessStatusCode();
+        var home = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"));
+        await MineAsync(parent, "home.quiet_from", home.AddHours(-1).ToString("HH:mm"));
+        await MineAsync(parent, "home.quiet_until", home.AddHours(1).ToString("HH:mm"));
+        await MineAsync(parent, "home.quiet", "true");
+        async Task OverAsync(double minutes, CancellationToken ct)
+        {
+            await using var scope = foyer.Front.Services.CreateAsyncScope();
+            await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(minutes), ct);
+        }
+
+        await using (var scope = foyer.Front.Services.CreateAsyncScope())
+        {
+            var notifier = scope.ServiceProvider.GetRequiredService<INotifier>();
+            foreach (var to in await notifier.ListenersAsync("alpha", Alpha.Dinner, Ct)) await notifier.SendOnceAsync("alpha", Alpha.Dinner, to.Subject, "tart", DateTimeOffset.UtcNow, new("tart", "", "/alpha/plan", "tart"), Ct);
+        }
+
+        await MineAsync(parent, "home.quiet", "false");
+        using var stopping = new CancellationTokenSource();
+        pushes.Hang = true;
+        var saying = OverAsync(0, stopping.Token);
+        await pushes.Asked.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        // Another that looks meanwhile leaves it to this one.
+        pushes.Hang = false;
+        await OverAsync(0, Ct);
+        Assert.Empty(pushes.Sent);
+        await stopping.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => saying);
+        for (var i = 1; i < 3; i++) await OverAsync(i, Ct);
+        Assert.Equal("There's 1 thing to see.", Assert.Single(pushes.Sent).Body);
+    }
+
     [Fact]
     [Setting("home.cleared_for")]
     [Setting("home.assistant_grant")]

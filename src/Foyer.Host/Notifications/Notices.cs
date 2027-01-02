@@ -69,7 +69,7 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
         var notice = await db.Notices.AsNoTracking().Where(n => n.PersonId == person && n.Part == key.Part && n.Item == key.Item).ForUpdate().FirstOrDefaultAsync(ct);
         if (notice is null || notice.Until <= clock.GetUtcNow() || !await MayAsync(notice, user, ct)) return null;
         var told = await queue.AddAsync(person, Did.Opened, [AttentionKey.Kept(notice)], ct);
-        await db.NotificationsSent.Where(s => s.Held && s.PersonId == person && s.Item == notice.Item).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+        await db.NotificationsSent.Where(s => s.PersonId == person && s.Item == notice.Item).SettleAsync(ct);
         await db.Notices.Where(n => n.Id == notice.Id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();

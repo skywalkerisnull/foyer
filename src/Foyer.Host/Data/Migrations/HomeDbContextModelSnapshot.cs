@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101085709_MovingJobs";
+    public override string LastMigrationId => "20270102003741_PushSince";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1377,6 +1377,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("item");
+
+                b.Property<DateTimeOffset?>("PushSince")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("push_since");
 
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
