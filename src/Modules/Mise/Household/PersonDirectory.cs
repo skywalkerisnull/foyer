@@ -23,9 +23,10 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
     public async Task<PersonEntity> EnsureCallerAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var signIn = PersonClaims.Read(user) ?? throw RpcErrors.PermissionDenied("Sign in again.");
-        if (await db.People.FirstOrDefaultAsync(p => p.Subject == signIn.Subject, ct) is { HomePersonId: not null } linked) return linked;
-
+        var linked = await db.People.FirstOrDefaultAsync(p => p.Subject == signIn.Subject, ct);
+        if (linked is { HomePersonId: not null }) return linked;
         var me = await foyer.MeAsync(user, ct);
+        if (linked is not null && me is null) return linked;
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -55,16 +56,16 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
         var theirs = me is null ? null : people.FirstOrDefault(p => p.HomePersonId == me.Id);
         var now = clock.GetUtcNow();
         var shown = signIn.DisplayName.Length > 200 ? signIn.DisplayName[..200] : signIn.DisplayName;
-        if (people.FirstOrDefault(p => p.Subject == signIn.Subject) is { } linked)
+        if (people.FirstOrDefault(p => p.Subject == signIn.Subject) is { } mine)
         {
-            if (linked.HomePersonId is null && me is not null && theirs is null)
+            if (mine.HomePersonId is null && me is not null && theirs is null)
             {
-                linked.HomePersonId = me.Id;
+                mine.HomePersonId = me.Id;
                 await db.SaveChangesAsync(ct);
             }
 
             await transaction.CommitAsync(ct);
-            return linked;
+            return mine;
         }
 
         if (theirs is not null)

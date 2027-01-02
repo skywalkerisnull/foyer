@@ -67,6 +67,8 @@ public class ByPersonTests(MiseFixture fixture)
             using var signedIn = await fixture.ApiClientAsync(role, subject);
             var client = home.CreateClient();
             client.DefaultRequestHeaders.Authorization = signedIn.DefaultRequestHeaders.Authorization;
+            // Foyer comes to know them, as signing in to a page would.
+            await ReadAsync(await client.GetAsync("/v1/people/me/access", Ct));
             return client;
         }
 
@@ -115,7 +117,7 @@ public class ByPersonTests(MiseFixture fixture)
 
         Assert.Equal([new PartPerson(nan, "Nan")], await AboutAsync(a => a.UnlinkedAsync(Ct)));
         var nanHome = Guid.CreateVersion7();
-        await RunAsync(data, $"INSERT INTO home.people (id, household_id, name, name_key, colour, created_at, updated_at) SELECT '{nanHome}', id, 'Nanna', 'nanna', 3, now(), now() FROM home.households");
+        await RunAsync(data, $"INSERT INTO home.people SELECT (jsonb_populate_record(p, jsonb_build_object('id', '{nanHome}', 'name', 'Nanna', 'name_key', 'nanna', 'subject', NULL))).* FROM home.people p WHERE p.id = '{patHome}'");
         Assert.False(await AboutAsync(a => a.HoldsAsync(nanHome, Ct)));
         Assert.True(await AboutAsync(a => a.LinkAsync(nan, nanHome, Ct)));
         Assert.False(await AboutAsync(a => a.LinkAsync(nan, Guid.Parse(patHome), Ct)));
