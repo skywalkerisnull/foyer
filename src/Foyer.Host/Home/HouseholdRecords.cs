@@ -20,9 +20,10 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
         if (!await db.Households.AnyAsync(ct)) db.Households.Add(new HouseholdEntity { Id = Guid.CreateVersion7(), Name = "Home", CreatedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
         if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
+        var home = await TheOneAsync(ct);
+        using var here = CurrentHome.Be(home);
         foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
-        var home = await TheOneAsync(ct);
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
         return home;

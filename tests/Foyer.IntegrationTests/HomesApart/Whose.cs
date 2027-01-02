@@ -55,12 +55,6 @@ public static class Whose
             "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
             "SolidFoodLogs", "SolidFoods",
         ],
-        ["home"] =
-        [
-            "access_changes", "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "files", "heard_back",
-            "home_months", "homes", "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices",
-            "notifications_sent", "people", "person_access", "push_devices", "sent_changes", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
-        ],
         ["mise"] =
         [
             "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
@@ -145,7 +139,7 @@ public static class Whose
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
-        ["Foyer.Upserts.HasKey"] = "which tables have a key with the home in it",
+        ["Foyer.Upserts.HasOldKey"] = "which tables have a key without the home",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",

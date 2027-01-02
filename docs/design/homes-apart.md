@@ -226,7 +226,7 @@ For each table of a home's, in this order:
 **Good to know:**
 
 - **New rows** get the home as they're added to the context, or by `Upserts`. Without a home that fails. **Saving, changing or deleting a row of another home** is refused, and nothing is saved.
-- `Upserts` names the key with the home in `ON CONFLICT` by itself, once the table has one. Nothing changes for the caller.
+- `Upserts` names the key with the home in `ON CONFLICT` by itself, once the one without has gone (step 14). Nothing changes for the caller.
 - **A table made from now on,** in the same migration that makes it: `migrationBuilder.KeepNewTablesApart("potager", "new_table")`, after `CreateTable`. It has the home in every key from the start, and is on no list. EF Core does write `household_id` into `CreateTable`, and that stays.
 - **A foreign key to another part's or the installation's table** is given the home only if that table has it by then. So a part that points into `home`, which today is only Potager, comes after `home`'s own three.
 - **A `uuid` that's the same in every home** isn't taken for an id: a check or a default that writes it out is found. Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
@@ -259,7 +259,7 @@ The old ones stop a second home from having a Sam until step 14 drops them, so e
 - **New columns from now on** are person ids. The list in `PersonColumnsTests` may only get shorter.
 - **Before the accounts' step 8,** where a new account may take somebody's place.
 
-On an empty database `home`'s tables are made before there's a home, and have no rows, so what a new row is given there is the home that's said. By the time a part's are made there is one, as Foyer begins it in between.
+On an empty database there's no home yet when the tables are made. `home`'s first migration of this kind makes it, and `HouseholdRecords` takes it over.
 
 **Tests:** the catalogue tests of step 1, for the tables that left "not yet". Migrating from the version before with a made-up home: every row there, the same, with the home's id. The time it takes with 1.4 million payments. Starting on an empty database. For 6b: somebody's subject changes, and their votes, notices and weeks are still theirs.
 
