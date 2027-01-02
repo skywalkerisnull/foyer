@@ -56,15 +56,6 @@ public static class Whose
             "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
             "SolidFoodLogs", "SolidFoods",
         ],
-        ["mise"] =
-        [
-            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
-            "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
-            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
-            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
-            "sent_changes", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
-            "week_change_meals", "week_changes",
-        ],
         ["potager"] =
         [
             "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moved", "moving_answers",
@@ -99,6 +90,15 @@ public static class Whose
             "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
             "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
             "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
+        ],
+        ["mise"] =
+        [
+            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
+            "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
+            "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
+            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
+            "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places",
+            "week_change_meals", "week_changes",
         ],
     };
 

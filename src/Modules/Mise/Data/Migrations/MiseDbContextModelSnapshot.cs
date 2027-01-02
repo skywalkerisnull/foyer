@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101232047_RecipeNotes";
+    public override string LastMigrationId => "20270102055540_MiseKeptApartIndexed";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -33,6 +33,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("name");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("Since")
                     .HasColumnType("timestamp with time zone")
@@ -55,6 +61,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("MoveId");
 
                 b.ToTable("moved");
@@ -69,6 +81,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Way")
                     .HasColumnType("smallint")
@@ -106,6 +124,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("created_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Note")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -132,6 +156,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("stockcode");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -167,6 +197,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -231,6 +267,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("HadPhoto")
                     .HasColumnType("boolean")
                     .HasColumnName("had_photo");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("PersonId")
                     .HasColumnType("uuid")
@@ -300,6 +342,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("height");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("MessageId")
                     .HasColumnType("uuid")
                     .HasColumnName("message_id");
@@ -349,6 +397,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("asked");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PersonId", "Day");
 
                 b.ToTable("cook_help_uses");
@@ -363,6 +417,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("FirstEntryId")
                     .HasColumnType("uuid")
                     .HasColumnName("first_entry_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
@@ -402,6 +462,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("JoinedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("joined_at");
@@ -428,6 +494,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasDefaultValue((short)0)
                     .HasColumnName("doneness");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
@@ -492,6 +564,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("FrozenBatchId")
                     .HasColumnType("uuid")
                     .HasColumnName("frozen_batch_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("LaterServings")
                     .ValueGeneratedOnAdd()
@@ -636,6 +714,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("done_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("SessionId", "Number");
 
                 b.HasIndex("ClaimedBy");
@@ -654,6 +738,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<short>("IngredientIndex")
                     .HasColumnType("smallint")
                     .HasColumnName("ingredient_index");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -692,6 +782,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("EndsAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Label")
                     .IsRequired()
@@ -751,6 +847,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("FrozenOn")
                     .HasColumnType("date")
                     .HasColumnName("frozen_on");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -829,6 +931,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Label")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -877,6 +985,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("EntryId", "PersonId");
 
                 b.HasIndex("PersonId");
@@ -893,6 +1007,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("EntryId", "PersonId");
 
@@ -975,6 +1095,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("freezer_cook");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -1151,6 +1277,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("done_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset?>("StartAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("start_at");
@@ -1184,6 +1316,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("FreezerBatchId")
                     .HasColumnType("uuid")
                     .HasColumnName("freezer_batch_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Make")
                     .ValueGeneratedOnAdd()
@@ -1290,6 +1428,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
@@ -1313,6 +1457,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("InSeason")
                     .HasColumnType("boolean")
@@ -1394,6 +1544,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("dislikes");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -1469,6 +1625,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("entry_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -1533,6 +1695,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("doneness");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.PrimitiveCollection<string[]>("PickGroups")
                     .HasColumnType("text[]")
                     .HasColumnName("pick_groups");
@@ -1563,6 +1731,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("at_table");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Make")
                     .ValueGeneratedOnAdd()
@@ -1647,6 +1821,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Ingredient")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -1730,6 +1910,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("other");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Ingredient", "Other");
 
                 b.ToTable("products_not_same");
@@ -1741,6 +1927,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("words");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("SearchedAt")
                     .HasColumnType("timestamp with time zone")
@@ -1761,6 +1953,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Position")
                     .HasColumnType("integer")
                     .HasColumnName("position");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Stockcode")
                     .IsRequired()
@@ -1813,6 +2011,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("from_note");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
@@ -1851,6 +2055,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset?>("MadeAt")
                     .HasColumnType("timestamp with time zone")
@@ -1951,6 +2161,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("equipment_found");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<decimal>("MakesQuantity")
                     .ValueGeneratedOnAdd()
                     .HasPrecision(9, 2)
@@ -2037,6 +2253,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("position");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -2121,6 +2343,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
@@ -2171,6 +2399,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Height")
                     .HasColumnType("integer")
                     .HasColumnName("height");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("Position")
                     .HasColumnType("integer")
@@ -2228,6 +2462,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasDefaultValue(0)
                     .HasColumnName("celsius");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<decimal>("MinutesPerKg")
                     .ValueGeneratedOnAdd()
@@ -2319,6 +2559,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("bench_minutes");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int>("InitialMinutes")
                     .HasColumnType("integer")
                     .HasColumnName("initial_minutes");
@@ -2373,6 +2619,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("doneness");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<decimal>("MinutesPerKg")
                     .HasPrecision(6, 2)
                     .HasColumnType("numeric(6,2)")
@@ -2411,6 +2663,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("CanBuy")
                     .HasColumnType("boolean")
                     .HasColumnName("can_buy");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Make")
                     .ValueGeneratedOnAdd()
@@ -2499,6 +2757,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("course");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short>("Position")
                     .HasColumnType("smallint")
                     .HasColumnName("position");
@@ -2546,6 +2810,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(30)")
                     .HasDefaultValue("")
                     .HasColumnName("each");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -2626,6 +2896,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("at_table");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
                     .HasColumnName("kind");
@@ -2672,6 +2948,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("ReceivedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("received_at");
@@ -2714,6 +2996,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text")
                     .HasColumnName("grocery");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int>("PriceCents")
                     .HasColumnType("integer")
                     .HasColumnName("price_cents");
@@ -2755,6 +3043,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("week_start");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("ShoppedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("shopped_at");
@@ -2789,6 +3083,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at")
                     .HasDefaultValueSql("now()");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Id");
 
                 b.ToTable("shopping_began");
@@ -2814,6 +3114,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CheckedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("checked_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("WeekStart", "ItemKey");
 
@@ -2854,6 +3160,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("FromStart")
                     .HasColumnType("integer")
                     .HasColumnName("from_start");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Ingredient")
                     .IsRequired()
@@ -2926,6 +3238,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("from_start");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Ingredient")
                     .IsRequired()
                     .HasMaxLength(200)
@@ -2968,6 +3286,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("by");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -3027,6 +3351,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(50)")
                     .HasColumnName("unit");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<decimal>("Quantity")
                     .HasColumnType("numeric")
                     .HasColumnName("quantity");
@@ -3060,6 +3390,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Count")
                     .HasColumnType("integer")
                     .HasColumnName("count");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -3101,6 +3437,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("LeftWith")
                     .HasColumnType("uuid")
@@ -3159,6 +3501,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(200)")
                     .HasColumnName("changed_by");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("PutBack")
                     .HasColumnType("boolean")
                     .HasColumnName("put_back");
@@ -3196,6 +3544,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("Given")
                     .HasColumnType("date")
                     .HasColumnName("given");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("EntryId");
 

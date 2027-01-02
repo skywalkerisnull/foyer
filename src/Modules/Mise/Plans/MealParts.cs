@@ -59,7 +59,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
     /// <summary>Planned meals cooked from <paramref name="from"/> to <paramref name="to"/> with parts on earlier days, dishes too, in date order.</summary>
     public async Task<IReadOnlyList<PartsOfMeal>> BetweenAsync(DateOnly from, DateOnly to, CancellationToken ct, DateTimeOffset? now = null)
     {
-        var meals = await Splitting(db.MealEntries.AsNoTracking().Where(m => m.Status == Planned && (m.CookAheadOn ?? m.Date) >= from && (m.CookAheadOn ?? m.Date) <= to))
+        var meals = await Splitting(db.MealEntries.AsNoTracking().Where(m => m.Status == Planned).CookedBetween(from, to))
             .Include(m => m.FreezerBatch).Include(m => m.Recipe).Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .OrderBy(m => m.Date).ThenBy(m => m.Slot).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
             .AsSplitQuery().ToListAsync(ct);

@@ -124,6 +124,15 @@ On one of GitHub's machines, `jit` off: Foyer whole, filled by `Foyer.MadeUp`, t
 - The second wasn't looked into.
 - The large home's payments are the same ones twenty times, 97 days apart, so there are more alike than in a real one.
 
+## Mise's share of step 6
+
+PostgreSQL 17 on the developer's machine while it was busy, with made-up rows: 20,000 meals and 7,200 ingredient lines.
+
+- **The three migrations**, with one home's rows: half a second altogether, run from a script. The longest of 4,000 writes made meanwhile waited 174 ms.
+- **Meals by the day they're cooked** (the day cooked ahead, else their own) was one question worked out from two columns, which no index answers. It's two now, one to each column. With 31 homes and a policy on the table, a week's meals took 2.7 ms the old way, reading all of the home's 20,000, and 0.2 ms the new.
+- Nothing else of Mise's calculates on a column to find rows, and none of its SQL is by hand but what Foyer's shared writes and turns make.
+- A turn's name (`mise.shopping` and the like) is the same in every home, so two homes wait for each other briefly. Nothing is read or written across them.
+
 ## Not measured
 
 - A release build on half a processor, or a database across a network.
