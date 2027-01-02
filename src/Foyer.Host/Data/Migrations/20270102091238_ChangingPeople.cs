@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20270102071938_ChangingPeople : Migration
+public partial class _20270102091238_ChangingPeople : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

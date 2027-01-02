@@ -211,7 +211,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
    migrationBuilder.IndexTheHome("potager", Tables);       // migrationBuilder.TakeIndexesAway("potager", Tables);
    ```
 
-   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again.
+   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again. The third also runs `ANALYZE` on the tables that have rows, as PostgreSQL would otherwise guess whose they are.
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 

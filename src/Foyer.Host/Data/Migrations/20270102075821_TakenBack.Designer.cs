@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102071938_ChangingPeople")]
-partial class _20270102071938_ChangingPeople
+[Migration("20270102075821_TakenBack")]
+partial class _20270102075821_TakenBack
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -48,12 +48,6 @@ partial class _20270102071938_ChangingPeople
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
                     .HasColumnName("by_whom");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Part")
                     .IsRequired()
@@ -92,12 +86,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("Looked")
                     .HasColumnType("boolean")
@@ -159,12 +147,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("boolean")
                     .HasColumnName("change");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("Part")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -222,12 +204,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("given_at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("MayChange")
                     .HasColumnType("boolean")
                     .HasColumnName("may_change");
@@ -250,12 +226,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<string>("Address")
                     .HasColumnType("text")
                     .HasColumnName("address");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsListed")
                     .HasColumnType("boolean")
@@ -323,12 +293,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("Place")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)")
@@ -352,25 +316,6 @@ partial class _20270102071938_ChangingPeople
                 b.ToTable("calendar_events", "home");
             });
 
-        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
-            {
-                b.Property<Guid>("HouseholdId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
-                b.Property<Guid?>("Holder")
-                    .HasColumnType("uuid")
-                    .HasColumnName("holder");
-
-                b.Property<DateTimeOffset?>("Until")
-                    .HasColumnType("timestamp with time zone")
-                    .HasColumnName("until");
-
-                b.HasKey("HouseholdId");
-
-                b.ToTable("changing_people", "home");
-            });
-
         modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
             {
                 b.Property<Guid>("PersonId")
@@ -391,12 +336,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.HasKey("PersonId", "Part", "Item");
 
                 b.ToTable("cleared_attention", "home");
@@ -412,12 +351,6 @@ partial class _20270102071938_ChangingPeople
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
                     .HasColumnName("frost_nights");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<decimal>("MeanEt0Mm")
                     .HasPrecision(5, 2)
@@ -467,12 +400,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<DateTimeOffset>("ConnectedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("connected_at");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -586,12 +513,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("uuid")
                     .HasColumnName("changed_by");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("On")
                     .HasColumnType("boolean")
                     .HasColumnName("on_");
@@ -700,12 +621,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("Kind")
                     .HasMaxLength(80)
                     .HasColumnType("character varying(80)")
@@ -803,12 +718,6 @@ partial class _20270102071938_ChangingPeople
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("house_weather");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("HumiditySensor")
                     .HasMaxLength(255)
@@ -908,12 +817,6 @@ partial class _20270102071938_ChangingPeople
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
                     .HasColumnName("frost_nights");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<decimal>("MeanEt0Mm")
                     .HasPrecision(5, 2)
@@ -1024,12 +927,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("asked_at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("Part")
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
@@ -1061,12 +958,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<string>("Arguments")
                     .HasColumnType("text")
                     .HasColumnName("arguments");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("Instead")
                     .HasColumnType("uuid")
@@ -1150,12 +1041,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("boolean")
                     .HasColumnName("cut_short");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.PrimitiveCollection<string[]>("Kept")
                     .IsRequired()
                     .HasColumnType("text[]")
@@ -1204,12 +1089,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<int>("Answers")
                     .HasColumnType("integer")
                     .HasColumnName("answers");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<long>("TokensSent")
                     .HasColumnType("bigint")
@@ -1292,12 +1171,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("character varying(200)")
                     .HasColumnName("by_subject");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<Guid>("OtherId")
                     .HasColumnType("uuid")
                     .HasColumnName("other_id");
@@ -1332,12 +1205,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<Guid>("AskedBy")
                     .HasColumnType("uuid")
                     .HasColumnName("asked_by");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<Guid>("KeepId")
                     .HasColumnType("uuid")
@@ -1374,12 +1241,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("integer")
                     .HasColumnName("asked");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.HasKey("Use", "Day");
 
                 b.ToTable("model_use", "home");
@@ -1398,12 +1259,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<Guid>("FromHome")
                     .HasColumnType("uuid")
                     .HasColumnName("from_home");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("PlannedAt")
                     .HasColumnType("timestamp with time zone")
@@ -1479,12 +1334,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("uuid")
                     .HasColumnName("done_by");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("Key")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
@@ -1551,12 +1400,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Item")
                     .IsRequired()
@@ -1627,12 +1470,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("boolean")
                     .HasColumnName("enabled");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<short?>("LeadDays")
                     .HasColumnType("smallint")
                     .HasColumnName("lead_days");
@@ -1678,12 +1515,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("held");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Item")
                     .HasMaxLength(64)
@@ -1785,12 +1616,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("boolean")
                     .HasColumnName("allowed");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
@@ -1823,12 +1648,6 @@ partial class _20270102071938_ChangingPeople
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("device_zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -1915,12 +1734,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("integer")
                     .HasColumnName("failures");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsAdult")
                     .HasColumnType("boolean")
                     .HasColumnName("is_adult");
@@ -2005,12 +1818,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("ReceivedAt")
                     .HasColumnType("timestamp with time zone")
@@ -2444,12 +2251,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.HasKey("PersonId", "Id");
 
                 b.ToTable("setup_own_steps", "home");
@@ -2465,12 +2266,6 @@ partial class _20270102071938_ChangingPeople
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -2496,12 +2291,6 @@ partial class _20270102071938_ChangingPeople
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Issuer")
                     .HasMaxLength(300)
@@ -2618,12 +2407,6 @@ partial class _20270102071938_ChangingPeople
                     .HasColumnType("smallint")
                     .HasColumnName("hours");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<decimal?>("MaxC")
                     .HasPrecision(4, 1)
                     .HasColumnType("numeric(4,1)")
@@ -2677,12 +2460,6 @@ partial class _20270102071938_ChangingPeople
                     .HasPrecision(5, 1)
                     .HasColumnType("numeric(5,1)")
                     .HasColumnName("gust_kmh");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<short?>("HumidityPct")
                     .HasColumnType("smallint")
@@ -2773,12 +2550,6 @@ partial class _20270102071938_ChangingPeople
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("house_weather");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("HumiditySensor")
                     .HasMaxLength(255)
@@ -2884,6 +2655,44 @@ partial class _20270102071938_ChangingPeople
                     });
             });
 
+        modelBuilder.Entity("Foyer.TakenBackEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("Occasion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HouseholdId", "Part");
+
+                b.ToTable("taken_back", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -2925,15 +2734,6 @@ partial class _20270102071938_ChangingPeople
                 b.HasOne("Foyer.Host.Data.CalendarEntity", null)
                     .WithMany()
                     .HasForeignKey("CalendarId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
-            {
-                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
-                    .WithOne()
-                    .HasForeignKey("Foyer.Host.Data.ChangingPeopleEntity", "HouseholdId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
@@ -3235,6 +3035,15 @@ partial class _20270102071938_ChangingPeople
                     .WithMany()
                     .HasForeignKey("SetBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.TakenBackEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

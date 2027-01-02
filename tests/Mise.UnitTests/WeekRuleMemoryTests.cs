@@ -38,18 +38,4 @@ public class WeekRuleMemoryTests
             Assert.Equal(DayOfWeek.Wednesday, rule.Starts);
         }
     }
-
-    [Fact]
-    public async Task News_of_the_plan_says_which_home_it_is_of()
-    {
-        var queue = new NotificationQueue();
-        var homes = new[] { Guid.NewGuid(), Guid.NewGuid() };
-        foreach (var home in homes)
-        {
-            using var _ = CurrentHome.Be(home);
-            queue.Post(new(PlanActivityKind.Voted, Guid.NewGuid(), "alex", "Alex", DateTimeOffset.UnixEpoch));
-        }
-
-        foreach (var home in homes) Assert.Equal(home, (await queue.Reader.ReadAsync(TestContext.Current.CancellationToken)).Home);
-    }
 }

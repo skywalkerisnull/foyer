@@ -66,10 +66,16 @@ public interface INotifier
     Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct);
 
     /// <summary>
-    /// Takes what was told about something (<see cref="Notice.About"/>) off everyone's list: it's done, or no longer so. Every occasion of it, unless one is given. Call it once the
-    /// change is saved: it never fails for that, only logs it. Withdrawing what isn't there does nothing.
+    /// Takes what was told about something (<see cref="Notice.About"/>) off everyone's list: it's done, or no longer so. Every occasion of it, unless one is given. It's for whoever has just told
+    /// people and finds it's no longer so: a change that makes it so uses <see cref="TakenBack"/>, which a stop can't lose. It never fails, only logs it. Withdrawing what isn't there does nothing.
     /// </summary>
     Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default);
+
+    /// <summary>Withdraws what a part's changes took back. Not called by parts: saving the change does (<see cref="TakenBack"/>).</summary>
+    /// <param name="module">Whose.</param>
+    /// <param name="just">Saved a moment ago, so whatever has been told of them goes. Null for all that a stop left: what was told after the change was told again, and stays.</param>
+    /// <param name="ct">Stops it.</param>
+    Task TakenBackAsync(string module, IReadOnlyCollection<Guid>? just, CancellationToken ct);
 }
 
 /// <summary>

@@ -65,8 +65,10 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
     public override async Task<DeleteChoreResponse> DeleteChore(DeleteChoreRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Id, "Chore");
-        if (await db.Chores.Where(c => c.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Chore");
-        await chores.WithdrawAsync(id);
+        await db.TakingBackAsync(PotagerModule.Id, [Chores.AboutOf(id)], async () =>
+        {
+            if (await db.Chores.Where(c => c.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Chore");
+        }, context.CancellationToken);
         return new();
     }
 
@@ -97,9 +99,9 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
             (record.Note, record.Who) = (note, person is null && booked ? chore.BookedWho : "");
             record.PersonId = person ?? (record.Who.Length > 0 ? null : me);
             if (chore.Kind == (short)ChoreKind.Fertilise) (record.Product, record.Amount) = (product.Length > 0 ? product : chore.Product, amount);
+            chores.TakeBack(chore.Id);
             await db.SaveChangesAsync(ct);
             await held.CommitAsync(ct);
-            await chores.WithdrawAsync(chore.Id);
         }
 
         return new() { Chore = await AnswerAsync(chore.Id, context) };
@@ -117,9 +119,9 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
         {
             if (due is null) Problems.Throw("id", "It isn't due, so there's nothing to skip.");
             await chores.RecordAsync(chore, clock.Today, skipped: true, await gardeners.WhoAsync(context.User(), ct), ct);
+            chores.TakeBack(chore.Id);
             await db.SaveChangesAsync(ct);
             await held.CommitAsync(ct);
-            await chores.WithdrawAsync(chore.Id);
         }
 
         return new() { Chore = await AnswerAsync(chore.Id, context) };
@@ -227,10 +229,10 @@ public sealed class ChoreGrpcService(PotagerDbContext db, GardenClock clock, Cho
     private async Task SaveAsync(ChoreEntity chore, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction held, CancellationToken ct)
     {
         chore.UpdatedAt = MapPlaces.After(chore.UpdatedAt, clock.Now);
+        // It may be for another day, or another person: whoever needs to is told again.
+        chores.TakeBack(chore.Id);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
-        // It may be for another day, or another person: whoever needs to is told again.
-        await chores.WithdrawAsync(chore.Id);
     }
 
     private static string Named(Chore said) => Problems.Tidy(said.Name).Name is { Length: > 0 } name ? name : ChoreRules.Verb(said.Kind);

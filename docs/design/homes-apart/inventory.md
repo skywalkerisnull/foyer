@@ -12,13 +12,13 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
-| feeding | 30 | 4 | 0 | 26 | 26 | 31 | 14 |
-| home | 56 | 14 | 5 | 37 | 0 | 79 | 17 |
-| mise | 60 | 1 | 0 | 59 | 59 | 77 | 18 |
+| feeding | 30 | 4 | 0 | 26 | 26 | 31 | 15 |
+| home | 57 | 14 | 5 | 38 | 0 | 79 | 17 |
+| mise | 62 | 1 | 0 | 61 | 61 | 78 | 19 |
 | potager | 31 | 2 | 0 | 29 | 29 | 48 | 11 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 14 |
 | tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 5 |
-| **All** | **275** | **23** | **5** | **247** | **210** | **367** | **79** |
+| **All** | **278** | **23** | **5** | **250** | **212** | **368** | **81** |
 
 With the home in them and an old key still beside the new: `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`.
 
@@ -65,8 +65,8 @@ With the home in them and an old key still beside the new: `home.assistant_acts`
 Everything a home wrote, chose or was told, and what was worked out or fetched for it.
 
 - **feeding** (26): `AppSettings`, `Babies`, `ChartInsights`, `ChatConversations`, `ChatMessages`, `EnvironmentReadings`, `Events`, `FeedingEntries`, `FoodClassifications`, `FoodPlans`, `FoodReactionFoods`, `FoodReactions`, `MealComponents`, `MealLogs`, `Meals`, `Measurements`, `MedicationDoses`, `Medicines`, `MedicinesForBabies`, `PumpSessionSegments`, `PumpSessions`, `SleepSessions`, `SolidFoodClassifications`, `SolidFoodHierarchy`, `SolidFoodLogs`, `SolidFoods`
-- **home** (37): `access_changes`, `assistant_acts`, `assistant_asks`, `assistant_grants`, `calendar_events`, `calendars`, `changing_people`, `cleared_attention`, `climate_months`, `connections`, `feature_choices`, `heard_back`, `home_months`, `homes`, `lumen_conversations`, `lumen_drafts`, `lumen_messages`, `lumen_use`, `memberships`, `merge_requests`, `merges`, `model_use`, `moves`, `moving_jobs`, `notices`, `notification_choices`, `notifications_sent`, `people`, `person_access`, `push_devices`, `sent_changes`, `setup_own_steps`, `setup_steps`, `sign_ins`, `weather_days`, `weather_hours`, `weather_place`
-- **mise** (59): `absences`, `coles_sends`, `cook_help_drafts`, `cook_help_messages`, `cook_help_photos`, `cook_help_uses`, `cook_once`, `cook_session_cooks`, `cook_session_dishes`, `cook_session_steps`, `cook_session_ticks`, `cook_session_timers`, `cook_sessions`, `files_to_remove`, `freezer_batches`, `kitchen_timers`, `meal_entries`, `meal_entry_cooks`, `meal_entry_eaters`, `meal_entry_parts`, `meal_lines`, `meal_votes`, `moved`, `moving_answers`, `pantry_items`, `people`, `pizza_made`, `pizza_toppings`, `pizzas`, `product_links`, `product_search_results`, `product_searches`, `products_not_same`, `recipe_change_lines`, `recipe_changes`, `recipe_ingredients`, `recipe_notes`, `recipe_photos`, `recipe_steps`, `recipes`, `roast_profiles`, `roast_timings`, `saved_meal_choices`, `saved_meal_dishes`, `saved_meal_parts`, `saved_meals`, `sent_changes`, `shop_products`, `shopped_weeks`, `shopping_began`, `shopping_checks`, `shopping_got`, `shopping_home`, `shopping_send_shares`, `shopping_sends`, `shopping_starts`, `takeaway_places`, `week_change_meals`, `week_changes`
+- **home** (38): `access_changes`, `assistant_acts`, `assistant_asks`, `assistant_grants`, `calendar_events`, `calendars`, `changing_people`, `cleared_attention`, `climate_months`, `connections`, `feature_choices`, `heard_back`, `home_months`, `homes`, `lumen_conversations`, `lumen_drafts`, `lumen_messages`, `lumen_use`, `memberships`, `merge_requests`, `merges`, `model_use`, `moves`, `moving_jobs`, `notices`, `notification_choices`, `notifications_sent`, `people`, `person_access`, `push_devices`, `sent_changes`, `setup_own_steps`, `setup_steps`, `sign_ins`, `taken_back`, `weather_days`, `weather_hours`, `weather_place`
+- **mise** (61): `absences`, `coles_sends`, `cook_help_drafts`, `cook_help_messages`, `cook_help_photos`, `cook_help_uses`, `cook_once`, `cook_session_cooks`, `cook_session_dishes`, `cook_session_steps`, `cook_session_ticks`, `cook_session_timers`, `cook_sessions`, `files_to_remove`, `freezer_batches`, `kitchen_timers`, `meal_entries`, `meal_entry_cooks`, `meal_entry_eaters`, `meal_entry_parts`, `meal_lines`, `meal_votes`, `moved`, `moving_answers`, `pantry_items`, `people`, `pizza_made`, `pizza_toppings`, `pizzas`, `plan_news`, `product_links`, `product_search_results`, `product_searches`, `products_not_same`, `recipe_change_lines`, `recipe_changes`, `recipe_ingredients`, `recipe_notes`, `recipe_photos`, `recipe_steps`, `recipes`, `reminder_trial`, `roast_profiles`, `roast_timings`, `saved_meal_choices`, `saved_meal_dishes`, `saved_meal_parts`, `saved_meals`, `sent_changes`, `shop_products`, `shopped_weeks`, `shopping_began`, `shopping_checks`, `shopping_got`, `shopping_home`, `shopping_send_shares`, `shopping_sends`, `shopping_starts`, `takeaway_places`, `week_change_meals`, `week_changes`
 - **potager** (29): `areas`, `beds`, `beds_before_move`, `chore_records`, `chores`, `fill_notices`, `fills`, `frost_nights`, `grounds`, `harvests`, `job_ticks`, `map_moves`, `months_before_move`, `moved`, `moving_answers`, `plant_months`, `planting_moves`, `plantings`, `plantings_before_move`, `plants`, `seed_packets`, `sow_notices`, `spray_beds`, `spray_grounds`, `spray_plantings`, `spray_products`, `spray_waits`, `sprays`, `supports`
 - **prospera** (73): `account_csv_mappings`, `account_number_keys`, `account_numbers`, `account_offsets`, `account_rate_steps`, `account_shares`, `account_terms`, `accounts`, `assistant_agreements`, `assistant_calls`, `assumptions`, `bank_categories`, `bill_reminders`, `budget_accounts`, `budgets`, `calendar_hidden_categories`, `categories`, `category_rules`, `changed_fields`, `changes`, `envelope_accounts`, `envelope_amounts`, `envelope_categories`, `envelope_moves`, `envelopes`, `feed_accounts`, `feed_banks`, `feed_connections`, `feed_ids`, `feed_left_out`, `feed_paces`, `feed_pending`, `feed_turns`, `goals`, `holding_entries`, `household_version`, `import_answers`, `import_files`, `import_given_ids`, `import_recognised`, `imports`, `link_lots`, `movement_words`, `owed_openings`, `pay_details`, `payment_answers`, `people`, `person_tax`, `reconciliation_ticks`, `reconciliations`, `recorded_values`, `recurring_amounts`, `recurring_dismissals`, `recurring_exceptions`, `recurring_items`, `rental_details`, `rental_flows`, `rule_counts`, `scenario_change_owners`, `scenario_changes`, `scenarios`, `securities`, `security_past_codes`, `security_prices`, `security_splits`, `sent_forms`, `share_report_numbers`, `share_report_recognised`, `share_reports`, `start_agains`, `transaction_splits`, `transactions`, `week_changes`
 - **tablinum** (23): `battery_changes`, `bin_changes`, `bin_holidays`, `bin_turns`, `bins`, `bins_out`, `bookings`, `consumables`, `job_things`, `job_uses`, `jobs`, `moved`, `moving_answers`, `paper_files`, `papers`, `purchases`, `room_checks`, `rooms`, `rounds_before_move`, `things`, `trades`, `work`, `work_uses`
@@ -99,7 +99,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Foreign keys
 
-370 in all. 367 join two tables of a household's and take the household. They point at 78 different keys, each of which needs a unique index with the household first. 91 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
+372 in all. 368 join two tables of a household's and take the household. They point at 78 different keys, each of which needs a unique index with the household first. 91 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
 
 <details><summary>feeding: 31</summary>
 
@@ -225,7 +225,7 @@ A second home couldn't have its row until the key has the household.
 
 </details>
 
-<details><summary>mise: 77</summary>
+<details><summary>mise: 78</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
@@ -283,6 +283,7 @@ A second home couldn't have its row until the key has the household.
 | pizzas | session_id | cook_sessions (id) | cascade |
 | pizzas | entry_id | meal_entries (id) | cascade |
 | pizzas | saved_meal_id | saved_meals (id) | cascade |
+| plan_news | entry_id | meal_entries (id) | cascade |
 | product_links | recipe_id | recipes (id) | cascade |
 | product_search_results | words | product_searches (words) | cascade |
 | product_search_results | store, stockcode | shop_products (store, stockcode) | cascade |
@@ -512,10 +513,10 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-362 in all, 275 of them primary keys. 243 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
-These 79 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 40 are primary keys.
+366 in all, 278 of them primary keys. 245 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
+These 81 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 41 are primary keys.
 
-<details><summary>feeding: 14</summary>
+<details><summary>feeding: 15</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -530,6 +531,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 | Meals | IX_Meals_ClientId | ("ClientId") |  |
 | Measurements | IX_Measurements_ClientId | ("ClientId") |  |
 | MedicationDoses | IX_MedicationDoses_ClientId | ("ClientId") |  |
+| Medicines | IX_Medicines_ClientId | ("ClientId") |  |
 | SleepSessions | IX_SleepSessions_ClientId | ("ClientId") |  |
 | SolidFoodLogs | IX_SolidFoodLogs_ClientId | ("ClientId") |  |
 | SolidFoods | IX_SolidFoods_ClientId | ("ClientId") |  |
@@ -560,7 +562,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 
 </details>
 
-<details><summary>mise: 18</summary>
+<details><summary>mise: 19</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -575,6 +577,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 | product_search_results | PK_product_search_results | (words, "position") | primary key |
 | product_searches | PK_product_searches | (words) | primary key |
 | products_not_same | PK_products_not_same | (ingredient, other) | primary key |
+| reminder_trial | PK_reminder_trial | (subject, kind, about, due_at) | primary key |
 | saved_meals | IX_saved_meals_name_key | (name_key) |  |
 | shop_products | PK_shop_products | (store, stockcode) | primary key |
 | shopped_weeks | PK_shopped_weeks | (week_start) | primary key |
@@ -638,7 +641,7 @@ These 79 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 688 indexes, and 187 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 695 indexes, and 190 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Trigger** `home.copy_part`: copies to `running_parts` what's the installation's. All five that copy go a release after step 5.
 - **Trigger** `home.copy_setting_value`: copies to `server_setting_values`, and moves their version.
@@ -691,6 +694,7 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Connections.AccessTokens` | certificate (Lazy<X509Certificate2>), kept (ConcurrentDictionary<Guid, ValueTuple<String, DateTimeOffset>>), waits (ConcurrentDictionary<Guid, ValueTuple<DateTimeOffset, Int32>>) | household in the key: outside tokens by connection |
 | `Foyer.Host.Due.DueTimes` | turn (Lock), rung (TaskCompletionSource), used (Dictionary<Guid, DateTimeOffset>) | when each home was last noted as used, by home. The bell only wakes the loop |
 | `Foyer.Host.Infrastructure.RequestLimits` | counts (PartitionedRateLimiter<Counted>), saying (Lock), said (DateTimeOffset), since (Int64) | a limit for a home beside each person's |
+| `Mise.Server.Notifications.ReminderTrial` | noted (ConcurrentDictionary<ValueTuple<Guid, Boolean, String, String, String, DateTimeOffset>, DateTimeOffset>) | by home: what was noted already, by subject. It goes with the trial, in a week or so |
 | `Prospera.Server.Feeds.FeedWorker` | asked (SemaphoreSlim) | the shared loop |
 
 ### Right as it is
@@ -742,7 +746,6 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Wording.Now` | AsyncLocal<Way> | the request's own |
 | `Mise.Server.Coles.SearchToken` | Value (String), Partner (String), Store (String) | the installation's agreement with a search |
 | `Mise.Server.Data.DoneOnceHandler.Calls` | Object | a mark on a request |
-| `Mise.Server.Notifications.NotificationQueue` | channel (Channel<ValueTuple<Guid, PlanActivity>>) | each names its home, and is sent in it |
 | `Mise.Server.Plans.WeekRule` | gate (Lock) | whether somebody is writing down a first day just now. The day is in HomeMemory |
 | `Prospera.Server.Feeds.FeedProviders` | All (IReadOnlyList<IBankFeedProvider>) | the kinds of feed there are |
 | `Prospera.Server.Feeds.FeedRounds` | looked (ConcurrentDictionary<Guid, DateTimeOffset>) | by home: when its time of day was last looked at, until the shared loop asks the database (step 4) |
@@ -788,7 +791,6 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 
 | File | Then |
 |---|---|
-| `Modules/Mise/Notifications/PlanActivity.cs` | each item has to name its home |
 
 ### Live pages
 
@@ -892,11 +894,11 @@ Besides: PostgreSQL, the sign-in provider (ASP.NET Core's own client), and trace
 
 ## Settings
 
-460 are declared. Each says itself who may set it. 134 are the platform's alone. The other 326 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
+462 are declared. Each says itself who may set it. 135 are the platform's alone. The other 327 are a home's, a child's, a person's or a screen's, though whoever runs Foyer may narrow them. The platform's:
 
 - **feeding** (16): `ages_refresh`, `button_rest`, `camera_stuck`, `camera_unwatched`, `camera_wait`, `camera_watching`, `file_held`, `file_size`, `page_refresh`, `room_every`, `room_old`, `room_refresh`, `same_press`, `same_record`, `sensor_wait`, `timeline_longest`
 - **home** (75): `ask_lasts`, `asks_waiting`, `assistant_acts_kept`, `between_asks`, `calendar_late`, `calendar_refresh`, `calendar_wait`, `devices_each`, `fetch_ahead`, `fetched_fresh`, `files_kept`, `files_wait`, `form_too_big`, `heard_back`, `house_list_size`, `house_size`, `house_wait`, `house_weather_refresh`, `log_level`, `lumen_answer`, `lumen_at_once`, `lumen_drafts`, `lumen_found`, `lumen_history`, `lumen_history_letters`, `lumen_names_wait`, `lumen_question`, `lumen_quiet`, `lumen_tools`, `memory_most`, `microsoft_size`, `microsoft_wait`, `model_answer`, `model_letters`, `model_tokens`, `models_listed`, `new_build_look`, `no_lasts`, `noes_until_pause`, `notices_sent_kept`, `offline_again`, `offline_form`, `offline_save`, `offline_send`, `pages_sent`, `part_answer`, `part_connect`, `parts_beat`, `parts_kept`, `parts_make_do`, `parts_silence`, `push_life`, `push_wait`, `rate_assistants`, `rate_requests`, `rate_sign_in`, `rate_signed_out`, `saved_page_after`, `search_longest`, `sent_changes_kept`, `settings_look`, `signed_in_idle`, `signed_in_most`, `unused_look`, `weather_kept`, `weather_refresh`, `weather_size`, `weather_wait`, `web_calendar_events`, `web_calendar_late`, `web_calendar_refresh`, `web_calendar_size`, `web_calendar_wait`, `web_calendars_each`, `yes_lasts`
-- **mise** (18): `coles_search_page`, `coles_search_pages`, `coles_search_tries`, `coles_search_wait`, `cook_photo_file`, `early_steps_worth`, `import_size`, `import_tags`, `import_wait`, `most_packs`, `nothing_kept`, `notices_look`, `products_kept`, `recipes_page`, `recipes_page_most`, `start_by_worth`, `thaw_worth`, `timers_worth`
+- **mise** (19): `coles_search_page`, `coles_search_pages`, `coles_search_tries`, `coles_search_wait`, `cook_photo_file`, `early_steps_worth`, `import_size`, `import_tags`, `import_wait`, `most_packs`, `nothing_kept`, `notices_look`, `plan_news_worth`, `products_kept`, `recipes_page`, `recipes_page_most`, `start_by_worth`, `thaw_worth`, `timers_worth`
 - **potager** (3): `forecast_days`, `notices_look`, `pantry_wait`
 - **prospera** (16): `calls_kept`, `changes_page`, `drafts_kept`, `drafts_look`, `exports_at_once`, `exports_wait`, `forecast_memory`, `forecasts_at_once`, `forecasts_remembered`, `import_accounts`, `import_rows`, `import_size`, `own_api_tries`, `page_most`, `sent_answers_for`, `sent_forms`
 - **tablinum** (6): `paper_size`, `papers_each`, `reminders_look`, `still_worth`, `uploads_at_once`, `work_page`

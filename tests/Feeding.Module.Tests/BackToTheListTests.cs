@@ -64,6 +64,31 @@ public class BackToTheListTests(Containers containers)
         Assert.Single((await api.GetAsync<ListFoodsResponse>("foods")).Foods);
     }
 
+    /// <summary>A phone that got no answer sends the same form again: the id in it has to be there, and has to be passed on.</summary>
+    [Fact]
+    public async Task Every_form_that_adds_something_has_an_id_and_one_sent_again_adds_nothing()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.FoodAsync("Egg");
+        await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Drops", IntervalHours = 1, Active = true });
+        var browser = await app.SignInAsync("sam");
+        foreach (var (page, form) in new[] { ("log/feed", "log-feed"), ("log/nappy", "log-nappy"), ("log/sleep", "log-start"), ("log/sleep", "log-past"), ("log/dose", "log-dose"), ("log/measurement", "log-measurement"),
+            ("log/event", "log-event"), ("log/solids", "log-solids"), ("log/reaction", "log-reaction"), ("foods/new", "food"), ("meals/new", "recipe"), ("medicines/new", "medicine") })
+        {
+            Assert.True(Guid.TryParse(Browsing.Form(await browser.PageAsync("/feeding/" + page), form).Fields.GetValueOrDefault("client_id"), out _), $"{form} sends no id.");
+        }
+
+        var (action, fields) = Browsing.Form(await browser.PageAsync("/feeding/medicines/new"), "medicine", ("name", "Panadol"), ("interval_hours", "4"));
+        for (var twice = 0; twice < 2; twice++)
+        {
+            using var answer = await browser.PostAsync(action, new FormUrlEncodedContent(fields), Ct);
+            Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
+        }
+
+        Assert.Equal(["Drops", "Panadol"], (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Select(m => m.Name).Order());
+    }
+
     [Theory, InlineData("https://elsewhere.example/"), InlineData("//elsewhere.example"), InlineData("view=list&done=https://elsewhere.example/&x=1"), InlineData("\r\nSet-Cookie: a=b")]
     public async Task The_way_back_only_ever_leads_to_the_list(string list)
     {

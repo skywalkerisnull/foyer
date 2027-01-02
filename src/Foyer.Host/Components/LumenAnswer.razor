@@ -16,7 +16,7 @@
         {
             <section class="said-by">
                 <h2>No answer</h2>
-                <p>@(all.Problem.Length > 0 ? all.Problem : "Lumen was stopped before it finished.")</p>
+                <p>@(all.Problem.Length > 0 ? all.Problem : UnfinishedAnswers.Stopped)</p>
                 @if (all.AskAfresh) { <div class="btns"><a class="btn p" href="/lumen/@all.Id?box=1#lumen-text">Put it in the box</a></div> }
                 else { <form method="post" action="/lumen/again" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="id" value="@all.Id" /><div class="btns"><button class="btn p">Ask again</button></div></form> }
             </section>

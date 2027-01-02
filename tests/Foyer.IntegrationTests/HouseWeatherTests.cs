@@ -175,11 +175,10 @@ public sealed class HouseWeatherTests(Services services)
         var (foyer, alex) = await StartAsync();
         await using var _ = foyer;
         using var __ = alex;
-        // Foyer itself fetches as soon as it's chosen, so that's let by first.
-        await FetchAsync(foyer);
         Assert.True(foyer.Outside.HouseSays.TryRemove("/api/states/sensor.gauge", out var gone));
+        // The server's own round may have asked before it went.
         await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
-        await FetchAsync(foyer, "trouble <> ''");
+        await FetchAsync(foyer, "trouble LIKE '%sensor.gauge%'");
         var weather = await ReadAsync(alex);
         Assert.Contains("sensor.gauge", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
         Assert.NotEmpty(weather.GetProperty("hours").EnumerateArray());
@@ -193,7 +192,9 @@ public sealed class HouseWeatherTests(Services services)
         using var __ = alex;
         // It still says 7, as Home Assistant keeps the last thing it heard.
         foyer.Outside.HouseSays["/api/states/sensor.gauge"] = JsonSerializer.Serialize(new { entity_id = "sensor.gauge", state = "7", last_reported = DateTimeOffset.UtcNow.AddDays(-9), attributes = new { unit_of_measurement = "mm" } });
-        await FetchAsync(foyer);
+        // The server's own round may have asked before that.
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble LIKE '%sensor.gauge%'");
         var weather = await ReadAsync(alex);
         Assert.Contains("sensor.gauge hasn't reported since", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
         Assert.DoesNotContain(weather.GetProperty("hours").EnumerateArray(), h => h.GetProperty("at").GetDateTimeOffset() < DateTimeOffset.UtcNow.AddHours(-1) && h.TryGetProperty("rainMm", out var mm) && mm.ValueKind == JsonValueKind.Number);

@@ -17,7 +17,7 @@ namespace Mise.Server.Cooking;
 /// at once add two minutes, and is announced on the hub once committed (ADR-0004 D6).
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory people, CookSessionNotifier notifier, Listeners listeners, TimeProvider clock, ISettings settings)
+public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory people, CookSessionNotifier notifier, TimeProvider clock, ISettings settings)
     : KitchenTimerService.KitchenTimerServiceBase
 {
     private const int MaxLabel = 40;
@@ -101,13 +101,12 @@ public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory pe
         KitchenTimerEntity timer;
         KitchenTimerChange outcome;
         DateTimeOffset now;
-        bool done;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             timer = await db.KitchenTimers.Where(t => t.Id == id).ForUpdate().SingleOrDefaultAsync(ct)
                 ?? throw RpcErrors.NotFound("Timer");
             now = Now();
-            done = KitchenTimers.StateAt(timer, now) == KitchenTimerState.Done;
+            var done = KitchenTimers.StateAt(timer, now) == KitchenTimerState.Done;
             outcome = change(timer, now);
             switch (outcome)
             {
@@ -119,16 +118,13 @@ public sealed class KitchenTimerGrpcService(MiseDbContext db, PersonDirectory pe
                     throw RpcErrors.Invalid("seconds", "A timer can run for at most 24 hours.");
             }
 
+            // Dismissed, or given more time: nobody needs telling any more that it was done.
+            if (done && outcome == KitchenTimerChange.Changed) db.TakeBack(MiseModule.Id, KitchenTimers.About(timer.Id));
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
-        if (outcome == KitchenTimerChange.Changed)
-        {
-            await notifier.TimersChangedAsync(timer.CookSessionId, KitchenTimers.Stamp(timer.UpdatedAt));
-            // Dismissed, or given more time: nobody needs telling any more that it was done.
-            if (done) await listeners.WithdrawAsync(KitchenTimers.About(timer.Id));
-        }
+        if (outcome == KitchenTimerChange.Changed) await notifier.TimersChangedAsync(timer.CookSessionId, KitchenTimers.Stamp(timer.UpdatedAt));
 
         return ToContract(timer, now);
     }

@@ -60,8 +60,8 @@ public static class Whose
         [
             "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
             "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
-            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
-            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
+            "moved", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "plan_news", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
+            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "reminder_trial", "roast_profiles", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
             "sent_changes", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
             "week_change_meals", "week_changes",
         ],
@@ -155,7 +155,6 @@ public static class Whose
         ["Mise.Server.Plans.WeekRule"] = "whether somebody is writing down a first day just now. The day is in HomeMemory",
         ["Prospera.Server.Mcp.AssistantTurns"] = "who's asking just now, by home and person",
         ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each names its home, and is sent in it",
         ["Feeding.Module.Api.Answers"] = "by home and conversation",
         ["Feeding.Module.Web.CameraWatchers"] = "by home and picture",
         ["Feeding.Services.SubmissionDedupService"] = "by home, in the cache's key",
@@ -213,6 +212,7 @@ public static class Whose
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
         ["Foyer.Host.Due.DueTimes"] = "when each home was last noted as used, by home. The bell only wakes the loop",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "a limit for a home beside each person's",
+        ["Mise.Server.Notifications.ReminderTrial"] = "by home: what was noted already, by subject. It goes with the trial, in a week or so",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
     };
 
@@ -291,7 +291,6 @@ public static class Whose
     /// <summary>Files that make a queue in memory.</summary>
     public static readonly Dictionary<string, string> Channels = new()
     {
-        ["Modules/Mise/Notifications/PlanActivity.cs"] = "each item has to name its home",
     };
 
     /// <summary>Live pages.</summary>
