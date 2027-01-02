@@ -183,7 +183,7 @@ public sealed class PartsStore : IParts
     public Task StopAsync(CancellationToken ct) => AskAsync(db => db.Parts.Where(p => p.Instance == instance).ExecuteUpdateAsync(p => p.SetProperty(x => x.Instance, (Guid?)null).SetProperty(x => x.SeenAt, (DateTimeOffset?)null), ct));
 
     /// <summary>An adult's choice, and a line in the home's history; null leaves that as it is. False when there's no such part.</summary>
-    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct)
+    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct, Func<HomeDbContext, Task>? last = null)
     {
         var changed = await AskAsync(async db =>
         {
@@ -207,6 +207,7 @@ public sealed class PartsStore : IParts
             }
 
             await db.Parts.Where(p => p.Id == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.IsOn, isOn).SetProperty(x => x.AdultsOnly, adults).SetProperty(x => x.LetInOnly, letIn), ct);
+            if (last is not null) await last(db);
             await transaction.CommitAsync(ct);
             return true;
         });

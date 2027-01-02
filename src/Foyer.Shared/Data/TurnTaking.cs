@@ -29,17 +29,6 @@ public static class TurnTaking
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({Mine(name)}, 0))", ct);
     }
 
-    /// <summary>Whether someone has taken it now.</summary>
-    public static async Task<bool> IsTurnTakenAsync(this DbContext db, string name, CancellationToken ct)
-    {
-        // PostgreSQL shows a turn's number in two halves.
-        var taken = db.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (SELECT FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                AND (classid::bigint << 32 | objid::bigint) = hashtextextended({Mine(name)}, 0)) AS "Value"
-            """);
-        return await taken.SingleAsync(ct);
-    }
-
     private static string Mine(string name) => $"{CurrentHome.Id:N}/{name}";
 
     /// <summary>The longest it waits for any row or turn, until the transaction ends. After that PostgreSQL gives up with <c>LockNotAvailable</c>.</summary>

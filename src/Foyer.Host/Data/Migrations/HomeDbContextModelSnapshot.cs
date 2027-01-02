@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102034441_KeptApartHomeIndexed";
+    public override string LastMigrationId => "20270102035123_ChangingPeople";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -346,6 +346,25 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("StartsAt");
 
                 b.ToTable("calendar_events", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
+            {
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid?>("Holder")
+                    .HasColumnType("uuid")
+                    .HasColumnName("holder");
+
+                b.Property<DateTimeOffset?>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("HouseholdId");
+
+                b.ToTable("changing_people", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.ClearedAttentionEntity", b =>
@@ -2807,6 +2826,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.CalendarEntity", null)
                     .WithMany()
                     .HasForeignKey("CalendarId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Foyer.Host.Data.ChangingPeopleEntity", "HouseholdId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

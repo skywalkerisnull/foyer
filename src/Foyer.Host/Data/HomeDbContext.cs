@@ -15,6 +15,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
     public DbSet<MergeEntity> Merges => Set<MergeEntity>();
     public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
+    public DbSet<ChangingPeopleEntity> ChangingPeople => Set<ChangingPeopleEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
     public DbSet<RunningPartEntity> RunningParts => Set<RunningPartEntity>();
 
@@ -178,6 +179,15 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.UsedAt).HasColumnName("used_at");
             e.Property(s => s.EndsAt).HasColumnName("ends_at");
             e.HasIndex(s => s.EndsAt);
+        });
+        model.Entity<ChangingPeopleEntity>(e =>
+        {
+            e.ToTable("changing_people");
+            e.HasKey(c => c.HouseholdId);
+            e.Property(c => c.HouseholdId).HasColumnName("household_id").ValueGeneratedNever();
+            e.Property(c => c.Holder).HasColumnName("holder");
+            e.Property(c => c.Until).HasColumnName("until");
+            e.HasOne<HouseholdEntity>().WithOne().HasForeignKey<ChangingPeopleEntity>(c => c.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<MergeEntity>(e =>
         {
@@ -885,6 +895,16 @@ public sealed class PersonEntity
     public bool NeverSignsIn { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Who is changing who's who in a home just now. One row for each home, kept (<see cref="Foyer.Host.Home.ChangingPeople"/>).</summary>
+public sealed class ChangingPeopleEntity
+{
+    public Guid HouseholdId { get; set; }
+    /// <summary>Who has the turn: a number made for it, and nobody's who can be found. Null when nobody has.</summary>
+    public Guid? Holder { get; set; }
+    /// <summary>Until when, made longer while the work goes on. After that another may have it: whoever had it has stopped.</summary>
+    public DateTimeOffset? Until { get; set; }
 }
 
 /// <summary>That someone was made the same person as another. Whoever is asked later whether a sign-in is that person's is told (ADR-0014).</summary>
