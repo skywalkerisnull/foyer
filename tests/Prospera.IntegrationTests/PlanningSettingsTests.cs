@@ -112,6 +112,8 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         await ChooseOwnAsync(one.Client, "first_graph", "balances");
         const string forecast = "/prospera/forecast";
         var memory = host.Services.GetRequiredService<HouseholdMemory>();
+        // Who they are in Foyer is written down the first time each of them asks, which moves everything on once.
+        foreach (var api in new[] { one.Client, two }) await api.GetStringAsync("/prospera/v1/me", TestContext.Current.CancellationToken);
 
         var before = memory.WorkedOut;
         Assert.True(IsEach(await first.ReadPageAsync(forecast)));
