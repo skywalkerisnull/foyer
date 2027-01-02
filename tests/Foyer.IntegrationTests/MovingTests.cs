@@ -96,8 +96,11 @@ public sealed partial class MovingTests(Services services)
         Assert.Equal(("CLIMATE_WARM_TEMPERATE", "Australia/Brisbane"), (lived.GetProperty("climate").GetString(), lived.GetProperty("timeZone").GetString()));
 
         // Putting right where the new home is takes only the new home's weather with it.
+        // It's asked for again at once, so nothing answers until what went has been seen.
+        foyer.Weather.Instead = (HttpStatusCode.ServiceUnavailable, "");
         await SendAsync(alex, HttpMethod.Put, "/v1/weather/place", new { latitude = -27.2, longitude = 152.96, town = "Fernmere, Queensland" });
         Assert.Equal((before, "0"), (await AskAsync(foyer, $"{PastWeather}'{at}'"), await AskAsync(foyer, $"SELECT count(*) FROM home.weather_hours WHERE at > '{at}'")));
+        foyer.Weather.Instead = null;
 
         // And the first may take it back.
         await SendAsync(alex, HttpMethod.Post, "/v1/moving:takeBack", new { id });
