@@ -109,11 +109,21 @@ public sealed class AccountTests(Services services)
         public async Task<bool> MakeAsync(Accounts accounts, Account account, MadeUpAuthenticator phone, string origin = Home, bool verified = true)
         {
             var asked = await AskAsync(accounts, (p, c, _) => p.AskToMakeAsync(c, account));
-            return await AskAsync(accounts, async (p, c, s) => await p.AddAsync(c, await accounts.FindAsync(account.Id, s), phone.Make(asked, origin, verified), "Phone", Ct));
+            return await AskAsync(accounts, async (p, c, s) => await Browser.AddAsync(p, c, s, await accounts.FindAsync(account.Id, s), phone.Make(asked, origin, verified), "Phone"));
+        }
+
+        /// <summary>As the pages do it: in the transaction that holds the account.</summary>
+        public static async Task<bool> AddAsync(Passkeys passkeys, HttpContext context, IServiceProvider s, Account account, string answer, string? name)
+        {
+            await using var transaction = await s.GetRequiredService<AccountsDbContext>().Database.BeginTransactionAsync(Ct);
+            await s.GetRequiredService<AccountSessions>().LockAsync(account.Id, Ct);
+            var added = await passkeys.AddAsync(context, account, answer, name, Ct) is not null;
+            await transaction.CommitAsync(Ct);
+            return added;
         }
 
         public Task<string> AskedAsync(Accounts accounts) => AskAsync(accounts, (p, c, _) => p.AskToSignInAsync(c));
-        public async Task<Guid?> AnswerAsync(Accounts accounts, string answer) => (await AskAsync(accounts, (p, c, _) => p.SignInAsync(c, answer, Ct)))?.Id;
+        public async Task<Guid?> AnswerAsync(Accounts accounts, string answer) => (await AskAsync(accounts, (p, c, _) => p.SignInAsync(c, answer, Ct)))?.Account.Id;
     }
 
     [Fact]
@@ -191,7 +201,7 @@ public sealed class AccountTests(Services services)
         await using var accounts = await Accounts.StartAsync(services);
         var (alex, sam, browser) = (await accounts.AddAsync(), await accounts.AddAsync("Sam"), new Browser());
         var asked = await browser.AskAsync(accounts, (p, c, _) => p.AskToMakeAsync(c, alex));
-        Assert.False(await browser.AskAsync(accounts, async (p, c, s) => await p.AddAsync(c, await accounts.FindAsync(sam.Id, s), new MadeUpAuthenticator("foyer.home.example").Make(asked, Home), null, Ct)));
+        Assert.False(await browser.AskAsync(accounts, async (p, c, s) => await Browser.AddAsync(p, c, s, await accounts.FindAsync(sam.Id, s), new MadeUpAuthenticator("foyer.home.example").Make(asked, Home), null)));
         for (var n = 0; n < Passkeys.Most - 1; n++) Assert.True(await new Browser().MakeAsync(accounts, alex, new("foyer.home.example")));
         // Two at once for the last place.
         var two = await Task.WhenAll(new Browser().MakeAsync(accounts, alex, new("foyer.home.example")), new Browser().MakeAsync(accounts, alex, new("foyer.home.example")));
@@ -213,7 +223,7 @@ public sealed class AccountTests(Services services)
         Assert.True(await browser.MakeAsync(accounts, alex, phone));
         var making = await browser.AskAsync(accounts, (p, c, _) => p.AskToMakeAsync(c, alex));
         var signing = await browser.AskedAsync(accounts);
-        Assert.True(await browser.AskAsync(accounts, async (p, c, s) => await p.AddAsync(c, await accounts.FindAsync(alex.Id, s), second.Make(making, Home), null, Ct)));
+        Assert.True(await browser.AskAsync(accounts, async (p, c, s) => await Browser.AddAsync(p, c, s, await accounts.FindAsync(alex.Id, s), second.Make(making, Home), null)));
         Assert.Equal(alex.Id, await browser.AnswerAsync(accounts, phone.Answer(signing, Home)));
         Assert.DoesNotContain(browser.Jar.Keys, k => k.StartsWith("Identity.", StringComparison.Ordinal));
     }

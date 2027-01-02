@@ -211,7 +211,7 @@ internal static class ProviderSetup
     {
         var who = new ClaimsIdentity("foyer", Claims.Name, null);
         who.SetClaim(Claims.Subject, account.Subject).SetClaim(Claims.Name, account.Name).SetClaim("sid", session.Id.ToString("N"))
-            .SetClaim(Claims.AuthenticationTime, session.ProvedAt.ToUnixTimeSeconds()).SetClaims(Claims.AuthenticationMethodReference, [.. session.Methods]);
+            .SetClaim(Claims.AuthenticationTime, session.ProvedAt.ToUnixTimeSeconds()).SetClaims(Claims.AuthenticationMethodReference, [.. session.Methods.Where(m => m != AccountSessions.CameBack)]);
         who.SetScopes(scopes);
         // Only a token that was asked for with Foyer's scope is for its API.
         if (scopes.Contains(Scope)) who.SetResources(FoyerAuthOptions.OwnAudience);

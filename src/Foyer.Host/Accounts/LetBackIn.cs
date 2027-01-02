@@ -12,7 +12,7 @@ namespace Foyer.Host.Accounts;
 /// doesn't come along, and the old account stays as it was. That it's really them, an adult then says as of anyone who's just been linked (ADR-0014).
 /// </summary>
 internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, SignIns signIns, PlaceHere place, ClosedCookies cookies,
-    IConfiguration configuration, TimeProvider clock, ILogger<LetBackIn> log)
+    AccountSessions sessions, IConfiguration configuration, TimeProvider clock, ILogger<LetBackIn> log)
 {
     public const string Purpose = "let-in";
     public static readonly TimeSpan Lasts = TimeSpan.FromDays(7);
@@ -39,8 +39,15 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
             : ((mine, me, who), "");
     }
 
-    /// <summary>A code for them. Any before it for the same person is over.</summary>
-    public Task<string> InviteAsync(Account by, Guid person, CancellationToken ct) => codes.MakeAsync(Purpose, Lasts, ct, by.Id, person);
+    /// <summary>A code for them. Any before it for the same person is over. Null when whoever makes it has been signed out meanwhile.</summary>
+    public async Task<string?> InviteAsync(SessionEntity by, Guid person, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await sessions.HoldAsync(by, ct) is null) return null;
+        var code = await codes.MakeAsync(Purpose, Lasts, ct, by.AccountId, person);
+        await transaction.CommitAsync(ct);
+        return code;
+    }
 
     public Task CancelAsync(Guid person, CancellationToken ct) => db.OneTimeCodes.Where(c => c.Purpose == Purpose && c.About == person).ExecuteDeleteAsync(ct);
 
@@ -62,8 +69,14 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     public Task<string> AskAsync(HttpContext http, Begun begun) => passkeys.AskToMakeAsync(http, New(begun));
     public Task<string> UsernameAsync(Begun begun, CancellationToken ct) => Usernames.FreeAsync(db, begun.Name, ct);
 
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct) => MakeAsync(http, begun, null, a => passkeys.AddAsync(http, a, answer, device, ct), ct);
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct) => MakeAsync(http, begun, chosen.Username, a => passwords.SaveAsync(a, chosen, numbers, ct), ct);
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct)
+    {
+        byte[]? id = null;
+        return await MakeAsync(http, begun, null, async a => (id = await passkeys.AddAsync(http, a, answer, device, ct)) is not null, ct) is { } account ? Shown.ByPasskey(account, id!) : null;
+    }
+
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct) =>
+        await MakeAsync(http, begun, chosen.Username, a => passwords.SaveAsync(a, chosen, numbers, ct), ct) is { } account ? Shown.ByPassword(account) : null;
 
     /// <summary>
     /// The account and its way in, and then their place. The accounts and the home are kept apart, with a connection each and perhaps a database user each, so it can't be one transaction. Instead the account says
@@ -72,10 +85,13 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     /// </summary>
     private async Task<Account?> MakeAsync(HttpContext http, Begun begun, string? username, Func<Account, Task<bool>> wayIn, CancellationToken ct)
     {
+        // Before the transaction: it asks the home and who runs Foyer, and that last needs the accounts' only connection. What may have changed by then is the code, which is gone with whatever ends it, and the
+        // place, which is looked at again as it's taken.
+        if (await FindAsync(begun.Code, ct) is not { } found || await codes.FindAsync(Purpose, begun.Code, ct) is not { } code) return null;
         Account account;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            if (await FindAsync(begun.Code, ct) is not { } found || await codes.FindAsync(Purpose, begun.Code, ct) is not { } code || !await codes.TakeAsync(Purpose, begun.Code, ct)) return null;
+            if (!await codes.TakeAsync(Purpose, begun.Code, ct)) return null;
             account = New(begun);
             (account.Username, account.NeedsCodes) = (username ?? await UsernameAsync(begun, ct), true);
             (account.PlaceToTake, account.PlaceTakenFrom, account.LetInBy) = (found.Who.Id, found.Who.Subject, code.MadeBy);

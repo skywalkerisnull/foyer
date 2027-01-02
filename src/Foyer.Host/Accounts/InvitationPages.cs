@@ -25,7 +25,8 @@ internal static class InvitationPages
             if (!await AccountPages.IsThemAsync(http, Act.LetBackIn, Letting(person), ct)) return Results.LocalRedirect($"{LetIn}/{person}?wrong=1");
             var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct);
             if (yes is not { } may) return StrictPages.Page<CantLetIn>(new { Why = why });
-            return StrictPages.Page<SendInvitation>(new { Person = person, may.Who.Name, At = new Uri(AccountsSetup.PublicAddress(configuration), Invitation).AbsoluteUri, Code = await letting.InviteAsync(http.Who().Account, person, ct) });
+            return await letting.InviteAsync(http.Who().Session, person, ct) is not { } code ? Results.LocalRedirect(AccountPages.Account)
+                : StrictPages.Page<SendInvitation>(new { Person = person, may.Who.Name, At = new Uri(AccountsSetup.PublicAddress(configuration), Invitation).AbsoluteUri, Code = code });
         });
         pages.MapPost(LetIn + "/{person:guid}/cancel", async (Guid person, [FromForm(Name = Token)] string? _, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {
@@ -48,8 +49,8 @@ internal static class InvitationPages
         pages.MapPost(Passkey, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {
             if (letting.Of(http) is not { } begun) return Results.LocalRedirect(Invitation);
-            if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await letting.MakeAsync(http, begun, answer, DeviceKind.Of(http.Request).Name, ct) is not { } account) return Results.LocalRedirect(Passkey + "?wrong=1");
-            await BeginAsync(http, account, SignInPages.ByPasskey, ct);
+            if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await letting.MakeAsync(http, begun, answer, DeviceKind.Of(http.Request).Name, ct) is not { } shown) return Results.LocalRedirect(Passkey + "?wrong=1");
+            await SignInPages.BeginAsync(http, shown, ct);
             return Results.LocalRedirect(CodesPages.Codes);
         }).AllowAnonymous();
 
@@ -57,12 +58,9 @@ internal static class InvitationPages
             ? new("let-in " + begun.Id.ToString("N"), await letting.UsernameAsync(begun, ct), MayRename: false, MayBegin: true) : null, async (http, chosen, numbers, ct) =>
         {
             var letting = http.RequestServices.GetRequiredService<LetBackIn>();
-            if (letting.Of(http) is not { } begun || await letting.MakeAsync(http, begun, chosen, numbers, ct) is not { } account) return null;
-            await BeginAsync(http, account, SignInPages.ByPassword, ct);
+            if (letting.Of(http) is not { } begun || await letting.MakeAsync(http, begun, chosen, numbers, ct) is not { } shown) return null;
+            await SignInPages.BeginAsync(http, shown, ct);
             return CodesPages.Codes;
         });
     }
-
-    private static Task BeginAsync(HttpContext http, Account account, string[] methods, CancellationToken ct) =>
-        SignInPages.BeginAsync(http, account, methods, http.RequestServices.GetRequiredService<AccountSessions>(), http.RequestServices.GetRequiredService<KnownDevices>(), ct);
 }

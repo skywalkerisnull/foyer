@@ -25,6 +25,9 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
     /// <summary>Who it is, or how long to wait; neither when it was wrong and the next try may come at once.</summary>
     internal sealed record Found(Account? Who, Waiting? Wait = null);
 
+    /// <summary>The same once it's all been shown.</summary>
+    internal sealed record In(Shown? Who, Waiting? Wait = null);
+
     private static string Stamp(Account account) => Convert.ToHexString(Hashes.Of("password", account.PasswordHash ?? ""));
 
     private Task<Account?> FindAsync(string? username, CancellationToken ct)
@@ -59,7 +62,7 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
     public Half? HalfOf(HttpContext http) => cookies.Of<Half>(http, Cookie);
 
     /// <summary>The second half. They're in when it's right.</summary>
-    public async Task<Found> NumbersAsync(HttpContext http, Half half, string? numbers, CancellationToken ct)
+    public async Task<In> NumbersAsync(HttpContext http, Half half, string? numbers, CancellationToken ct)
     {
         if (await accounts.FindByIdAsync(half.Account.ToString()) is not { PasswordHash: not null } account || Stamp(account) != half.Password) return new(null);
         var (one, wait) = await attempts.BeginAsync(http, account.Username, guessable: true, ct);
@@ -73,7 +76,7 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
         }
 
         ClosedCookies.Forget(http, Cookie);
-        return new(account);
+        return new(Shown.ByPassword(account));
     }
 
     /// <summary>Whether it's still them, by both halves at once, for the one thing they're sent with.</summary>
@@ -102,18 +105,20 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
         if (which is not [var found] || account is null) return new(null, one.Wait);
 
         var (id, now) = (codes[found].Id, clock.GetUtcNow());
+        DateTimeOffset at;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            if (await db.RecoveryCodes.Where(c => c.Id == id && c.UsedAt == null).ExecuteUpdateAsync(c => c.SetProperty(x => x.UsedAt, now), ct) != 1) return new(null, one.Wait);
+            if (await sessions.LockAsync(account.Id, ct) is null || await db.RecoveryCodes.Where(c => c.Id == id && c.UsedAt == null).ExecuteUpdateAsync(c => c.SetProperty(x => x.UsedAt, now), ct) != 1) return new(null, one.Wait);
             // None made before now stands until they've said what's lost (AgainPages.Lost). Another recovery that isn't finished is one of them.
             await db.Devices.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(ct);
+            await sessions.DropCodesOfAsync(account.Id, ct);
             await passwords.DropAsync(account.Id, ct);
-            await db.Accounts.Where(a => a.Id == account.Id).ExecuteUpdateAsync(a => a.SetProperty(x => x.NeedsCodes, true).SetProperty(x => x.RecoveredAt, now), ct);
+            at = await sessions.StopAllAsync(account.Id, ct);
             await transaction.CommitAsync(ct);
         }
 
         await attempts.StartAgainAsync(one, ct);
-        await sessions.BeginAsync(http, account, [AccountSessions.Recovered], ct);
+        if (!await sessions.BeginAsync(http, Shown.ByRecovery(account, at), ct)) return new(null);
         // Whoever was signed in to Foyer in this browser, themselves from before perhaps.
         await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
         return new(account);

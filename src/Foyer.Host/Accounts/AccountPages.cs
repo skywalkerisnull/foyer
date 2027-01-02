@@ -44,7 +44,8 @@ internal static class AccountPages
                 return Results.LocalRedirect(SignInPages.SignIn);
             }
 
-            if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first)) return Results.LocalRedirect(first);
+            // The question "is it still you?" goes with any of them that asks it.
+            if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first) && !(first == AgainPages.Lost && http.Request.Path == Ask)) return Results.LocalRedirect(first);
             http.Items[Item] = who;
             return await next(context);
         });
@@ -84,29 +85,57 @@ internal static class AccountPages
             // Only now does this browser get what a passkey can be made from.
             return StrictPages.Page<AddPasskey>(new { Device = DeviceKind.Of(http.Request), Options = await passkeys.AskToMakeAsync(http, account), MayPassword = may });
         });
-        pages.MapPost(Passkeys, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, Passkeys passkeys, AccountManager accounts, AccountsDbContext db, CancellationToken ct) =>
-        {
-            // Followed by this request's context, as it's about to be changed.
-            if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await accounts.FindByIdAsync(http.Who().Account.Id.ToString()) is not { } account) return Results.LocalRedirect(Add + "?wrong=1");
-            var names = await db.Passkeys.Where(p => p.AccountId == account.Id && p.Name != null).Select(p => p.Name!).ToListAsync(ct);
-            return Results.LocalRedirect(await passkeys.AddAsync(http, account, answer, NewName(answer, DeviceKind.Of(http.Request), names), ct) ? Account : Add + "?wrong=1");
-        });
+        pages.MapPost(Passkeys, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, CancellationToken ct) => Results.LocalRedirect(await AddPasskeyAsync(http, answer, ct) is null ? Add + "?wrong=1" : Account));
 
         pages.MapGet(Passkeys + "/{id}/remove", async (string id, string? wrong, HttpContext http, AccountsDbContext db, CancellationToken ct) =>
             await NameAsync(db, http, id, ct) is not { } name ? Results.LocalRedirect(Account) : await IsOnlyAsync(db, http, ct) ? Results.LocalRedirect($"{Passkeys}/{Uri.EscapeDataString(id)}")
                 : StrictPages.Page<BeforeRemoving>(new { Action = $"{Passkeys}/{id}/remove", What = Removing(id), Way = name, By = await StillAsync(http, Act.RemoveWay, wrong, ct) }));
-        pages.MapPost(Passkeys + "/{id}/remove", async (string id, [FromForm(Name = Token)] string? _, HttpContext http, Passkeys passkeys, AccountSessions sessions, KnownDevices devices, AccountsDbContext db, CancellationToken ct) =>
+        pages.MapPost(Passkeys + "/{id}/remove", async (string id, [FromForm(Name = Token)] string? _, HttpContext http, CancellationToken ct) =>
         {
-            var (session, account) = http.Who();
             if (Read(id) is not { } key || !await IsThemAsync(http, Act.RemoveWay, Removing(id), ct)) return Results.LocalRedirect($"{Passkeys}/{Uri.EscapeDataString(id)}/remove?wrong=1");
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            if (!await passkeys.RemoveAsync(account, key, ct)) return Results.LocalRedirect(Account);
-            // Whoever has the lost phone is out as well, and here they stay in.
-            await sessions.EndOthersAsync(account, session.Id, ct);
-            await devices.ForgetOthersAsync(http, account, ct);
-            await transaction.CommitAsync(ct);
+            await RemovePasskeyAsync(http, key, ct);
             return Results.LocalRedirect(Account);
         });
+    }
+
+    /// <summary>The passkey their browser has just made. The session is looked at once more with the account held: one that ended since the request began adds nothing. Its id, or null.</summary>
+    internal static async Task<byte[]?> AddPasskeyAsync(HttpContext http, string? answer, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        var db = services.GetRequiredService<AccountsDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await services.GetRequiredService<AccountSessions>().HoldAsync(http.Who().Session, ct) is null
+            // Followed by this request's context, as it's about to be changed.
+            || await services.GetRequiredService<AccountManager>().FindByIdAsync(http.Who().Account.Id.ToString()) is not { } account) return null;
+        var names = await db.Passkeys.Where(p => p.AccountId == account.Id && p.Name != null).Select(p => p.Name!).ToListAsync(ct);
+        var id = await services.GetRequiredService<Passkeys>().AddAsync(http, account, answer, NewName(answer, DeviceKind.Of(http.Request), names), ct);
+        if (id is not null) await transaction.CommitAsync(ct);
+        return id;
+    }
+
+    /// <summary>One of theirs goes, and whoever has the lost phone is out as well. Here they stay in.</summary>
+    internal static async Task RemovePasskeyAsync(HttpContext http, byte[] key, CancellationToken ct)
+    {
+        var (services, (session, account)) = (http.RequestServices, http.Who());
+        var (db, sessions) = (services.GetRequiredService<AccountsDbContext>(), services.GetRequiredService<AccountSessions>());
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await sessions.HoldAsync(session, ct) is null || !await services.GetRequiredService<Passkeys>().RemoveAsync(account, key, ct)) return;
+        await sessions.OthersOutAsync(http, account, session.Id, ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>What they chose, with their app's first numbers: the same. False when the numbers weren't right, or the session is over.</summary>
+    internal static async Task<bool> SavePasswordAsync(HttpContext http, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct)
+    {
+        var (services, (session, seen)) = (http.RequestServices, http.Who());
+        var (db, sessions) = (services.GetRequiredService<AccountsDbContext>(), services.GetRequiredService<AccountSessions>());
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await sessions.HoldAsync(session, ct) is not { } now || await services.GetRequiredService<AccountManager>().FindByIdAsync(seen.Id.ToString()) is not { } account
+            || !await services.GetRequiredService<NewPasswords>().SaveAsync(account, chosen, numbers, ct)) return false;
+        // Whoever knew the old one is out as well, and here they stay in.
+        if (now.PasswordHash is not null) await sessions.OthersOutAsync(http, account, session.Id, ct);
+        await transaction.CommitAsync(ct);
+        return true;
     }
 
     /// <summary>Their passkeys, and when each was last used.</summary>
@@ -159,22 +188,7 @@ internal static class AccountPages
             passwords.Begin(http, Whose(http.Who().Session), await UsernameAsync(http, http.Who().Account, ct));
             return Results.LocalRedirect(NewPassword);
         });
-        pages.MapPassword(NewPassword, Add, (http, ct) => Task.FromResult<PasswordPages.Chooser?>(new(Whose(http.Who().Session), http.Who().Account.Username ?? "", MayRename: false, MayBegin: false)), async (http, chosen, numbers, ct) =>
-        {
-            var ((session, seen), services) = (http.Who(), http.RequestServices);
-            var db = services.GetRequiredService<AccountsDbContext>();
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            if (await services.GetRequiredService<AccountManager>().FindByIdAsync(seen.Id.ToString()) is not { } account || !await services.GetRequiredService<NewPasswords>().SaveAsync(account, chosen, numbers, ct)) return null;
-            if (seen.PasswordHash is not null)
-            {
-                // Whoever knew the old one is out as well, and here they stay in.
-                await services.GetRequiredService<AccountSessions>().EndOthersAsync(account, session.Id, ct);
-                await services.GetRequiredService<KnownDevices>().ForgetOthersAsync(http, account, ct);
-            }
-
-            await transaction.CommitAsync(ct);
-            return Account;
-        });
+        pages.MapPassword(NewPassword, Add, (http, ct) => Task.FromResult<PasswordPages.Chooser?>(new(Whose(http.Who().Session), http.Who().Account.Username ?? "", MayRename: false, MayBegin: false)), async (http, chosen, numbers, ct) => await SavePasswordAsync(http, chosen, numbers, ct) ? Account : null);
 
         pages.MapGet(Password + "/remove", async (string? wrong, HttpContext http, CancellationToken ct) =>
         {
@@ -182,14 +196,13 @@ internal static class AccountPages
             return !by.Password ? Results.LocalRedirect(Account) : !by.Passkey ? Results.LocalRedirect(Password)
                 : StrictPages.Page<BeforeRemoving>(new { Action = Password + "/remove", What = Dropping, Way = "your password and its numbers app", By = by });
         });
-        pages.MapPost(Password + "/remove", async ([FromForm(Name = Token)] string? _, HttpContext http, NewPasswords passwords, AccountSessions sessions, KnownDevices devices, AccountsDbContext db, CancellationToken ct) =>
+        pages.MapPost(Password + "/remove", async ([FromForm(Name = Token)] string? _, HttpContext http, NewPasswords passwords, AccountSessions sessions, AccountsDbContext db, CancellationToken ct) =>
         {
             var (session, account) = http.Who();
             if (!await IsThemAsync(http, Act.RemoveWay, Dropping, ct)) return Results.LocalRedirect(Password + "/remove?wrong=1");
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            if (!await passwords.RemoveAsync(account, ct)) return Results.LocalRedirect(Password);
-            await sessions.EndOthersAsync(account, session.Id, ct);
-            await devices.ForgetOthersAsync(http, account, ct);
+            if (await sessions.HoldAsync(session, ct) is null || !await passwords.RemoveAsync(account, ct)) return Results.LocalRedirect(Password);
+            await sessions.OthersOutAsync(http, account, session.Id, ct);
             await transaction.CommitAsync(ct);
             return Results.LocalRedirect(Account);
         });
@@ -208,12 +221,16 @@ internal static class AccountPages
             return Usernames.IsFoyers(to) || await db.Accounts.AnyAsync(a => a.UsernameKey == key && a.Id != whose, ct) ? Results.LocalRedirect(Username + "?wrong=taken")
                 : StrictPages.Page<BeforeNewUsername>(new { Username = to, By = await StillAsync(http, Act.ChangeUsername, null, ct) });
         });
-        pages.MapPost(Username + "/save", async ([FromForm(Name = Token)] string? _, [FromForm] string? username, HttpContext http, AccountManager accounts, CancellationToken ct) =>
+        pages.MapPost(Username + "/save", async ([FromForm(Name = Token)] string? _, [FromForm] string? username, HttpContext http, AccountManager accounts, AccountSessions sessions, AccountsDbContext db, CancellationToken ct) =>
         {
             var to = username?.Trim() ?? "";
             if (!AccountRules.IsUsername(to) || Usernames.IsFoyers(to)) return Results.LocalRedirect(Username + "?wrong=1");
             if (!await IsThemAsync(http, Act.ChangeUsername, Renaming(to), ct)) return StrictPages.Page<BeforeNewUsername>(new { Username = to, By = await StillAsync(http, Act.ChangeUsername, "1", ct) });
-            return Results.LocalRedirect(await accounts.FindByIdAsync(http.Who().Account.Id.ToString()) is { } account && (await accounts.SetUserNameAsync(account, to)).Succeeded ? Account : Username + "?wrong=taken");
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (await sessions.HoldAsync(http.Who().Session, ct) is null || await accounts.FindByIdAsync(http.Who().Account.Id.ToString()) is not { } account || !(await accounts.SetUserNameAsync(account, to)).Succeeded)
+                return Results.LocalRedirect(Username + "?wrong=taken");
+            await transaction.CommitAsync(ct);
+            return Results.LocalRedirect(Account);
         });
     }
 
@@ -250,7 +267,7 @@ internal static class AccountPages
     }
 
     /// <summary>What they call one of their own. Null for anybody else's.</summary>
-    private static async Task<string?> NameAsync(AccountsDbContext db, HttpContext http, string id, CancellationToken ct)
+    internal static async Task<string?> NameAsync(AccountsDbContext db, HttpContext http, string id, CancellationToken ct)
     {
         var (key, whose) = (Read(id), http.Who().Account.Id);
         return await db.Passkeys.Where(p => p.Id == key && p.AccountId == whose).Select(p => p.Name ?? Unnamed).FirstOrDefaultAsync(ct);

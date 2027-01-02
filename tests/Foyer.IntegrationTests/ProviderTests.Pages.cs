@@ -37,7 +37,9 @@ public sealed partial class ProviderTests
             account = (await s.GetRequiredService<AccountManager>().FindByIdAsync(account.Id.ToString()))!;
             var asked = await s.GetRequiredService<Passkeys>().AskToMakeAsync(ask, account);
             answer.Request.Headers.Cookie = ask.Response.Headers.SetCookie.ToString().Split(';')[0];
-            Assert.True(await s.GetRequiredService<Passkeys>().AddAsync(answer, account, phone.Make(asked, At(foyer)), "Alex's phone", Ct));
+            await using var transaction = await s.GetRequiredService<AccountsDbContext>().Database.BeginTransactionAsync(Ct);
+            Assert.NotNull(await s.GetRequiredService<Passkeys>().AddAsync(answer, account, phone.Make(asked, At(foyer)), "Alex's phone", Ct));
+            await transaction.CommitAsync(Ct);
             return 0;
         });
         return phone;

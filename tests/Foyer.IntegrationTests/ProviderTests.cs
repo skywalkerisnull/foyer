@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,7 @@ using Foyer.Host.Auth;
 using Foyer.Host.Data;
 using Foyer.Host.Parts;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -76,6 +78,10 @@ public sealed partial class ProviderTests(Services services)
 
     private static string At(Arrangement foyer) => foyer.Front.Services.GetRequiredService<IConfiguration>()["Auth:PublicUrl"]!;
 
+    /// <summary>A second container of the same Foyer, which can read what the first has closed.</summary>
+    private static Task<Arrangement> BesideAsync(Arrangement foyer, Services services) => Arrangement.StartOnAsync(foyer.Database, services, false, null, null, null,
+        Own(Public, "--DataProtection:KeysPath=" + foyer.Front.Services.GetRequiredService<IConfiguration>()["DataProtection:KeysPath"]));
+
     private static async Task<T> InAsync<T>(Arrangement foyer, Func<IServiceProvider, Task<T>> work)
     {
         await using var scope = foyer.Front.Services.CreateAsyncScope();
@@ -112,7 +118,9 @@ public sealed partial class ProviderTests(Services services)
         {
             var context = new DefaultHttpContext { RequestServices = s };
             (context.Request.Scheme, context.Request.Host) = ("https", new HostString("foyer.home.example"));
-            await s.GetRequiredService<AccountSessions>().BeginAsync(context, account, ["hwk", "user"], Ct);
+            var (now, id) = (DateTimeOffset.UtcNow, Guid.NewGuid());
+            await s.GetRequiredService<AccountsDbContext>().BulkInsertAsync([new SessionEntity { Id = id, AccountId = account.Id, Methods = ["hwk", "user"], MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now.AddDays(30) }], Ct);
+            await context.SignInAsync(AccountSessions.Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", id.ToString("N"))], AccountSessions.Scheme)));
             foreach (var set in context.Response.Headers.SetCookie) browser.Keep(set!);
             return 0;
         });

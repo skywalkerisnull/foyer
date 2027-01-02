@@ -9,15 +9,15 @@ public sealed class OneTimeCodes(AccountsDbContext db, TimeProvider clock)
     public const string First = "first";
     public static readonly TimeSpan FirstLasts = TimeSpan.FromMinutes(30);
 
-    /// <summary>A new one. Any before it for the same purpose, and about the same person, is good for nothing from now on.</summary>
+    /// <summary>A new one. Any before it for the same purpose, and about the same person, is good for nothing from now on. In the caller's transaction, if there is one.</summary>
     public async Task<string> MakeAsync(string purpose, TimeSpan lasts, CancellationToken ct, Guid? madeBy = null, Guid? about = null)
     {
         var (code, now) = (TypedCode.New(), clock.GetUtcNow());
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         await db.TakeTurnAsync("accounts.one_time_codes", ct);
         await db.OneTimeCodes.Where(c => (c.Purpose == purpose && c.About == about) || c.EndsAt <= now).ExecuteDeleteAsync(ct);
         await db.BulkInsertAsync([new OneTimeCodeEntity { Id = Guid.CreateVersion7(), Purpose = purpose, Hash = Hashes.Of(purpose, code), MadeBy = madeBy, About = about, MadeAt = now, EndsAt = now + lasts }], ct);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return code;
     }
 

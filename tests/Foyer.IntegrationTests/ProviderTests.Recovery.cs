@@ -115,7 +115,7 @@ public sealed partial class ProviderTests
         // This one goes nowhere but to a new way in.
         foreach (var page in new[] { "/", "/people", "/account", AccountPages.Add, AccountPages.Username, CodesPages.Codes, AccountPages.NewPassword }) Assert.Equal((page, AgainPages.Again), (page, (await fresh.GoAsync(page)).Path));
         var page1 = (await fresh.GoAsync(AgainPages.Again)).Body;
-        foreach (var says in new[] { "You're in. Cross that code out", "Everywhere else has been signed out", "on this phone" }) Assert.Contains(says, WebUtility.HtmlDecode(page1), StringComparison.Ordinal);
+        foreach (var says in new[] { "You're in. Cross that code out", "Everywhere else is signed out", "on this phone" }) Assert.Contains(says, WebUtility.HtmlDecode(page1), StringComparison.Ordinal);
         foreach (var page in new[] { AgainPages.Again, AgainPages.Again + "?wrong=1", AgainPages.Password }) await StrictAsync(fresh, page, AccountPages.Ask);
         page1 = (await fresh.GoAsync(AgainPages.Again)).Body;
         var token = TokenIn(page1);
@@ -279,7 +279,7 @@ public sealed partial class ProviderTests
         switch (by)
         {
             case "start":
-                await using (await Arrangement.StartOnAsync(foyer.Database, services, false, null, null, null, Own(Public))) Assert.Equal("new", await PlaceAsync());
+                await using (await BesideAsync(foyer, services)) Assert.Equal("new", await PlaceAsync());
                 break;
             case "half":
                 // The home had it, and the account hadn't heard. Whoever let them in is gone by then, which changes nothing.

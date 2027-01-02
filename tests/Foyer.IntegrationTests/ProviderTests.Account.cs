@@ -131,6 +131,7 @@ public sealed partial class ProviderTests
         {
             var db = s.GetRequiredService<AccountsDbContext>();
             await using var transaction = await db.Database.BeginTransactionAsync(Ct);
+            await s.GetRequiredService<AccountSessions>().LockAsync(account!.Id, Ct);
             var done = await s.GetRequiredService<Passkeys>().RemoveAsync(account!, p.Id, Ct);
             await transaction.CommitAsync(Ct);
             return done;

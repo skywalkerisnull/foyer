@@ -72,10 +72,9 @@ internal sealed class NewPasswords(AccountsDbContext db, AccountManager accounts
         return (await accounts.UpdateAsync(account)).Succeeded && await accounts.IsAppsAsync(account, numbers);
     }
 
-    /// <summary>Takes the password and the app away together. False when there's no other way in.</summary>
+    /// <summary>Takes the password and the app away together, in the transaction that holds the account. False when there's no other way in.</summary>
     public async Task<bool> RemoveAsync(Account account, CancellationToken ct)
     {
-        await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct);
         if (!await db.Passkeys.AnyAsync(p => p.AccountId == account.Id, ct)) return false;
         await DropAsync(account.Id, ct);
         return true;

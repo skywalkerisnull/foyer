@@ -39,14 +39,18 @@ internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts,
     public Task<string> AskAsync(HttpContext http, Begun begun) => passkeys.AskToMakeAsync(http, New(begun));
 
     /// <summary>The account, its passkey and their place in the home, as its first adult. Null when the code has been used or is over, somebody has an account by now, or the passkey isn't good.</summary>
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct) => MakeAsync(http, begun, New(begun), a => passkeys.AddAsync(http, a, answer, device, ct), ct);
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, string answer, string device, CancellationToken ct)
+    {
+        byte[]? id = null;
+        return await MakeAsync(http, begun, New(begun), async a => (id = await passkeys.AddAsync(http, a, answer, device, ct)) is not null, ct) is { } account ? Shown.ByPasskey(account, id!) : null;
+    }
 
     /// <summary>The same with a password and an app, and the username they chose with it.</summary>
-    public Task<Account?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct)
+    public async Task<Shown?> MakeAsync(HttpContext http, Begun begun, NewPasswords.Chosen chosen, string? numbers, CancellationToken ct)
     {
         var account = New(begun);
         account.Username = chosen.Username;
-        return MakeAsync(http, begun, account, a => passwords.SaveAsync(a, chosen, numbers, ct), ct);
+        return await MakeAsync(http, begun, account, a => passwords.SaveAsync(a, chosen, numbers, ct), ct) is { } made ? Shown.ByPassword(made) : null;
     }
 
     private async Task<Account?> MakeAsync(HttpContext http, Begun begun, Account account, Func<Account, Task<bool>> wayIn, CancellationToken ct)

@@ -44,7 +44,7 @@ internal static class CodesPages
         {
             var (session, account) = http.Who();
             if (paper.Of(http, session) is not { } shown) return Results.LocalRedirect(Codes);
-            return Results.LocalRedirect(!await paper.KeepAsync(http, shown, account, code, ct) ? Check + "?wrong=1" : account.NeedsCodes ? "/" : AccountPages.Account);
+            return Results.LocalRedirect(!await paper.KeepAsync(http, shown, session, account, code, ct) ? Check + "?wrong=1" : account.NeedsCodes ? "/" : AccountPages.Account);
         });
     }
 
