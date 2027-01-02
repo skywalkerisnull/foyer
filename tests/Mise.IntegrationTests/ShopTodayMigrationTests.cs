@@ -81,9 +81,9 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
             await command.ExecuteNonQueryAsync(Ct);
         }
 
-        using (var scope = home.Services.CreateScope())
+        // As Foyer does when it starts: the owner's work, outside the pool.
+        await ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", async db =>
         {
-            var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
             await db.GetService<IMigrator>().MigrateAsync(Before, Ct);
             var mise = db.Model.GetDefaultSchema() ?? "mise";
             foreach (var (key, ticked) in new[] { ("salt", true), ("coriander", true), ("kidney bean", true), ("rice", false), ("olive oil", false) })
@@ -94,7 +94,7 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
             await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'cucumber', true, $2)", saturday.AddDays(-7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ($1, 1, 'made up', $2)", saturday.AddDays(-7), shop);
             await db.Database.MigrateAsync(Ct);
-        }
+        }, Ct);
 
         async Task<JsonNode> ListAsync(string path) => JsonNode.Parse(await who.GetStringAsync("/mise/v1/" + path, Ct))!;
         static string[] Keys(JsonNode list, bool ticked) => [.. list["items"]!.AsArray().Where(i => (i!["checked"]?.GetValue<bool>() ?? false) == ticked).Select(i => (string)i!["key"]!)];
