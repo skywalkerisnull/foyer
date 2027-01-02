@@ -21,7 +21,7 @@ internal sealed class AccountHomes(Homes homes, PlaceHere place, IOptionsMonitor
     internal const string Item = "foyer.home";
 
     /// <summary>In a browser whose account is in several: which was open last. It only says what to open after signing in, and only if they're still in it.</summary>
-    private const string LastCookie = "foyer.last-home";
+    private const string LastCookie = "__Host-foyer.last-home";
     private const string TokensHome = "foyer.token.home";
 
     /// <summary>The claim that says which home a token is for.</summary>
@@ -31,12 +31,17 @@ internal sealed class AccountHomes(Homes homes, PlaceHere place, IOptionsMonitor
     public async Task<IReadOnlyList<HomeOf>> OfAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var said = place.Said(user);
-        if (said == TokenSays.Nobody || PeopleRules.Read(user) is not { } who) return [];
+        return said == TokenSays.Nobody || PeopleRules.Read(user) is not { } who ? [] : await OfAsync(who.Issuer, who.Subject, who.ObjectId, said, ct);
+    }
+
+    /// <summary>The same, for one who is known by other than a sign-in to a home.</summary>
+    public async Task<IReadOnlyList<HomeOf>> OfAsync(string? issuer, string subject, string? objectId, TokenSays said, CancellationToken ct)
+    {
         List<HomeOfAccount> found;
         using (CurrentHome.None())
         {
             await using var scope = scopes.CreateAsyncScope();
-            found = await scope.ServiceProvider.GetRequiredService<HomeDbContext>().HomesOf(who.Issuer, who.Subject, who.ObjectId).OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).ToListAsync(ct);
+            found = await scope.ServiceProvider.GetRequiredService<HomeDbContext>().HomesOf(issuer, subject, objectId).OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).ToListAsync(ct);
         }
 
         return [.. found.Where(h => homes.Has(h.Id) && place.RoleIn(h.Id, said, new(h.Kind, h.EndsOn)) is not null).Select(h => new HomeOf(h.Id, h.Name))];
@@ -49,8 +54,8 @@ internal sealed class AccountHomes(Homes homes, PlaceHere place, IOptionsMonitor
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         if (await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == person, ct) is not { } known) return null;
-        var theirs = (await db.HomesOf(known.Issuer, known.Subject, known.ObjectId).ToListAsync(ct)).Where(h => homes.Has(h.Id) && place.RoleIn(h.Id, TokenSays.LeftToTheHome, new(h.Kind, h.EndsOn)) is not null).ToList();
-        return theirs.Count > 1 && theirs.Find(h => h.Id == CurrentHome.Id) is { } here ? new(here.Id, here.Name) : null;
+        var theirs = await OfAsync(known.Issuer, known.Subject, known.ObjectId, TokenSays.LeftToTheHome, ct);
+        return theirs.Count > 1 ? theirs.FirstOrDefault(h => h.Id == CurrentHome.Id) : null;
     }
 
     /// <summary>The home of a browser's session, as its ticket has it. Null for one that's signed out, or that has yet to choose.</summary>
@@ -74,7 +79,7 @@ internal sealed class AccountHomes(Homes homes, PlaceHere place, IOptionsMonitor
     }
 
     public static void Remember(HttpContext context, Guid home) => context.Response.Cookies.Append(LastCookie, home.ToString("N"),
-        new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+        new CookieOptions { Path = "/", MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
 
     /// <summary>
     /// The home a token is for, noted for the rest of the request: the one it names, or else its account's only one. Of several none is guessed. Whether they're in the one it names is looked at

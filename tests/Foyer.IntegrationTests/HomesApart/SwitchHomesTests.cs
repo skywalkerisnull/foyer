@@ -1,15 +1,18 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foyer.Host.Auth;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Npgsql;
 
@@ -200,6 +203,10 @@ public sealed partial class SwitchHomesTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await copy.GetAsync("/people", Ct)).StatusCode);
         var started = await CountAsync(foyer, "SELECT count(DISTINCT started_at) FROM home.kept_sign_ins");
         using (await SwitchAsync(phone, token, b)) { }
+        // Who they are is as it was, with all the provider said: only the home is another.
+        var format = foyer.Front.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(CookieAuthenticationDefaults.AuthenticationScheme).TicketDataFormat;
+        string[] Said(IReadOnlyDictionary<string, string> all) => [.. format.Unprotect(all[AuthSetup.SessionCookie])!.Principal.Claims.Select(c => $"{c.Type}={c.Value}").Order()];
+        Assert.Equal(Said(jar), Said(((Arrangement.Cookies)Handler(phone)).All));
         Assert.StartsWith(b.ToString(), (await phone.GetAsync("/", Ct)).Headers.GetValues("X-Foyer-Home").Single(), StringComparison.Ordinal);
         // A copy of the old cookie is good for nothing, at once.
         Assert.Equal(HttpStatusCode.Redirect, (await copy.GetAsync("/people", Ct)).StatusCode);
