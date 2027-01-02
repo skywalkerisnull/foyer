@@ -117,6 +117,21 @@ public sealed class GoogleCalendarTests
         Assert.DoesNotContain("made-up-secret", address + handshake);
     }
 
+    /// <summary>The way back from Google brings what was sealed as it began: who it was, and in which home. An account that's in two homes is the same in both.</summary>
+    [Fact]
+    public async Task What_was_begun_in_one_home_cant_be_finished_in_another()
+    {
+        await using var app = App("--Google:ClientId=made-up", "--Google:ClientSecret=made-up-secret");
+        await using var scope = app.Services.CreateAsyncScope();
+        var (google, person, ct) = (scope.ServiceProvider.GetRequiredService<GoogleLink>(), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+        var (address, handshake) = await google.BeginAsync(person, "https://foyer.example/connections/google/callback", ct);
+        var state = QueryHelpers.ParseQuery(new Uri(address).Query)["state"].ToString();
+        // Nothing of the home is in what Google sees.
+        Assert.DoesNotContain(CurrentHome.Id.ToString("N"), address.Replace("-", "", StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
+        using (CurrentHome.Be(Guid.NewGuid()))
+            Assert.Contains("begun somewhere else", (await Assert.ThrowsAsync<ConnectionException>(() => google.FinishAsync(person, "sam", handshake, state, "code", ct))).Message, StringComparison.Ordinal);
+    }
+
     /// <summary>The two services' calendars are told apart in the database, so the questions have to be ones it can be asked.</summary>
     [Fact]
     public void Each_services_calendars_are_asked_for_by_themselves()

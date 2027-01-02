@@ -33,6 +33,7 @@ internal sealed class WeatherGrpcService(WeatherStore store, HouseWeather house,
         };
     }
 
+    [OnlyReads("A question, posted so that its words are in no address.")]
     [Authorize(Policy = Policies.Adult)]
     public override Task<Said.FindTownsResponse> FindTowns(Said.FindTownsRequest request, ServerCallContext context)
     {

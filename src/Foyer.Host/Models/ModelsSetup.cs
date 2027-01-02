@@ -38,8 +38,8 @@ internal static partial class ModelsSetup
     /// </summary>
     public static void MapModelsDoor(this WebApplication app)
     {
-        app.MapPost(State, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.StateAsync(q.Use, q.Alone, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
-        app.MapPost(Show, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.ShowAsync(q, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
+        app.MapPost(State, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.StateAsync(q.Use, q.Alone, http.RequestAborted))).AllowAnonymous().DisableAntiforgery().WithMetadata(new OnlyReadsAttribute("Says what there is, and asks no model."));
+        app.MapPost(Show, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.ShowAsync(q, http.RequestAborted))).AllowAnonymous().DisableAntiforgery().WithMetadata(new OnlyReadsAttribute("Says what would be sent, and sends nothing."));
         app.MapPost(Ask, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.AskAsync(q, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
     }
 

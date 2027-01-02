@@ -38,7 +38,7 @@ internal static class Pipeline
     public static void AddTelemetry(this WebApplicationBuilder builder, string service)
     {
         var otel = builder.Services.AddOpenTelemetry().ConfigureResource(r => r.AddService(service))
-            .WithTracing(t => t.AddSource(Telemetry.Name).AddAspNetCoreInstrumentation(o => o.Filter = c => !c.Request.Path.StartsWithSegments("/health"))
+            .WithTracing(t => t.AddProcessor(new SaysTheHomeInTraces()).AddSource(Telemetry.Name).AddAspNetCoreInstrumentation(o => o.Filter = c => !c.Request.Path.StartsWithSegments("/health"))
                 // A calendar's address is as good as its password.
                 .AddHttpClientInstrumentation(o => o.FilterHttpRequestMessage = r => !r.Options.TryGetValue(Calendar.WebCalendars.Secret, out _)).AddNpgsql())
             .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddMeter("System.Runtime", Telemetry.Name));

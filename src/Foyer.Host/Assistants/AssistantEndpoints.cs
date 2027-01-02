@@ -28,6 +28,6 @@ internal static class AssistantEndpoints
         {
             await api.RemoveAssistantAsync(id, part ?? "", ct);
             return Results.LocalRedirect("/assistants");
-        }).RequireAuthorization(Policies.Member);
+        }).RequireAuthorization(Policies.Member).WithMetadata(new OnlyReadsAttribute("Who may look is never kept from them."));
     }
 }

@@ -27,6 +27,7 @@ internal sealed class AssistantsGrpcService(AssistantStore store, ToolSet tools,
         };
     }
 
+    [OnlyReads("Who may look is never kept from them.")]
     public override async Task<RemoveAssistantAccessResponse> RemoveAssistantAccess(RemoveAssistantAccessRequest request, ServerCallContext context)
     {
         await store.RemoveAsync(await MeAsync(context), request.AssistantId, request.Part.Length == 0 ? null : request.Part, context.CancellationToken);

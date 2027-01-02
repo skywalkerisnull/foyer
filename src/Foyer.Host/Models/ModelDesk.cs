@@ -1,6 +1,7 @@
 using System.Data.Common;
 using System.Text.Json.Nodes;
 using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 namespace Foyer.Host.Models;
@@ -26,9 +27,12 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     public async Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct)
     {
         var (its, model, why) = await ReadyAsync(use, alone, ct);
-        why ??= await CountedAsync(async () => await count.UsedAsync(use, Today, ct) < ADay(its));
+        why ??= await CountedAsync(async () => await count.UsedAsync(use, Today, ct) < ADay(its) && await IsLeftAsync(count, settings, Today, ct));
         return new(model?.SentTo, why, its.Pictures && why is null ? await gateway.ReadsPicturesAsync(model!.Alias, ct) : null);
     }
+
+    /// <summary>Whether the home may ask a model any more that day. Several at once could each be the last, so it can go over by as many as are asked side by side: each is counted.</summary>
+    public static async Task<bool> IsLeftAsync(IModelCount count, ISettings settings, DateOnly day, CancellationToken ct) => settings.Get(HomeLimits.ModelsADay) is not (> 0 and var most) || await count.ForHomeAsync(day, ct) < most;
 
     /// <summary>Why the count stops it. What can't be counted isn't sent.</summary>
     private static async Task<NoAnswer?> CountedAsync(Func<Task<bool>> isLeft)
@@ -96,7 +100,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     {
         var (its, to, why) = await CanAskAsync(question, ct);
         var day = Today;
-        why ??= await CountedAsync(() => count.TakeAsync(question.Use, day, ADay(its), ct));
+        why ??= await CountedAsync(async () => await IsLeftAsync(count, settings, day, ct) && await count.TakeAsync(question.Use, day, ADay(its), ct));
         if (why is not null) return new(null, to?.SentTo, why);
 
         var (begun, sent, written) = (clock.GetTimestamp(), 0L, 0L);

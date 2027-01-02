@@ -36,7 +36,10 @@ public static class ModuleDatabase
 
     private static void UseModuleDatabase(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string history, string schemas) =>
         // The lock first: it looks for its tag where the question begins.
-        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas), new TakenBackInterceptor(services));
+        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas, () => services.GetService<ISettings>()?.Get(DatabaseSettings.QuestionLongest) ?? 0), new TakenBackInterceptor(services));
+
+    /// <summary>How long who asks the database waits, in seconds, when nothing else was said.</summary>
+    internal const int UsualTimeout = 15;
 
     /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>
     public static NpgsqlConnectionStringBuilder Limited(string said, int pool)
@@ -45,7 +48,7 @@ public static class ModuleDatabase
         var written = new System.Data.Common.DbConnectionStringBuilder { ConnectionString = said };
         var c = new NpgsqlConnectionStringBuilder(said);
         if (!written.ContainsKey("Maximum Pool Size")) c.MaxPoolSize = pool;
-        if (!written.ContainsKey("Command Timeout")) c.CommandTimeout = 15;
+        if (!written.ContainsKey("Command Timeout")) c.CommandTimeout = UsualTimeout;
         // Every pool fills in a burst at a start. Npgsql keeps what isn't used for five minutes, which can use up a PostgreSQL that's shared.
         if (!written.ContainsKey("Connection Idle Lifetime")) c.ConnectionIdleLifetime = 60;
         if (!written.ContainsKey("Application Name")) c.ApplicationName = "foyer";

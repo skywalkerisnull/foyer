@@ -146,6 +146,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         };
     }
 
+    [OnlyReads("Who may look is never kept from them.")]
     public override async Task<UpdateCalendarResponse> UpdateCalendar(UpdateCalendarRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

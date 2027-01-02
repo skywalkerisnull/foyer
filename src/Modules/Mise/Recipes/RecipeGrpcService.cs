@@ -172,6 +172,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         return response;
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     public override Task<ParseIngredientsResponse> ParseIngredients(ParseIngredientsRequest request, ServerCallContext context)
     {
         // Blank lines end a pick group, so they don't count towards the 200.

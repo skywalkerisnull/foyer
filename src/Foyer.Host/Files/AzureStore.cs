@@ -1,7 +1,9 @@
 using System.Runtime.CompilerServices;
 using Azure;
+using Azure.Core.Pipeline;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Foyer.Host.Infrastructure;
 
 namespace Foyer.Host.Files;
 
@@ -10,7 +12,7 @@ internal sealed class AzureStore(BlobContainerClient container) : FileStore
 {
     public const string Name = "azure";
 
-    public static BlobClientOptions Options { get; } = new() { Retry = { MaxRetries = 1 } };
+    public static BlobClientOptions Options { get; } = new() { Retry = { MaxRetries = 1 }, Transport = new HttpClientTransport(WayOut.Of("files", new HttpClientHandler { AllowAutoRedirect = false }, installations: WholeStore)) };
 
     public override string Kind => Name;
 

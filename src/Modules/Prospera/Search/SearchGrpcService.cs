@@ -24,6 +24,7 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
 
     private sealed record Found(int Rank, string Sort, SearchHit Hit);
 
+    [OnlyReads("A question, posted so that its words are in no address.")]
     public override async Task<SearchResponse> Search(SearchRequest request, ServerCallContext context)
     {
         if (request.Text.Length > SearchTerms.TextMax) throw RpcErrors.Invalid("text", $"Use at most {SearchTerms.TextMax} characters.");

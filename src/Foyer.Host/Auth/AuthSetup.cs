@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -18,6 +19,8 @@ internal static class AuthSetup
     /// <summary>Not "foyer.auth", as it was until sessions were kept: a version from then would go by one of these for a month without asking the provider.</summary>
     public const string SessionCookie = "foyer.session";
     private const string TriedCookie = "foyer.tried";
+
+    private static HttpMessageHandler ToProvider(HttpMessageHandler? given, ILogger log) => given is WayOut ? given : WayOut.Of("sign-in", given ?? new HttpClientHandler(), log, installations: "who signs people in is the same for every home");
 
     /// <summary>
     /// Browsers sign in with OIDC authorization code + PKCE into a cookie; the API takes bearer tokens only
@@ -39,6 +42,9 @@ internal static class AuthSetup
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
         services.AddSingleton<KeptSignIns>();
 
+        // Before the library makes a client of its own. Who signs people in is the installation's, for every home.
+        services.AddOptions<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme).PostConfigure<ILogger<WayOut>>((oidc, log) => oidc.BackchannelHttpHandler = ToProvider(oidc.BackchannelHttpHandler, log));
+        services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme).PostConfigure<ILogger<WayOut>>((jwt, log) => jwt.BackchannelHttpHandler = ToProvider(jwt.BackchannelHttpHandler, log));
         services.AddAuthentication(a =>
             {
                 a.DefaultScheme = Smart;

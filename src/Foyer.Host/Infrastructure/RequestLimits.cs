@@ -21,7 +21,7 @@ namespace Foyer.Host.Infrastructure;
 /// Each container that faces the outside counts for itself.
 /// </summary>
 /// <param name="givesBack">False in a test that counts, however slowly it runs: the limiters keep time by themselves and take no clock.</param>
-internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet modules, OwnCall own, ModelProof questions, IOptionsMonitor<OpenIdConnectOptions> signIn, TimeProvider clock, ILogger<RequestLimits> log, bool givesBack = true) : IDisposable
+internal sealed partial class RequestLimits(ISettings settings, ModuleSet modules, OwnCall own, ModelProof questions, IOptionsMonitor<OpenIdConnectOptions> signIn, TimeProvider clock, ILogger<RequestLimits> log, bool givesBack = true) : IDisposable
 {
     private const string Group = "How fast requests may come";
     private static readonly Counter<long> TurnedAway = Telemetry.Meter.CreateCounter<long>("foyer.requests.turned_away", description: "Requests refused for coming too fast.");
@@ -35,6 +35,11 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     public static Setting<int> SignedOut { get; } = PerMinute("home.rate_signed_out", "Home:RateSignedOut", "Requests from one address, signed out", "A minute, from everyone at that address who isn't signed in. A whole home may be one address.", 300, 120, 3000);
     public static Setting<int> SignIn { get; } = PerMinute("home.rate_sign_in", "Home:RateSignIn", "Sign-ins from one address", "A minute, finished or not. A whole home may be one address.", 30, 10, 300);
 
+    /// <summary>Everyone in a home together, assistants too, so that one can't take the time of every other here. Off for a home that runs alone: each of them has their own limit already.</summary>
+    public static Setting<int> Home { get; } = PerMinute("home.rate_home", "Home:RateHome", "Requests from one home", "A minute, from everyone signed in there, over and above each one's own. At 0 they aren't counted together.", 0, 0, 60_000) with { NoneIsOff = true, Group = HomeLimits.Group };
+    public static Setting<int> AtOnce { get; } = Setting.Number("home.requests_at_once", "Home:RequestsAtOnce", "Requests from one home at the same time", "Answered side by side, in each container. More are asked to come back in a second. At 0 they aren't counted.", 0, 0, 1000)
+        with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Risky = true, Measure = "at once", Group = HomeLimits.Group, NoneIsOff = true };
+
     public static IReadOnlyList<Setting> All { get; } = [Person, Assistant, SignedOut, SignIn];
 
     /// <summary>Whose, by which limit, and how many: a limit that's changed counts afresh. Those nobody has used for a while are forgotten.</summary>
@@ -44,6 +49,9 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     private readonly Lock saying = new();
     private DateTimeOffset said = DateTimeOffset.MinValue;
     private long since;
+
+    /// <summary>How many of each home's are being answered. One that's had none is as good as not there, and there are no more than there are homes.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> going = new();
 
     private static TokenBucketRateLimiterOptions Bucket(Counted counted, bool givesBack)
     {
@@ -106,9 +114,29 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     {
         using var lease = counts.AttemptAcquire(counted);
         if (lease.IsAcquired) return null;
-        TurnedAway.Add(1, new KeyValuePair<string, object?>("limit", counted.By.Id));
+        TurnedAway.Add(1, new("limit", counted.By.Id), Telemetry.Home);
         Say(counted.By);
         return lease.TryGetMetadata(MetadataName.RetryAfter, out var wait) && wait > TimeSpan.FromSeconds(1) ? wait : TimeSpan.FromSeconds(1);
+    }
+
+    /// <summary>The same request among its home's, once its own limit has let it on. Only of somebody who belongs there: a stranger could otherwise use up a home's.</summary>
+    public Counted? OfHome(Counted its) => its.By != Person && its.By != Assistant || CurrentHome.IdOrNone is not { } home || settings.Get(Home) is not (> 0 and var most) ? null : new(Home, home.ToString("N"), most);
+
+    /// <summary>Takes a place among those of its home that are answered at once. False when there's none; <paramref name="done"/> gives it back, and is null when they aren't counted.</summary>
+    public bool Enter(Counted its, out Action? done)
+    {
+        done = null;
+        if (its.By != Person && its.By != Assistant || CurrentHome.IdOrNone is not { } home || settings.Get(AtOnce) is not (> 0 and var most)) return true;
+        if (going.AddOrUpdate(home, 1, (_, n) => n + 1) <= most)
+        {
+            done = () => going.AddOrUpdate(home, 0, (_, n) => n - 1);
+            return true;
+        }
+
+        going.AddOrUpdate(home, 0, (_, n) => n - 1);
+        TurnedAway.Add(1, new("limit", AtOnce.Id), Telemetry.Home);
+        Say(AtOnce);
+        return false;
     }
 
     private Counted Of(Setting<int> by, string whose) => new(by, whose, settings.Get(by));
@@ -150,7 +178,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
 
 internal static class RequestLimitsPipeline
 {
-    /// <summary>On the answer to what was turned away: which kind of request it was. A form's own is "POST"; "GET" is the page after it, when what was sent has been done (js/offline.js).</summary>
+    /// <summary>On the answer to what was turned away: which kind of request it was. A form's own is "POST"; "GET" is the page after it, when what was sent has been done (js/offline.js). <see cref="MayChange.Looking"/> when the home may change nothing.</summary>
     public const string Refused = "X-Foyer-Refused";
 
     /// <summary>Goes before signing in is worked out.</summary>
@@ -180,7 +208,22 @@ internal static class RequestLimitsPipeline
         var limits = app.Services.GetRequiredService<RequestLimits>();
         app.Use(async (context, next) =>
         {
-            if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
+            if (limits.Now(context) is not { } counted) await next(context);
+            else if ((limits.Take(counted) ?? (limits.OfHome(counted) is { } home ? limits.Take(home) : null)) is not { } wait)
+            {
+                if (!limits.Enter(counted, out var done)) await RefuseAsync(context, TimeSpan.FromSeconds(1));
+                else
+                {
+                    try
+                    {
+                        await next(context);
+                    }
+                    finally
+                    {
+                        done?.Invoke();
+                    }
+                }
+            }
             else if (!RequestLimits.MaySignIn(context)) await RefuseAsync(context, wait);
             // Where those the provider won't let in are sent. To sign in again they'd come straight back.
             else if (context.Request.Path == "/denied") await next(context);

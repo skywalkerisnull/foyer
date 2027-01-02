@@ -123,7 +123,7 @@ internal sealed partial class PartsAboutPeople(IHttpClientFactory clients, IServ
                 await http.Request.Body.ReadExactlyAsync(body, ct);
                 if (!proof.Take(header, http.Request.Path, body) || JsonSerializer.Deserialize<Question>(body) is not { } question) return Results.NotFound();
                 return Results.Json(await AnswerAsync(http.RequestServices, id, question, ct));
-            }).AllowAnonymous().DisableAntiforgery();
+            }).AllowAnonymous().DisableAntiforgery().WithMetadata(new OnlyReadsAttribute("Asked by the front alone, which has refused already what it would refuse."));
         }
     }
 

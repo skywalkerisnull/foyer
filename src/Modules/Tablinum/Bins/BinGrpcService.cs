@@ -59,6 +59,7 @@ public sealed partial class BinGrpcService(TablinumDbContext db, BinReader reade
         return await db.Bins.Where(b => b.Id == id).ExecuteDeleteAsync(context.CancellationToken) > 0 ? new() : throw Checks.NotFound("Bin");
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     [Authorize(Policy = TablinumPermissions.Upkeep)]
     public override async Task<PreviewBinsResponse> PreviewBins(PreviewBinsRequest request, ServerCallContext context)
     {

@@ -65,7 +65,7 @@ internal static class WebEndpoints
                 Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(text ?? "").Take(400), ct), Choices = IngredientChoices.In(text ?? ""),
                 StepCount = StepsIn(request.Form),
                 Step = int.TryParse(step, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0,
-            })).RequireAuthorization(MisePolicies.Recipes);
+            })).RequireAuthorization(MisePolicies.Recipes).WithMetadata(new OnlyReadsAttribute("Works it out, and keeps nothing."));
 
         // htmx: "Make this a choice" under the ingredients, which come back with that line rewritten. Nothing is saved.
         app.MapPost("/recipes/_choice", async ([FromForm(Name = "Form.IngredientsText")] string? text, [FromForm(Name = "Form.Command")] string? command, HttpRequest request, MiseApiClient api, CancellationToken ct) =>
@@ -76,7 +76,7 @@ internal static class WebEndpoints
             {
                 Text = form.IngredientsText, Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText).Take(400), ct), StepCount = StepsIn(request.Form),
             });
-        }).RequireAuthorization(MisePolicies.Recipes);
+        }).RequireAuthorization(MisePolicies.Recipes).WithMetadata(new OnlyReadsAttribute("Works it out, and keeps nothing."));
 
         app.MapPost("/recipes/starters", async ([FromForm] string[]? starter, [FromForm] string? products, [FromForm] bool? setup, MiseApiClient api, CancellationToken ct) =>
         {
@@ -112,7 +112,7 @@ internal static class WebEndpoints
             {
                 Model = await PlanLoader.LoadAsync(api, null, Today(http), PlanMay.Of(http.User), PlanWays.For(http), null, ct, SignedIn.Name(http.User), null, choice),
             });
-        });
+        }).WithMetadata(new OnlyReadsAttribute("Kept in this browser alone."));
 
         app.MapGet("/plan/{week}/_add", async (string week, [AsParameters] AddMealQuery query, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {

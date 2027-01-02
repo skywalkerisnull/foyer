@@ -302,6 +302,7 @@
         return say(asked ? 'Too much at once. Wait a moment, then try again.' : xhr.getResponseHeader('X-Foyer-Refused') === 'GET'
           ? 'Saved, but there was too much at once to show it. Wait a moment, then load the page again.' : "That didn't save: too much at once. Wait a moment, then try again.");
       }
+      if (xhr?.getResponseHeader('X-Foyer-Refused') === 'LOOKING') return say("That wasn't saved. This home can only be looked at for now.");
       // Not for the numbers on the tabs, a live page asking again, or a link whose own address is followed instead.
       if (asked && (!elt.closest?.('#main') || elt.matches('[data-live], a[data-panel]'))) return;
       say(asked ? "Can't reach Foyer. Check your connection, then try again." : "That didn't save. Check your connection, then try again.");

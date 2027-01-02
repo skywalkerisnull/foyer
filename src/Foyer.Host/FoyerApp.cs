@@ -27,6 +27,7 @@ public static class FoyerApp
         var builder = WebApplication.CreateBuilder(args);
         var services = builder.Services;
         LumenOptions.SetUsual(builder.Configuration);
+        ManyHomes.SetUsual(builder.Configuration);
         var modules = new ModuleSet(catalogue, builder.Configuration);
 
         builder.AddTelemetry(modules.IsFront ? "foyer" : string.Join('+', modules.Here.Select(m => m.Info.Id)));
@@ -105,7 +106,9 @@ public static class FoyerApp
         services.AddScoped<ConnectionStore>();
         services.AddScoped<HomeAssistantLink>();
         services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
-        services.AddHttpClient(HomeAssistantLink.Client, Limits(ServerSettings.HouseWait, ServerSettings.HouseSize)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
+        services.AddHttpClient(HomeAssistantLink.Client, Limits(ServerSettings.HouseWait, ServerSettings.HouseSize))
+            // Where there are many homes it isn't offered, and one connected before goes nowhere but out to the internet.
+            .ConfigurePrimaryHttpMessageHandler(() => ManyHomes.Are(builder.Configuration) ? SafeHttp.CreateHandler() : HomeAssistantLink.CreateHandler());
         services.AddSingleton<AccessTokens>();
         services.AddSingleton<Calendar.CalendarReach>();
         services.AddScoped<Calendar.CalendarDesk>();
@@ -141,6 +144,8 @@ public static class FoyerApp
         if (modules.IsFront) services.AddScoped<IDueWork, SentNotificationsTidy>().AddScoped<IDueWork, AfterQuiet>();
 
         services.AddHttpContextAccessor();
+        services.AddSingleton<FetchedToday>();
+        services.AddSingleton<Microsoft.Extensions.Http.IHttpMessageHandlerBuilderFilter, EveryWayOut>();
         services.AddTransient<AccessTokenHandler>();
         services.AddSingleton<OwnCall>();
         services.AddSingleton<Homes>();
@@ -230,6 +235,7 @@ public static class FoyerApp
         app.UseAuthorization();
         // After both of those, so that a feature that's off is known only to someone who could have used it.
         app.UseFeatures();
+        app.UseMiddleware<MayChange>();
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
@@ -262,7 +268,7 @@ public static class FoyerApp
             app.MapGrpcService<WeatherGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
-            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(McpSetup.LargestRequest));
+            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(McpSetup.LargestRequest)).WithMetadata(new OnlyReadsAttribute("Its tools call the API, which says no by itself."));
             app.MapGrpcService<AssistantsGrpcService>();
             app.MapAssistantEndpoints();
             app.MapGrpcService<LumenGrpcService>();

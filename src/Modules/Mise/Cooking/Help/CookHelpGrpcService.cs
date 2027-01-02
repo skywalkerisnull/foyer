@@ -92,6 +92,7 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
         throw RpcErrors.NotFound("Photo");
     }
 
+    [OnlyReads("A question, posted so that its words are in no address.")]
     [Authorize(Policy = MisePolicies.CookHelp)]
     public override async Task<PreviewCookQuestionResponse> PreviewCookQuestion(PreviewCookQuestionRequest request, ServerCallContext context)
     {

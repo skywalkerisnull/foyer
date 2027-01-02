@@ -17,7 +17,7 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, Notifications.Notifier notifier, ISettings settings, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, Notifications.Notifier notifier, ISettings settings, Models.IModelCount count, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
 {
     public override async Task<GetLumenResponse> GetLumen(GetLumenRequest request, ServerCallContext context)
     {
@@ -127,6 +127,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             if (request.Again && question is not { Question: true }) throw RpcErrors.FailedPrecondition(LumenSays.Answered);
             if (question is not null && Afresh(question)) throw RpcErrors.FailedPrecondition(LumenSays.Afresh);
             var (day, now) = (await TodayAsync(context), clock.GetUtcNow());
+            if (!await Models.ModelDesk.IsLeftAsync(count, settings, day, ct)) throw RpcErrors.FailedPrecondition(LumenSays.HomeEnough);
             await using (var transaction = await db.Database.BeginTransactionAsync(ct))
             {
                 // Counted as it's asked, only while there's one left, so several at once can't all be the last.

@@ -47,7 +47,8 @@ public sealed class PartsStore : IParts
     /// <param name="Unconfirmed">Those of them nobody has confirmed (ADR-0014).</param>
     /// <param name="AdultWithout">There's an adult without a sign-in, who may have one.</param>
     /// <param name="ChildWithout">The same of a child.</param>
-    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, IReadOnlySet<string> Unconfirmed, bool AdultWithout, bool ChildWithout)
+    /// <param name="May">What the installation lets this home do.</param>
+    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, IReadOnlySet<string> Unconfirmed, bool AdultWithout, bool ChildWithout, HomeMay May)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
 
@@ -105,6 +106,9 @@ public sealed class PartsStore : IParts
     /// <summary>Every installed part, whoever may open it.</summary>
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
 
+    /// <summary>What the installation lets this home do, as of a moment ago.</summary>
+    public async Task<HomeMay> MayAsync(CancellationToken ct = default) => (await KnownAsync(ct)).May;
+
     /// <summary>The same, never older than it would be with people there: for what's done to somebody by itself, such as sending them something.</summary>
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllNowAsync(CancellationToken ct) => (await Mine.GetAsync(ct, LagOf(settings))).Parts;
 
@@ -128,8 +132,8 @@ public sealed class PartsStore : IParts
 
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {
-        var now = clock.GetUtcNow();
-        // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is, and who has none.
+        var (now, mark) = (clock.GetUtcNow(), HomeMay.MarkOf(CurrentHome.Id));
+        // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is, who has none, and what the home may do.
         // What's running is the installation's, and who it's on for the home's. One the home has no word of isn't there for it.
         var rows = await db.RunningParts.Where(r => r.IsInstalled).Join(db.Parts, r => r.Id, p => p.Id, (r, p) => new
             {
@@ -152,11 +156,16 @@ public sealed class PartsStore : IParts
             {
                 Kind = 5, Of = (string?)null, What = (string?)null, Yes = p.SignedInAsAdult ?? p.Role == MembershipEntity.Adult, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)p.Id, ObjectId = (string?)null,
             }))
+            .Concat(db.Set<ServerMarkEntity>().Where(m => m.Id == mark).Select(m => new
+            {
+                Kind = 6, Of = (string?)null, What = m.Value, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null,
+            }))
             .ToListAsync(ct);
-        var parts = rows.Where(r => r.Kind == 1).ToDictionary(r => r.Of!, r => new PartStatus(r.Of!, r.Yes, r.AdultsOnly, now - r.Ago, r.Features!.ToHashSet(), r.What!, r.LetInOnly, modules.Known.Any(m => m.NoChildren && m.Id == r.Of)));
+        var may = HomeMay.Read(rows.FirstOrDefault(r => r.Kind == 6)?.What);
+        var parts = rows.Where(r => r.Kind == 1).ToDictionary(r => r.Of!, r => new PartStatus(r.Of!, r.Yes && !may.Without.Contains(r.Of!), r.AdultsOnly, now - r.Ago, r.Features!.ToHashSet(), r.What!, r.LetInOnly, modules.Known.Any(m => m.NoChildren && m.Id == r.Of), may.Without.Contains(r.Of!)));
         var said = rows.Where(r => r.Kind == 2).GroupBy(r => r.Of!, StringComparer.Ordinal).ToDictionary(of => of.Key, of => of.ToDictionary(r => r.What!, r => r.Yes, StringComparer.Ordinal), StringComparer.Ordinal);
         return new Known(parts, said, rows.Where(r => r.Kind == 3).ToDictionary(r => r.Of!, r => r.What!, StringComparer.Ordinal),
-            [.. rows.Where(r => r.Kind == 4).Select(r => new KnownSignIn(r.Person!.Value, r.Of!, r.What, r.ObjectId))], rows.Where(r => r.Kind == 4 && r.Yes).Select(r => r.Of!).ToHashSet(StringComparer.Ordinal), rows.Any(r => r.Kind == 5 && r.Yes), rows.Any(r => r.Kind == 5 && !r.Yes));
+            [.. rows.Where(r => r.Kind == 4).Select(r => new KnownSignIn(r.Person!.Value, r.Of!, r.What, r.ObjectId))], rows.Where(r => r.Kind == 4 && r.Yes).Select(r => r.Of!).ToHashSet(StringComparer.Ordinal), rows.Any(r => r.Kind == 5 && r.Yes), rows.Any(r => r.Kind == 5 && !r.Yes), may);
     });
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>

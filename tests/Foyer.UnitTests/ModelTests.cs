@@ -95,6 +95,20 @@ public class ModelTests
     private sealed record Seen(string Verdict);
     private static readonly byte[] Photo = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
 
+    [Fact, Setting("home.models_a_day")]
+    public async Task A_home_can_ask_only_so_often_in_a_day_whatever_its_for()
+    {
+        var house = new House();
+        house.Said["Home:ModelsADay"] = "3";
+        house.Agree("beta", Ours);
+        house.Gateway.Does = (_, _) => new("""{"verdict":"Fine"}""");
+        var models = house.Open().Models;
+        foreach (var use in new[] { "beta.tidy", "beta.look", "beta.tidy" }) Assert.Null((await models.AskAsync<Seen>(use, Ask(), Ct)).Why);
+        Assert.Equal(NoAnswer.EnoughToday, (await models.AskAsync<Seen>("beta.look", Ask(), Ct)).Why);
+        Assert.Equal(NoAnswer.EnoughToday, (await models.StateAsync("beta.tidy", Ct)).Why);
+        Assert.Equal(3, house.Gateway.Asked.Count);
+    }
+
     [Fact]
     public async Task A_photo_goes_beside_the_words_and_what_was_shown_first_is_what_goes()
     {
@@ -487,6 +501,7 @@ public class ModelTests
         }
 
         public Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct) => Task.FromResult(used.GetValueOrDefault((use, day)));
+        public Task<int> ForHomeAsync(DateOnly day, CancellationToken ct) => Task.FromResult(used.Where(u => u.Key.Day == day).Sum(u => u.Value));
     }
 
     private sealed class Away(bool givingBack = false) : IModelCount
@@ -494,6 +509,7 @@ public class ModelTests
         public Task<bool> TakeAsync(string use, DateOnly day, int most, CancellationToken ct) => givingBack ? Task.FromResult(true) : throw new NpgsqlException("away");
         public Task GiveBackAsync(string use, DateOnly day) => throw new NpgsqlException("away");
         public Task<int> UsedAsync(string use, DateOnly day, CancellationToken ct) => throw new NpgsqlException("away");
+        public Task<int> ForHomeAsync(DateOnly day, CancellationToken ct) => throw new NpgsqlException("away");
     }
 
     [Fact]

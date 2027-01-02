@@ -18,7 +18,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         var made = await store.OfAsync(await MeAsync(context), context.CancellationToken);
         var setUp = await OfferedAsync(context);
         // One made while it was set up can still be seen, and removed.
-        var gone = links.Where(l => !setUp.Contains(l.Service) && made.Any(c => c.Service == l.Service)).Select(l => l.Service).ToList();
+        var gone = links.Select(l => l.Service).Concat(await ManagesTheHouseAsync(context) ? [ConnectionStore.HomeAssistant] : []).Where(s => !setUp.Contains(s) && made.Any(c => c.Service == s)).ToList();
         return new()
         {
             Connections = { setUp.Select(id => ToContract(id, made.FirstOrDefault(c => c.Service == id))), gone.Select(id => { var c = ToContract(id, made.First(c => c.Service == id)); c.NotOffered = true; return c; }) },
@@ -42,6 +42,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         return new() { Connection = await NowAsync(request.Id, person, ct) };
     }
 
+    [OnlyReads("Who may look is never kept from them.")]
     public override async Task<DisconnectResponse> Disconnect(DisconnectRequest request, ServerCallContext context)
     {
         var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);
@@ -54,6 +55,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     public override async Task<ConnectHomeAssistantResponse> ConnectHomeAssistant(ConnectHomeAssistantRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
+        if (ManyHomes.Are(configuration)) throw RpcErrors.FailedPrecondition("Home Assistant can't be connected here: it's on a home's own network, and this Foyer isn't.");
         if (HomeAssistantLink.Read(request.Address) is not { } address) throw RpcErrors.Invalid("address", "Give its address, like http://192.168.1.20:8123.");
         var token = request.Token.Trim();
         if (token.Length is 0 or > 1000 || token.Any(c => c is <= ' ' or > '~')) throw RpcErrors.Invalid("token", "Paste the token from Home Assistant.");
@@ -125,16 +127,18 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     {
         var offered = (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Service).ToList();
         // The house's, so for whoever manages the house.
-        if ((await authorization.AuthorizeAsync(context.GetHttpContext().User, Policies.Adult)).Succeeded) offered.Add(ConnectionStore.HomeAssistant);
+        if (!ManyHomes.Are(configuration) && await ManagesTheHouseAsync(context)) offered.Add(ConnectionStore.HomeAssistant);
         return offered;
     }
+
+    private async Task<bool> ManagesTheHouseAsync(ServerCallContext context) => (await authorization.AuthorizeAsync(context.GetHttpContext().User, Policies.Adult)).Succeeded;
 
     /// <summary>Whose a service is: null for the household's. One that isn't theirs to touch doesn't exist.</summary>
     /// <param name="made">One connected before its service stopped being set up can still be tried and taken away.</param>
     private async Task<Guid?> WhoseAsync(string service, ServerCallContext context, bool made = false)
     {
         var offered = (await OfferedAsync(context)).Contains(service);
-        if (!offered && !(made && links.Any(l => l.Service == service))) throw RpcErrors.NotFound("Connection");
+        if (!offered && !(made && (links.Any(l => l.Service == service) || (service == ConnectionStore.HomeAssistant && await ManagesTheHouseAsync(context))))) throw RpcErrors.NotFound("Connection");
         if (service == ConnectionStore.HomeAssistant) return null;
         var me = await MeAsync(context) ?? throw RpcErrors.FailedPrecondition("Sign in to Foyer once first.");
         return offered || await store.FindAsync(service, me, context.CancellationToken) is not null ? me : throw RpcErrors.NotFound("Connection");

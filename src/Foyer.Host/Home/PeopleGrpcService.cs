@@ -69,6 +69,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
         };
     }
 
+    [OnlyReads("Without it they can look at nothing.")]
     [BeforeSayingWho]
     public override async Task<ChoosePersonResponse> ChoosePerson(ChoosePersonRequest request, ServerCallContext context)
     {

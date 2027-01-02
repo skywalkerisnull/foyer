@@ -15,7 +15,9 @@ internal static class LumenSays
 
     public static string Enough(int aDay) => $"That's today's {aDay} questions. Any that were sent and not answered count too. There are more tomorrow.";
 
-    private static readonly Dictionary<string, string> Codes = new() { ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck, ["afresh"] = Afresh, ["no-model"] = NoModel, ["older"] = Older, ["gone"] = Gone, ["not-yours"] = NotYours };
+    public const string HomeEnough = "This home has asked as much as it can today. There's more tomorrow.";
+
+    private static readonly Dictionary<string, string> Codes = new() { ["home-enough"] = HomeEnough, ["off"] = Off, ["busy"] = Busy, ["answered"] = Answered, ["part-off"] = PartOff, ["cant-check"] = CantCheck, ["afresh"] = Afresh, ["no-model"] = NoModel, ["older"] = Older, ["gone"] = Gone, ["not-yours"] = NotYours };
 
     public static string CodeOf(string words) => Codes.FirstOrDefault(c => c.Value == words).Key ?? (words.StartsWith("That's today's", StringComparison.Ordinal) ? "enough" : "no");
 

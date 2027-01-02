@@ -335,8 +335,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock, IPeop
     private DbCommand Command(string sql)
     {
         Held();
-        var command = db.CommandOfItsOwn(sql);
-        command.CommandTimeout = (int)Longest.TotalSeconds;
+        var command = db.CommandOfItsOwn(sql, Longest);
         return command;
     }
 

@@ -92,6 +92,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListRulesResponse> ListRules(ListRulesRequest request, ServerCallContext context) =>
         new() { Rules = { (await OrderedRulesAsync(context.CancellationToken)).Select(ToMessage) } };
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     [OnlyForTheQuestion]
     public override async Task<CountRuleMatchesResponse> CountRuleMatches(CountRuleMatchesRequest request, ServerCallContext context)
     {

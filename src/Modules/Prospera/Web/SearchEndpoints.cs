@@ -20,6 +20,6 @@ internal static class SearchEndpoints
 
         // The results alone, as they are typed. Binding the form is what makes it antiforgery-checked.
         app.MapPost(ProsperaAddress.Within("/prospera/search/results"), async ([FromForm] string? q, HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
-            new RazorComponentResult<SearchResults>(new { View = await SearchView.ForAsync(api, q, context.User.May(ProsperaPolicies.Change), ct), Alone = true }));
+            new RazorComponentResult<SearchResults>(new { View = await SearchView.ForAsync(api, q, context.User.May(ProsperaPolicies.Change), ct), Alone = true })).WithMetadata(new OnlyReadsAttribute("A question, posted so that its words are in no address."));
     }
 }

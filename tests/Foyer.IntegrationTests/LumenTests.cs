@@ -343,6 +343,22 @@ public class LumenTests(Services services)
         foreach (var text in new[] { "", " ", new string('a', 2001) }) Assert.Equal(HttpStatusCode.BadRequest, (await child.PostAsJsonAsync("/v1/lumen/questions", new { text }, Ct)).StatusCode);
     }
 
+    /// <summary>Lumen's answers for everyone there, together, whatever each has left of their own.</summary>
+    [Fact]
+    public async Task A_home_has_so_many_of_a_day_together()
+    {
+        await using var foyer = await StartAsync(extra: ["--Home:ModelsADay=2"]);
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        foyer.Gateway.Does = (_, _) => new("Yes.");
+        await AnswerAsync(parent, "One");
+        await AnswerAsync(child, "Two");
+        using var third = await child.PostAsJsonAsync("/v1/lumen/questions", new { text = "Three" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, third.StatusCode);
+        Assert.Contains("This home has asked as much as it can today.", await third.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Equal(2, foyer.Gateway.Asked.Count);
+    }
+
     [Fact]
     [Setting("home.lumen_question"), Setting("home.lumen_history"), Setting("home.lumen_history_letters"), Setting("home.lumen_found"), Setting("home.lumen_drafts"), Setting("home.lumen_at_once"), Setting("home.lumen_tools")]
     public async Task How_much_it_sends_is_as_whoever_runs_Foyer_says()

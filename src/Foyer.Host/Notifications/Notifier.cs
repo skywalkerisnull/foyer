@@ -250,7 +250,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
                 outcome = PushOutcome.Failed;
             }
 
-            Pushes.Add(1, new(Telemetry.PartTag, module), new("kind", kind.Id), new("outcome", outcome.ToString().ToLowerInvariant()));
+            Pushes.Add(1, new(Telemetry.PartTag, module), new("kind", kind.Id), new("outcome", outcome.ToString().ToLowerInvariant()), Telemetry.Home);
             if (outcome == PushOutcome.Delivered)
             {
                 delivered++;

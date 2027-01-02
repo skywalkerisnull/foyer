@@ -218,6 +218,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Scenario = await ReadAsync(id, ct) };
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     [AssistantMayRead]
     public override async Task<CompareScenariosResponse> CompareScenarios(CompareScenariosRequest request, ServerCallContext context)
     {
@@ -243,6 +244,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         }, compared => compared.CalculateSize() * HouseholdMemory.BytesEach, context);
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     [AssistantMayRead]
     public override async Task<TryChangesResponse> TryChanges(TryChangesRequest request, ServerCallContext context)
     {

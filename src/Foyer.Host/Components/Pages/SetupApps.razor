@@ -45,6 +45,6 @@
     {
         // A home that hasn't chosen starts with nothing ticked.
         chosen = (await Api.SetupAsync(Context.RequestAborted)).Areas.First(a => a.Id == SetupRules.Apps).ToGo == 0;
-        parts = await Api.PartsAsync(Context.RequestAborted);
+        parts = [.. (await Api.PartsAsync(Context.RequestAborted)).Where(p => !p.Withheld)];
     }
 }

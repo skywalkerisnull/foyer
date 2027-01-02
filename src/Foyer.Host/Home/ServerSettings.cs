@@ -1,3 +1,5 @@
+using Foyer.Host.Infrastructure;
+
 namespace Foyer.Host.Home;
 
 /// <summary>
@@ -199,7 +201,7 @@ internal static class ServerSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        .. PartSettings.All, PartsKept, PartsMakeDo, MemoryMost, SettingsLook, UnusedLook, LogLevel, SignedInIdle, SignedInMost,
+        .. PartSettings.All, .. HomeLimits.All, PartsKept, PartsMakeDo, MemoryMost, SettingsLook, UnusedLook, LogLevel, SignedInIdle, SignedInMost,
         CalendarRefresh, CalendarLate, WebCalendarRefresh, WebCalendarLate, CalendarWait, WebCalendarsEach, WebCalendarSize, WebCalendarEvents,
         WeatherRefresh, HouseWeatherRefresh, WeatherKept,
         HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait, FilesWait,

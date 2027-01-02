@@ -50,6 +50,9 @@ public sealed class RequestLimitsTests : IDisposable
     private static RequestLimits Limits(ModuleSet modules, out SettingsReader settings, bool givesBack = false) =>
         new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance, givesBack);
 
+    /// <summary>With what's chosen, for the limits of a whole home (<see cref="HomeLimitsTests"/>).</summary>
+    internal static RequestLimits With(ISettings chosen) => new(chosen, new ModuleSet([new Alpha(), new Watched()], new ConfigurationBuilder().Build()), new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance, false);
+
     public void Dispose() => limits.Dispose();
 
     private static ClaimsPrincipal Someone(string subject, string role = Roles.Adult, string? assistant = null)

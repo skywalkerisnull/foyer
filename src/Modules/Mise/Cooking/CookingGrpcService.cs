@@ -74,6 +74,7 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         return new PlanRoastResponse { Plan = RoastCalculator.Plan(profile, request.WeightGrams, RoastCalculator.DonenessOr(profile, request.Doneness, liked), serve, HeatingUp.Of(settings)) };
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     public override async Task<GetCookPlanResponse> GetCookPlan(GetCookPlanRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

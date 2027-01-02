@@ -27,6 +27,19 @@ public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings set
     /// <summary>The areas this person can open, Home first.</summary>
     public Task<IReadOnlyList<Area>> AreasAsync() => areas ??= LoadAsync();
 
+    /// <summary>Whether this home may only be looked at, which every page then says at its top.</summary>
+    public async Task<bool> OnlyLooksAsync()
+    {
+        try
+        {
+            return User.IsMember() && (await parts.MayAsync()).OnlyLook;
+        }
+        catch (PartsUnknownException) when (accessor.HttpContext!.Items.ContainsKey(Pipeline.FailedPath))
+        {
+            return false;
+        }
+    }
+
     public async Task<Me> MeAsync()
     {
         var signIn = PeopleRules.Read(User);

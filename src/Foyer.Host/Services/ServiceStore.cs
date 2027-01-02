@@ -3,6 +3,7 @@ using System.Text.Json;
 using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.DataProtection;
@@ -88,7 +89,7 @@ internal sealed class ServiceStore
     public async Task<Dictionary<string, string?>> ReadAsync(HomeDbContext db, CancellationToken ct)
     {
         var all = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-        var mine = ignoring ? [] : ServiceKind.All.Where(k => (k.Part == ModuleSet.Home ? modules.IsFront : modules.Here.Any(m => m.Info.Id == k.Part)) && !InFiles(k)).ToList();
+        var mine = ignoring ? [] : ServiceKind.All.Where(k => ManyHomes.Offers(files, k) && (k.Part == ModuleSet.Home ? modules.IsFront : modules.Here.Any(m => m.Info.Id == k.Part)) && !InFiles(k)).ToList();
         // Most containers use none, and are asked nothing.
         if (mine.Count == 0) return all;
 

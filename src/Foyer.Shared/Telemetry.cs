@@ -11,6 +11,11 @@ public static class Telemetry
 {
     public const string Name = "Foyer";
     public const string PartTag = "foyer.part";
+    /// <summary>The id of the home something was done for, and nothing else of it.</summary>
+    public const string HomeTag = "foyer.home";
+
+    /// <summary>For a measure of a part's own: the home it's of, or none.</summary>
+    public static KeyValuePair<string, object?> Home => new(HomeTag, CurrentHome.IdOrNone?.ToString());
 
     public static ActivitySource Source { get; } = new(Name);
     public static Meter Meter { get; } = new(Name);
@@ -44,7 +49,7 @@ public static class Telemetry
         }
         finally
         {
-            Rounds.Record(Stopwatch.GetElapsedTime(began).TotalSeconds, new(PartTag, part), new("work", work), new("outcome", outcome));
+            Rounds.Record(Stopwatch.GetElapsedTime(began).TotalSeconds, new(PartTag, part), new("work", work), new("outcome", outcome), Home);
         }
     }
 }

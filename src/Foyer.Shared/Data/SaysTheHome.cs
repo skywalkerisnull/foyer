@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -9,13 +10,15 @@ namespace Foyer;
 public static class CommandsOfItsOwn
 {
     /// <summary>For the few who write a command themselves: on the context's connection and in its transaction, for the home this is done for, and looking where the part does.</summary>
-    public static DbCommand CommandOfItsOwn(this DbContext db, string sql)
+    /// <param name="within">How long it may take, when that isn't as usual.</param>
+    public static DbCommand CommandOfItsOwn(this DbContext db, string sql, TimeSpan? within = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         var says = db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors?.OfType<SaysTheHome>().SingleOrDefault()
             ?? throw new InvalidOperationException($"{db.GetType().Name} wasn't added by ModuleDatabase, so nothing says which home it's for.");
         var command = db.Database.GetDbConnection().CreateCommand();
-        (command.Transaction, command.CommandText) = (db.Database.CurrentTransaction?.GetDbTransaction(), says.InFrontOf(sql));
+        if (within is { } time) command.CommandTimeout = (int)time.TotalSeconds;
+        (command.Transaction, command.CommandText) = (db.Database.CurrentTransaction?.GetDbTransaction(), says.InFrontOf(sql, command.CommandTimeout));
         return command;
     }
 }
@@ -29,12 +32,20 @@ public static class CommandsOfItsOwn
 /// let go of without a word, a savepoint of somebody's own SQL. Nor does a connection that's kept open notice that the home is another now.
 /// </remarks>
 /// <param name="schemas">As <c>search_path</c> has them.</param>
-public sealed class SaysTheHome(string schemas) : DbCommandInterceptor
+/// <param name="longest">How long a question may take, in seconds: <see cref="DatabaseSettings.QuestionLongest"/>. Asked each time. Nothing is said of it at nought.</param>
+public sealed class SaysTheHome(string schemas, Func<int>? longest = null) : DbCommandInterceptor
 {
     /// <summary>What the policies read.</summary>
     public const string Setting = "foyer.household";
 
-    private string Words => $"SET {Setting} TO '{CurrentHome.IdOrNone?.ToString("D")}'; SET search_path TO {schemas};\n";
+    /// <param name="own">How long who asks waits, in seconds: what's longer than usual is so on purpose, and nought is for ever.</param>
+    private string Words(int own)
+    {
+        var most = longest?.Invoke() ?? 0;
+        // In thousandths, and only ever a number. Said again each time, as what a connection was told before holds until it's given back.
+        var stop = most <= 0 ? "" : string.Create(CultureInfo.InvariantCulture, $" SET statement_timeout TO {(own <= 0 ? 0 : own > ModuleDatabase.UsualTimeout ? Math.Max(own, most) : most) * 1000L};");
+        return $"SET {Setting} TO '{CurrentHome.IdOrNone?.ToString("D")}'; SET search_path TO {schemas};{stop}\n";
+    }
 
     public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result)
     {
@@ -75,21 +86,21 @@ public sealed class SaysTheHome(string schemas) : DbCommandInterceptor
     }
 
     /// <summary>The same for a command that EF Core doesn't see.</summary>
-    internal string InFrontOf(string sql) => Words + sql;
+    internal string InFrontOf(string sql, int own) => Words(own) + sql;
 
     private static bool IsSave(CommandEventData of) => of.CommandSource == CommandSource.SaveChanges;
 
     private void InFront(DbCommand command, CommandEventData of)
     {
         // The owner's, for every home at once, on a connection that looks in the right schema by itself (ModuleDatabase.MigrateAsync). Some can't have anything beside them in a message.
-        if (of.CommandSource != CommandSource.Migrations) command.CommandText = Words + command.CommandText;
+        if (of.CommandSource != CommandSource.Migrations) command.CommandText = Words(command.CommandTimeout) + command.CommandText;
     }
 
     /// <summary>EF Core counts the answers to a save, so nothing can go in front of it.</summary>
     private DbCommand Before(DbCommand save)
     {
         var command = save.Connection!.CreateCommand();
-        (command.Transaction, command.CommandTimeout, command.CommandText) = (save.Transaction, save.CommandTimeout, Words);
+        (command.Transaction, command.CommandTimeout, command.CommandText) = (save.Transaction, save.CommandTimeout, Words(save.CommandTimeout));
         return command;
     }
 }
