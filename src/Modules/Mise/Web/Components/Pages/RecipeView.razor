@@ -108,6 +108,8 @@ else
             <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Size="@(recipe.BaseMm > 0 ? PizzaSize.Text(recipe.BaseMm, Settings.Inches()) : null)" Bases="recipe.Bases" Photos="recipe.Photos" RecipeId="@recipe.Id" />
         </div>
 
+        @if (known is not null) { <RecipeNotes Recipe="recipe" Known="known" People="people" MeId="@(people.FirstOrDefault(p => p.IsMe)?.Id ?? "")" CanChange="@(HttpContext?.User.May(MisePolicies.Recipes) == true)" Error="@(NoteError is { Length: > 300 } words ? words[..300] : NoteError)" /> }
+
         @* Phone (m-recipe): the sticky action bar above the tabs. *@
         <div class="actionbar only-phone">
             <AuthorizeView Policy="@MisePolicies.Plan">
@@ -145,6 +147,9 @@ else
     /// <summary>How many photos of steps the last save left without theirs.</summary>
     [SupplyParameterFromQuery(Name = "loose")] public int? Loose { get; set; }
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [SupplyParameterFromQuery(Name = "noteError")] public string? NoteError { get; set; }
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private ListRecipeNotesResponse? known;
     private IReadOnlyList<SavedMeal> partOf = [];
     private IReadOnlyList<PartOfMeals.Offer> likely = [];
     private Recipe? recipe;
@@ -170,6 +175,7 @@ else
         if (loaded is { RoastProfileId.Length: > 0 }) roast = await Api.GetRoastProfileAsync(loaded.RoastProfileId);
         if (loaded is not null)
         {
+            known = await Api.ListRecipeNotesAsync(loaded.Id);
             var meals = await Api.ListSavedMealsAsync();
             (partOf, likely) = (PartOfMeals.Of(meals, loaded.Id), PartOfMeals.Likely(meals, loaded));
             people = await Api.ListPeopleAsync();

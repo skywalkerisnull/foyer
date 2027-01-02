@@ -3,7 +3,7 @@ namespace Mise.Server.Mcp;
 /// <summary>Mise for AI assistants (its ADR-0008), offered with the other parts' at <c>/mcp</c>. Every tool calls the API as the person asking.</summary>
 internal static class KitchenGuide
 {
-    public static readonly Type[] Tools = [typeof(PlanTools), typeof(RecipeTools), typeof(ShoppingTools), typeof(KitchenTools), typeof(CookTools), typeof(PeopleTools), typeof(PizzaTools), typeof(MealTools)];
+    public static readonly Type[] Tools = [typeof(PlanTools), typeof(RecipeTools), typeof(RecipeNoteTools), typeof(ShoppingTools), typeof(KitchenTools), typeof(CookTools), typeof(PeopleTools), typeof(PizzaTools), typeof(MealTools)];
 
     public const string Text =
         """

@@ -1,0 +1,11 @@
+@* "5 more minutes", for a timer that's done or already on time it was given. Each press adds up. *@
+@inject ISettings Settings
+@{ var minutes = Settings.Get(MiseSettings.TimerMore); }
+<Button Variant="ButtonVariant.Secondary" Size="Size" Block="Block" id="@Id">@minutes more @(minutes == 1 ? "minute" : "minutes")<span class="sr-only">@($" for {Of}")</span></Button>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Of { get; set; } = "";
+    [Parameter] public UiSize Size { get; set; } = UiSize.Lg;
+    [Parameter] public bool Block { get; set; } = true;
+}

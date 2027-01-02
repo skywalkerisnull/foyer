@@ -1,0 +1,58 @@
+@* After a cook, on the Cook tab: what it says for certain, what was noted about it, and "Anything to change next time?". None of it needs an answer, and it's all on the recipe too. *@
+@inject ISettings Settings
+@{
+    var recipes = NextTime.RecipesOf(Session);
+    var back = $"/mise/cook?finished={Session.Id}";
+    var offers = Known.SelectMany(k => k.Waiting).Where(c => c.Source == RecipeChangesSource.Cook).ToList();
+    var most = Settings.Get(MiseSettings.RecipeNotesEach);
+    var noted = Known.SelectMany(k => k.Notes).Where(n => n.CookSessionId == Session.Id).ToList();
+}
+@if (Full is not null)
+{
+    @* What was written as it was finished, which the recipe had no room for: still here, with what to clear for it. *@
+    var dish = recipes.Count > 1 ? recipes.FirstOrDefault(r => r.Id == Session.NoteWaitsForRecipeId).Title : null;
+    <section class="next-time" id="next-time" aria-label="For next time">
+        @if (Full.Notes.Count >= most)
+        {
+            <Alert Tone="AlertTone.Warn" id="note-no-room">@NextTime.NoRoom(most, dish, CanChange || Full.Notes.Any(n => MeId.Length > 0 && n.PersonId == MeId), "keep this")</Alert>
+            <blockquote class="cook-finish__note" id="note-waits">@Session.Note</blockquote>
+            <NoteLines Notes="Full.Notes" People="People" MeId="@MeId" CanChange="CanChange" Back="@back" />
+        }
+        else
+        {
+            <p id="note-room">There's room for your note now.</p>
+            <NoteForm Id="note-after" Recipes="[(Session.NoteWaitsForRecipeId, dish ?? Session.Title)]" SessionId="@Session.Id" Back="@back" Typed="@Session.Note" Error="@Error" />
+        }
+    </section>
+}
+else if (Settings.Get(MiseSettings.AskNextTime) && recipes[0].Id.Length > 0 && Known.Count > 0)
+{
+    <section class="next-time" id="next-time" aria-label="For next time">
+        @foreach (var offer in offers) { <ChangeOffer Changes="offer" Back="@back" Dish="@(recipes.Count > 1 ? offer.RecipeTitle : null)" /> }
+        @if (noted.Count > 0)
+        {
+            <NoteLines Notes="noted" People="People" />
+            <p class="t-small"><a class="text-link" href="@($"{NextTime.RecipeUrl(noted[0].RecipeId)}#next-time")">Kept with the recipe for next time</a></p>
+        }
+        @if (recipes.Count == 1 && Known[0].Notes.Count >= most)
+        {
+            <p class="t-small muted" id="note-full">@NextTime.NoRoom(most, null, true, "add another") <a class="text-link" href="@($"{NextTime.RecipeUrl(recipes[0].Id)}#next-time")">See them</a></p>
+        }
+        else
+        {
+            <NoteForm Id="note-after" Recipes="recipes" SessionId="@Session.Id" Back="@back" Text="@(noted.Count > 0 ? "Add another note" : NextTime.Ask)" Error="@Error" />
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookSession Session { get; set; } = null!;
+    /// <summary>What's known of each recipe that was cooked and is still there.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<ListRecipeNotesResponse> Known { get; set; } = [];
+    /// <summary>The notes of the recipe this cook's note is still to be kept with; null when it's kept, or the recipe's gone.</summary>
+    [Parameter] public ListRecipeNotesResponse? Full { get; set; }
+    [Parameter] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public string MeId { get; set; } = "";
+    [Parameter] public bool CanChange { get; set; }
+    [Parameter] public string? Error { get; set; }
+}

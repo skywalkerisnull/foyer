@@ -62,7 +62,7 @@ public sealed class CookHelpStore(MiseDbContext db, CookHelpSecrets secrets, IMo
                 question.Answer.FollowUps.AddRange(a.FollowUps);
                 question.Answer.Drafts.AddRange(m.Drafts.OrderBy(d => d.Position).Select(d => new CookDraft
                 {
-                    Id = d.Id.ToString(), Kind = (CookDraftKind)d.Kind, Text = secrets.Show(d.Text), Minutes = d.Minutes, State = (CookDraftState)d.State, Problem = d.Problem, MayAccept = MayAccept(d, session, user),
+                    Id = d.Id.ToString(), Kind = (CookDraftKind)d.Kind, Text = secrets.Show(d.Text), Minutes = d.Minutes, State = (CookDraftState)d.State, Problem = d.Problem, MayAccept = MayAccept(d, session),
                 }));
             }
 
@@ -72,9 +72,9 @@ public sealed class CookHelpStore(MiseDbContext db, CookHelpSecrets secrets, IMo
         return help;
     }
 
-    /// <summary>The permissions the changes themselves ask for, which check them again.</summary>
-    public static bool MayAccept(CookHelpDraftEntity draft, CookSessionEntity session, System.Security.Claims.ClaimsPrincipal user) => draft.State is CookHelpDraftEntity.Waiting or CookHelpDraftEntity.Failed
-        && (draft.Kind == CookHelpDraftEntity.Timer ? session.State == CookSessionEntity.Active : user.May(MisePolicies.Recipes));
+    /// <summary>A timer while it's cooking, and a note for next time whenever: anyone may leave one.</summary>
+    public static bool MayAccept(CookHelpDraftEntity draft, CookSessionEntity session) => draft.State is CookHelpDraftEntity.Waiting or CookHelpDraftEntity.Failed
+        && (draft.Kind != CookHelpDraftEntity.Timer || session.State == CookSessionEntity.Active);
 
     public CookHelpAnswer Read(byte[] hidden) => JsonSerializer.Deserialize<CookHelpAnswer>(secrets.Show(hidden))!;
     public byte[] Hide(CookHelpAnswer answer) => secrets.Hide(JsonSerializer.Serialize(answer));

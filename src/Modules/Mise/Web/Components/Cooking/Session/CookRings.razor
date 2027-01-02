@@ -22,7 +22,10 @@
         <div class="timer timer--done cook-rings__done" role="alert" aria-label="@($"{CookText.TimerName(t, Model.Plan)}, finished")" data-timer-id="@t.Id" data-timer-state="done" data-timer-end="@CookTimerCard.DataEnd(t)">
             <span class="mag mag--lg mag--success"><Icon Name="IconName.Check" Size="28" /></span>
             <span class="timer__body"><span class="timer__label timer__label--done">@CookText.AlarmTitle(t, Model.Plan)</span><span class="timer__label">@CookText.SetBy(t, Model.People, Model.MeId) · @CookText.Countdown(t.DurationSeconds)</span></span>
-            <CookForm Action="@Url(t, "stop")" Back="@Model.BackUrl" Block="true"><Button Size="UiSize.Lg" Block="true" id="@($"d-timer-{t.Id}")">Stop alarm</Button></CookForm>
+            <div class="kt-alarm__actions">
+                <CookForm Action="@Url(t, "stop")" Back="@Model.BackUrl" Block="true"><Button Size="UiSize.Lg" Block="true" id="@($"d-timer-{t.Id}")">Stop alarm</Button></CookForm>
+                <CookForm Action="@Url(t, "more")" Back="@Model.BackUrl" Block="true"><MoreTime Id="@($"d-timer-{t.Id}-more")" Of="@CookText.TimerName(t, Model.Plan)" /></CookForm>
+            </div>
         </div>
     }
     @if (Model.Kitchen is { } ringing)
@@ -57,6 +60,7 @@
                                 <CookForm Action="@Url(t, "reset")" Back="@Model.BackUrl"><IconButton Icon="IconName.Close" Label="@($"Reset {name}")" id="@($"{id}-reset")" /></CookForm>
                             }
                         </span>
+                        @if (state == CookTimerState.Running && t.AddedSeconds > 0) { <CookForm Action="@Url(t, "more")" Back="@Model.BackUrl"><MoreTime Id="@($"{id}-more")" Of="@name" Size="UiSize.Sm" Block="false" /></CookForm> }
                     </span>
                 </div>
             }

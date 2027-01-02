@@ -90,6 +90,12 @@ public static class MiseSettings
     /// <summary>For those added from now on. The small one, for lists, is always the same (<see cref="Recipes.RecipePhotos.SmallSide"/>).</summary>
     public static readonly Setting<int> RecipePhotoSide = Homes(Setting.Number("mise.recipe_photo_side", "Mise:RecipePhotoSide", "Longest side of a recipe's photos", "They're made this size as they're added. Larger shows more and takes more room. Photos already here stay as they are.", 1600, 800, 2400)) with { Measure = "pixels", Group = Recipes };
 
+    public static readonly Setting<bool> AskNextTime = Homes(Setting.Flag("mise.ask_next_time", "Mise:AskNextTime", "“Anything to change next time?”", "A line to press after a cook and on its recipe, with what the cook says for certain: a step that took longer, what a roast weighed. Off, nothing is asked or offered, and notes already there can still be read.", on: true)) with { Group = Recipes };
+
+    public static readonly Setting<bool> SuggestChanges = Homes(Setting.Flag("mise.suggest_changes", "Mise:SuggestChanges", "Lumen may turn notes into changes", "Somebody presses for it, and ticks what to change. Only where Lumen is on for Mise.", on: true)) with { Group = Recipes };
+
+    public static readonly Setting<int> RecipeNotesEach = Homes(Setting.Number("mise.recipe_notes_each", "Mise:RecipeNotesEach", "Notes a recipe can have", "For next time. One that has more keeps them.", 30, 5, 100)) with { Measure = "notes", Group = Recipes };
+
     public static readonly Setting<int> RecipePhotosEach = Homes(Setting.Number("mise.recipe_photos_each", "Mise:RecipePhotosEach", "Photos a recipe can have", "Those of the dish and of its steps together. One that has more keeps them.", 20, 1, 50)) with { Measure = "photos", Group = Recipes };
 
     // Shopping
@@ -120,6 +126,8 @@ public static class MiseSettings
 
     public static readonly Setting<IReadOnlyList<int>> TimerPresets = Own(Setting.Numbers("mise.timer_presets", "Mise:TimerPresets", "Quick timers", "Minutes, one button each. The first eight are shown.", [1, 3, 5, 8, 10, 12, 15, 20], 1, 180))
         with { Children = true, Measure = "minutes", Group = Timers, Everyday = true };
+
+    public static readonly Setting<int> TimerMore = Homes(Setting.Number("mise.timer_more", "Mise:TimerMore", "A timer that's done can be given", "With one press, and as often as it takes.", 5, 1, 30)) with { Measure = "more minutes", Group = Timers };
 
     public static readonly Setting<int> TimerStartsAt = Homes(Setting.Number("mise.timer_starts_at", "Mise:TimerStartsAt", "A new timer starts at", "Unless the step you're on says how long.", 10, 1, 60)) with { Measure = "minutes", Group = Timers };
 
@@ -222,8 +230,8 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ShopAhead, FreshShopKeepsHome, ProductsFirst, ColesStore,
-        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, FinishAsks, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, AskNextTime, SuggestChanges, RecipeNotesEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ShopAhead, FreshShopKeepsHome, ProductsFirst, ColesStore,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimerMore, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, FinishAsks, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
     ];

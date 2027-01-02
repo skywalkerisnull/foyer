@@ -26,6 +26,7 @@
     Flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z"/>',
     Timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
     Check: '<path d="M5 12l5 5 9-10"/>',
+    ChevronDown: '<path d="M6 9l6 6 6-6"/>',
     ChevronLeft: '<path d="M15 6l-6 6 6 6"/>',
     ChevronRight: '<path d="M9 6l6 6-6 6"/>',
     Close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -351,11 +352,20 @@
     return { plan: part === 1 ? plan : from(part), part: part, input: input, others: others };
   }
 
+  // As LatestNote.razor: one line, and the whole of it on a press.
+  function latestNote(note) {
+    if (!note) return '';
+    var who = data.people.find(function (p) { return p.id === note.personId; }), date = calc.local(Date.parse(note.createTime)).date;
+    var days = Math.round((Date.parse(today()) - Date.parse(date)) / 864e5), day = new Date(date + 'T00:00:00Z');
+    var when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : 'on ' + day.toLocaleDateString('en-AU', days < 7 ? { weekday: 'long', timeZone: 'UTC' } : { day: 'numeric', month: 'long', year: date.slice(0, 4) === today().slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' });
+    return '<details class="latest-note" id="latest-note"><summary>' + icon('Info') + '<span class="latest-note__line"><b>Last time:</b> ' + esc(note.text) + '</span>' + icon('ChevronDown')
+      + '</summary><p>' + esc(note.text) + '</p><p class="t-small muted">' + esc(who ? who.name : 'Someone') + ', ' + when + '</p></details>';
+  }
   function prepDraw() {
     var s = sheet, auto = ownServings();
     document.title = 'Start cooking ' + s.title + ' · Mise';
     var html = heading(s.title, s.pizza ? s.recipe.title : 'Base recipe serves ' + s.recipe.servings, '/mise/recipes/' + s.recipe.id, 'Back to the recipe')
-      + '<form class="start-sheet" id="oc-sheet"><div class="start-sheet__fields">';
+      + latestNote(s.recipe.latestNote) + '<form class="start-sheet" id="oc-sheet"><div class="start-sheet__fields">';
     if (withFreezer(s.entry)) html += '<p class="start-sheet__freezer">' + icon('Freezer', 16) + esc(withFreezer(s.entry)) + '</p>';
     if (calc.needsWeight(s.recipe)) {
       html += '<div class="field"><label class="field__label" for="oc-kg">How heavy is the meat?</label><div class="input-unit"><input class="input t-num start-sheet__kg" id="oc-kg" name="kg" inputmode="decimal" autocomplete="off" value="' + esc(s.kg) + '" /><span>kg</span></div><span class="field__hint">From the label on the meat</span></div>';
@@ -711,10 +721,12 @@
   function left(t, now) { return t.ends !== null ? Math.max(0, Math.ceil((t.ends - now) / 1000)) : t.left || t.seconds; }
   function timerFor(number) { return cook.timers.find(function (t) { return t.step === number; }); }
 
+  function moreTime() { var n = calc.ways.timerMore || 5; return n + (n === 1 ? ' more minute' : ' more minutes'); }
   function timerCard(t, index, seconds) {
     var s = t ? state(t, Date.now()) : 'none', name = t ? t.label : calc.clause(cook.plan.steps[step - 1].text);
     var buttons = s === 'running' ? act('pause', index, 'Pause', 'btn--secondary', { before: 'Pause' })
       : s === 'done' ? act('stop', index, 'Stop alarm') : act('start', step, s === 'paused' ? 'Resume' : 'Start', 'btn--primary', { before: 'Play' });
+    if (s === 'done' || (s === 'running' && t.added)) buttons += act('more', index, moreTime(), 'btn--secondary');
     if (s === 'running' || s === 'paused') buttons += act('stop', index, 'Reset', 'btn--ghost');
     return '<div class="timer cook-timer' + (s === 'none' || s === 'stopped' ? '' : ' timer--' + s) + '" role="timer" aria-label="' + esc(name) + '" data-timer="' + index + '"><span class="timer__body"><span class="timer__label">' + esc(name)
       + '</span><span class="timer__time">' + calc.countdown(t ? left(t, Date.now()) : seconds) + '</span></span><span class="timer__actions">' + buttons + '</span></div>';
@@ -797,7 +809,7 @@
       if (cook.entryId) html += checkbox('cooked', 'Mark as cooked');
       if (cook.extra > 0) html += checkbox('freeze', 'Freeze ' + (cook.extra === 1 ? '1 portion' : cook.extra + ' portions'));
     } else if (cook.entryId) html += '<p class="muted">Ask an adult to mark it cooked.</p>';
-    if (cook.sessionId) html += '<div class="field"><label class="field__label" for="oc-note">How was it? <span class="muted">Optional</span></label><textarea class="textarea" id="oc-note" name="note" maxlength="500" rows="3"></textarea></div>';
+    if (cook.sessionId && calc.ways.askNextTime !== false) html += '<div class="field"><label class="field__label" for="oc-note">Anything to change next time? <span class="muted">Optional</span></label><textarea class="textarea" id="oc-note" name="note" maxlength="500" rows="3"></textarea></div>';
     return html + '<button type="submit" class="btn btn--primary btn--lg btn--block" id="oc-done">Finish</button></form></div>' + single();
   }
   function checkbox(name, label) {
@@ -811,7 +823,7 @@
   function finish(cooked, freeze, note) {
     var options = { user: data.user, undo: false };
     if (cook.sessionId) {
-      pwa.queue('/mise/cook/sessions/' + cook.sessionId + '/finish', [['freeze', String(freeze)], ['note', note]].concat(cooked ? [['cooked', 'on']] : []), cook.title + ': finished', options);
+      pwa.queue('/mise/cook/sessions/' + cook.sessionId + '/finish', [['freeze', String(freeze)], ['note', note]].concat(cooked ? [['cooked', 'on']] : []), cook.title + ': finished' + (note.trim() ? ', with “' + note.trim() + '”' : ''), options);
     } else if (cooked) {
       // Marking it cooked also freezes the meal's extra, so it's told how much that came to.
       pwa.queue('/mise/plan/entries/' + cook.entryId + '/cook', [['date', cook.date], ['extra', String(freeze)]], cook.title + ': cooked', options);
@@ -829,6 +841,7 @@
   function startTimer(number) {
     var t = timerFor(number), s = cook.plan.steps[number - 1], now = Date.now();
     if (!t) { t = { step: number, label: calc.clause(s.text), seconds: s.minutes * 60, ends: null, left: 0 }; cook.timers.push(t); }
+    if (!t.left) t.added = 0;
     t.ends = now + (t.left || t.seconds) * 1000;
     t.left = null;
     keep();
@@ -910,7 +923,9 @@
     },
     start: function (v) { startTimer(Number(v)); },
     pause: function (v) { var t = cook.timers[v]; t.left = left(t, Date.now()); t.ends = null; keep(); cookDraw(); },
-    stop: function (v) { var t = cook.timers[v]; t.ends = null; t.left = 0; delete rang[v]; keep(); cookDraw(); },
+    // As CookTimers.AddTime: what's left and this, or this from now once it's done. It stays on this phone, as its timers do.
+    more: function (v) { var t = cook.timers[v], add = (calc.ways.timerMore || 5) * 60; t.ends = Math.max(t.ends, Date.now()) + add * 1000; t.added = (t.added || 0) + add; delete rang[v]; keep(); cookDraw(); },
+    stop: function (v) { var t = cook.timers[v]; t.ends = null; t.left = 0; t.added = 0; delete rang[v]; keep(); cookDraw(); },
     rejoin: function () { window.miseCooks.forget(cook.id); location.reload(); },
     plan: function (v) { plan(v); },
   };

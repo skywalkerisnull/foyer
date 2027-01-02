@@ -36,6 +36,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<CookSessionTickEntity> CookSessionTicks => Set<CookSessionTickEntity>();
     public DbSet<CookSessionTimerEntity> CookSessionTimers => Set<CookSessionTimerEntity>();
     public DbSet<CookHelpMessageEntity> CookHelpMessages => Set<CookHelpMessageEntity>();
+    public DbSet<RecipeNoteEntity> RecipeNotes => Set<RecipeNoteEntity>();
+    public DbSet<RecipeChangesEntity> RecipeChanges => Set<RecipeChangesEntity>();
     public DbSet<RecipePhotoEntity> RecipePhotos => Set<RecipePhotoEntity>();
     public DbSet<CookHelpPhotoEntity> CookHelpPhotos => Set<CookHelpPhotoEntity>();
     public DbSet<CookHelpDraftEntity> CookHelpDrafts => Set<CookHelpDraftEntity>();
@@ -151,6 +153,60 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.Celsius).HasColumnName("celsius").HasDefaultValue(0);
             e.ToTable(t => t.HasCheckConstraint("ck_recipe_steps_heat",
                 "appliance BETWEEN 0 AND 2 AND (celsius = 0 OR (appliance > 0 AND celsius BETWEEN 30 AND 300))"));
+        });
+
+        model.Entity<RecipeNoteEntity>(e =>
+        {
+            e.ToTable("recipe_notes");
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(n => n.RecipeId).HasColumnName("recipe_id");
+            e.Property(n => n.Text).HasColumnName("text").HasMaxLength(500).IsRequired();
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.Property(n => n.SessionId).HasColumnName("session_id");
+            e.Property(n => n.CreatedAt).HasColumnName("created_at");
+            e.Property(n => n.ChangesId).HasColumnName("changes_id");
+            e.HasIndex(n => new { n.RecipeId, n.CreatedAt });
+            e.HasOne<RecipeEntity>().WithMany().HasForeignKey(n => n.RecipeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<CookSessionEntity>().WithMany().HasForeignKey(n => n.SessionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<RecipeChangesEntity>().WithMany().HasForeignKey(n => n.ChangesId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        model.Entity<RecipeChangesEntity>(e =>
+        {
+            e.ToTable("recipe_changes", t => t.HasCheckConstraint("ck_recipe_changes_state", "source IN (1, 2) AND state BETWEEN 1 AND 4"));
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.RecipeId).HasColumnName("recipe_id");
+            e.Property(c => c.Source).HasColumnName("source");
+            e.Property(c => c.State).HasColumnName("state");
+            e.Property(c => c.SentTo).HasColumnName("sent_to").HasMaxLength(200).IsRequired();
+            e.Property(c => c.CreatedAt).HasColumnName("created_at");
+            e.Property(c => c.MadeAt).HasColumnName("made_at");
+            e.Property(c => c.MadeBy).HasColumnName("made_by");
+            e.HasIndex(c => new { c.RecipeId, c.State });
+            e.HasOne<RecipeEntity>().WithMany().HasForeignKey(c => c.RecipeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.MadeBy).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(c => c.Changes).WithOne().HasForeignKey(c => c.ChangesId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<RecipeChangeEntity>(e =>
+        {
+            e.ToTable("recipe_change_lines", t => t.HasCheckConstraint("ck_recipe_change_lines_kind", "kind BETWEEN 1 AND 3"));
+            e.HasKey(c => new { c.ChangesId, c.Number });
+            e.Property(c => c.ChangesId).HasColumnName("changes_id");
+            e.Property(c => c.Number).HasColumnName("number");
+            e.Property(c => c.Kind).HasColumnName("kind");
+            e.Property(c => c.Line).HasColumnName("line");
+            e.Property(c => c.PickGroup).HasColumnName("pick_group").IsRequired();
+            e.Property(c => c.Before).HasColumnName("before_text").IsRequired();
+            e.Property(c => c.After).HasColumnName("after_text").IsRequired();
+            e.Property(c => c.BeforeMinutes).HasColumnName("before_minutes");
+            e.Property(c => c.AfterMinutes).HasColumnName("after_minutes");
+            e.Property(c => c.NoteId).HasColumnName("note_id");
+            e.Property(c => c.FromNote).HasColumnName("from_note").HasMaxLength(500).IsRequired();
+            e.Property(c => c.Made).HasColumnName("made");
         });
 
         model.Entity<RecipePhotoEntity>(e =>
@@ -767,6 +823,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.MarkedCooked).HasColumnName("marked_cooked");
             e.Property(s => s.FrozenBatchId).HasColumnName("frozen_batch_id");
             e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500).IsRequired().HasDefaultValue("");
+            e.Property(s => s.NoteWaitsFor).HasColumnName("note_waits_for");
             // One active session per planned meal; sessions from a recipe alone have no such limit.
             e.HasIndex(s => s.MealEntryId).IsUnique().HasFilter("state = 1 AND meal_entry_id IS NOT NULL")
                 .HasDatabaseName("ux_cook_sessions_active_entry");
@@ -841,6 +898,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(t => t.StepNumber).HasColumnName("step_number");
             e.Property(t => t.Label).HasColumnName("label").HasMaxLength(40).IsRequired();
             e.Property(t => t.DurationSeconds).HasColumnName("duration_seconds");
+            e.Property(t => t.AddedSeconds).HasColumnName("added_seconds");
             e.Property(t => t.State).HasColumnName("state");
             e.Property(t => t.EndsAt).HasColumnName("ends_at");
             e.Property(t => t.RemainingSeconds).HasColumnName("remaining_seconds");
