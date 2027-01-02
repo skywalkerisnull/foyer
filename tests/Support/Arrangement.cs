@@ -34,10 +34,16 @@ public sealed class Arrangement : IAsyncDisposable
     public string Database => database;
     public string Keys => keys;
 
-    public WebApplication Front => running["foyer"];
+    public WebApplication Front => InIts(running["foyer"]);
 
     /// <summary>The server a part runs in: the front when whole.</summary>
-    public WebApplication Of(string part) => running[split ? part : "foyer"];
+    public WebApplication Of(string part) => InIts(running[split ? part : "foyer"]);
+
+    private static WebApplication InIts(WebApplication server)
+    {
+        server.Services.InTheirHome();
+        return server;
+    }
 
     /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
     public Outside Outside { get; } = new();
@@ -80,6 +86,7 @@ public sealed class Arrangement : IAsyncDisposable
         // All at once, as containers would.
         await Task.WhenAll((split ? (string[])["foyer", .. a.parts] : ["foyer"]).Select(a.StartOneAsync));
         // The front writes down what its files say, such as that there's a gateway for Lumen. A part that started sooner has it at its next look, two seconds later at most.
+        using var home = a.InItsHome();
         if (split) foreach (var part in a.parts) await a.Of(part).Services.GetRequiredService<HouseholdSettings>().TakeUpAsync(CancellationToken.None);
         return a;
     }
@@ -132,6 +139,11 @@ public sealed class Arrangement : IAsyncDisposable
         if (signedIn.StatusCode != HttpStatusCode.Redirect) throw new InvalidOperationException($"The callback didn't sign in: {(int)signedIn.StatusCode}");
         return browser;
     }
+
+    /// <summary>For what a test does itself that only a request or a job would: in the home there is.</summary>
+    public IDisposable InItsHome() => CurrentHome.Be(Home);
+
+    public Guid Home => running["foyer"].Services.GetRequiredService<Homes>().One;
 
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 

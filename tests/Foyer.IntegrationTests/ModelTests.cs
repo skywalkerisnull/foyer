@@ -88,6 +88,7 @@ public class ModelTests(Services services)
         using var nobody = foyer.NewBrowser();
         using var helper = await foyer.AssistantAsync("parent");
         var proofs = foyer.Of("alpha").Services.GetRequiredService<ModelProof>();
+        using var home = foyer.InItsHome();
         var body = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.tidy", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
         var other = JsonSerializer.SerializeToUtf8Bytes(new Question("alpha.chat", "Tidy", "This", "child", [], 100, null, false), JsonSerializerOptions.Web);
 

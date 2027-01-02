@@ -43,6 +43,19 @@ public sealed class HouseholdRecordsTests(Services services)
         Assert.Equal("1 2 2", await SqlAsync(data, "SELECT (SELECT count(*) FROM home.households) || ' ' || (SELECT count(*) FROM home.memberships) || ' ' || (SELECT count(*) FROM home.sign_ins)"));
     }
 
+    /// <summary>However it came to be there. What Foyer begins as it starts is done in the one home there is, and would be done in the first for both: see CurrentHomeTests.No_second_home_while_foyer_starts_in_the_one.</summary>
+    [Fact]
+    public async Task A_second_home_stops_foyer_from_starting()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await foyer.StopOneAsync("foyer");
+        await SqlAsync(data, "INSERT INTO home.households (id, name, created_at) VALUES (gen_random_uuid(), 'Another', now())");
+        Assert.Contains("more than one home", (await Assert.ThrowsAsync<InvalidOperationException>(() => foyer.StartOneAsync("foyer"))).Message, StringComparison.Ordinal);
+        await SqlAsync(data, "DELETE FROM home.households WHERE name = 'Another'");
+        await foyer.StartOneAsync("foyer");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -21,6 +21,7 @@ public partial class AboutPeopleTests
     [Fact]
     public void A_proof_is_for_one_question_at_one_address_once()
     {
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var (front, part) = (Proof(), Proof());
         var made = front.Make("/_about-people/alpha", [1, 2]);
         Assert.True(part.IsOne(made));
@@ -33,6 +34,7 @@ public partial class AboutPeopleTests
     [Fact]
     public void A_proof_lasts_half_a_minute_and_only_our_keys_make_one()
     {
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var made = Proof().Make("/a", [1]);
         Assert.False(Proof(new EphemeralDataProtectionProvider()).IsOne(made));
         Assert.False(Proof().IsOne("anything"));

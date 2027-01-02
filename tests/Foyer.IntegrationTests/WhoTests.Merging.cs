@@ -89,6 +89,8 @@ public sealed partial class WhoTests
         using var app = await foyer.ApiAsync("parent");
         using var part = new HttpClient { BaseAddress = new(foyer.Of("beta").Urls.First()) };
         part.DefaultRequestHeaders.Authorization = app.DefaultRequestHeaders.Authorization;
+        // The word the front sends along with anybody's request (AsItCame), or nothing would get as far as being asked for the front's own proof.
+        part.DefaultRequestHeaders.Add(OwnCall.Header, foyer.Of("beta").Services.GetRequiredService<OwnCall>().Word());
         var question = new { What = 1, Person = Guid.NewGuid() };
         Assert.Equal(HttpStatusCode.NotFound, (await part.PostAsJsonAsync("/_about-people/beta", question, Ct)).StatusCode);
         using var forged = new HttpRequestMessage(HttpMethod.Post, "/_about-people/beta") { Content = JsonContent.Create(question), Headers = { { "X-Foyer-Front", "made-up" } } };

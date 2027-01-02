@@ -9,8 +9,7 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
     private static readonly TimeSpan Noted = TimeSpan.FromHours(1);
     private readonly Lock turn = new();
     private TaskCompletionSource rung = New();
-    private Guid? home;
-    private DateTimeOffset? used;
+    private readonly Dictionary<Guid, DateTimeOffset> used = [];
 
     private static TaskCompletionSource New() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -32,16 +31,13 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
         }
     }
 
-    /// <summary>Which home whoever asks is in. There's one; with more, this is the one place that says which.</summary>
-    private async Task<Guid> HomeAsync(HomeDbContext db, CancellationToken ct) => home ??= await db.Households.OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).Select(h => h.Id).FirstAsync(ct);
-
-    /// <summary>Something has changed that a part's work may go by: all of it runs at <paramref name="at"/>, or sooner.</summary>
+    /// <summary>Something has changed in the home it's asked in that a part's work may go by: all of that home's runs at <paramref name="at"/>, or sooner.</summary>
     /// <param name="part">Null for what the whole home goes by, such as its settings, its people and what they may do.</param>
     public async Task TouchAsync(string? part, DateTimeOffset at, CancellationToken ct)
     {
+        var its = CurrentHome.Id;
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-        var its = await HomeAsync(db, ct);
         await ForwardAsync(db, db.Due.Where(d => d.HouseholdId == its && !d.Tidy && (part == null || d.Part == part)), at, ct);
         Ring();
     }
@@ -49,7 +45,7 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
     /// <summary>One piece of work has more to do at <paramref name="at"/>, which the caller is saving in its own transaction. Then <see cref="Ring"/>, once that's committed.</summary>
     public async Task NoLaterThanAsync(HomeDbContext db, string part, string job, DateTimeOffset at, CancellationToken ct)
     {
-        var its = await HomeAsync(db, ct);
+        var its = CurrentHome.Id;
         // One that's under way may have looked already, whenever it's due.
         await db.Due.Where(d => d.HouseholdId == its && d.Part == part && d.Job == job && (d.At > at || d.TakenUntil != null)).ExecuteUpdateAsync(d => d.SetProperty(x => x.At, x => x.At < at ? x.At : at).SetProperty(x => x.Turn, x => x.Turn + 1), ct);
     }
@@ -66,16 +62,15 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
     /// <summary>Somebody is using their home. It's written down once an hour; one that nobody had used for a day has all its work looked at, as that had been left alone.</summary>
     public async Task UsedAsync(CancellationToken ct)
     {
-        var now = clock.GetUtcNow();
+        var (now, its) = (clock.GetUtcNow(), CurrentHome.Id);
         lock (turn)
         {
-            if (used is { } last && now - last < Noted) return;
-            used = now;
+            if (used.TryGetValue(its, out var last) && now - last < Noted) return;
+            used[its] = now;
         }
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-        var its = await HomeAsync(db, ct);
         var (hour, day) = (now - Noted, now - DueLoop.UsedFor);
         var back = await db.Households.Where(h => h.Id == its && (h.UsedAt == null || h.UsedAt < day)).ExecuteUpdateAsync(h => h.SetProperty(x => x.UsedAt, now), ct) == 1;
         if (back) await TouchAsync(null, now, ct);

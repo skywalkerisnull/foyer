@@ -82,12 +82,14 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
 
     public void Start(Asking asking)
     {
-        // Nothing of the request goes along: it's over long before the answer is.
-        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(asking));
+        // Nothing of the request goes along but which home it's for: it's over long before the answer is.
+        var home = CurrentHome.Id;
+        using (ExecutionContext.SuppressFlow()) _ = Task.Run(() => AnswerAsync(home, asking));
     }
 
-    private async Task AnswerAsync(Asking asking)
+    private async Task AnswerAsync(Guid home, Asking asking)
     {
+        using var here = CurrentHome.Be(home);
         var live = underWay[asking.Talk.Id];
         try
         {

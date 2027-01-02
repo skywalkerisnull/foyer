@@ -1,43 +1,47 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.DataProtection;
 
 namespace Foyer;
 
 /// <summary>
-/// Goes with a call one of our containers makes to another, so that the front doesn't count it as one from outside: a page of a part's own container asks the front several things, all from one
-/// address. Made with the keys the containers share. It says nothing of who's asking, and lets nobody in anywhere.
+/// Goes with every call Foyer makes to itself, in this container or another, and says which home it's for: inside, the address is always the same and says nothing. It's also how the front knows
+/// not to count it as one from outside. Made with the keys the containers share, so a home can't be said from anywhere else. It says nothing of who's asking, and lets nobody in anywhere.
 /// </summary>
 public sealed class OwnCall(IDataProtectionProvider keys, TimeProvider clock)
 {
     public const string Header = "X-Foyer-Own-Call";
     private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(10);
-    private readonly IDataProtector protector = keys.CreateProtector("foyer.own-call.v1");
-    private sealed record Made(string Word, DateTimeOffset At);
+    private readonly IDataProtector protector = keys.CreateProtector("foyer.own-call.v2");
+    private sealed record Made(string Word, DateTimeOffset At, Guid Home);
     private volatile Made? made;
     /// <summary>The last that was one of ours, as the same comes with each call for minutes.</summary>
     private volatile Made? known;
 
+    /// <summary>For the home this is being done for. Without one there's no call to make.</summary>
     public string Word()
     {
-        var now = clock.GetUtcNow();
-        if (made is { } one && now - one.At < Lasts / 2) return one.Word;
-        return (made = new(protector.Protect(now.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture)), now)).Word;
+        var (now, home) = (clock.GetUtcNow(), CurrentHome.Id);
+        if (made is { } one && one.Home == home && now - one.At < Lasts / 2) return one.Word;
+        return (made = new(protector.Protect(string.Create(CultureInfo.InvariantCulture, $"{now.ToUnixTimeSeconds()} {home:N}")), now, home)).Word;
     }
 
-    public bool Is(string? word)
+    /// <summary>The home a call of ours is for. Null when it isn't one of ours.</summary>
+    public Guid? Home(string? word)
     {
-        // Ours are about 150 characters.
-        if (word is not { Length: > 0 and < 500 }) return false;
-        if (known is { } one && one.Word == word) return InTime(one.At);
+        // Ours are about 200 characters.
+        if (word is not { Length: > 0 and < 500 }) return null;
+        if (known is { } one && one.Word == word) return InTime(one.At) ? one.Home : null;
         try
         {
-            if (!long.TryParse(protector.Unprotect(word), System.Globalization.CultureInfo.InvariantCulture, out var seconds) || !InTime(DateTimeOffset.FromUnixTimeSeconds(seconds))) return false;
-            known = new(word, DateTimeOffset.FromUnixTimeSeconds(seconds));
-            return true;
+            if (protector.Unprotect(word).Split(' ') is not [var at, var whose] || !long.TryParse(at, CultureInfo.InvariantCulture, out var seconds) || !Guid.TryParseExact(whose, "N", out var home)
+                || home == Guid.Empty || !InTime(DateTimeOffset.FromUnixTimeSeconds(seconds))) return null;
+            known = new(word, DateTimeOffset.FromUnixTimeSeconds(seconds), home);
+            return home;
         }
         catch (CryptographicException)
         {
-            return false;
+            return null;
         }
     }
 

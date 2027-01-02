@@ -78,7 +78,7 @@ internal sealed class ModelsHere(ModelDesk desk, ModuleSet modules, IHttpContext
 }
 
 /// <summary>In a part's own container, which has neither the gateway nor its key: the front is asked (<see cref="ModelsSetup.MapModelsDoor"/>).</summary>
-internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelProof proof, IConfiguration configuration, ISettings settings, ModuleSet modules, IHttpContextAccessor accessor, ILogger<ModelsAtFront> log) : AskedModels(modules, accessor)
+internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelProof proof, OwnCall own, IConfiguration configuration, ISettings settings, ModuleSet modules, IHttpContextAccessor accessor, ILogger<ModelsAtFront> log) : AskedModels(modules, accessor)
 {
     public const string Client = "foyer-models";
 
@@ -98,6 +98,7 @@ internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelPro
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(configuration.FrontAddress(), path)) { Content = new ByteArrayContent(body) { Headers = { ContentType = new("application/json") } } };
             request.Headers.Add(ModelProof.Header, proof.Make(path, body));
+            request.Headers.Add(OwnCall.Header, own.Word());
             using var response = await clients.CreateClient(Client).SendAsync(request, ct);
             if (response.IsSuccessStatusCode) return await response.Content.ReadFromJsonAsync<T>(ct);
             NoFront(log, question.Use, ((int)response.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));

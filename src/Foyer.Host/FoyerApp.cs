@@ -134,6 +134,7 @@ public static class FoyerApp
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
         services.AddSingleton<OwnCall>();
+        services.AddSingleton<Homes>();
         services.AddSingleton<RequestLimits>();
         services.AddFoyerApiClient<HomeClient>(builder.Configuration);
         services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -188,11 +189,13 @@ public static class FoyerApp
             app.UseStaticFiles(new StaticFileOptions { RequestPath = at, FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
         }
 
-        // Before anything asks what's been chosen or who may open what. Not for a file, which is the same for everybody.
+        app.UseRouting();
+        // Before anything else of a request: signing in, settings and limits are a home's too.
+        app.UseMiddleware<HomeGate>();
+        // Before anything asks what's been chosen or who may open what. Not for a file, which is the same for everybody. In the home it's for, as what's been chosen is a home's.
         var presence = app.Services.GetRequiredService<Presence>();
         app.Use((context, next) => context.Request.Path.StartsWithSegments("/health") ? next(context)
             : presence.WhileAsync(ct => context.RequestServices.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct), () => next(context)));
-        app.UseRouting();
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
@@ -201,7 +204,8 @@ public static class FoyerApp
         // Times as whoever is asking has them, in every container.
         app.Use(async (context, next) =>
         {
-            using var _ = Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
+            // The health checks are no home's, and say nothing in anyone's words.
+            using var _ = CurrentHome.IdOrNone is null ? null : Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
             await next(context);
         });
         app.UseMiddleware<WhoGate>();
@@ -217,8 +221,8 @@ public static class FoyerApp
         app.UseMiddleware<Due.Touches>();
         app.UseAntiforgery();
 
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
-        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous();
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
         app.MapPartsHere(modules);
         PartsAboutPeople.MapDoor(app, modules);
         app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
@@ -269,7 +273,10 @@ public static class FoyerApp
         // Made before the tables are, which containers take turns at: the one that made them is then first to write what its files say, where the others read it.
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
-        await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
+        await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
+        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. The loop that does what's due (ADR-0030) leaves it behind and opens
+        // each row's own. Once the parts' last jobs are in that loop this goes: with a second home there's no such thing as the home Foyer starts in.
+        using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
         if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);

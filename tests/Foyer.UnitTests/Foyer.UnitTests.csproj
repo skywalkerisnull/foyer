@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../Support/Unit/*.cs" LinkBase="Support" />
     <Compile Include="../Support/MockGateway.cs" Link="MockGateway.cs" />
     <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs" LinkBase="Support" />
     <Compile Include="../Support/Family.cs" Link="Family.cs" />

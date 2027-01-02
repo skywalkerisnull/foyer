@@ -12,23 +12,29 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
     /// As a server starts: the household, and whatever is missing for the people already here. The version before may have added people
     /// without it, so it's done at every start and not once in a migration. Nothing of a person's own row changes.
     /// </summary>
-    public async Task FillAsync(CancellationToken ct)
+    /// <returns>The one home there is. With a second it fails, and Foyer doesn't start: what it begins as it starts would all be done in the first.</returns>
+    public async Task<Guid> FillAsync(CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         if (!await db.Households.AnyAsync(ct)) db.Households.Add(new HouseholdEntity { Id = Guid.CreateVersion7(), Name = "Home", CreatedAt = clock.GetUtcNow() });
         await db.SaveChangesAsync(ct);
+        if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
         foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
+        var home = await TheOneAsync(ct);
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
+        return home;
     }
+
+    private Task<Guid> TheOneAsync(CancellationToken ct) => db.Households.OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).Select(h => h.Id).FirstAsync(ct);
 
     /// <summary>One person's place and sign-in, to be saved with whatever else is being saved.</summary>
     public async Task WriteAsync(PersonEntity person, SignIn? signIn, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var household = await db.Households.OrderBy(h => h.CreatedAt).ThenBy(h => h.Id).Select(h => h.Id).FirstAsync(ct);
+        var household = await TheOneAsync(ct);
         var kind = KindOf(person);
         if (await db.Memberships.FindAsync([household, person.Id], ct) is not { } membership) db.Memberships.Add(new MembershipEntity { HouseholdId = household, PersonId = person.Id, Kind = kind, CreatedAt = now, UpdatedAt = now });
         else if (membership.Kind != kind && membership.Kind != MembershipEntity.Guest) (membership.Kind, membership.UpdatedAt) = (kind, now);

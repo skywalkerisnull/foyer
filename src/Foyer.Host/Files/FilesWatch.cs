@@ -9,7 +9,7 @@ namespace Foyer.Host.Files;
 /// Looks after the files of the parts that run here (ADR-0024). Every ten minutes while somebody's there: whether the store answers, for the Running Foyer page. Once a day: what the parts' rows name is held against what's there. What's named and isn't
 /// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept. Neither is done in a store that isn't this Foyer's (<see cref="StoreMark"/>).
 /// </summary>
-internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, ISettings settings, Presence presence, TimeProvider clock, ILogger<FilesWatch> log) : IDueWork
+internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, Homes homes, ISettings settings, Presence presence, TimeProvider clock, ILogger<FilesWatch> log) : IDueWork
 {
     private static readonly TimeSpan Look = TimeSpan.FromMinutes(10), Again = TimeSpan.FromMinutes(1), Between = TimeSpan.FromDays(1);
     private static readonly TimeSpan LookThrough = TimeSpan.FromMinutes(5);
@@ -97,6 +97,8 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
     {
         // The mark is read again each time: the store may have been given to another Foyer since.
         if (chosen.Store is not { } store || await mark.LookAsync(ct) != Whose.Ours) return;
+        // A file doesn't say yet whose it was (step 8 of docs/design/homes-apart.md), so what no home names is written down with the first.
+        using var here = CurrentHome.Be(homes.One);
         await using var scope = services.CreateAsyncScope();
         foreach (var inUse in scope.ServiceProvider.GetServices<IFilesInUse>())
             await Telemetry.RoundAsync(inUse.Part, "look after files", () => TidyAsync(store, inUse, services.GetRequiredKeyedService<IFiles>(inUse.Part), ct));
@@ -105,7 +107,7 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
     private async Task TidyAsync(FileStore store, IFilesInUse inUse, IFiles files, CancellationToken ct)
     {
         // What's named is read first: a file is there before its row, so one that's being added now isn't taken for missing.
-        var named = await inUse.NamesAsync(ct);
+        var named = (await mark.NamedAsync(ct)).Where(n => n.StartsWith(inUse.Part + "/", StringComparison.Ordinal)).Select(n => n[(inUse.Part.Length + 1)..]).ToHashSet(StringComparer.Ordinal);
         var there = new HashSet<string>(StringComparer.Ordinal);
         await foreach (var file in store.ListAsync(inUse.Part, ct)) there.Add(file.Name[(inUse.Part.Length + 1)..]);
         missing[inUse.Part] = named.Count(n => !there.Contains(n));

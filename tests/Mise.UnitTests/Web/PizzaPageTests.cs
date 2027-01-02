@@ -47,6 +47,12 @@ public sealed class PizzaPageTests : IAsyncLifetime
         builder.Services.AddSingleton<WeekRule>();
         builder.Services.AddSingleton(new MiseApiClient(new HttpClient(api) { BaseAddress = new Uri("http://mise.test/") }));
         app = builder.Build();
+        // As Foyer's own gate does.
+        app.Use(async (http, next) =>
+        {
+            using var home = Foyer.CurrentHome.Be(Guid.NewGuid());
+            await next(http);
+        });
         app.Use(async (http, next) =>
         {
             http.User.AddIdentity(new Allowed(new HashSet<string> { MisePolicies.Plan }));

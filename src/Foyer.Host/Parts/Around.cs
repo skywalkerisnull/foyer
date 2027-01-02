@@ -55,12 +55,13 @@ internal sealed partial class Around(ModuleSet modules, ISettings settings, ISer
     private async Task<MarkupString?> DrawAsync(string part, Type? what, DefaultHttpContext request, CancellationToken ct)
     {
         if (what is null) return null;
+        var home = CurrentHome.Id;
         try
         {
             // On another thread: one that blocks holds the page up no longer than one that waits. Nothing flows there with it, as giving it a request of its own would otherwise take the page's away.
             Task<string> drawing;
             var activity = Activity.Current;
-            using (ExecutionContext.SuppressFlow()) drawing = Task.Run(() => RenderAsync(what, request, activity), ct);
+            using (ExecutionContext.SuppressFlow()) drawing = Task.Run(() => RenderAsync(home, what, request, activity), ct);
             var html = await drawing.WaitAsync(settings.AnswerWithin(), ct);
             return string.IsNullOrWhiteSpace(html) ? null : new MarkupString(html);
         }
@@ -77,8 +78,9 @@ internal sealed partial class Around(ModuleSet modules, ISettings settings, ISer
     }
 
     /// <summary>Left behind when it's slow, it still puts away what it used once it ends.</summary>
-    private async Task<string> RenderAsync(Type what, DefaultHttpContext request, Activity? activity)
+    private async Task<string> RenderAsync(Guid home, Type what, DefaultHttpContext request, Activity? activity)
     {
+        using var here = CurrentHome.Be(home);
         await using var scope = scopes.CreateAsyncScope();
         (request.RequestServices, accessor.HttpContext, Activity.Current) = (scope.ServiceProvider, request, activity);
         await using var renderer = new HtmlRenderer(scope.ServiceProvider, logs);

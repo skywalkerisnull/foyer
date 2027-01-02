@@ -29,6 +29,8 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
 
     private async Task WorkAsync(CancellationToken stopping)
     {
+        // Looking is for every home at once. What Foyer was started in goes no further than here.
+        using var nobody = CurrentHome.None();
         // A part's work may ask Foyer's own API, which has to be there first: a client that's made before then may be no good from then on.
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await using (host.ApplicationStarted.Register(started.SetResult)) await started.Task.WaitAsync(stopping);
@@ -174,10 +176,10 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
         due.Ring();
     }
 
-    /// <summary>The one place a home is opened for its work. There's one home, so there's nothing to open yet.</summary>
+    /// <summary>The one place a home is opened for its work: the row's, never one that's looked up. The installation's own work is in none, and says so for each home it asks about.</summary>
     private async Task InHomeAsync(Guid? household, Func<IServiceProvider, Task> work)
     {
-        _ = household;
+        using var here = household is { } home ? CurrentHome.Be(home) : CurrentHome.None();
         await using var scope = scopes.CreateAsyncScope();
         await work(scope.ServiceProvider);
     }

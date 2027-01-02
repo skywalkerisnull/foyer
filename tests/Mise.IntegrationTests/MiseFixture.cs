@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Mise.Server.Web;
 using Testcontainers.PostgreSql;
 
@@ -21,14 +23,14 @@ namespace Mise.IntegrationTests;
 public sealed class MiseFixture : IAsyncLifetime
 {
     // Many tests start a server of their own beside this one's, and each keeps its connections for a minute: 100 weren't enough.
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").Build();
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").OnTestNetwork().Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
         .WithResourceMapping(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json")), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
-        .Build();
+        .OnTestNetwork().Build();
 
     private readonly Dictionary<string, string> tokens = [];
     public MiseFactory Factory { get; private set; } = null!;
@@ -161,12 +163,16 @@ public sealed class MiseFixture : IAsyncLifetime
 
 public sealed class MiseFactory(string connectionString, string issuer) : WebApplicationFactory<Program>
 {
+    protected override IHost CreateHost(IHostBuilder builder) => base.CreateHost(builder).ThatSaysItsHome();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+        builder.UseSetting("Home:PartAnswer", "5000");
         builder.UseSetting("Auth:AssistantScope", "assistant");
         builder.UseSetting("Auth:Assistants:helper", "Helper");
         builder.UseSetting("Files:Folder", Files);

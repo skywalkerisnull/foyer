@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -31,14 +32,14 @@ public sealed class ProsperaContainers : IAsyncLifetime
 {
     // Queries that run in parallel share memory, of which a container has 64 MB unless told otherwise. Without enough, PostgreSQL starts again and refuses everyone.
     private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=600", "-c", "fsync=off")
-        .WithCreateParameterModifier(p => p.HostConfig!.ShmSize = 1L << 30).Build();
+        .WithCreateParameterModifier(p => p.HostConfig!.ShmSize = 1L << 30).OnTestNetwork().Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
         .WithResourceMapping(AssistantDoor.ProviderWithAssistants(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "mock-oidc.json"))), FilePath.Of("/config/mock-oidc.json"))
         .WithEnvironment("JSON_CONFIG_PATH", "/config/mock-oidc.json")
         .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080)))
-        .Build();
+        .OnTestNetwork().Build();
 
     // By the date it was there: a server's first start writes that down, as when the joint budget begins.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<string>> started = new();
@@ -268,12 +269,16 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// </summary>
     public bool FeedsGoByIt { get; init; }
 
+    protected override IHost CreateHost(IHostBuilder builder) => base.CreateHost(builder).ThatSaysItsHome();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+        builder.UseSetting("Home:PartAnswer", "5000");
         foreach (var (key, value) in AssistantDoor.Settings) builder.UseSetting(key, value);
         if (assistants)
         {

@@ -57,7 +57,7 @@ public sealed class AroundTests
         public IReadOnlyList<HttpContext> All { get { lock (all) return [.. all]; } }
     }
 
-    private static string Of(HttpContext c) => $"{c.User.FindFirst("sub")?.Value}|{c.Request.Path}|{c.Request.Query["week"]}|{c.Request.Cookies["theme"]}|{c.Items[Key]}|{c.Request.Headers.UserAgent}";
+    private static string Of(HttpContext c) => $"{CurrentHome.Id}|{c.User.FindFirst("sub")?.Value}|{c.Request.Path}|{c.Request.Query["week"]}|{c.Request.Cookies["theme"]}|{c.Items[Key]}|{c.Request.Headers.UserAgent}";
 
     /// <summary>Answers with whose token it was sent.</summary>
     private sealed class Echo : HttpMessageHandler
@@ -100,6 +100,7 @@ public sealed class AroundTests
     public async Task Each_has_a_request_of_its_own_that_says_what_the_pages_does()
     {
         using var services = Services();
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var (accessor, page) = (services.GetRequiredService<IHttpContextAccessor>(), Page(services, 7));
         accessor.HttpContext = page;
         using var activity = new Activity("page").Start();
@@ -118,6 +119,7 @@ public sealed class AroundTests
     public async Task A_form_is_handed_on_as_it_was_read_without_its_files()
     {
         using var services = Services();
+        using var home = CurrentHome.Be(Guid.NewGuid());
         var (page, ct) = (Page(services, 7), TestContext.Current.CancellationToken);
         using var sent = new MultipartFormDataContent { { new StringContent("2"), "child" }, { new StringContent("a file's words"), "file", "a.txt" } };
         (page.Request.Method, page.Request.ContentType) = ("POST", sent.Headers.ContentType!.ToString());
@@ -146,6 +148,7 @@ public sealed class AroundTests
         var ct = TestContext.Current.CancellationToken;
         await Parallel.ForAsync(0, 4000, ct, async (n, ct) =>
         {
+            using var home = CurrentHome.Be(Guid.NewGuid());
             var page = Page(services, n);
             services.GetRequiredService<IHttpContextAccessor>().HttpContext = page;
             var drawing = around.OfAsync("rounded", page, ct);

@@ -45,7 +45,7 @@ public static class ApiClients
     }
 }
 
-/// <summary>Calls the API as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>
+/// <summary>Calls the API for the home it's asked in (<see cref="CurrentHome"/>; without one it doesn't), as whoever is asking: the signed-in session's access token, or the one an app sent.</summary>
 public sealed class AccessTokenHandler(IHttpContextAccessor accessor, OwnCall? own = null) : DelegatingHandler
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)

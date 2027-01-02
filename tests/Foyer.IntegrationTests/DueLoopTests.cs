@@ -15,11 +15,12 @@ public sealed class DueLoopTests(Services services)
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     /// <summary>A piece of work that says what a test has it say.</summary>
-    private sealed class Made(string part, string name, Func<Moments, CancellationToken, Task> run, bool tidy = false) : IDueWork
+    private sealed class Made(string part, string name, Func<Moments, CancellationToken, Task> run, bool tidy = false, bool all = false) : IDueWork
     {
         public string Part => part;
         public string Name => name;
         public bool IsTidy => tidy;
+        public bool OfInstallation => all;
         public Task RunAsync(Moments moments, CancellationToken ct) => run(moments, ct);
     }
 
@@ -109,6 +110,35 @@ public sealed class DueLoopTests(Services services)
         foreach (var name in new[] { "alpha", "beta" }) await foyer.StopOneAsync(name);
         // It was in one of the two, or is still in the third.
         if ((await SqlAsync(foyer, "SELECT taken_until IS NULL FROM home.due")) is true) await UntilAsync(() => runs > before + 1, "It wasn't given back.", 10);
+    }
+
+    /// <summary>A row says whose it is, and its work is done there and nowhere else: not where Foyer was started, and not where the one before it was. The installation's own is in no home (ADR-0028).</summary>
+    [Fact]
+    public async Task Each_is_done_in_the_home_its_row_names_and_the_installations_in_none()
+    {
+        using var nobody = TheirHome.Nobody();
+        var ran = new ConcurrentQueue<(string Job, Guid? Home)>();
+        Made Says(string name, bool all = false) => new("home", name, (_, _) => { ran.Enqueue((name, CurrentHome.IdOrNone)); return Task.CompletedTask; }, all: all);
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, Only(Says("one"), Says("whole", all: true)));
+        await IdleAsync(foyer);
+        Assert.Equal([("one", foyer.Home), ("whole", (Guid?)null)], ran.Distinct().OrderBy(r => r.Job, StringComparer.Ordinal));
+
+        var another = Guid.CreateVersion7();
+        await SqlAsync(foyer, $"INSERT INTO home.households (id, name, created_at) VALUES ('{another}', 'Another', now()); INSERT INTO home.due (id, household_id, part, job, tidy, at, turn, failures) VALUES (gen_random_uuid(), '{another}', 'home', 'one', false, now(), 0, 0)");
+        ran.Clear();
+        Ring(foyer);
+        await UntilAsync(() => !ran.IsEmpty, "The other home's wasn't done.");
+        await IdleAsync(foyer);
+        Assert.Equal([("one", (Guid?)another)], ran.Distinct());
+
+        // What's changed in one home has nothing of another's looked at.
+        ran.Clear();
+        using (CurrentHome.Be(another)) await foyer.Front.Services.GetRequiredService<DueTimes>().TouchAsync(null, DateTimeOffset.UtcNow, Ct);
+        await UntilAsync(() => !ran.IsEmpty, "The other home's wasn't done again.");
+        await IdleAsync(foyer);
+        Assert.Equal([("one", (Guid?)another)], ran.Distinct());
+        // Nobody's is nobody's to change.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => foyer.Front.Services.GetRequiredService<DueTimes>().TouchAsync(null, DateTimeOffset.UtcNow, Ct));
     }
 
     [Fact]

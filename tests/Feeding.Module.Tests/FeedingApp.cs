@@ -30,12 +30,12 @@ public sealed class FeedingApp : IAsyncDisposable
         get
         {
             if (Feeding.Data.WhoseRecords.BabyOrNull is null) Feeding.Data.WhoseRecords.Of(1);
-            return app.Services;
+            return app.Services.InTheirHome();
         }
     }
 
     /// <summary>Of the server Feeding itself runs in.</summary>
-    public IServiceProvider Own => (own ?? app)!.Services;
+    public IServiceProvider Own => (own ?? app)!.Services.InTheirHome();
 
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
 
@@ -66,6 +66,8 @@ public sealed class FeedingApp : IAsyncDisposable
         [
             "--environment=Testing", $"--urls=http://127.0.0.1:{at};http://[::1]:{at}", $"--Self:BaseUrl=http://127.0.0.1:{at}/",
             $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
+            // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+            "--Home:PartAnswer=5000",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], [new FeedingModule { LumenStarts = true }]);
         // What it starts goes on for as long as it runs, and must say itself which child it's about.
@@ -105,7 +107,7 @@ public sealed class FeedingApp : IAsyncDisposable
         if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{feature}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
         foreach (var server in new[] { app, own }.OfType<WebApplication>())
         {
-            var features = (IFeatures)server.Services.GetService(typeof(IFeatures))!;
+            var features = server.Services.InTheirHome().GetRequiredService<IFeatures>();
             for (var tries = 0; (child is null ? features.On(feature) : features.On(feature, $"{child}")) != on; tries++)
             {
                 if (tries > 200) throw new TimeoutException($"{feature} isn't {(on ? "on" : "off")} yet.");
