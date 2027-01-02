@@ -90,9 +90,9 @@ public abstract class ContainersSignal(NpgsqlDataSource data, string channel, IL
     }
 
     /// <summary>A version that had one home says only who it is, and looks only at whether that's itself.</summary>
-    internal static string Said(string from, Guid? home, string what = "") => home is not { } one ? from : what.Length == 0 ? $"{from}:{one:N}" : $"{from}:{one:N}:{what}";
+    public static string Said(string from, Guid? home, string what = "") => home is not { } one ? from : what.Length == 0 ? $"{from}:{one:N}" : $"{from}:{one:N}:{what}";
 
-    internal static (string From, Guid? Home, string What) Read(string said) =>
+    public static (string From, Guid? Home, string What) Read(string said) =>
         said.Split(':') is [var from, var home, .. var rest] && Guid.TryParseExact(home, "N", out var id) ? (from, id, rest is [var what] ? what : "") : (said, null, "");
 
     private async Task TellAsync(Guid? home, string what)
