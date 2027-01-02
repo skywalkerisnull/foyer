@@ -183,8 +183,8 @@
   async function live(url, options = {}, wait = waits.form ?? 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
-    // Too much at once isn't a no: what waits is kept, and goes later.
-    if (response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
+    // Too much at once isn't a no: what waits is kept, and goes later. Nor is that it's still being done, from a page that was left (SentChanges.cs).
+    if (response.status === 429 || response.headers.has('X-Foyer-Not-Yet')) throw Object.assign(new Error('not now'), { busy: true });
     return { response, text: await response.text() };
   }
 
