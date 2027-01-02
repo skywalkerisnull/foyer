@@ -41,9 +41,11 @@ public sealed class TwoHomesTests(Services services)
             await using var scope = foyer.Servers[0].Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
             var sam = await db.People.SingleAsync(Ct);
-            Assert.Equal((home, kind), await db.Memberships.Select(m => ValueTuple.Create(m.HouseholdId, m.Kind)).SingleAsync(Ct));
+            var membership = await db.Memberships.SingleAsync(Ct);
+            Assert.Equal((home, kind), (membership.HouseholdId, membership.Kind));
             // The lasting id as well, in each: one home's doesn't count as taken in the other.
-            Assert.Equal((sam.Id, "its-lasting-id"), await db.SignIns.Select(s => ValueTuple.Create(s.PersonId, s.ObjectId)).SingleAsync(Ct));
+            var account = await db.SignIns.SingleAsync(Ct);
+            Assert.Equal((sam.Id, "its-lasting-id"), (account.PersonId, account.ObjectId));
             found.Add(sam.Id);
         }
 
