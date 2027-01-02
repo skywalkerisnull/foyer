@@ -5,7 +5,8 @@
 /// </summary>
 public interface IRealTimeService
 {
-    event Func<Task>? OnDataChanged;
+    /// <summary>In which home; null when it isn't known, and may be any.</summary>
+    event Func<Guid?, Task>? OnDataChanged;
     event Func<Task>? OnTimingUpdate;
     /// <summary>Targeted signal for ambient sensor readings (Ecowitt). Only the
     /// nursery-temperature surfaces subscribe, so the ~5-min poll doesn't force a

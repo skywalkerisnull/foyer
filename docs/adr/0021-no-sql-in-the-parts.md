@@ -14,7 +14,7 @@ columns, so renaming one was found out only by running it, and each part had its
   - `UpsertAsync`, `UpsertAllAsync`, `InsertMissingAsync`, `InsertAllMissingAsync` and `BulkInsertAsync`;
   - `ForUpdate()`, `ForUpdateSkippingHeld()`, `ForNoKeyUpdate()`, `ForShare()` and `ForKeyShare()`, at the end of a LINQ query;
   - `TakeTurnAsync` and `ShareTurnAsync`, for work that has no row to hold;
-  - `HoldTableAsync`, for a rule about every row of a table, and `WaitAtMostAsync`, for how long to wait for any of these.
+  - `WaitAtMostAsync`, for how long to wait for any of these. (`HoldTableAsync`, which held a whole table, is gone: a table is every home's. A rule about every row of a home's is a turn, ADR-0028.)
 - **A lock is for reading, deciding and then writing what others may be changing too**: portions in the freezer, an import being confirmed, a turn at the bank. One statement that does it all
   (`ExecuteUpdateAsync` with its condition) needs none, and an edit of one record that only has to notice another's uses EF Core's version check (`IsRowVersion`).
 - **A running total** is added at nought with `InsertMissingAsync` and added to with `ExecuteUpdateAsync`, whose condition is its limit.

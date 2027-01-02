@@ -9,6 +9,7 @@ using Foyer.Host.Lumen;
 using Foyer.Host.Models;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
+using Foyer.Host.Remembering;
 using Foyer.Host.Weather;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -42,12 +43,18 @@ public static class FoyerApp
         services.AddSingleton<Assets>();
         services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
         services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
+        // Asked for late: the settings are remembered by home too.
+        services.AddHomeMemory(builder.Configuration);
         services.AddSingleton<Presence>();
         services.AddSingleton<PartsStore>();
+        // In front of every part's hub: it gives each connection its home.
+        services.AddSingleton<LivePages>();
+        services.AddSingleton<ILivePages>(sp => sp.GetRequiredService<LivePages>());
+        services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(o => Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<LivePages>(o));
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
-        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true));
+        services.AddSingleton(sp => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true, sp.GetRequiredService<HomeMemory>()));
         services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
@@ -195,8 +202,16 @@ public static class FoyerApp
         app.UseMiddleware<HomeGate>();
         // Before anything asks what's been chosen or who may open what. Not for a file, which is the same for everybody. In the home it's for, as what's been chosen is a home's.
         var presence = app.Services.GetRequiredService<Presence>();
-        app.Use((context, next) => context.Request.Path.StartsWithSegments("/health") ? next(context)
-            : presence.WhileAsync(ct => context.RequestServices.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct), () => next(context)));
+        app.Use((context, next) =>
+        {
+            return context.Request.Path.StartsWithSegments("/health") ? next(context) : presence.WhileAsync(KnowAsync, async () =>
+            {
+                // The container is in use, and this home may not have been for a while.
+                await KnowAsync(context.RequestAborted);
+                await next(context);
+            });
+            Task KnowAsync(CancellationToken ct) => CurrentHome.IdOrNone is null ? Task.CompletedTask : context.RequestServices.GetRequiredService<HouseholdSettings>().KnowAsync(ct);
+        });
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();

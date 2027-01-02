@@ -389,6 +389,16 @@ docker compose run --rm foyer files claim
 
 After that, photos that no recipe here has are removed in 30 days. To try out a backup while the first Foyer still runs, give the second its own place first: the mark can't tell the two apart.
 
+## Several containers
+
+Foyer remembers what it has worked out, such as a forecast, in its own memory. With one container that's all there is to it, and you can pass this by.
+
+When you run several, [Valkey](https://valkey.io) lets one use what another has worked out. In `.env`, add `valkey` to `COMPOSE_PROFILES`, set `FOYER_MEMORY_STORE=valkey` and `FOYER_MEMORY_ADDRESS=valkey:6379`, and make up `FOYER_MEMORY_PASSWORD`. One of your own does too, or anything else that speaks Redis's protocol: give its address, with `,ssl=true` after it if it wants TLS.
+
+- **Every container needs the same keys:** the volume at `/var/lib/foyer/keys`. What's in Valkey is locked with them. Where they aren't shared, Foyer says so in its log as an error and goes on with its own memory.
+- **Give each Foyer a Valkey of its own.**
+- **Nothing is only there.** It needs no backup, and can be emptied or stopped at any time. Foyer then reads from the database, says so once in its log, and uses it again when it's back.
+
 ## Back it up, and prove it
 
 Three things hold everything, and each is little use without the others:
@@ -511,6 +521,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/v1/people
 | Signing in goes round in circles, or addresses begin with `http` | Foyer doesn't believe the proxy. `docker inspect caddy` shows its address: put it in `FOYER_PROXY` |
 | "That isn't open to you" after signing in | The provider sent no role Foyer knows. The log says which it did send. Check the app roles and who has them |
 | Signed out every so often | Someone stays signed in for 30 days after they last used Foyer, and 180 at most: whoever runs Foyer can change both in Settings, under Foyer itself. If it's every hour or so, the provider gives no refresh token. With Entra ID, look for "didn't renew" or "couldn't be asked" in the log |
+| The log says Foyer remembers in this container's memory alone | It was told to use Valkey and can't. The same line says which value is wrong, or that Valkey doesn't answer. Nothing is lost by it: see [Several containers](#several-containers) |
 | There's no **Add a photo**, or it says photos can't be kept | Whoever is in `FOYER_RUN_BY` sees why in Settings, Running Foyer. The log says it too: look for `Files__`. If it's that Foyer can't write in the folder: `docker run --rm -v foyer_foyer-files:/files postgres:17-alpine chown -R 1654 /files` |
 | Prospera isn't there | It shows only to those let in. Check `FOYER_FIRST_IN` is exactly the name you sign in with |
 | Something chosen in Settings keeps Foyer from working | `FOYER_SETTINGS_IGNORE=true` in `.env`, start it, put the setting right, and take the line out again |

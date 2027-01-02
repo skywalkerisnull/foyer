@@ -62,19 +62,21 @@ internal sealed record Asking(LumenConversationEntity Talk, long Question, Guid 
 /// </summary>
 internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextAccessor accessor, IHostApplicationLifetime life, ISettings settings, TimeProvider clock, ILogger<Answers> log)
 {
-    private readonly ConcurrentDictionary<Guid, Answering> underWay = new();
+    private readonly ConcurrentDictionary<(Guid Home, Guid Talk), Answering> underWay = new();
 
-    public Answering? Of(Guid talk) => underWay.GetValueOrDefault(talk);
+    private static (Guid, Guid) Mine(Guid talk) => (CurrentHome.Id, talk);
+
+    public Answering? Of(Guid talk) => underWay.GetValueOrDefault(Mine(talk));
 
     /// <summary>Takes the conversation, for <see cref="Start"/> or <see cref="Release"/>. False when it's being answered.</summary>
-    public bool Take(Guid talk, Guid person, string? subject) => underWay.TryAdd(talk, new(person, subject));
+    public bool Take(Guid talk, Guid person, string? subject) => underWay.TryAdd(Mine(talk), new(person, subject));
 
-    public void Release(Guid talk) => underWay.TryRemove(talk, out _);
+    public void Release(Guid talk) => underWay.TryRemove(Mine(talk), out _);
 
     /// <summary>The conversation has been deleted: nobody wants the answer.</summary>
     public void Stop(Guid talk) => Of(talk)?.Stop.Cancel();
 
-    /// <summary>They've signed out: their sign-in isn't used any more, and nobody is there to read it.</summary>
+    /// <summary>They've signed out: their sign-in isn't used any more, in any home, and nobody is there to read it.</summary>
     public void StopAll(string? subject)
     {
         foreach (var live in underWay.Values.Where(a => subject is not null && a.Subject == subject)) live.Stop.Cancel();
@@ -90,7 +92,7 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
     private async Task AnswerAsync(Guid home, Asking asking)
     {
         using var here = CurrentHome.Be(home);
-        var live = underWay[asking.Talk.Id];
+        var live = underWay[Mine(asking.Talk.Id)];
         try
         {
             using var longest = new CancellationTokenSource(settings.Get(ServerSettings.LumenAnswer), clock);
