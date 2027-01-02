@@ -21,11 +21,12 @@ public static class HomesApart
 
     internal static void Keep(ModelBuilder model, PartDbContext context)
     {
-        foreach (var type in model.Model.GetEntityTypes().Where(t => !t.IsOwned() && t.BaseType is null && t.GetTableName() is not null && !context.Installations.ContainsKey(t.ClrType) && !context.HasNoHomeYet(t.ClrType)).ToList())
+        // What only a property that's ignored has is still among them, with no key. EF Core takes it out once it's done here, unless it's named.
+        foreach (var type in model.Model.GetEntityTypes().Where(t => (t.FindPrimaryKey() is not null || t.IsKeyless) && !t.IsOwned() && t.BaseType is null && t.GetTableName() is not null && !context.Installations.ContainsKey(t.ClrType) && !context.HasNoHomeYet(t.ClrType)).ToList())
         {
-            if (type.HasSharedClrType) throw new InvalidOperationException($"{type.Name} has no class of its own, so it can't be given the home: give it one.");
             if (type.GetDeclaredQueryFilters().Any(f => f.Key is null)) throw new InvalidOperationException($"{type.ClrType.Name}'s own filter has no name, and would be lost beside the home's: give it one.");
-            var entity = model.Entity(type.ClrType);
+            // The table between two that have many of each other may have no class, only a name.
+            var entity = type.HasSharedClrType ? model.SharedTypeEntity(type.Name, type.ClrType) : model.Entity(type.ClrType);
             if (type.FindProperty(Property) is null) entity.Property<Guid>(Property).HasColumnName(Column).ValueGeneratedOnAdd().HasValueGenerator<TheHome>()
                 // In the WHERE of each change, so a row that was never read, only named by its id, can't be another home's either.
                 .IsConcurrencyToken();
