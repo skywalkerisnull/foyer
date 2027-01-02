@@ -256,6 +256,8 @@ public sealed class RequestLimitsTests : IDisposable
         var offline = new Assets(modules).Read("js/offline.js");
         var live = offline[offline.IndexOf("async function live", StringComparison.Ordinal)..offline.IndexOf("const couldnt", StringComparison.Ordinal)];
         Assert.Matches(new Regex(@"status === 429\) throw"), live);
+        // The same for one that's still being done.
+        Assert.Contains($"response.headers.has('{SentChanges.NotYet}') ||", live);
         // And one sent with a tap is kept too, but only when it's what was turned away: the page after it says "GET", and by then it's done.
         Assert.Contains("xhr?.status === 429 && xhr.getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'POST'", offline);
         Assert.Contains("getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'GET'", new Assets(modules).Read("js/foyer.js"));
