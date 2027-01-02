@@ -307,6 +307,7 @@ public static class Whose
     /// <summary>Files that open a connection of their own. The one way to the database takes their place (step 3).</summary>
     public static readonly Dictionary<string, string> OpensByHand = new()
     {
+        ["Foyer.Host/Accounts/AccountsSetup.cs"] = "the accounts' one connection. They're the installation's and no home's, with a database user of their own",
         ["Foyer.Host/Infrastructure/Pipeline.cs"] = "the pool of Foyer's own and the newer parts: becomes the one for all",
         ["Foyer.Shared/ModuleDatabase.cs"] = "a pool for each older part goes. Migrations open as the owner",
         ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens, with no home",
@@ -339,6 +340,7 @@ public static class Whose
         ["Calendar.WebCalendars.Client"] = "calendars by address. Public addresses only. A home's own",
         ["Microsoft365Link.Client"] = "each person's calendars, by the installation's registration",
         ["GoogleLink.Client"] = "each person's calendars, by the installation's registration",
+        ["ToTheProvider.Client"] = "Foyer's own provider, by each container: the front's inside address and no other. The installation's",
         ["ServiceTries.Client"] = "whoever runs Foyer, trying a service",
         ["Gateway.Client"] = "the model gateway: the installation's. Which company, and the agreement, are a home's",
         ["ModelsAtFront.Client"] = "our own front. Carries the home",

@@ -18,7 +18,7 @@ internal static class ToTheProvider
         var (at, front) = (AccountsSetup.PublicAddress(configuration), configuration.FrontAddress());
         services.AddSingleton<FoyerItself>();
         services.AddSingleton<OwnProvider>();
-        services.AddHttpClient(Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(10), 1 << 20))
+        services.AddHttpClient(ToTheProvider.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(10), 1 << 20))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5) })
             .AddHttpMessageHandler(sp => new ToFront(at, front, sp.GetRequiredService<OwnCall>())).RemoveAllLoggers();
         return services;
