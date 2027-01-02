@@ -50,7 +50,7 @@ internal static class AccountsSetup
         services.AddScoped<OnceAuthenticator>();
         services.AddScoped<IPasskeyHandler<Account>, PasskeyHandler<Account>>();
         services.AddScoped<Passkeys>();
-        services.AddScoped<ClosedCookies>().AddScoped<PaperCodes>().AddScoped<KnownDevices>().AddScoped<Attempts>().AddScoped<StolenPasswords>().AddScoped<NewPasswords>().AddScoped<ByName>().AddSingleton<SlowHashes>();
+        services.AddScoped<ClosedCookies>().AddScoped<PaperCodes>().AddScoped<Recovery>().AddScoped<KnownDevices>().AddScoped<Attempts>().AddScoped<StolenPasswords>().AddScoped<NewPasswords>().AddScoped<ByName>().AddSingleton<SlowHashes>();
         services.AddHttpClient(StolenPasswords.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(3), 1 << 20)).RemoveAllLoggers();
         services.Configure<IdentityPasskeyOptions>(o =>
         {

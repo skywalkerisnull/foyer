@@ -32,6 +32,13 @@ public sealed class OneTimeCodes(AccountsDbContext db, TimeProvider clock)
         return await db.OneTimeCodes.AsNoTracking().FirstOrDefaultAsync(c => c.Hash == hash && c.Purpose == purpose && c.UsedAt == null && c.EndsAt > now, ct);
     }
 
+    /// <summary>One that was taken for something that wasn't done after all.</summary>
+    public Task GiveBackAsync(string purpose, string? typed, CancellationToken ct)
+    {
+        var hash = Hashes.Of(purpose, TypedCode.Read(typed) ?? "");
+        return db.OneTimeCodes.Where(c => c.Hash == hash && c.Purpose == purpose).ExecuteUpdateAsync(c => c.SetProperty(x => x.UsedAt, (DateTimeOffset?)null), ct);
+    }
+
     /// <summary>Whether it was good. It isn't any more: of two who type it at once, one is let in. In the caller's transaction, if there is one, so that what it's for and its use are one.</summary>
     public async Task<bool> TakeAsync(string purpose, string? typed, CancellationToken ct)
     {

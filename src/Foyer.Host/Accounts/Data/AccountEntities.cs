@@ -20,6 +20,10 @@ public sealed class Account
     public bool NeedsCodes { get; set; }
     /// <summary>When a recovery code last let them in, until they've said what of the old is lost. Meanwhile no session from before it stands (<see cref="AccountSessions"/>).</summary>
     public DateTimeOffset? RecoveredAt { get; set; }
+    /// <summary>When that began. Another code typed while it lasts is the same one going on, and makes it no longer (<see cref="Recovery"/>).</summary>
+    public DateTimeOffset? RecoveryBegan { get; set; }
+    /// <summary>When one that nobody finished was over, until they have new codes: somebody has used their paper, perhaps not them.</summary>
+    public DateTimeOffset? RecoveryLeft { get; set; }
     /// <summary>The person in the home whose place this account has still to take, as an adult let them back in: written with the account and taken away once the home has it. <see cref="LetBackIn.SettleAsync"/>.</summary>
     public Guid? PlaceToTake { get; set; }
     /// <summary>Whose place it is until then, by subject. Somebody else by now, and it isn't taken.</summary>
@@ -69,6 +73,16 @@ public sealed class PasskeyEntity
 public sealed class AuthenticatorKeyEntity
 {
     public Guid AccountId { get; set; }
+    public required string Secret { get; set; }
+    public DateTimeOffset MadeAt { get; set; }
+}
+
+/// <summary>The password an account had when a code from paper was used, and its app. It's theirs again if nobody finishes that, and gone if somebody does (<see cref="Recovery"/>).</summary>
+public sealed class PasswordAsideEntity
+{
+    public Guid AccountId { get; set; }
+    public required string Hash { get; set; }
+    public PasswordSays Says { get; set; }
     public required string Secret { get; set; }
     public DateTimeOffset MadeAt { get; set; }
 }

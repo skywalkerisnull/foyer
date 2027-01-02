@@ -150,6 +150,40 @@ public class AccountsJourneyTests(Services services, Browser browser)
         Assert.Empty(refused);
     }
 
+    /// <summary>A script that got into an ordinary page can write whatever the service worker keeps. None of it is run, or drawn, on the pages for an account; nor can it have another worker.</summary>
+    [Fact]
+    public async Task What_a_page_puts_in_the_cache_never_reaches_the_account_pages()
+    {
+        await using var foyer = await StartAsync(services, false);
+        var (page, refused) = await OpenAsync(390);
+        await Reader.OnAsync(page);
+        await BeginAsync(page, foyer);
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        var at = foyer.Address.ToString().TrimEnd('/');
+        await page.GotoAsync(at + "/account");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Your account");
+        var files = await page.EvaluateAsync<string[]>("() => [...document.querySelectorAll('script[src], link[href]')].map(e => e.src || e.href)");
+        await page.GotoAsync(at);
+        await page.EvaluateAsync("""
+            async (files) => {
+              for (const name of [...await caches.keys(), 'foyer-planted']) {
+                const cache = await caches.open(name);
+                for (const file of files) for (const at of [file, file.split('?')[0]])
+                  await cache.put(at, new Response(at.includes('.css') ? 'h1{display:none}' : 'document.documentElement.dataset.planted = 1', { headers: { 'Content-Type': at.includes('.css') ? 'text/css' : 'text/javascript', 'X-Foyer': 'x' } }));
+              }
+            }
+            """, files);
+        await page.GotoAsync(at + "/account");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Your account");
+        await FitsAsync(page);
+        Assert.False(await page.EvaluateAsync<bool>("() => 'planted' in document.documentElement.dataset"));
+        await page.GotoAsync(at);
+        Assert.Equal("refused", await page.EvaluateAsync<string>("() => navigator.serviceWorker.register('/_foyer/js/foyer.js', { scope: '/_foyer/js/' }).then(() => 'taken', () => 'refused')"));
+        Assert.Empty(refused);
+    }
+
     [Fact]
     public async Task A_way_in_is_added_and_the_lost_one_removed()
     {

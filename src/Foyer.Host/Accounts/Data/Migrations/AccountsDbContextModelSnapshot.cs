@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102071138_WhereSignedIn";
+    public override string LastMigrationId => "20270102083518_TimedRecovery";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -71,6 +71,14 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("RecoveredAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("recovered_at");
+
+                b.Property<DateTimeOffset?>("RecoveryBegan")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recovery_began");
+
+                b.Property<DateTimeOffset?>("RecoveryLeft")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recovery_left");
 
                 b.Property<bool>("RunsFoyer")
                     .HasColumnType("boolean")
@@ -291,6 +299,35 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("AccountId");
 
                 b.ToTable("passkeys", "accounts");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Accounts.PasswordAsideEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("Hash")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("hash");
+
+                b.Property<DateTimeOffset>("MadeAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("made_at");
+
+                b.Property<short>("Says")
+                    .HasColumnType("smallint")
+                    .HasColumnName("says");
+
+                b.Property<string>("Secret")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("secret");
+
+                b.HasKey("AccountId");
+
+                b.ToTable("passwords_aside", "accounts");
             });
 
         modelBuilder.Entity("Foyer.Host.Accounts.RecoveryCodeEntity", b =>
@@ -692,6 +729,15 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Accounts.Account", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Accounts.PasswordAsideEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Accounts.Account", null)
+                    .WithOne()
+                    .HasForeignKey("Foyer.Host.Accounts.PasswordAsideEntity", "AccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

@@ -13,7 +13,7 @@ namespace Foyer.Host.Accounts;
 /// </summary>
 internal static class StrictPages
 {
-    public const string Script = "/_foyer/js/accounts.js", ShellSheet = "/_foyer/css/foyer.css", Sheet = "/_foyer/css/accounts.css";
+    public const string Script = Assets.StrictPath + "/js/accounts.js", ShellSheet = Assets.StrictPath + "/css/foyer.css", Sheet = Assets.StrictPath + "/css/accounts.css", Icons = Assets.StrictPath + "/icons/";
 
     /// <summary>What a page of these has on its request, for <see cref="Pipeline"/> to answer with in place of the usual.</summary>
     private const string Item = "foyer.accounts.policy";
@@ -25,7 +25,7 @@ internal static class StrictPages
     public static string Policy(Uri at, string asks)
     {
         var from = at.GetLeftPart(UriPartial.Authority);
-        return $"default-src 'none'; script-src {from}{Script}; style-src {from}{ShellSheet} {from}{Sheet}; img-src {from}/_foyer/icons/; font-src {from}/_foyer/fonts/; connect-src {from}{asks}; "
+        return $"default-src 'none'; script-src {from}{Script}; style-src {from}{ShellSheet} {from}{Sheet}; img-src {from}{Icons}; font-src {from}{Assets.StrictPath}/fonts/; connect-src {from}{asks}; "
             + "form-action 'self'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'";
     }
 
@@ -33,6 +33,8 @@ internal static class StrictPages
     /// <param name="Policy">The content security policy of what's answered.</param>
     /// <param name="Asks">The one address that <see cref="Script"/> asks for itself, and that no browser opens as a page.</param>
     internal sealed record Strict(string Policy, string Asks);
+
+    public static bool IsStrict(HttpContext context) => context.GetEndpoint()?.Metadata.GetMetadata<Strict>() is not null;
 
     public static RouteGroupBuilder MapStrict(this WebApplication app, string asks) => app.MapGroup("").WithMetadata(new Strict(Policy(AccountsSetup.PublicAddress(app.Configuration), asks), asks));
 
@@ -84,7 +86,6 @@ internal sealed class StrictForms : IAntiforgeryAdditionalDataProvider
 {
     private const string Word = "strict";
 
-    private static bool IsStrict(HttpContext context) => context.GetEndpoint()?.Metadata.GetMetadata<StrictPages.Strict>() is not null;
-    public string GetAdditionalData(HttpContext context) => IsStrict(context) ? Word : "";
-    public bool ValidateAdditionalData(HttpContext context, string additionalData) => !IsStrict(context) || additionalData == Word;
+    public string GetAdditionalData(HttpContext context) => StrictPages.IsStrict(context) ? Word : "";
+    public bool ValidateAdditionalData(HttpContext context, string additionalData) => !StrictPages.IsStrict(context) || additionalData == Word;
 }
