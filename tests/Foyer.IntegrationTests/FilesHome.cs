@@ -84,9 +84,11 @@ internal sealed class FilesHome : IAsyncDisposable
         public required string Name { get; set; }
     }
 
-    private sealed class PhotosDbContext(DbContextOptions<PhotosDbContext> options) : DbContext(options)
+    private sealed class PhotosDbContext(DbContextOptions<PhotosDbContext> options) : PartDbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        public override bool HasNoHomeYet(Type row) => true;
+
+        protected override void OnPartModelCreating(ModelBuilder modelBuilder)
         {
             modelBuilder.HasDefaultSchema(Part);
             modelBuilder.Entity<PhotoEntity>().ToTable("photos").HasKey(p => p.Name);

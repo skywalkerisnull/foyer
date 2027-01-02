@@ -72,7 +72,7 @@ ADR-0029 left this to us.
 - **The home comes first in the other indexes too,** for speed, unless they begin with somebody's id, which finds the rows by itself. Without that, one query took 138 ms in place of 6.
 - "Set to nothing" names its one column, or it would clear the home as well.
 
-**Two layers.** The policies are the one that can't be got round. Before them, each context filters by the home itself (`HomesApart.KeepHomesApart`, one line for each part):
+**Two layers.** The policies are the one that can't be got round. Before them, each context filters by the home itself. Every one is a `PartDbContext`, which does it: a part writes nothing for it, and can't leave it out. A table that isn't a home's has to be named as such, with why:
 
 | | EF Core's filter | The policies |
 |---|---|---|

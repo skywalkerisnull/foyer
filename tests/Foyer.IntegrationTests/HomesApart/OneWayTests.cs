@@ -40,14 +40,18 @@ public sealed class OneWayTests(Services services)
         e.HasIndex(t => new { t.HomeId, t.Name }).IsUnique();
     });
 
-    public sealed class Kept(DbContextOptions<Kept> options) : DbContext(options)
+    public sealed class Kept(DbContextOptions<Kept> options) : PartDbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => Model(modelBuilder);
+        // Its home is a column of its own.
+        public override bool HasNoHomeYet(Type row) => true;
+        protected override void OnPartModelCreating(ModelBuilder modelBuilder) => Model(modelBuilder);
     }
 
-    public sealed class Other(DbContextOptions<Other> options) : DbContext(options)
+    public sealed class Other(DbContextOptions<Other> options) : PartDbContext(options)
     {
-        protected override void OnModelCreating(ModelBuilder modelBuilder) => Model(modelBuilder);
+        // Its home is a column of its own.
+        public override bool HasNoHomeYet(Type row) => true;
+        protected override void OnPartModelCreating(ModelBuilder modelBuilder) => Model(modelBuilder);
     }
 
     /// <summary>"kept" and "other", each with these homes' things: "a" counts 1 in the first and 2 in the other, and there are as many besides as are asked for.</summary>
@@ -424,9 +428,12 @@ public sealed class OneWayTests(Services services)
         }
     }
 
-    public sealed class Migrated(DbContextOptions<Migrated> options) : DbContext(options)
+    public sealed class Migrated(DbContextOptions<Migrated> options) : PartDbContext(options)
     {
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => optionsBuilder.ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning));
+        protected override void OnPartModelCreating(ModelBuilder modelBuilder)
+        {
+        }
     }
 
     [Fact]

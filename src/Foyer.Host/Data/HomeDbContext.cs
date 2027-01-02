@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Foyer.Host.Data;
 
 /// <summary>What every part shares, in the schema <c>home</c>. It only gains things from one version to the next: an older part may still be reading it.</summary>
-public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbContext(options)
+public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : PartDbContext(options)
 {
     public const string Schema = "home";
 
@@ -98,7 +98,27 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
         e.Property(m => m.FrostNights).HasColumnName("frost_nights").HasPrecision(4, 1);
     }
 
-    protected override void OnModelCreating(ModelBuilder model)
+    public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
+    {
+        [typeof(HouseholdEntity)] = "the list of homes",
+        [typeof(SignInEntity)] = "who an account is in each home, and read before a home is known. The table has the home, by its default",
+        [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
+        [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
+        [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
+        [typeof(FilesMarkEntity)] = "whose the file store is",
+        [typeof(FilesLookedAtEntity)] = "when each part's folder was last tidied",
+        [typeof(RunningPartEntity)] = "which container runs each part",
+        [typeof(ServerSettingValueEntity)] = "what whoever runs Foyer says of a setting, for every home",
+        [typeof(ServerSettingChangeEntity)] = "the history of those",
+        [typeof(ServerSettingsVersionEntity)] = "moves with each of those",
+        [typeof(ServerMarkEntity)] = "what Foyer notes for itself",
+    };
+
+    // These hold the installation's rows and a home's, until step 10 (Whose.Both).
+    public override bool HasNoHomeYet(Type row) =>
+        row == typeof(PartEntity) || row == typeof(SettingEntity) || row == typeof(SettingValueEntity) || row == typeof(SettingChangeEntity) || row == typeof(SettingsVersionEntity);
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
         model.HasDbFunction(() => Md5("")).HasName("md5").IsBuiltIn();
@@ -844,12 +864,6 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(k => k.PrivateKey).HasColumnName("private_key").HasMaxLength(200);
             e.Property(k => k.CreatedAt).HasColumnName("created_at");
         });
-
-        // The installation's own, and those that hold both its rows and a home's until step 10.
-        // Sign-ins are read before a home is known: their table has the home, by its default, and isn't narrowed to one here.
-        model.KeepHomesApart(this, typeof(HouseholdEntity), typeof(SignInEntity), typeof(KeptSignInEntity), typeof(VapidKeyEntity), typeof(SettingTrialEntity), typeof(FilesMarkEntity), typeof(FilesLookedAtEntity),
-            typeof(RunningPartEntity), typeof(ServerSettingValueEntity), typeof(ServerSettingChangeEntity), typeof(ServerSettingsVersionEntity), typeof(ServerMarkEntity),
-            typeof(PartEntity), typeof(SettingEntity), typeof(SettingValueEntity), typeof(SettingChangeEntity), typeof(SettingsVersionEntity));
     }
 }
 
