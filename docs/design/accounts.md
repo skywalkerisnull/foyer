@@ -398,6 +398,15 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 
 **Size:** large. Steps 1 to 8 are most of it, and 8 and 15 are where not to hurry.
 
+**Built:** 1 and 2. How 2 came out, where the plan left it open:
+
+- Foyer has no client secret to set or lose. It proves itself to its provider with a word made from `foyer-keys`, good for two minutes.
+- Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. There's none for signing out: Foyer's own button ends the account's session in that browser too.
+- A container reads the keys again when it uses them and they're a minute old, and at once for a token that names one it hasn't seen. So `foyer new-keys` counts within a minute everywhere.
+- A refresh token is good once. Used again within two minutes it's taken for an answer that was lost; later it ends that sign-in.
+- Who's an adult is read from `home.memberships` by a small reader of its own (`Auth/HomeRoles.cs`) until ADR-0028's step 2c has it for every provider.
+- The issuer is `Auth:PublicUrl`, and `home.sign_ins` keeps the issuer beside the subject. **So a changed address has to change those rows too**, or nobody is known. That belongs to "When a home that runs alone changes its address".
+
 **To prove early**, as throwaway work, as each could change the plan:
 
 1. Passkeys from the home-screen app on an iPhone, with the accounts at another address. *(In step 3, or sooner by hand.)*
