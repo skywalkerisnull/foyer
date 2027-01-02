@@ -68,6 +68,8 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
         Say();
         Table(["Schema", "Tables", "Installation's", "Both, to be split", "A household's", "Not yet kept apart", "Foreign keys that take the household", "Unique indexes that need it and haven't"],
             [.. rows.Select(r => (string[])[r.Part, .. r.Counts.Select(Number)]), ["**All**", .. Enumerable.Range(0, 7).Select(i => $"**{rows.Sum(r => r.Counts[i])}**")]]);
+        Say($"With the home in them and an old key still beside the new: {(Whose.OldKeyTables.Any() ? string.Join(", ", Whose.OldKeyTables.Select(t => $"`{t}`")) : "none")}.");
+        Say();
         Say("### The installation's");
         Say();
         Table(["Table", "Why"], Whose.Installations.OrderBy(t => t.Key, StringComparer.Ordinal).Select(t => new[] { t.Key, t.Value }));
