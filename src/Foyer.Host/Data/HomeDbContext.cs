@@ -13,6 +13,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
     public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
+    public DbSet<MergeEntity> Merges => Set<MergeEntity>();
+    public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
@@ -175,6 +177,36 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.UsedAt).HasColumnName("used_at");
             e.Property(s => s.EndsAt).HasColumnName("ends_at");
             e.HasIndex(s => s.EndsAt);
+        });
+        model.Entity<MergeEntity>(e =>
+        {
+            e.ToTable("merges");
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.PersonId).HasColumnName("person_id");
+            e.Property(m => m.OtherId).HasColumnName("other_id");
+            e.Property(m => m.OtherName).HasColumnName("other_name").HasMaxLength(40);
+            e.Property(m => m.ByName).HasColumnName("by_name").HasMaxLength(40);
+            e.Property(m => m.BySubject).HasColumnName("by_subject").HasMaxLength(200);
+            e.Property(m => m.ByIssuer).HasColumnName("by_issuer").HasMaxLength(300);
+            e.Property(m => m.ByObjectId).HasColumnName("by_object_id").HasMaxLength(200);
+            e.Property(m => m.At).HasColumnName("at");
+            e.HasIndex(m => m.PersonId);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(m => m.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<MergeRequestEntity>(e =>
+        {
+            e.ToTable("merge_requests");
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.KeepId).HasColumnName("keep_id");
+            e.Property(m => m.OtherId).HasColumnName("other_id");
+            e.Property(m => m.AskedBy).HasColumnName("asked_by");
+            e.Property(m => m.AskedAt).HasColumnName("asked_at");
+            // One at a time from each: asking again changes what's asked.
+            e.HasIndex(m => m.AskedBy).IsUnique();
+            foreach (var person in new[] { nameof(MergeRequestEntity.KeepId), nameof(MergeRequestEntity.OtherId), nameof(MergeRequestEntity.AskedBy) })
+            {
+                e.HasOne<PersonEntity>().WithMany().HasForeignKey(person).OnDelete(DeleteBehavior.Cascade);
+            }
         });
         model.Entity<PersonAccessEntity>(e =>
         {
@@ -784,6 +816,37 @@ public sealed class PersonEntity
     public bool NeverSignsIn { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>That someone was made the same person as another. Whoever is asked later whether a sign-in is that person's is told (ADR-0014).</summary>
+public sealed class MergeEntity
+{
+    public Guid Id { get; set; }
+    /// <summary>The one kept, or whoever they've been merged into since.</summary>
+    public Guid PersonId { get; set; }
+    /// <summary>The one who went, who isn't in <c>home.people</c> any more.</summary>
+    public Guid OtherId { get; set; }
+    public string OtherName { get; set; } = "";
+    /// <summary>Whoever did it, by the name they had then.</summary>
+    public string ByName { get; set; } = "";
+    /// <summary>And by their sign-in, which stays theirs whoever they become.</summary>
+    public string BySubject { get; set; } = "";
+    public string? ByIssuer { get; set; }
+    public string? ByObjectId { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>Someone asked for themselves and another entry to be made one person. Nothing changes until another adult agrees.</summary>
+public sealed class MergeRequestEntity
+{
+    public Guid Id { get; set; }
+    /// <summary>The one kept.</summary>
+    public Guid KeepId { get; set; }
+    /// <summary>The one that goes.</summary>
+    public Guid OtherId { get; set; }
+    /// <summary>One of the two.</summary>
+    public Guid AskedBy { get; set; }
+    public DateTimeOffset AskedAt { get; set; }
 }
 
 /// <summary>A home. There's one (ADR-0014).</summary>
