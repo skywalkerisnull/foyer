@@ -186,8 +186,8 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
             foreach (var address in AddressesOf(id))
             {
                 using var answer = await (address.Contains("/v1/", StringComparison.Ordinal) ? client : browser).GetAsync(address, Ct);
-                // Which request it was is no part of what it says.
-                var words = System.Text.RegularExpressions.Regex.Replace(await answer.Content.ReadAsStringAsync(Ct), "(\"traceId\":\"|Request ID:[^0-9a-f]*)[0-9a-f-]+", "$1");
+                // Which request it was, and a token against forged forms, are no part of what it says.
+                var words = System.Text.RegularExpressions.Regex.Replace(await answer.Content.ReadAsStringAsync(Ct), "CfDJ8[A-Za-z0-9_-]+|(?<=\"traceId\":\")[^\"]*", "");
                 said.Add((answer.StatusCode, words.Replace(id.ToString(), "", StringComparison.Ordinal)));
             }
 
