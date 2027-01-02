@@ -30,11 +30,7 @@ internal sealed class Homes
     public string? WhyOne { get; private set; } = "Foyer hasn't started yet.";
 
     /// <summary>Looked at each time Foyer starts, once the tables are as they should be.</summary>
-    public async Task MayHoldMoreAsync(IServiceProvider services, CancellationToken ct)
-    {
-        await using var asking = await services.GetRequiredService<Npgsql.NpgsqlDataSource>().OpenConnectionAsync(ct);
-        WhyOne = await HomePolicies.WhyOneHomeAsync(asking, services.GetRequiredService<HomesTables>().BySchema, ct);
-    }
+    public async Task MayHoldMoreAsync(IServiceProvider services, CancellationToken ct) => WhyOne = await ModuleDatabase.WhyOneHomeAsync(services, ct);
 
     /// <summary>For tests alone, so that what keeps homes apart can be tried before Foyer may hold two: a unit test fails if anything of Foyer's own calls this.</summary>
     /// <param name="by">Which home a request is for. Null, or one that isn't here, is the first.</param>

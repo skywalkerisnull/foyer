@@ -8,6 +8,7 @@ public sealed partial class OneWayToTheDatabaseTests
     private static readonly Dictionary<string, string> Opens = new()
     {
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
+        ["Foyer.Host/Infrastructure/DatabaseCommand.cs"] = "turns the policies off, as the owner",
         ["Foyer.Shared/ContainersSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
@@ -17,6 +18,7 @@ public sealed partial class OneWayToTheDatabaseTests
     {
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/Upserts.cs"] = "for the types of its values alone: the command itself is never sent",
+        ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's, which turns the policies on",
         ["Modules/Feeding.Module/Api/Turns.cs"] = "handed on to other contexts of the same part, which each say it",
     };
 
@@ -46,7 +48,7 @@ public sealed partial class OneWayToTheDatabaseTests
             .Where(f => !f.Split('/').Any(d => d is "obj" or "bin" or "Migrations") && what.IsMatch(File.ReadAllText(Path.Combine(src, f)))).Order(StringComparer.Ordinal));
     }
 
-    [GeneratedRegex(@"OpenConnection(Async)?\(|\.OutsideThePool\(|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(|\.UseNpgsql\((?!n =>|\)|""Host=unused"")")]
+    [GeneratedRegex(@"OpenConnection(Async)?\(|\.OutsideThePool\(|\.AsOwner\(|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(|\.UseNpgsql\((?!n =>|\)|""Host=unused"")")]
     private static partial Regex Opening();
 
     [GeneratedRegex(@"\bFileEntity\b|\b(home|db|context)\.Files\b")]

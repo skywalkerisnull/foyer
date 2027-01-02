@@ -99,6 +99,14 @@ public static class ModuleDatabase
         return await ask.ExecuteScalarAsync(ct) is true;
     }
 
+    /// <summary>Asked as Foyer itself asks: <see cref="HomePolicies.WhyOneHomeAsync"/>.</summary>
+    public static async Task<string?> WhyOneHomeAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        await using var asking = await services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync(ct);
+        return await HomePolicies.WhyOneHomeAsync(asking, services.GetRequiredService<HomesTables>().BySchema, ct);
+    }
+
     private static ILogger LogOf(IServiceProvider services) => services.GetService<ILoggerFactory>()?.CreateLogger("Foyer.HomePolicies") ?? NullLogger.Instance;
 
     /// <summary>A part's tables made and changed, and then what keeps homes apart put on every one of a home's. Or, for one who may do neither, that it's been done.</summary>
