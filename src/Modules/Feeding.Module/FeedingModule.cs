@@ -81,7 +81,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         ForAChild<BabyGrpcService>(grpc);
         ForAChild<FileGrpcService>(grpc);
         services.AddSingleton<Live>();
-        services.AddSingleton<Web.HeldFiles>();
+        services.AddSingleton<HeldFiles>();
         services.AddSingleton<LiveChanges>();
         services.AddScoped<IBeginsAHome, BeginsFeeding>();
         services.AddScoped<ZonedSession>();

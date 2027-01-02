@@ -4,7 +4,7 @@ using Feeding.Models.Persistence;
 using Foyer;
 using Microsoft.EntityFrameworkCore;
 
-namespace Feeding.Module.Web;
+namespace Feeding.Module;
 
 /// <summary>
 /// What waits between two pages, for whoever sent it and in the home it was sent in: a file that's been looked at, so that it needn't be chosen again to be brought in, and then what wasn't brought in, to be said on the

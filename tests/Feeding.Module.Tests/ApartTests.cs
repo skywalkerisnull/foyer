@@ -53,10 +53,10 @@ public partial class ApartTests(Containers containers)
     }
 
     /// <summary>Every row of a home's tables, whole, but for the home.</summary>
-    private static async Task<Dictionary<string, List<string>>> RowsAsync(string database, string where = "")
+    private static async Task<Dictionary<string, List<string>>> RowsAsync(string database, string where = "", string[]? but = null)
     {
         Dictionary<string, List<string>> rows = [];
-        foreach (var table in Homes()) rows[table] = await AskAsync(database, $"SELECT (to_jsonb(t) - 'household_id')::text FROM \"{table}\" t {where} ORDER BY 1");
+        foreach (var table in Homes().Except(but ?? [])) rows[table] = await AskAsync(database, $"SELECT (to_jsonb(t) - 'household_id')::text FROM \"{table}\" t {where} ORDER BY 1");
         return rows;
     }
 
@@ -78,7 +78,9 @@ public partial class ApartTests(Containers containers)
             INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "VitaminDAdministered", "CreatedAt", "IsDeleted", "ClientId") SELECT 1, now() - n * interval '1 minute', true, false, false, false, now(), false, gen_random_uuid() FROM generate_series(1, 60000) n;
             INSERT INTO "MedicationDoses" ("BabyId", "MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted", "ClientId") SELECT 1, 1, now() - n * interval '1 minute', now(), false, gen_random_uuid() FROM generate_series(1, 20000) n;
             """);
-        var before = await RowsAsync(database);
+        // Nobody's records, and made after this.
+        string[] since = ["HeldFiles", "RecordsVersions"];
+        var before = await RowsAsync(database, but: since);
         Assert.All(before, t => Assert.True(t.Value.Count >= 2, t.Key));
 
         var (given, longest, done) = (new List<string>(), TimeSpan.Zero, false);
@@ -125,7 +127,7 @@ public partial class ApartTests(Containers containers)
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{string.Join(", ", times)}. {given.Count} doses meanwhile, and the longest took {longest.TotalMilliseconds:0} ms.");
-        var after = await RowsAsync(database);
+        var after = await RowsAsync(database, but: since);
         Assert.Equal(before.Keys, after.Keys);
         foreach (var (table, rows) in after)
         {
@@ -142,9 +144,9 @@ public partial class ApartTests(Containers containers)
         // Back, for whoever needs to, and on again.
         await migrator.MigrateAsync(MoveTests.BeforeHomes, Ct);
         Assert.Equal(["0"], await AskAsync(database, "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'household_id') + (SELECT count(*) FROM pg_indexes WHERE schemaname = 'feeding' AND indexname LIKE '%\\_home')"));
-        Assert.Equal(after, await RowsAsync(database));
+        Assert.Equal(after, await RowsAsync(database, but: since));
         await db.Database.MigrateAsync(Ct);
-        Assert.Equal(after, await RowsAsync(database));
+        Assert.Equal(after, await RowsAsync(database, but: since));
     }
 
     /// <summary>A number that a page, an app or a file brings isn't the database's own: two homes may have the same. Each old index has one beside it with the home, which is what's left after step 14.</summary>
@@ -183,6 +185,7 @@ public partial class ApartTests(Containers containers)
                         AND NOT EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_class r ON r.oid = f.confrelid WHERE f.conrelid = c.oid AND f.contype = 'f' AND r.relname <> ALL (done) AND r.oid <> c.oid) LOOP
                         SELECT string_agg(quote_ident(a.attname), ','), string_agg(CASE
                             WHEN a.attname = 'household_id' THEN quote_literal('{Other}')
+                            WHEN format_type(a.atttypid, NULL) = 'uuid' THEN 'gen_random_uuid()'
                             WHEN a.attname = 'Id' OR EXISTS (SELECT 1 FROM pg_constraint f WHERE f.contype = 'f' AND f.conrelid = t.oid AND a.attnum = ANY (f.conkey)) THEN '{Theirs}'
                             WHEN a.attname = 'MeasurementType' THEN quote_literal('Weight')
                             WHEN a.attname = 'Tier' THEN quote_literal('Ingredient')
@@ -198,7 +201,6 @@ public partial class ApartTests(Containers containers)
                             WHEN format_type(a.atttypid, NULL) IN ('integer', 'bigint', 'numeric', 'double precision', 'real') THEN '7'
                             WHEN format_type(a.atttypid, NULL) LIKE 'timestamp%' OR format_type(a.atttypid, NULL) = 'date' THEN 'now()'
                             WHEN format_type(a.atttypid, NULL) = 'interval' THEN quote_literal('1 hour')
-                            WHEN format_type(a.atttypid, NULL) = 'uuid' THEN 'gen_random_uuid()'
                             ELSE quote_literal('theirsonly') END, ',')
                         INTO names, vals FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
                             AND (a.attnotnull OR a.attname IN ('Notes', 'Title', 'Content', 'MealLogId'));
