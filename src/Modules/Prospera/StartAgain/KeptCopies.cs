@@ -259,7 +259,7 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock, IPeop
         var refers = (await ReadAsync(
             """
             SELECT a.relname::text, b.relname::text, '' FROM pg_constraint c JOIN pg_class a ON a.oid = c.conrelid JOIN pg_class b ON b.oid = c.confrelid
-            WHERE c.contype = 'f' AND a.oid <> b.oid AND a.relnamespace = current_schema()::regnamespace
+            WHERE c.contype = 'f' AND a.oid <> b.oid AND a.relnamespace = current_schema()::regnamespace AND b.relnamespace = a.relnamespace
             """, ct)).ToLookup(r => r.Item1, r => r.Item2);
         var ordered = new List<string>();
         while (left.Count > 0)

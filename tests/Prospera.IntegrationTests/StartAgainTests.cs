@@ -387,13 +387,13 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await RunAsync($"""
             ALTER TABLE prospera.household_version DROP CONSTRAINT household_version_pkey;
             INSERT INTO home.households (id, name, created_at) VALUES ('{theirs}', 'Another', now());
-            INSERT INTO prospera.people (household_id, id, display_name) VALUES ('{theirs}', gen_random_uuid(), 'Robin');
+            INSERT INTO prospera.people (household_id, id, display_name, created_at) VALUES ('{theirs}', gen_random_uuid(), 'Robin', now());
             """);
         var (ours, before) = (await VersionAsync(), await TheirsAsync());
         await using var other = await db.OpenConnectionAsync(Ct);
         await using (var saving = await other.BeginTransactionAsync(Ct))
         {
-            await using var write = new NpgsqlCommand($"INSERT INTO prospera.people (household_id, id, display_name) VALUES ('{theirs}', gen_random_uuid(), 'Kim')", other, saving);
+            await using var write = new NpgsqlCommand($"INSERT INTO prospera.people (household_id, id, display_name, created_at) VALUES ('{theirs}', gen_random_uuid(), 'Kim', now())", other, saving);
             await write.ExecuteNonQueryAsync(Ct);
             Assert.Equal(ours, await VersionAsync());
 

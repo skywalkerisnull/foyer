@@ -55,6 +55,51 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
             await TimeAsync("list", () => home.GetAsync<ListTransfersResponse>("/prospera/v1/transfers"), timed));
     }
 
+    /// <summary>
+    /// With a policy on the tables (docs/design/homes-apart.md, step 10) PostgreSQL works out nothing of a row before it knows whose it is, so no index helps a question that calculates on a column. Each payment compared
+    /// with every other that waits took 13 seconds.
+    /// </summary>
+    [Fact]
+    public async Task What_waits_for_its_other_side_is_found_quickly_with_policies_as_well()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync());
+        await home.SpendAsync(from, Day(2026, 2, 1), -7);
+        await home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        // 60,000 payments, and 1,500 of them wait for what came into the other account a day later.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, linked_by, note, occurrence, transfer_account_id)
+            SELECT gen_random_uuid(), CASE side WHEN 0 THEN {Guid.Parse(from.Id)} ELSE {Guid.Parse(to.Id)} END, DATE '2026-01-02' + i % 300 + side, CASE WHEN side = 0 THEN -(100000 + i) WHEN i < 1500 THEN 100000 + i ELSE 900000 + i END,
+                'Row ' || i, 'ROW ' || i, 'None', CASE WHEN side = 0 AND i < 1500 THEN 'Prospera' ELSE 'None' END, '', 1, CASE WHEN side = 0 AND i < 1500 THEN {Guid.Parse(to.Id)}::uuid END
+            FROM generate_series(0, 29999) i, generate_series(0, 1) side
+            """, ct);
+        var role = $"app_{Guid.NewGuid():N}";
+#pragma warning disable EF1002 // Its name is made here.
+        await db.Database.ExecuteSqlRawAsync($$"""
+            ANALYZE transactions;
+            CREATE ROLE {{role}}; GRANT pg_read_all_data, pg_write_all_data TO {{role}};
+            DO $d$ DECLARE t text; BEGIN
+                FOREACH t IN ARRAY ARRAY['transactions', 'accounts'] LOOP
+                    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+                    EXECUTE format('CREATE POLICY home ON %I USING (household_id = (SELECT nullif(current_setting(%L, true), %L)::uuid))', t, 'foyer.household', '');
+                END LOOP;
+                EXECUTE format('ALTER ROLE %I IN DATABASE %I SET role = %L', current_user, current_database(), '{{role}}');
+            END $d$;
+            """, ct);
+#pragma warning restore EF1002
+        // The setting is a new connection's.
+        Npgsql.NpgsqlConnection.ClearAllPools();
+
+        var found = await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"));
+        Assert.Equal(1500, found.Suggestions.Count);
+        Assert.Equal(role, await db.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(ct));
+    }
+
     private static async Task<T> TimeAsync<T>(string what, Func<Task<T>> call, bool timed = true)
     {
         var watch = Stopwatch.StartNew();
