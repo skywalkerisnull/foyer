@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
@@ -6,7 +7,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Parts;
 
-/// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
+/// <summary>
+/// Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.
+/// What's known is each home's, and by sign-in within it: one account may be an adult in one home and a child in another, and what one of them allows is nothing in the other (ADR-0028).
+/// </summary>
 public sealed class PartsStore : IParts
 {
     private readonly IServiceScopeFactory scopes;
@@ -14,15 +18,20 @@ public sealed class PartsStore : IParts
     private readonly Assets assets;
     private readonly ISettings settings;
     private readonly TimeProvider clock;
-    private readonly KeptAnswer<Known> kept;
+    private readonly HomeMemory memory;
+    private readonly Presence presence;
     private readonly Settles silence;
+    /// <summary>Never shared: it decides who may open what, and it's one short question.</summary>
+    internal const string Kept = "home.parts";
+    private static readonly Remembered<Answer<Known>> Parts = new(Kept, TimeSpan.FromHours(1), a => a.Value.Bytes);
+    /// <summary>For each home, whether somebody is asking just now. What was answered is in <see cref="HomeMemory"/>.</summary>
+    private readonly ConcurrentDictionary<Guid, KeptAnswer<Known>> asking = new();
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
 
-    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, Presence presence, TimeProvider clock)
+    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, HomeMemory memory, Presence presence, TimeProvider clock)
     {
-        (this.scopes, this.modules, this.assets, this.settings, this.clock) = (scopes, modules, assets, settings, clock);
-        kept = new(clock, () => presence.Keep(LagOf(settings)), () => settings.Get(ServerSettings.PartsMakeDo), ReadAsync);
+        (this.scopes, this.modules, this.assets, this.settings, this.memory, this.presence, this.clock) = (scopes, modules, assets, settings, memory, presence, clock);
         silence = new(clock, longerIsSafe: true);
     }
 
@@ -41,6 +50,9 @@ public sealed class PartsStore : IParts
     private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, IReadOnlySet<string> Unconfirmed, bool AdultWithout, bool ChildWithout)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
+
+        /// <summary>About how much memory it takes.</summary>
+        public long Bytes => 1000 + 1500L * Parts.Count + Said.Sum(s => 400 + 100L * s.Value.Count) + 200L * Zones.Count + 400L * SignIns.Count;
     }
 
     public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default)
@@ -78,8 +90,15 @@ public sealed class PartsStore : IParts
     /// <summary>Whether they have only their own word for who they are, as of a moment ago.</summary>
     internal async Task<bool> IsUnconfirmedAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn && (await KnownAsync(ct)).Unconfirmed.Contains(signIn.Subject);
 
-    /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
-    public void Forget() => kept.Forget();
+    /// <summary>What was kept of this home is out of date: an adult has just changed something here. The other containers are told.</summary>
+    public void Forget()
+    {
+        ForgetHere();
+        memory.TellOthers(Parts);
+    }
+
+    /// <summary>The same, as another container has told this one.</summary>
+    internal void ForgetHere() => Mine.Forget();
 
     public async Task<bool> IsOnAsync(string id, CancellationToken ct = default) => (await AllAsync(ct)).GetValueOrDefault(id) is { On: true };
 
@@ -87,9 +106,25 @@ public sealed class PartsStore : IParts
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
 
     /// <summary>The same, never older than it would be with people there: for what's done to somebody by itself, such as sending them something.</summary>
-    public async Task<IReadOnlyDictionary<string, PartStatus>> AllNowAsync(CancellationToken ct) => (await kept.GetAsync(ct, LagOf(settings))).Parts;
+    public async Task<IReadOnlyDictionary<string, PartStatus>> AllNowAsync(CancellationToken ct) => (await Mine.GetAsync(ct, LagOf(settings))).Parts;
 
-    private Task<Known> KnownAsync(CancellationToken ct) => kept.GetAsync(ct);
+    private Task<Known> KnownAsync(CancellationToken ct) => Mine.GetAsync(ct);
+
+    /// <summary>What's kept of the home this is asked for.</summary>
+    private KeptAnswer<Known> Mine => asking.GetOrAdd(CurrentHome.Id, static (_, own) => new(own.clock, () => own.presence.Keep(LagOf(own.settings)), () => own.settings.Get(ServerSettings.PartsMakeDo), own.ReadAsync, new Place(own.memory)), this);
+
+    private sealed class Place(HomeMemory memory) : IPlace<Answer<Known>>
+    {
+        public Answer<Known>? Kept
+        {
+            get => memory.Find(Parts);
+            set
+            {
+                if (value is not null) memory.Keep(Parts, "", value);
+                else memory.Forget(Parts);
+            }
+        }
+    }
 
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {
@@ -168,7 +203,7 @@ public sealed class PartsStore : IParts
     public Task StopAsync(CancellationToken ct) => AskAsync(db => db.Parts.Where(p => p.Instance == instance).ExecuteUpdateAsync(p => p.SetProperty(x => x.Instance, (Guid?)null).SetProperty(x => x.SeenAt, (DateTimeOffset?)null), ct));
 
     /// <summary>An adult's choice, and a line in the home's history; null leaves that as it is. False when there's no such part.</summary>
-    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct)
+    public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct, Func<HomeDbContext, Task>? last = null)
     {
         var changed = await AskAsync(async db =>
         {
@@ -192,6 +227,7 @@ public sealed class PartsStore : IParts
             }
 
             await db.Parts.Where(p => p.Id == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.IsOn, isOn).SetProperty(x => x.AdultsOnly, adults).SetProperty(x => x.LetInOnly, letIn), ct);
+            if (last is not null) await last(db);
             await transaction.CommitAsync(ct);
             return true;
         });

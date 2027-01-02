@@ -175,19 +175,21 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     public void Shared_caches_channels_and_live_pages_are_known()
     {
         Same(found.In(Cache()), Whose.Caches.Keys, nameof(Whose.Caches));
+        Same(found.In(Shared()), Whose.SharedKinds.Keys, nameof(Whose.SharedKinds));
         Same(found.In(Channel()), Whose.Channels.Keys, nameof(Whose.Channels));
         Same(found.Each(Hub()).Select(h => h.What), Whose.Hubs.Keys, nameof(Whose.Hubs));
         Same(found.In(ToldByHub()), Whose.ToldByHubs.Keys, nameof(Whose.ToldByHubs));
     }
 
     [Fact]
-    public void Sql_connections_turns_and_whole_tables_are_known()
+    public void Sql_connections_and_turns_are_known_and_nobody_holds_a_whole_table()
     {
         var listed = Listed().Matches(File.ReadAllText(Path.Combine(Found.Root, "tests/Foyer.UnitTests/RawSqlTests.cs"))).Select(m => m.Groups[1].Value).ToList();
         Assert.NotEmpty(listed);
         Same(listed, Whose.Sql.Keys, nameof(Whose.Sql));
         Same(found.In(Opens()), Whose.OpensByHand.Keys, nameof(Whose.OpensByHand));
-        Same(found.Each(WholeTable()).Where(t => !t.File.EndsWith("TurnTaking.cs", StringComparison.Ordinal)).Select(t => $"{t.File}: {t.What}").Distinct(), Whose.WholeTables.Keys, nameof(Whose.WholeTables));
+        // A whole table is every home's, and nobody holds one. What is a home's own rule about all its rows is a turn. A migration does, as the table itself changes.
+        Assert.Empty(found.In(WholeTable()).Except(["Foyer.Shared/Data/KeepApart.cs", "Modules/Prospera/StartAgain/KeptCopies.cs"]));
         // Every other turn goes through TurnTaking, which is the one place that has to put the home in its name.
         Same(found.In(Advisory()), ["Foyer.Shared/Data/TurnTaking.cs", "Foyer.Shared/ModuleDatabase.cs"], "… nowhere: a turn goes through TakeTurnAsync");
     }
@@ -219,8 +221,11 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [GeneratedRegex(@"\(ExecutionContext\.SuppressFlow\(\)|\.Unsafe(?:QueueUserWorkItem|RegisterWaitForSingleObject|Start)\(")]
     private static partial Regex Leaves();
 
-    [GeneratedRegex(@"\bIMemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b")]
+    [GeneratedRegex(@"\bI?MemoryCache\b|AddOutputCache|AddResponseCaching|\bIDistributedCache\b|\bHybridCache\b|\bI?ConnectionMultiplexer\b")]
     private static partial Regex Cache();
+
+    [GeneratedRegex(@"\bShared = true\b")]
+    private static partial Regex Shared();
 
     [GeneratedRegex(@"Channel\.Create")]
     private static partial Regex Channel();
@@ -237,7 +242,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [GeneratedRegex(@"OpenConnectionAsync|\.OutsideThePool\(|\.OpenConnection\(|GetRequiredService<NpgsqlDataSource>\(\)\.CreateCommand|NpgsqlDataSourceBuilder|NpgsqlDataSource\.Create|new NpgsqlConnection\(")]
     private static partial Regex Opens();
 
-    [GeneratedRegex(@"\.HoldTableAsync<(\w+)>")]
+    [GeneratedRegex("LOCK TABLE ")]
     private static partial Regex WholeTable();
 
     [GeneratedRegex("pg_(try_)?advisory")]

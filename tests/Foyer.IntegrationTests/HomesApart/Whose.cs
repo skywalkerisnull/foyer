@@ -147,12 +147,29 @@ public static class Whose
     /// <summary>Kept in memory, and right as it is with many homes.</summary>
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
-        ["Feeding.Module.Live"] = "a version for each home",
-        ["Feeding.Module.ModuleChanges"] = "raised in the home that changed",
-        ["Feeding.Services.ChangeSignal"] = "which homes were heard of here. Each notice names its home",
-        ["Feeding.Services.SleepStateSingleton"] = "by home and child, and read again a home at a time",
-        ["Feeding.Services.SubmissionDedupService"] = "the home is in the key",
+        ["Foyer.Host.Remembering.MemorySignal"] = "one connection that listens. Each notice names its home",
+        ["Foyer.Host.Remembering.ValkeyLink"] = "the one connection to Valkey",
+        ["Foyer.HomeMemory"] = "the one cache: what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7)",
+        ["Prospera.Server.Infrastructure.HouseholdMemory"] = "by home: what's being worked out in this container, and which answers it has kept. The answers are in HomeMemory",
+        ["Prospera.Server.Feeds.FeedRounds"] = "by home: when its time of day was last looked at, until the shared loop asks the database (step 4)",
+        ["Mise.Server.Plans.WeekRule"] = "whether somebody is writing down a first day just now. The day is in HomeMemory",
+        ["Prospera.Server.Mcp.AssistantTurns"] = "who's asking just now, by home and person",
+        ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
+        ["Mise.Server.Notifications.NotificationQueue"] = "each names its home, and is sent in it",
+        ["Feeding.Module.Api.Answers"] = "by home and conversation",
+        ["Feeding.Module.Web.CameraWatchers"] = "by home and picture",
+        ["Feeding.Services.SubmissionDedupService"] = "by home, in the cache's key",
+        ["Foyer.Host.Home.HouseholdSettings"] = "which home Foyer started in, whose values code that still reads configuration gets, and by home whether they're being read just now",
+        ["Foyer.Host.Home.HouseholdSettings.Reading"] = "whether this very work is reading settings just now",
+        ["Foyer.Host.Home.SettingsReader"] = "the installation's, the same for all, and by home what takes effect when Foyer starts. The rest is in HomeMemory",
+        ["Foyer.Host.Lumen.Answers"] = "by home and conversation",
+        ["Foyer.Host.Notifications.PagesSent"] = "by home and person",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
+        ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
+        ["Feeding.Module.Api.Turn.Held"] = "the request's own",
+        ["Feeding.Module.Live"] = "counted, and not remembered: by home, and what may have changed in any",
+        ["Feeding.Module.ModuleChanges"] = "says which home changed",
+        ["Feeding.Services.ChangeSignal"] = "one connection that listens. Each notice names its home",
         ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Calendar.CalendarWatch"] = "by calendar, a random id",
@@ -169,6 +186,8 @@ public static class Whose
         ["Foyer.Host.Home.Homes"] = "which homes are here",
         ["Foyer.Host.Parts.FrontProof"] = "single-use, random, and for one home",
         ["Foyer.Host.Parts.ModuleSet"] = "the parts there are",
+        ["Foyer.Host.Parts.PartsStore"] = "when this container began, how long a part may say nothing, and by home whether somebody is asking just now. What it knows of a home is in HomeMemory",
+        ["Foyer.OwnCall"] = "the last word made and the last read, each with its home",
         ["Foyer.Host.Parts.Presence"] = "whether anybody at all is using this container, and nothing of who",
         ["Mise.Server.Coles.SearchToken"] = "the installation's agreement with a search",
         ["Prospera.Server.Feeds.FeedProviders"] = "the kinds of feed there are",
@@ -189,40 +208,17 @@ public static class Whose
     /// <summary>Kept in memory, and wrong with two homes (step 7, and step 4 for what the shared loop takes over).</summary>
     public static readonly Dictionary<string, string> MemoryHasToChange = new()
     {
-        ["Feeding.Module.Api.Answers"] = "by conversation, of a chat that's off for good; goes with it",
-        ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: a home's own, or absent",
-        ["Feeding.Module.Api.Turns"] = "household in the key: a turn is named by child",
-        ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: the first home's, and absent for others",
-        ["Feeding.Module.Web.CameraWatchers"] = "household in the key",
+        ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: not offered where there are many homes (step 12)",
+        ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: not offered where there are many homes (step 12)",
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
         ["Foyer.Host.Due.DueTimes"] = "when each home was last noted as used, by home. The bell only wakes the loop",
-        ["Foyer.Host.Home.HouseholdSettings"] = "by home: who signs in by which subject, what's been chosen",
-        ["Foyer.Host.Home.SettingsReader"] = "by home: every chosen value",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "a limit for a home beside each person's",
-        ["Foyer.Host.Lumen.Answers"] = "household in the key: answers being written",
-        ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
-        ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
-        ["Foyer.Host.Parts.PartsStore"] = "by home, then by subject: what's on, who may open what, zones, who's confirmed. By subject alone one account in two homes would have one home's rights in the other",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
-        ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
-        ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
-        ["Prospera.Server.Infrastructure.HouseholdMemory"] = "household in the key: every worked-out figure. Still one worked out at a time, for the memory it takes, and homes take turns",
-        ["Prospera.Server.Infrastructure.SideBySide"] = "homes take turns: how many forecasts at once",
-        ["Prospera.Server.Mcp.AssistantTurns"] = "household in the key",
-        ["Prospera.Server.Recurring.ComingBillsMemory"] = "by home: the bills to come",
-        ["Prospera.Server.Recurring.SuggestionsMemory"] = "by home",
-        ["Prospera.Server.Web.AttentionMemory"] = "by home: what needs a look",
-        ["Prospera.Server.Web.ExportTurn"] = "homes take turns",
-        ["Prospera.Server.Web.SentForms"] = "by the form's id, random; the home in the key all the same",
-        ["Mise.Server.Infrastructure.PhotoMaker.Turn"] = "homes take turns: one picture at a time, for the memory it takes",
-        ["Prospera.Server.Imports.ImportGrpcService.OnePlan"] = "homes take turns: one import worked out at a time",
     };
 
     /// <summary>Wrong, or only looser, once two containers run the same part, whether or not there are two homes (step 13).</summary>
     public static readonly Dictionary<string, string> SeveralContainers = new()
     {
-        ["Foyer.Host.Lumen.Answers"] = "an answer being written is in one container. A page that asks another finds none: kept in `lumen_messages` as it grows, every second or so",
         ["Feeding.Module.Live"] = "each container counts from when it started: a page would go back and forth. The version comes from the database",
         ["Feeding.Services.SubmissionDedupService"] = "a second press may reach the other container. The database says what was sent",
         ["Foyer.Host.Parts.FrontProof"] = "the same as `ModelProof`",
@@ -230,7 +226,6 @@ public static class Whose
         ["Foyer.Host.Infrastructure.RequestLimits"] = "each container counts by itself, so a limit is as many times larger. Let be: it's against floods",
         ["Foyer.Host.Notifications.PagesSent"] = "the same",
         ["Foyer.Host.Parts.Presence"] = "each container knows only of its own pages, so one that nobody uses hears later of what was changed in another: in 30 seconds and not 5. Let be",
-        ["Mise.Server.Notifications.NotificationQueue"] = "what waits in it goes with its container. It becomes work that's due, in the database",
         ["Feeding.Module.Web.CameraWatchers"] = "each container closes only what it opened. Let be",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "each works an answer out for itself. Let be: it goes by the home's version",
     };
@@ -238,6 +233,8 @@ public static class Whose
     /// <summary>Background services that do the installation's work.</summary>
     public static readonly Dictionary<string, string> WorkIsFine = new()
     {
+        ["Foyer.Host.Remembering.MemorySignal"] = "the installation's: one connection that listens, and each notice names its home",
+        ["Foyer.Host.Remembering.ValkeyWatch"] = "the installation's: whether Valkey is there",
         ["Foyer.Host.Parts.Heartbeat"] = "the installation's: what's running",
         ["Foyer.Host.Home.SettingsWatch"] = "the installation's: one question for every home's version, then only those that changed",
         ["Feeding.Services.ChangeSignal"] = "the installation's: one connection that listens, and each notice names its home",
@@ -264,18 +261,31 @@ public static class Whose
     };
 
     /// <summary>In the code, and never started.</summary>
-    public static readonly string[] NeverStarted = ["EcowittCaptureService"];
+    public static readonly string[] NeverStarted = ["ContainersSignal", "EcowittCaptureService"];
 
-    /// <summary>Files that use a cache everybody shares.</summary>
+    /// <summary>Files that use a cache by themselves. What's remembered of homes goes through HomeMemory, which puts the home in every key, and through nothing else (ADR-0028, section 7).</summary>
     public static readonly Dictionary<string, string> Caches = new()
     {
-        ["Modules/Feeding.Core/Services/SubmissionDedupService.cs"] = "what was just sent, by the home, the child and the press's id",
+        ["Foyer.Shared/HomeMemory.cs"] = "the one way to what's remembered: the home in every key and as every entry's tag, and it fails without one",
+        ["Foyer.Host/Remembering/SharedMemory.cs"] = "what's behind it in Valkey, locked and signed",
+        ["Foyer.Host/Remembering/ValkeyWatch.cs"] = "the one connection to Valkey",
+        ["Modules/Feeding.Core/Services/SubmissionDedupService.cs"] = "what was just sent, by the press's id: the home in the key",
         ["Modules/Feeding.Module/FeedingModule.cs"] = "registers it",
         ["Modules/Feeding.Module/Web/FileEndpoints.cs"] = "a file between two pages, by home and person. In the database once there are two containers",
         ["Modules/Feeding.Module/Web/Pages/Files.razor"] = "the same",
         ["Modules/Feeding.Core/Data/FeedingContext.cs"] = "names the table of a cache from before Foyer: nothing writes it",
         ["Modules/Feeding.Core/Models/Persistence/PersistenceEntities.cs"] = "the same",
         ["Modules/Feeding.Core/Services/Persistence/PostgresDistributedCache.cs"] = "the same, and never registered",
+    };
+
+    /// <summary>Kinds that every container may have from Valkey, by the file that declares each. None says who may do what, and none is a secret. Each key says what it was worked out from, so none is ever out of date.</summary>
+    public static readonly Dictionary<string, string> SharedKinds = new()
+    {
+        ["Modules/Prospera/Infrastructure/HouseholdMemory.cs"] = "answers that take seconds to work out, by the version of the records, the date, the settings, who asks and the question",
+        ["Modules/Prospera/Recurring/BillReminders.cs"] = "coming bills, by the version of the records, the date and the settings",
+        ["Modules/Prospera/Recurring/RecurringSuggestions.cs"] = "what seems to recur, by the same",
+        ["Modules/Prospera/Web/Attention.cs"] = "what needs a look, by the same",
+        ["Modules/Prospera/Web/Forms/SentForms.cs"] = "which page a sent form led to, by person and form. It never changes, and the other container may be asked",
     };
 
     /// <summary>Files that make a queue in memory.</summary>
@@ -287,16 +297,17 @@ public static class Whose
     /// <summary>Live pages.</summary>
     public static readonly Dictionary<string, string> Hubs = new()
     {
-        ["FeedingHub"] = "a group for each home, joined as a page connects, by the home the connection is for",
-        ["CookHub"] = "a cook is found in the home first, and then its group joined",
+        ["FeedingHub"] = "a group for each home, which `LivePages` puts each connection in as it opens",
+        ["CookHub"] = "the same, and its own groups have the home in their names",
     };
 
     /// <summary>Files that tell live pages something, or put them in a group.</summary>
     public static readonly Dictionary<string, string> ToldByHubs = new()
     {
-        ["Modules/Feeding.Module/Live.cs"] = "tells the group of the home it was made in. Each container tells its own pages, and hears of the others' changes by ChangeSignal",
-        ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "puts who has just come in their home's group, and tells only them",
-        ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group goes by a random id, the kitchen's has to be a home's",
+        ["Foyer.Host/Infrastructure/LivePages.cs"] = "puts each connection in its home's group, and ends them",
+        ["Modules/Feeding.Module/Live.cs"] = "tells the home that changed. What may be any home's is told to each. It hears of other containers' changes by `ChangeSignal`",
+        ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "tells only who has just come",
+        ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group and the kitchen's have the home in their names",
         ["Modules/Mise/Cooking/CookHub.cs"] = "joins those groups",
     };
 
@@ -307,10 +318,10 @@ public static class Whose
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
+        ["Foyer.Shared/ContainersSignal.cs"] = "the home's id and the kind of thing are what's said; listens on a connection with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "who says it, and the home's id; listens on a connection with no home",
-        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
-        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "the home's own version, by its id, and the owner's connection for its triggers",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of a table is every home's: count the home's own rows",
+        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "a version for each home, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
         ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "a home's own rows, by its id. It still reads and drops the schemas that the version before made of a copy, which is the owner's to do: out once a release is a week old, and before the app has a role of its own (step 10)",
         ["Modules/Prospera/Transactions/StraightThrough.cs"] = "names the home, and the policy holds",
@@ -320,18 +331,9 @@ public static class Whose
     /// <summary>Files that open a connection of their own, beside the one way to the database (ModuleDatabase). Nothing else may.</summary>
     public static readonly Dictionary<string, string> OpensByHand = new()
     {
+        ["Foyer.Shared/ContainersSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
-    };
-
-    /// <summary>Whole tables that are held, which would stop every home writing.</summary>
-    public static readonly Dictionary<string, string> WholeTables = new()
-    {
-        ["Modules/Prospera/Categories/CategoryGrpcService.cs: CategoryEntity"] = "a home's turn",
-        ["Modules/Prospera/Categories/CategoryGrpcService.cs: CategoryRuleEntity"] = "a home's turn",
-        ["Modules/Prospera/Categories/StarterCategories.cs: CategoryEntity"] = "a home's turn",
-        ["Modules/Prospera/Goals/GoalGrpcService.cs: GoalEntity"] = "a home's turn",
     };
 
     /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>

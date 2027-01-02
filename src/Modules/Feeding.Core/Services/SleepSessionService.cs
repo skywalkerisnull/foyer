@@ -10,18 +10,15 @@ public class SleepSessionService
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<SleepSessionService> _logger;
-    private readonly SleepStateSingleton _sleepState;
 
     public SleepSessionService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
-        ILogger<SleepSessionService> logger,
-        SleepStateSingleton sleepState)
+        ILogger<SleepSessionService> logger)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
-        _sleepState = sleepState;
     }
 
     /// <summary>
@@ -68,7 +65,6 @@ public class SleepSessionService
             _logger.LogInformation(
                 "SleepSessionService: start request collapsed onto existing active session {SessionId} (start={Start:o})",
                 existing.Id, existing.StartTime);
-            _sleepState.SetSleeping(existing.StartTime);
             return existing;
         }
 
@@ -86,7 +82,6 @@ public class SleepSessionService
 
         _logger.LogInformation("SleepSessionService started new sleep session {SessionId} (start={Start:o})",
             session.Id, session.StartTime);
-        _sleepState.SetSleeping(session.StartTime);
         await _realTimeService.NotifyDataChanged();
         await _realTimeService.NotifySleepSessionChangedAsync(session.Id, "SleepStarted");
 
@@ -124,14 +119,8 @@ public class SleepSessionService
         if (currentSession == null)
         {
             _logger.LogInformation("SleepSessionService: No active sleep session to end");
-            // Defensive sync — keep the singleton honest even when no row to
-            // end. Previously there was a "self-heal" fallback here that
-            // restored deleted-but-not-ended orphans; removed because the
-            // bug it guarded against (Delete-on-active leaving an orphan) is
-            // fixed in DeleteSleepSessionAsync, and the fallback was instead
-            // resurrecting genuinely-deleted ancient sessions on every feed
-            // log, corrupting the dashboard's "awake since" calculation.
-            _sleepState.SetAwake();
+            // Nothing is healed here. What restored deleted-but-not-ended orphans brought back genuinely deleted ancient sessions on every
+            // feed log, and corrupted "awake since".
             return false;
         }
 
@@ -143,7 +132,6 @@ public class SleepSessionService
 
         _logger.LogInformation("SleepSessionService ended sleep session {SessionId} with duration {Minutes} minutes",
             currentSession.Id, currentSession.DurationMinutes);
-        _sleepState.SetAwake();
         await _realTimeService.NotifyDataChanged();
         await _realTimeService.NotifySleepSessionChangedAsync(currentSession.Id, "SleepEnded");
 
@@ -273,9 +261,8 @@ public class SleepSessionService
     /// <summary>
     /// Soft deletes a sleep session. If the session is currently active
     /// (EndTime is null), it is also ENDED at the moment of delete — setting
-    /// EndTime, DurationMinutes, and flipping the SleepState singleton to
-    /// Awake — so the dashboard doesn't keep claiming baby is asleep with no
-    /// backing live session. Done in one transactional save.
+    /// EndTime and DurationMinutes — so nothing finds a sleep under way with no
+    /// live session behind it. Done in one transactional save.
     /// </summary>
     public async Task DeleteSleepSessionAsync(int id)
     {
@@ -296,14 +283,6 @@ public class SleepSessionService
         session.DeletedAt = now;
         session.UpdatedAt = now;
         await context.SaveChangesAsync();
-
-        if (wasActive)
-        {
-            // Flip in-memory state to Awake so NowCard / dashboard catches up
-            // immediately — without this the singleton lingers as "asleep"
-            // pointing at a row that's no longer queryable.
-            _sleepState.SetAwake();
-        }
 
         _logger.LogInformation(
             "SleepSessionService deleted session {SessionId} (wasActive={WasActive})", id, wasActive);
@@ -400,7 +379,6 @@ public class SleepSessionService
         session.DeletedAt = null;
         session.UpdatedAt = DateTime.UtcNow;
         await context.SaveChangesAsync();
-        if (underWay) _sleepState.SetSleeping(session.StartTime);
         _logger.LogInformation("SleepSessionService restored session {SessionId}", id);
         await _realTimeService.NotifySleepSessionChangedAsync(id, "SleepRestored");
     }

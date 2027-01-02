@@ -67,9 +67,23 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock, IPeop
         }
     }
 
+    private async Task TakeCategoriesTurnAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.TakeTurnAsync(StarterCategories.Turn, ct);
+        }
+        catch (Exception ex) when ((ex as PostgresException ?? ex.InnerException as PostgresException)?.SqlState is PostgresErrorCodes.LockNotAvailable)
+        {
+            throw new ProsperaBusyException();
+        }
+    }
+
     /// <summary>Keeps what is there as <paramref name="copy"/>, and leaves what a new Prospera starts with.</summary>
     public async Task<KeptCounts> ClearAsync(Guid copy, CancellationToken ct)
     {
+        // Before the tables are held: whoever has this turn waits for one of them next.
+        await TakeCategoriesTurnAsync(ct);
         var tables = await TablesAsync(ct);
         var counts = await KeepAsync(tables, copy, ct);
         await EmptyAsync(tables, ct);

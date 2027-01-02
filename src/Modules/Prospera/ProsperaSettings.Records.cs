@@ -127,9 +127,6 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> SentFormsKept = Runs(Setting.Number("prospera.sent_forms", "Prospera:SentForms", "Remember which forms were sent for",
         "So that one sent again isn't saved twice. Nothing of what was typed is kept.", 60, 30, 365)) with { Measure = "days", Takes = Takes.NextRound };
 
-    public static readonly Setting<int> SentAnswers = Runs(Setting.Number("prospera.sent_answers", "Prospera:SentAnswers", "Sent forms whose next page is remembered",
-        "One sent again opens the page it led to the first time. A forgotten one goes back to the form's page, and isn't saved twice either.", 1_000, 100, 10_000)) with { Measure = "forms" };
-
     public static readonly Setting<int> SentAnswersFor = Runs(Setting.Number("prospera.sent_answers_for", "Prospera:SentAnswersFor", "Remember a sent form's next page for",
         "After that, one sent again goes back to the form's page. It isn't saved twice either.", 12, 1, 72)) with { Measure = "hours" };
 
@@ -151,6 +148,6 @@ internal static partial class ProsperaSettings
     [
         DuplicateDays, FeedsAt, ShowPending, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
-        ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
+        ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];
 }

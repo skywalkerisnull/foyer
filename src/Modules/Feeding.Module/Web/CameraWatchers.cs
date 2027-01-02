@@ -1,3 +1,4 @@
+using Foyer;
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -10,26 +11,28 @@ namespace Feeding.Module.Web;
 /// </summary>
 internal sealed class CameraWatchers(IHttpClientFactory clients, Ways ways, TimeProvider clock, ILogger<CameraWatchers> log) : BackgroundService
 {
-    private readonly ConcurrentDictionary<string, (string Person, string At, long Seen, bool Shut)> watching = new();
+    private readonly ConcurrentDictionary<(Guid Home, string Session), (string Person, string At, long Seen, bool Shut)> watching = new();
 
     /// <summary>One the gateway has just begun.</summary>
-    public void Began(string session, string person, string at) => watching[session] = (person, at, clock.GetTimestamp(), false);
+    public void Began(string session, string person, string at) => watching[(CurrentHome.Id, session)] = (person, at, clock.GetTimestamp(), false);
 
     /// <summary>False when it's someone else's. One not known here was begun before this server was, if it looks like the gateway's: more than a few aren't.</summary>
     public bool Saw(string session, string person, string at)
     {
-        if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= ways.Get(FeedingSettings.CameraWatching))) return false;
-        var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp(), false), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
+        var mine = (Home: CurrentHome.Id, session);
+        if (!watching.ContainsKey(mine) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Key.Home == mine.Home && w.Value.Person == person) >= ways.Get(FeedingSettings.CameraWatching))) return false;
+        var now = watching.AddOrUpdate(mine, _ => (person, at, clock.GetTimestamp(), false), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
         return now.Person == person;
     }
 
     /// <summary>They may no longer look: all of theirs are ended the next time round, within half a minute.</summary>
     public void Shut(string person)
     {
-        foreach (var one in watching.Where(w => w.Value.Person == person)) watching.TryUpdate(one.Key, one.Value with { Shut = true }, one.Value);
+        var home = CurrentHome.Id;
+        foreach (var one in watching.Where(w => w.Key.Home == home && w.Value.Person == person)) watching.TryUpdate(one.Key, one.Value with { Shut = true }, one.Value);
     }
 
-    public void Left(string session) => watching.TryRemove(session, out _);
+    public void Left(string session) => watching.TryRemove((CurrentHome.Id, session), out _);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -51,7 +54,7 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, Ways ways, Time
         {
             try
             {
-                using var answer = await clients.CreateClient(CameraEndpoints.Client).DeleteAsync($"{one.Value.At}/{one.Key}", ct);
+                using var answer = await clients.CreateClient(CameraEndpoints.Client).DeleteAsync($"{one.Value.At}/{one.Key.Session}", ct);
                 // Not there, or never was, is as good as ended.
                 if (answer.IsSuccessStatusCode || answer.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Gone) watching.TryRemove(one);
                 else log.LogWarning("The camera's gateway wouldn't end a picture: {Status}", (int)answer.StatusCode);

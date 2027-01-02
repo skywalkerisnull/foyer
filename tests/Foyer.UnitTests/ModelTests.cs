@@ -81,10 +81,10 @@ public class ModelTests
         public (ModelChoices Choices, ModelDesk Desk, IModels Models) Open()
         {
             var configuration = new ConfigurationBuilder().AddInMemoryCollection(Said).Build();
-            var choices = new ModelChoices(Modules, configuration);
+            var settings = new SettingsReader(Modules, HouseholdSettings.InFiles(Modules, configuration));
+            var choices = new ModelChoices(Modules, configuration, settings);
             choices.TakeUp(new Dictionary<string, string>(Rows));
             Opened = choices;
-            var settings = new SettingsReader(Modules, HouseholdSettings.InFiles(Modules, configuration));
             var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, settings, Clock), choices, Modules, Parts, Count, new Zone(), Clock, configuration, settings, Log);
             return (choices, desk, new ModelsHere(desk, Modules, Accessor));
         }

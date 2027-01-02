@@ -30,7 +30,7 @@ public sealed partial class PersonColumnsTests
     /// <summary>Columns of an id that isn't a person's, or a name that is one and may stay as it was written: what each is, by column or by table and column.</summary>
     private static readonly Dictionary<string, string> Others = new()
     {
-        ["left_with"] = "the move it was left behind in", ["move_id"] = "a move", ["thing_id"] = "a thing that's asked about in a move", ["ClientId"] = "made by the phone, so that a record sent twice is one",
+        ["changing_people.holder"] = "a number made for a turn", ["left_with"] = "the move it was left behind in", ["move_id"] = "a move", ["thing_id"] = "a thing that's asked about in a move", ["ClientId"] = "made by the phone, so that a record sent twice is one",
         ["press"] = "one press of a button", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in",
         ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database", ["server_settings_version.began"] = "a database", ["running_parts.instance"] = "a container",
         ["server_setting_values.changed_by"] = "a copy of setting_values.changed_by, which the database keeps in step", ["server_setting_changes.changed_by"] = "the same",
