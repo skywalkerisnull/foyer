@@ -81,11 +81,6 @@ public static class Whose
             "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised",
             "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
         ],
-        ["tablinum"] =
-        [
-            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moved", "moving_answers", "paper_files", "papers", "purchases",
-            "room_checks", "rooms", "rounds_before_move", "things", "trades", "work", "work_uses",
-        ],
     };
 
     /// <summary>
@@ -99,6 +94,11 @@ public static class Whose
             "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
             "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
             "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
+        ],
+        ["tablinum"] =
+        [
+            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moving_answers", "paper_files", "papers", "purchases",
+            "room_checks", "rooms", "rounds_before_move", "work", "work_uses",
         ],
     };
 

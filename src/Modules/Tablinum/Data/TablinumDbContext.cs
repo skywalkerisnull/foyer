@@ -27,9 +27,6 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
-    public override bool HasNoHomeYet(Type row) => true;
-
     protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(TablinumModule.Id);

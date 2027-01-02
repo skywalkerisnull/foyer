@@ -181,6 +181,7 @@ public class FoyerTests(Services services)
 
     internal static async Task<int> RoundAsync(Arrangement foyer, DateTimeOffset now)
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var given = scope.ServiceProvider;
         return await new ReminderRound(given.GetRequiredService<TablinumDbContext>(), given.GetRequiredService<INotifier>(), new HomeClock(new At(now), given.GetRequiredService<IZones>()), given.GetRequiredService<ISettings>()).RunAsync(Ct);

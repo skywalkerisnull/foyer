@@ -18,6 +18,7 @@ public class HousePeopleTests(Services services)
         using var adult = await foyer.ApiAsync("parent");
         using var child = await foyer.ApiAsync("child");
         foreach (var api in new[] { adult, child }) (await api.GetAsync("/v1/people/me/access", Ct)).EnsureSuccessStatusCode();
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("tablinum").Services.CreateAsyncScope();
         var people = (await scope.ServiceProvider.GetRequiredService<IPeople>().AllAsync(Ct)).Everyone;
         var (from, to) = (people[1].Id, people[0].Id);
@@ -38,9 +39,9 @@ public class HousePeopleTests(Services services)
         Assert.Equal([(1, to)], (await db.BinTurns.AsNoTracking().ToListAsync(Ct)).Select(t => (t.Place, t.PersonId)));
         var bins = await db.Set<BinsOutEntity>().AsNoTracking().SingleAsync(Ct);
         Assert.Equal((to, to), (bins.OutBy, bins.InBy));
-        // The foreign keys are in the migrations, and not in the model: each has its line.
+        // The foreign keys are in the migrations, and not in the model: each has its line, twice while the old key without the home is there.
         var keys = await db.Database.SqlQuery<string>($"""
-            SELECT c.relname || '.' || a.attname AS "Value" FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
+            SELECT DISTINCT c.relname || '.' || a.attname AS "Value" FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = ANY (k.conkey) AND a.attname <> 'household_id'
             WHERE k.contype = 'f' AND k.confrelid = 'home.people'::regclass AND c.relnamespace = 'tablinum'::regnamespace
             """).ToListAsync(Ct);
         Assert.Equal(keys.Order(StringComparer.Ordinal), HousePeople.Naming(db).Select(c => c.ToString()).Order(StringComparer.Ordinal));

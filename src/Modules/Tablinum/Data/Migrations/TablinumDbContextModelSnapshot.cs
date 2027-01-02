@@ -17,7 +17,7 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101092418_LeftWithAHome";
+    public override string LastMigrationId => "20270102061514_KeptApartIndexed";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,6 +39,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("MoveId");
 
                 b.ToTable("moved", "tablinum");
@@ -53,6 +59,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Way")
                     .HasColumnType("smallint")
@@ -80,6 +92,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ConsumableId")
                     .HasColumnType("uuid")
                     .HasColumnName("consumable_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateOnly>("On")
                     .HasColumnType("date")
@@ -128,6 +146,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("day");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("BinId", "Planned");
 
                 b.ToTable("bin_changes", "tablinum");
@@ -172,6 +196,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("holds");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateOnly?>("Known")
                     .HasColumnType("date")
@@ -250,6 +280,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("day");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Day");
 
                 b.ToTable("bin_holidays", "tablinum");
@@ -260,6 +296,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Place")
                     .HasColumnType("integer")
                     .HasColumnName("place");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("PersonId")
                     .HasColumnType("uuid")
@@ -282,6 +324,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("Day")
                     .HasColumnType("date")
                     .HasColumnName("day");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset?>("InAt")
                     .HasColumnType("timestamp with time zone")
@@ -318,6 +366,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<TimeOnly?>("From")
                     .HasColumnType("time without time zone")
                     .HasColumnName("from");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("JobId")
                     .HasColumnType("uuid")
@@ -365,6 +419,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -435,6 +495,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("ForBattery")
                     .HasColumnType("boolean")
                     .HasColumnName("for_battery");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateOnly?>("LastDone")
                     .HasColumnType("date")
@@ -549,6 +615,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("JobId", "ThingId");
 
                 b.HasIndex("ThingId");
@@ -569,6 +641,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Amount")
                     .HasColumnType("integer")
                     .HasColumnName("amount");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("JobId", "ConsumableId");
 
@@ -596,6 +674,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(40)
                     .HasColumnType("character varying(40)")
                     .HasColumnName("content_type");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -649,6 +733,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea")
                     .HasColumnName("content");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PaperId");
 
                 b.ToTable("paper_files", "tablinum");
@@ -673,6 +763,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("consumable_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ConsumableId");
@@ -686,6 +782,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("JobId")
                     .HasColumnType("uuid")
@@ -741,6 +843,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("battery_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("LeftWith")
                     .HasColumnType("uuid")
                     .HasColumnName("left_with");
@@ -793,6 +901,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("job_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("ThingId")
                     .HasColumnType("uuid")
                     .HasColumnName("thing_id");
@@ -826,6 +940,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Kind")
                     .HasColumnType("smallint")
@@ -903,6 +1023,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(60)")
                     .HasColumnName("does");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("LeftWith")
                     .HasColumnType("uuid")
                     .HasColumnName("left_with");
@@ -966,6 +1092,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("DueByBefore")
                     .HasColumnType("integer")
                     .HasColumnName("due_by_before");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("JobId")
                     .HasColumnType("uuid")
@@ -1073,6 +1205,12 @@ partial class TablinumDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Amount")
                     .HasColumnType("integer")
                     .HasColumnName("amount");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("WorkId", "ConsumableId");
 
