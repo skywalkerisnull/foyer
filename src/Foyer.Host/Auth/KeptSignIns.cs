@@ -144,7 +144,8 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     private static Guid IdOf(AuthenticationProperties session) => session.Items.TryGetValue(IdItem, out var said) && Guid.TryParse(said, out var key) ? key : Guid.Empty;
 
     /// <summary>Which session a request's cookie is of, when it's one that's kept.</summary>
-    internal static Guid? SessionOf(HttpContext? http) => http?.Items[IdItem] as Guid?;
+    /// <remarks>Looked for, as a live connection that asks over and over has a copy of its request, and that copy fails for what isn't there.</remarks>
+    internal static Guid? SessionOf(HttpContext? http) => http is not null && http.Items.TryGetValue(IdItem, out var key) ? key as Guid? : null;
 
     private TimeSpan Idle => TimeSpan.FromDays(settings.Get(ServerSettings.SignedInIdle));
 
