@@ -15,8 +15,10 @@ namespace Prospera.Server.Web;
 internal sealed record SentAnswer(string? Then = null, string? Go = null);
 
 /// <summary>The latest answers, by the form. Only where the browser went is ever forgotten here: that a form was done is in the database.</summary>
-internal sealed class SentAnswers(ISettings settings, TimeProvider clock) : IDisposable
+internal sealed class SentAnswers(ISettings settings, TimeProvider clock)
 {
+    public const string What = "prospera.sent_answers";
+
     private readonly MemoryCache kept = new(new MemoryCacheOptions());
 
     public void Keep((Guid Person, Guid Id) form, SentAnswer answer)
@@ -30,7 +32,8 @@ internal sealed class SentAnswers(ISettings settings, TimeProvider clock) : IDis
     public SentAnswer? Find((Guid Person, Guid Id) form) =>
         kept.TryGetValue(form, out (SentAnswer Answer, DateTimeOffset At) found) && clock.GetUtcNow() - found.At < TimeSpan.FromHours(settings.Get(ProsperaSettings.SentAnswersFor)) ? found.Answer : null;
 
-    public void Dispose() => kept.Dispose();
+    /// <summary>A few thousand bytes each, roughly: where it went and what was said.</summary>
+    public long Bytes => kept.Count * 2_000L;
 }
 
 /// <summary>
@@ -40,14 +43,14 @@ internal sealed class SentAnswers(ISettings settings, TimeProvider clock) : IDis
 /// The id is claimed before the work and marked after it, not in the work's own transaction. So when the server stops between the two, nobody
 /// knows whether it was done: it isn't done again, and the person is asked to look (<see cref="SentClaim.IsUnsure"/>).
 /// </summary>
-internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock, IOptions<AntiforgeryOptions> antiforgery, ISettings settings, ILogger<SentForms> logger) : IDisposable
+internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock, IOptions<AntiforgeryOptions> antiforgery, ISettings settings, ILogger<SentForms> logger, HomeMemory memory)
 {
     public const string Field = "sent_once";
 
-    private readonly ConcurrentDictionary<(Guid Person, Guid Id), Task> running = new();
-    private readonly SentAnswers answers = new(settings, clock);
+    private readonly ConcurrentDictionary<(Guid Home, Guid Person, Guid Id), Task> running = new();
 
-    public void Dispose() => answers.Dispose();
+    /// <summary>This home's.</summary>
+    private SentAnswers Answers => memory.Of(SentAnswers.What, () => new SentAnswers(settings, clock));
 
     /// <summary>
     /// Null for a form without an id, from nobody, or with a file in it: an uploaded file is only a draft, and importing it finds what is there already.
@@ -60,7 +63,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
         if (form.Files.Count > 0 || !Guid.TryParse(form[Field], out var id)
             || !Guid.TryParse(context.RequestServices.GetRequiredService<PageState>().Me?.Person?.Id, out var person)) return null;
 
-        var (key, content, mine) = ((person, id), ContentOf(context.Request, form), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        var (key, content, mine) = ((CurrentHome.Id, person, id), ContentOf(context.Request, form), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         while (running.GetOrAdd(key, mine.Task) is var other && other != mine.Task) await other.WaitAsync(ct);
         var claim = new SentClaim(this, key, content, mine);
         try
@@ -72,7 +75,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
             if (before is not null && before.Content.AsSpan().SequenceEqual(content))
             {
                 claim.IsUnsure = !before.IsDone;
-                claim.Answer = before.IsDone ? answers.Find(key) ?? new() : null;
+                claim.Answer = before.IsDone ? Answers.Find((person, id)) ?? new() : null;
                 return claim;
             }
 
@@ -116,7 +119,9 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
     /// <summary>It was done, and answered like this.</summary>
     internal async Task DoneAsync(SentClaim claim, SentAnswer answer)
     {
-        answers.Keep(claim.Key, answer);
+        var answers = Answers;
+        answers.Keep((claim.Key.Person, claim.Key.Id), answer);
+        memory.Weighs(SentAnswers.What, answers, answers.Bytes);
         await KeepAsync(db => Row(db, claim).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDone, true)));
     }
 
@@ -150,9 +155,9 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
 }
 
 /// <summary>One sending of a form. While it isn't disposed, another like it waits. Neither done nor forgotten by then, nobody knows.</summary>
-internal sealed class SentClaim(SentForms forms, (Guid Person, Guid Id) key, byte[] content, TaskCompletionSource mine) : IDisposable
+internal sealed class SentClaim(SentForms forms, (Guid Home, Guid Person, Guid Id) key, byte[] content, TaskCompletionSource mine) : IDisposable
 {
-    public (Guid Person, Guid Id) Key => key;
+    public (Guid Home, Guid Person, Guid Id) Key => key;
     public byte[] Content => content;
 
     /// <summary>What the id was last used for.</summary>

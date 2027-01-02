@@ -12,7 +12,7 @@ namespace Prospera.Server.Infrastructure;
 /// it depends on or clear it. What is worked out goes by the home's settings alone (<see cref="HomeChoices"/>): what a person or a screen has of their own is part of the question. Both people see everything, so they share it. An assistant sees less (ADR-0004): what is worked out for one is kept
 /// apart, by who asks and not by the question, so no caller has to remember to. It is never written anywhere.
 /// </summary>
-public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http, HomeChoices home)
+public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock clock, IHostApplicationLifetime lifetime, IHttpContextAccessor http, HomeChoices home, HomeMemory memory)
 {
     /// <summary>About how many bytes of memory a message takes for each one it is sent as: small numbers are sent in less.</summary>
     public const long BytesEach = 4;
@@ -26,18 +26,25 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>What an assistant is told while another answer is worked out for one.</summary>
     public const string Busy = "Prospera is busy with another forecast for an assistant. Wait a little, then try again.";
 
-    private readonly Lock gate = new();
+    private const string What = "prospera.answers";
 
     // A comparison over thirty years holds some 280 MB while it is worked out, and uses every processor. Several at once would be no
-    // quicker, and more than the server has room for.
-    private readonly SemaphoreSlim turns = new(1);
+    // quicker, and more than the server has room for. So it's one for all homes, and they take turns.
+    private readonly HomesInTurn turns = new();
 
-    // Held for as long as something is worked out for an assistant, also when whoever asked has given up. Another is refused meanwhile, not
-    // queued, so there is never more than one of theirs and a page waits for one at most.
-    private readonly SemaphoreSlim assistantTurns = new(1);
-    private readonly Dictionary<Key, Answer> answers = [];
-    private Moment? held;
-    private long turn;
+    /// <summary>This home's. Forgotten while one is being worked out, whoever waits for that still gets it.</summary>
+    private Remembered Mine => memory.Of(What, () => new Remembered());
+
+    private sealed class Remembered
+    {
+        // Held for as long as something is worked out for an assistant, also when whoever asked has given up. Another is refused meanwhile, not
+        // queued, so there is never more than one of theirs and a page waits for one of its home's at most.
+        public readonly SemaphoreSlim AssistantTurns = new(1);
+        public readonly Lock Gate = new();
+        public readonly Dictionary<Key, Answer> Answers = [];
+        public Moment? Held;
+        public long Turn;
+    }
 
     /// <summary>How many answers have been worked out, for tests.</summary>
     internal int WorkedOut => Volatile.Read(ref workedOut);
@@ -46,7 +53,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>What is kept now, for tests.</summary>
     internal (int Count, long Bytes) Kept
     {
-        get { lock (gate) return (answers.Count, answers.Values.Sum(a => a.Bytes)); }
+        get { var mine = Mine; lock (mine.Gate) return (mine.Answers.Count, mine.Answers.Values.Sum(a => a.Bytes)); }
     }
 
     /// <summary>
@@ -69,25 +76,26 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Ask before a transaction, not in one.");
         var now = await NowAsync(db, ct);
         Answer answer;
-        lock (gate)
+        var mine = Mine;
+        lock (mine.Gate)
         {
-            if (held != now)
+            if (mine.Held != now)
             {
-                // Nobody can ask at the version before again. Who still waits for one of its answers gets it.
-                answers.Clear();
-                held = now;
+                // Nobody can ask at the version before again. Who still waits for one of its mine.Answers gets it.
+                mine.Answers.Clear();
+                mine.Held = now;
             }
 
-            if (!answers.TryGetValue(key, out answer!))
+            if (!mine.Answers.TryGetValue(key, out answer!))
             {
-                if (key.ForAssistant && !assistantTurns.Wait(0, CancellationToken.None)) throw RpcErrors.Precondition(Busy);
+                if (key.ForAssistant && !mine.AssistantTurns.Wait(0, CancellationToken.None)) throw RpcErrors.Precondition(Busy);
                 answer = new();
-                answers.Add(key, answer);
-                answer.Task = Task.Run(() => WorkOutAsync(now, key, answer, read, bytes), CancellationToken.None);
+                mine.Answers.Add(key, answer);
+                answer.Task = Task.Run(() => WorkOutAsync(mine, now, key, answer, read, bytes), CancellationToken.None);
                 Observe(answer.Task);
             }
 
-            answer.LastAsked = ++turn;
+            answer.LastAsked = ++mine.Turn;
         }
 
         if (!waits && !key.ForAssistant && !answer.Task.IsCompletedSuccessfully) throw RpcErrors.NotReady();
@@ -101,7 +109,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>Everyone may have given up by the time it fails.</summary>
     private static void Observe(Task task) => _ = task.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
-    private async Task<T> WorkOutAsync<T>(Moment asked, Key question, Answer answer, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes) where T : class
+    private async Task<T> WorkOutAsync<T>(Remembered mine, Moment asked, Key question, Answer answer, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes) where T : class
     {
         var (stays, size) = (false, 0L);
         try
@@ -122,15 +130,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
             }
 
             T result;
-            await turns.WaitAsync(ct);
-            try
-            {
-                result = await finish();
-            }
-            finally
-            {
-                turns.Release();
-            }
+            using (await turns.WaitAsync(ct)) result = await finish();
 
             // Something may have been written or chosen since it was asked, or the day may have ended. This is then newer than was asked for, which
             // is a good answer, but not one of that moment.
@@ -139,24 +139,24 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
         finally
         {
-            if (question.ForAssistant) assistantTurns.Release();
-            Finish(question, answer, stays, size);
+            if (question.ForAssistant) mine.AssistantTurns.Release();
+            Finish(mine, question, answer, stays, size);
         }
     }
 
     /// <summary>A part of an answer that others need too, read in the transaction of whoever needs it first and sees this moment.</summary>
     internal async Task<T> ShareAsync<T>(Moment seen, Key question, Func<Task<T>> read, long bytes) where T : class
     {
-        var mine = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (remembered, mine) = (Mine, new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously));
         Answer? answer = null;
         Task? others = null;
-        lock (gate)
+        lock (remembered.Gate)
         {
             // Once there is a newer moment, this one's parts are nobody else's.
-            if (held == seen)
+            if (remembered.Held == seen)
             {
-                if (answers.TryGetValue(question, out var there)) (others, there.LastAsked) = (there.Task, ++turn);
-                else answers.Add(question, answer = new() { Task = mine.Task, LastAsked = ++turn });
+                if (remembered.Answers.TryGetValue(question, out var there)) (others, there.LastAsked) = (there.Task, ++remembered.Turn);
+                else remembered.Answers.Add(question, answer = new() { Task = mine.Task, LastAsked = ++remembered.Turn });
             }
         }
 
@@ -178,7 +178,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
         }
         finally
         {
-            Finish(question, answer, stays, bytes);
+            Finish(remembered, question, answer, stays, bytes);
         }
     }
 
@@ -187,21 +187,25 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     /// <summary>Whether the date and the settings, which no transaction holds still, are what they were.</summary>
     private bool IsStill(Moment moment) => clock.Today() == moment.Today && home.InForce() == moment.Choices;
 
-    private void Finish(Key question, Answer answer, bool stays, long bytes)
+    private void Finish(Remembered mine, Key question, Answer answer, bool stays, long bytes)
     {
-        lock (gate)
+        long all;
+        lock (mine.Gate)
         {
             (answer.IsDone, answer.Bytes) = (true, bytes);
-            if (answers.GetValueOrDefault(question) != answer) return;
+            if (mine.Answers.GetValueOrDefault(question) != answer) return;
             // One that would be over it by itself is given but not kept.
             var (most, mostBytes) = (home.Get(ProsperaSettings.ForecastsRemembered), home.Get(ProsperaSettings.ForecastMemory) * 1_000_000L);
-            if (!stays || bytes > mostBytes) answers.Remove(question);
-            else MakeRoom(most, mostBytes);
+            if (!stays || bytes > mostBytes) mine.Answers.Remove(question);
+            else MakeRoom(mine.Answers, most, mostBytes);
+            all = mine.Answers.Values.Sum(a => a.Bytes);
         }
+
+        memory.Weighs(What, mine, all);
     }
 
     /// <summary>Forgets what was asked longest ago until the rest fits. What is still being worked out stays, so that it is worked out once.</summary>
-    private void MakeRoom(int most, long mostBytes)
+    private static void MakeRoom(Dictionary<Key, Answer> answers, int most, long mostBytes)
     {
         while (answers.Count > most || answers.Values.Sum(a => a.Bytes) > mostBytes)
         {

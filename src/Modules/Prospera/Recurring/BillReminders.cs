@@ -10,7 +10,18 @@ namespace Prospera.Server.Recurring;
 /// <summary>The bills as they were found last, and when, so that they're only worked out again once something has changed.</summary>
 internal sealed class ComingBillsMemory
 {
-    public Found? Last { get; set; }
+    private const string What = "prospera.coming_bills";
+
+    public Found? Last { get; private set; }
+
+    /// <summary>This home's.</summary>
+    public static ComingBillsMemory Of(HomeMemory memory) => memory.Of(What, () => new ComingBillsMemory());
+
+    public void Keep(HomeMemory memory, Found found)
+    {
+        Last = found;
+        memory.Weighs(What, this, 500L * found.Bills.Count);
+    }
 
     public sealed record Found(HouseholdMoment Moment, IReadOnlyList<ComingBill> Bills);
 }
@@ -19,7 +30,7 @@ internal sealed class ComingBillsMemory
 /// Tells people of the bills that are coming up, each once for each <see cref="BillTelling"/>, and takes that back once there's no reason for it. All there is to tell someone in a round
 /// is one notice, so a first round, or one after an import, never brings a burst. Amounts and names are only in the notice's words, which Foyer keeps closed.
 /// </summary>
-internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, ISettings settings, IZones zones, HouseholdClock household, HouseholdMoments moments, ComingBillsMemory memory, ComingBills coming, TimeProvider clock, ILogger<BillReminders> logger)
+internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, ISettings settings, IZones zones, HouseholdClock household, HouseholdMoments moments, HomeMemory homes, ComingBills coming, TimeProvider clock, ILogger<BillReminders> logger)
 {
     /// <summary>Not at any hour: quiet hours hold it. It stays on the list for as long as Foyer keeps one.</summary>
     public static NotificationKind Kind { get; } = new("bills", "Bills coming up", "What's due, when, and what it was last time. Bigger bills are said earlier.",
@@ -64,9 +75,10 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
     {
         // Kept with the moment from before it was read: a change since then has it worked out again.
         var now = await moments.NowAsync(ct);
+        var memory = ComingBillsMemory.Of(homes);
         if (memory.Last is { } last && last.Moment == now) return last.Bills;
         var bills = await coming.FindAsync(ct);
-        memory.Last = new(now, bills);
+        memory.Keep(homes, new(now, bills));
         return bills;
     }
 

@@ -187,7 +187,7 @@ public class RecordsSettingsTests
     public void As_many_answers_are_remembered_for_as_long_as_is_set()
     {
         var clock = new Clock();
-        using var answers = new SentAnswers(new Chosen().With(ProsperaSettings.SentAnswers, 100).With(ProsperaSettings.SentAnswersFor, 2), clock);
+        var answers = new SentAnswers(new Chosen().With(ProsperaSettings.SentAnswers, 100).With(ProsperaSettings.SentAnswersFor, 2), clock);
         var forms = Enumerable.Range(0, 150).Select(_ => (Guid.NewGuid(), Guid.NewGuid())).ToList();
         foreach (var form in forms) answers.Keep(form, new("/there"));
 

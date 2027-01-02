@@ -12,13 +12,16 @@ namespace Prospera.Server.Feeds;
 /// nothing once it has lost it. Everything it logs is a kind or an id: never a name, an amount or anything the provider said.
 /// </summary>
 internal sealed class FeedRounds(
-    IServiceScopeFactory scopes, FeedProviders providers, FeedSecrets secrets, ISettings settings, IZones zones, TimeProvider clock, ILogger<FeedRounds> logger)
+    IServiceScopeFactory scopes, FeedProviders providers, FeedSecrets secrets, ISettings settings, IZones zones, TimeProvider clock, ILogger<FeedRounds> logger, HomeMemory memory)
 {
     /// <summary>What is wrong with a whole connection until somebody has typed another key.</summary>
     private static readonly FeedTrouble[] NeedKey = [FeedTrouble.KeyRefused, FeedTrouble.KeyTooWeak, FeedTrouble.KeyLost];
 
     /// <summary>When the last round looked at the home's time of day.</summary>
-    private DateTimeOffset? lookedAt;
+    private sealed class Looked
+    {
+        public DateTimeOffset? At;
+    }
 
     /// <summary>Everything that is due, one connection after another.</summary>
     /// <returns>How many were asked.</returns>
@@ -37,15 +40,15 @@ internal sealed class FeedRounds(
     private async Task MoveAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var (db, now, at) = (Db(scope), clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
+        var (db, now, at, looked) = (Db(scope), clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt), memory.Of("prospera.feeds", () => new Looked()));
         foreach (var turn in await db.FeedTurns.AsNoTracking().Where(t => !db.FeedConnections.Any(c => c.Id == t.ConnectionId && c.IsPaused)).ToListAsync(ct))
         {
-            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, lookedAt);
+            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, looked.At);
             // Unless it became another turn meanwhile, such as when somebody asked for it.
             if (due != turn.DueAt) await db.FeedTurns.Where(t => t.ConnectionId == turn.ConnectionId && t.DueAt == turn.DueAt && t.ClaimedBy == turn.ClaimedBy && t.Failures == 0).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, due), ct);
         }
 
-        lookedAt = now;
+        looked.At = now;
     }
 
     /// <summary>A turn as it was when a round claimed it.</summary>

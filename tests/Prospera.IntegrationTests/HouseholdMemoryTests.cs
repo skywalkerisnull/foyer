@@ -381,7 +381,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         using var home = await Household.CreateAsync(fixture, host);
         var time = new SetTime { Now = new(2026, 12, 26, 2, 0, 0, TimeSpan.Zero) };
         var clock = new HouseholdClock(time, host.Services.GetRequiredService<Foyer.IZones>());
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor(), host.Services.GetRequiredService<HomeChoices>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), clock, host.Services.GetRequiredService<IHostApplicationLifetime>(), new HttpContextAccessor(), host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
         Task<string> DayAsync(object question, long bytes = 1) => WithAsync(host, db => memory.AskAsync<string>(db, question, (_, _) => Task.FromResult(() => Task.FromResult(clock.Today().ToString("O"))), _ => bytes, Ct));
 
         Assert.Equal("2026-12-26", await DayAsync("day"));
@@ -416,6 +416,27 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Assert.InRange(memory.Kept.Bytes, 1, MostBytes);
     }
 
+    /// <summary>The same question at the same version, in two homes: each has an answer of its own, and its own one is remembered.</summary>
+    [Fact]
+    public async Task Two_homes_never_get_each_others_answer()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var memory = MemoryOf(host);
+        var (a, b) = (Foyer.CurrentHome.Id, Guid.NewGuid());
+        async Task<string> InAsync(Guid one)
+        {
+            using var _ = Foyer.CurrentHome.Be(one);
+            return await WithAsync(host, db => memory.AskAsync<string>(db, "whose", (_, _) => Task.FromResult(() => Task.FromResult(Foyer.CurrentHome.Id.ToString())), _ => 1, Ct));
+        }
+
+        foreach (var one in new[] { a, b, a, b }) Assert.Equal($"{one}", await InAsync(one));
+        // Both are still there.
+        var worked = memory.WorkedOut;
+        foreach (var one in new[] { a, b }) Assert.Equal($"{one}", await InAsync(one));
+        Assert.Equal(worked, memory.WorkedOut);
+    }
+
     /// <summary>What an assistant may be told is less, so the same question has two answers, whoever asks first.</summary>
     [Theory]
     [InlineData(true)]
@@ -425,7 +446,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
 
         foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
         {
@@ -449,7 +470,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var (http, alex, sam) = (new HttpContextAccessor(), Guid.Parse(home.Alex.Id), Guid.Parse(home.Sam.Id));
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
 
         http.HttpContext = By(true);
         await Assert.ThrowsAsync<InvalidOperationException>(() => PeopleAsync(null));
@@ -475,7 +496,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
         var order = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var (begun, go) = (new TaskCompletionSource(), new TaskCompletionSource());
         using var impatient = new CancellationTokenSource();
@@ -517,7 +538,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await Household.CreateAsync(fixture, host);
         var http = new HttpContextAccessor();
-        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>(), new Foyer.HomeMemory(TimeProvider.System, () => 1L << 30, () => TimeSpan.FromMinutes(15)));
         var go = new TaskCompletionSource();
 
         var assistants = AskAsync("goals", true);

@@ -139,6 +139,12 @@ public static class Whose
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
         ["Foyer.HomeMemory"] = "what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7). What keeps something by home keeps it there",
+        ["Prospera.Server.Infrastructure.HouseholdMemory"] = "one answer worked out at a time, and homes in turn. The answers are in HomeMemory",
+        ["Prospera.Server.Infrastructure.SideBySide"] = "homes in turn",
+        ["Prospera.Server.Web.ExportTurn"] = "homes in turn",
+        ["Prospera.Server.Imports.ImportGrpcService.OnePlan"] = "homes in turn",
+        ["Prospera.Server.Mcp.AssistantTurns"] = "who's asking just now, by home and person",
+        ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
         ["Feeding.Module.Api.Turns"] = "who's at something now, by home and name. Nothing is kept of one that's over",
@@ -195,18 +201,8 @@ public static class Whose
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
         ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
         ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
-        ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
-        ["Prospera.Server.Infrastructure.HouseholdMemory"] = "household in the key: every worked-out figure. Still one worked out at a time, for the memory it takes, and homes take turns",
-        ["Prospera.Server.Infrastructure.SideBySide"] = "homes take turns: how many forecasts at once",
-        ["Prospera.Server.Mcp.AssistantTurns"] = "household in the key",
-        ["Prospera.Server.Recurring.ComingBillsMemory"] = "by home: the bills to come",
-        ["Prospera.Server.Recurring.SuggestionsMemory"] = "by home",
-        ["Prospera.Server.Web.AttentionMemory"] = "by home: what needs a look",
-        ["Prospera.Server.Web.ExportTurn"] = "homes take turns",
-        ["Prospera.Server.Web.SentForms"] = "by the form's id, random; the home in the key all the same",
         ["Mise.Server.Infrastructure.PhotoMaker.Turn"] = "homes take turns: one picture at a time, for the memory it takes",
-        ["Prospera.Server.Imports.ImportGrpcService.OnePlan"] = "homes take turns: one import worked out at a time",
     };
 
     /// <summary>Wrong, or only looser, once two containers run the same part, whether or not there are two homes (step 13).</summary>

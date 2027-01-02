@@ -92,8 +92,6 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<GoalGrpcService>(); // asked by the memory, in a scope of its own
         services.AddScoped<RecurringSuggestions>();
         services.AddScoped<ComingBills>();
-        services.AddSingleton<ComingBillsMemory>();
-        services.AddSingleton<SuggestionsMemory>();
         services.AddScoped<BillReminders>();
         services.AddHostedService<BillReminderWorker>();
         // Adding a loan calls on all three, in one transaction.
@@ -152,7 +150,6 @@ public sealed class ProsperaModule : IModule, IHasCard
 
         AddClient(services, configuration);
         services.AddSingleton<HouseholdMoments>();
-        services.AddSingleton<AttentionMemory>();
         services.AddScoped<Attention>();
         services.AddScoped<PageState>();
         services.AddSingleton<ExportTurn>();
