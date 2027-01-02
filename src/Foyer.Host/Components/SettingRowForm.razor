@@ -15,7 +15,7 @@
 }
 else if (Of.YoursToChange)
 {
-    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" tabindex="@At(Of.Id)" data-land="@View.Lands(Of.Id)" method="post" action="/settings/value">
+    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" tabindex="@At(Of.Id)" data-land="@View.Lands(Of.Id)" method="post" autocomplete="off" action="/settings/value">
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
         <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About"><About Of="@Of.Description" /> @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status"> Saved.</small> }</span>
@@ -58,7 +58,7 @@ else
                 var (id, name) = (SettingsLook.IdOf(Of.Id, s.Id), $"{Of.Title} for {s.Name}");
                 if (s.YoursToChange)
                 {
-                    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@id" tabindex="@At(id)" data-land="@View.Lands(id)" method="post" action="/settings/value">
+                    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@id" tabindex="@At(id)" data-land="@View.Lands(id)" method="post" autocomplete="off" action="/settings/value">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@Of.Id" />
                         <input type="hidden" name="subject" value="@s.Id" />
