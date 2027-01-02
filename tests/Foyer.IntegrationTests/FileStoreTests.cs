@@ -132,6 +132,7 @@ public abstract class FileStoreTests(Services services)
     [Fact]
     public async Task A_part_has_its_own_and_cant_reach_anothers()
     {
+        using var said = InAHome();
         var store = await NewAsync();
         var chosen = Chosen(store);
         var (alpha, beta) = (new PartFiles("alpha", chosen, new Chosen(), Ours), new PartFiles("beta", chosen, new Chosen(), Ours));
@@ -152,6 +153,7 @@ public abstract class FileStoreTests(Services services)
     [Fact]
     public async Task On_a_new_database_nothing_in_a_store_thats_in_use_is_ever_removed()
     {
+        using var said = InAHome();
         var store = await NewAsync();
         await using var first = await FilesHome.NewAsync(services, store);
         await first.KeepAsync("one.jpg");
@@ -191,6 +193,7 @@ public abstract class FileStoreTests(Services services)
     [Fact]
     public async Task Files_without_a_mark_are_ours_when_our_rows_name_one_and_let_be_when_they_name_none()
     {
+        using var said = InAHome();
         var store = await NewAsync();
         await store.PutAsync("alpha/one.jpg", Of("1"), "image/jpeg", Ct);
         await store.PutAsync("alpha/before.jpg", Of("2"), "image/jpeg", Ct);
@@ -217,6 +220,7 @@ public abstract class FileStoreTests(Services services)
     [Fact]
     public async Task An_empty_store_is_marked_by_the_first_file_and_a_spoilt_mark_is_anothers()
     {
+        using var said = InAHome();
         var store = await NewAsync();
         await using var home = await FilesHome.NewAsync(services, store);
         await home.KeepAsync("one.jpg");
@@ -227,6 +231,9 @@ public abstract class FileStoreTests(Services services)
 
     /// <summary>As the host makes it, but of a store that's there already.</summary>
     private protected static ChosenStore Chosen(FileStore store) => new(store);
+
+    /// <summary>A part's files are always a home's, and no request says which here.</summary>
+    private protected static IDisposable InAHome() => CurrentHome.Be(Guid.Parse("0199e000-0000-7000-8000-00000000000a"));
 
     private protected static Task<bool> Ours(CancellationToken ct) => Task.FromResult(true);
 
@@ -304,6 +311,7 @@ public sealed class S3StoreTests(Services services) : FileStoreTests(services)
     [Setting("home.files_wait")]
     public async Task One_that_stops_is_away_and_isnt_waited_for_long()
     {
+        using var said = InAHome();
         await using var weed = await FileServers.StartS3Async();
         using var store = FileServers.S3At(FileServers.Of(weed));
         var files = new PartFiles("alpha", Chosen(store), new Chosen().With(Foyer.Host.Home.ServerSettings.FilesWait, TimeSpan.FromSeconds(5)), Ours);
