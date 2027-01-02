@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Npgsql;
 using Testcontainers.PostgreSql;
 
+[assembly: CaptureConsole]
+[assembly: AssemblyFixture(typeof(Services))]
+
 namespace Foyer.IntegrationTests.HomesApart;
 
 public sealed partial class MeasureTests(Services services, ITestOutputHelper output)
