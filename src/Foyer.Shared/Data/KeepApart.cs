@@ -39,7 +39,7 @@ public static class KeepApart
         """;
 
     /// <summary>Whether a unique index "i" of "c" keeps homes apart by an id that's in it.</summary>
-    private const string HasId = $"""
+    internal const string HasId = $"""
         (i.indexprs IS NULL AND EXISTS (SELECT 1 FROM unnest(i.indkey::int2[]) k JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k WHERE a.attname <> 'household_id' AND (a.attnotnull OR NOT i.indnullsnotdistinct) AND {IsId}))
         """;
 
@@ -165,13 +165,15 @@ public static class KeepApart
         migration.DropOldKeys(schema, tables);
     }
 
-    /// <summary>For a migration's way back, of <see cref="AddTheHome"/>: the column, and with it every key and index that has it. Not after <see cref="DropOldKeys"/>.</summary>
+    /// <summary>For a migration's way back, of <see cref="AddTheHome"/>: the column, and with it every key and index that has it. Not after <see cref="DropOldKeys"/>, and not for a table that had the column before.</summary>
     public static void TakeTheHomeAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, """
             FOR r IN SELECT c AS of FROM unnest(ours) c LOOP EXECUTE format('ALTER TABLE %s DROP COLUMN household_id CASCADE', r.of::regclass); END LOOP;
         """));
 
     /// <summary>For a migration's way back, of <see cref="IndexTheHome"/>.</summary>
     public static void TakeIndexesAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, """
-            FOR r IN SELECT i.indexrelid::regclass AS of FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = ANY (ours) AND ic.relname LIKE '%\_home' AND ic.relname NOT LIKE 'UX\_%' LOOP EXECUTE format('DROP INDEX %s', r.of); END LOOP;
+            FOR r IN SELECT i.indexrelid::regclass AS of FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = ANY (ours) AND ic.relname LIKE '%\_home' AND ic.relname NOT LIKE 'UX\_%'
+                -- A table may itself be called so.
+                AND i.indkey[0] = (SELECT attnum FROM pg_attribute WHERE attrelid = i.indrelid AND attname = 'household_id') AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid) LOOP EXECUTE format('DROP INDEX %s', r.of); END LOOP;
         """));
 }
