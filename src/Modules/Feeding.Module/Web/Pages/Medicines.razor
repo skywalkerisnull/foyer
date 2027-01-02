@@ -144,7 +144,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(Context.RequestAborted);
         name = await Api.NameAsync();
         if (Done?.Split('-') is ["deleted", "medicine", var id] && int.TryParse(id, out var gone)) (said, undo) = ("Medicine deleted", gone);
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", "stopped" => "No longer given", "started" => "Being given again", "given" => "Being given", "rules" => "Not changed. Open it first: its rules need putting right", "taken" => "There's another called that now, so it wasn't restored", _ => null };

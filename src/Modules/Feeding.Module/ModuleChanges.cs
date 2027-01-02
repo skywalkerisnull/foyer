@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Feeding.Module.Api;
 using Feeding.Services;
 using Foyer;
+using Microsoft.Extensions.Logging;
 
 namespace Feeding.Module;
 
@@ -8,13 +10,15 @@ namespace Feeding.Module;
 /// What the shared services call when they've saved something. It tells the other containers, and raises <see cref="OnDataChanged"/> for changes
 /// here and there, for whoever tells the open pages. Each is of one home.
 /// </summary>
-internal sealed class ModuleChanges : IRealTimeService, IDisposable
+internal sealed partial class ModuleChanges : IRealTimeService, IDisposable
 {
     private readonly IChangeSignal signal;
+    private readonly Live live;
+    private readonly ILogger<ModuleChanges> log;
 
-    public ModuleChanges(IChangeSignal signal)
+    public ModuleChanges(IChangeSignal signal, Live live, ILogger<ModuleChanges> log)
     {
-        this.signal = signal;
+        (this.signal, this.live, this.log) = (signal, live, log);
         signal.Received += RaiseAsync;
     }
 
@@ -29,6 +33,20 @@ internal sealed class ModuleChanges : IRealTimeService, IDisposable
             // Told when it's over: until then nobody would find anything changed.
             turn.Changed = true;
             return;
+        }
+
+        if (CurrentHome.IdOrNone is not null)
+        {
+            try
+            {
+                // First, so that whoever is told finds it.
+                await live.NextAsync();
+            }
+            catch (Exception e) when (e is DbException or InvalidOperationException or TimeoutException)
+            {
+                // What was saved is saved, and isn't to look as if it weren't.
+                NotCounted(log, e.GetType().Name);
+            }
         }
 
         await signal.SendAsync();
@@ -51,6 +69,9 @@ internal sealed class ModuleChanges : IRealTimeService, IDisposable
     public void UnsubscribeFromTimingUpdates(Func<Task> callback) { }
     public void RegisterCallback(Func<CrossSessionUpdate, Task> callback) { }
     public void UnregisterCallback(Func<CrossSessionUpdate, Task> callback) { }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A change was saved, and couldn't be counted for the open pages: {Kind}. They show it at the next one.")]
+    private static partial void NotCounted(ILogger log, string kind);
 
     public void Dispose() => signal.Received -= RaiseAsync;
 }

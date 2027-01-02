@@ -121,7 +121,7 @@ internal sealed partial class PartsAboutPeople(IHttpClientFactory clients, IServ
                 if (http.Request.Headers[FrontProof.Header] is not [{ } header] || !proof.IsOne(header) || http.Request.ContentLength is not (> 0 and <= 4096 and var length)) return Results.NotFound();
                 var body = new byte[(int)length];
                 await http.Request.Body.ReadExactlyAsync(body, ct);
-                if (!proof.Take(header, http.Request.Path, body) || JsonSerializer.Deserialize<Question>(body) is not { } question) return Results.NotFound();
+                if (!await proof.TakeAsync(header, http.Request.Path, body, ct) || JsonSerializer.Deserialize<Question>(body) is not { } question) return Results.NotFound();
                 return Results.Json(await AnswerAsync(http.RequestServices, id, question, ct));
             }).AllowAnonymous().DisableAntiforgery().WithMetadata(new OnlyReadsAttribute("Asked by the front alone, which has refused already what it would refuse."));
         }

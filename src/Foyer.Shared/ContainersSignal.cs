@@ -17,7 +17,10 @@ public abstract class ContainersSignal(NpgsqlDataSource data, string channel, IL
 
     public bool IsListening => listening;
 
-    /// <summary>Another container said so. Of any home, when it isn't said whose: after nobody listened for a while, or from a version that had one home.</summary>
+    /// <summary>
+    /// Another container said so. Of any home, when it isn't said whose: after nobody listened for a while, or from a version that had one home. Then anything may have changed, unless it says what: that's the
+    /// installation's own.
+    /// </summary>
     /// <param name="what">Which kind of thing, or empty.</param>
     protected abstract Task HeardAsync(Guid? home, string what);
 
@@ -84,16 +87,16 @@ public abstract class ContainersSignal(NpgsqlDataSource data, string channel, IL
             var others = heard.Select(Read).Where(h => h.From != me).Select(h => (h.Home, h.What)).ToHashSet();
             heard.Clear();
             // One that doesn't say whose is for every home, and then nobody needs telling twice.
-            if (others.Any(o => o.Home is null)) await TellAsync(null, "");
+            if (others.Any(o => o.Home is null && o.What.Length == 0)) await TellAsync(null, "");
             else foreach (var (home, what) in others) await TellAsync(home, what);
         }
     }
 
     /// <summary>A version that had one home says only who it is, and looks only at whether that's itself.</summary>
-    public static string Said(string from, Guid? home, string what = "") => home is not { } one ? from : what.Length == 0 ? $"{from}:{one:N}" : $"{from}:{one:N}:{what}";
+    public static string Said(string from, Guid? home, string what = "") => home is not { } one ? what.Length == 0 ? from : $"{from}::{what}" : what.Length == 0 ? $"{from}:{one:N}" : $"{from}:{one:N}:{what}";
 
     public static (string From, Guid? Home, string What) Read(string said) =>
-        said.Split(':') is [var from, var home, .. var rest] && Guid.TryParseExact(home, "N", out var id) ? (from, id, rest is [var what] ? what : "") : (said, null, "");
+        said.Split(':') is [var who, "", var installations] ? (who, null, installations) : said.Split(':') is [var from, var home, .. var rest] && Guid.TryParseExact(home, "N", out var id) ? (from, id, rest is [var what] ? what : "") : (said, null, "");
 
     private async Task TellAsync(Guid? home, string what)
     {

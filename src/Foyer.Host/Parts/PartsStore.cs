@@ -180,7 +180,7 @@ public sealed class PartsStore : IParts
     /// <summary>One that's new here, as it starts.</summary>
     private static PartEntity RowOf(ModuleInfo part) => new() { Id = part.Id, AdultsOnly = part.AdultsOnly, LetInOnly = part.StartsClosed };
 
-    /// <summary>The parts running here are running. While an older container finishes, the newer one's word stands.</summary>
+    /// <summary>The parts running here are running. Of several containers with the same part the newest one's word stands, as while an older one finishes, until it stops or says nothing.</summary>
     public Task BeatAsync(CancellationToken ct) => AskAsync(async db =>
     {
         var here = modules.Here.Select(m => m.Info).ToList();
@@ -191,7 +191,9 @@ public sealed class PartsStore : IParts
             started = await db.Parts.OrderBy(p => p.Id).Select(_ => DateTimeOffset.UtcNow).FirstAsync(ct);
         }
 
-        var (began, quiet) = (started.Value, Silence);
+        // One that has died is taken over from before anyone would take the part for stopped: this one says so once a beat.
+        var (began, beat) = (started.Value, settings.Get(PartSettings.Beat));
+        var quiet = PartSettings.Longer(beat, Silence - (1.5 * beat));
         foreach (var part in here)
         {
             // Its row is nearly always there. One that isn't says nothing yet, so it's this one's to say.
@@ -257,7 +259,7 @@ public sealed class PartsStore : IParts
 public sealed class PartsUnknownException(Exception? why) : Exception("The database didn't answer.", why);
 
 /// <summary>Says every few seconds that the parts here are running, and says so when they stop.</summary>
-internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvider clock, ILogger<Heartbeat> log) : BackgroundService
+internal sealed class Heartbeat(PartsStore parts, Remembering.MemorySignal others, ISettings settings, TimeProvider clock, ILogger<Heartbeat> log) : BackgroundService
 {
     protected override Task ExecuteAsync(CancellationToken stopping) => BackgroundWork.UntilStoppedAsync(WorkAsync(stopping), stopping);
 
@@ -287,6 +289,7 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
         try
         {
             await parts.StopAsync(ct);
+            await others.SayStoppedAsync();
         }
         catch (Exception ex)
         {

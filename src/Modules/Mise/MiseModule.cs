@@ -76,6 +76,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<MealParts>();
         services.AddScoped<CookSessionStore>();
         services.AddSingleton<CookSessionNotifier>();
+        services.AddSingleton<CookSignal>().AddHostedService(sp => sp.GetRequiredService<CookSignal>());
         services.AddSingleton<CookHelpSecrets>();
         services.AddScoped<CookHelpStore>();
         services.AddSingleton<CookHelpTyped>();

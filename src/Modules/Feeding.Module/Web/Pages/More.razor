@@ -58,7 +58,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(Context.RequestAborted);
         // As that page itself asks.
         settings = (await Doors.AuthorizeAsync(Context.User, Policies.Adult)).Succeeded;
         var (today, now) = (Home.Today, DateTime.UtcNow);

@@ -70,7 +70,7 @@ public sealed class BackgroundWorkTests
     [Fact]
     public void Nothing_new_looks_by_itself_every_so_often()
     {
-        string[] stay = ["DueLoop", "Heartbeat", "SettingsWatch", "ChangeSignal", "MemorySignal", "ValkeyWatch", "CameraSource", "CameraWatchers"],
+        string[] stay = ["DueLoop", "Heartbeat", "SettingsWatch", "ChangeSignal", "CookSignal", "MemorySignal", "ValkeyWatch", "CameraSource", "CameraWatchers"],
             until = ["NotificationWorker", "CookHelpTidy", "NoticeWorker", "ReminderWorker", "RoomReadings", "EcowittCaptureService", "BillReminderWorker", "FeedWorker", "ImportDraftCleaner", "ImportLinker", "AssistantCallCleaner", "SentFormCleaner", "KeptCopyCleaner"];
         var there = Parts.Select(p => p.GetType().Assembly).Append(typeof(FoyerApp).Assembly).Append(typeof(global::Feeding.Services.ChangeSignal).Assembly).Distinct().SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(BackgroundService))).Select(t => t.Name);
         Assert.Equal(stay.Concat(until).Order(StringComparer.Ordinal), there.Order(StringComparer.Ordinal));

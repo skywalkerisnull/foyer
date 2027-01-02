@@ -68,18 +68,4 @@ public sealed class CameraWatchersTests
             return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
         }
     }
-
-    /// <summary>The same form's id, sent in two homes, makes a record in each.</summary>
-    [Fact]
-    public async Task A_record_sent_again_is_the_same_only_in_its_own_home()
-    {
-        using var cache = new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions());
-        var dedup = new Feeding.Services.SubmissionDedupService(cache);
-        var (a, b, form) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
-        foreach (var home in new[] { a, b, a })
-        {
-            using var _ = CurrentHome.Be(home);
-            Assert.Equal($"{home}", await dedup.RunIdempotentAsync("dose", form, () => Task.FromResult($"{CurrentHome.Id}")));
-        }
-    }
 }

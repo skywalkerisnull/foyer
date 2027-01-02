@@ -1,9 +1,8 @@
 @page "/feeding/files"
 @attribute [NoFeature("Taking records out has everything.")]
-@using Microsoft.Extensions.Caching.Memory
 @inject FeedingClient Api
 @inject Household Home
-@inject IMemoryCache Held
+@inject HeldFiles Held
 @inject NavigationManager Nav
 @inject Rights Rights
 <PageTitle>Files</PageTitle>
@@ -13,7 +12,7 @@
     @if (Added is { } added)
     {
         <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
-        @if (FileEndpoints.Told(Held, Context.User, Told) is { } before)
+        @if (notBrought is { } before)
         {
             @Wrongs(before, "weren't brought in")
         }
@@ -161,6 +160,7 @@
     private ImportRecordsResponse? found;
     private string? ready;
     private bool several;
+    private ImportRecordsResponse? notBrought;
     private string? wrong;
 
     private static RenderFragment Wrongs(ImportRecordsResponse of, string how) => @<text>
@@ -184,6 +184,8 @@
         if (Kinds.Any(k => k.Item1.ToString() == Kind)) chosen = Kind!;
         if (Ranges.Any(r => r.Days == Days)) (First, Last) = Of(Days!.Value);
         (First, Last) = (First ?? "", Last ?? "");
+        // Asked every time: what has waited too long goes then.
+        if (await Held.FindAsync(Context.User, HeldFiles.Told, Told, Context.RequestAborted) is { } told) notBrought = ImportRecordsResponse.Parser.ParseFrom(told);
         kept = await Api.RecordsKeptAsync(Context.RequestAborted);
         several = await Api.OneOfSeveralAsync() is not null;
         name = await Api.NameAsync();
@@ -211,7 +213,7 @@
         try
         {
             found = await Api.ImportAsync(copy.ToArray(), save: false, Home.Zone.Id, Context.RequestAborted);
-            ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray(), Ways.Get(FeedingSettings.FileHeld));
+            ready = await Held.HoldAsync(Context.User, HeldFiles.File, copy.ToArray(), Ways.Get(FeedingSettings.FileHeld));
         }
         catch (ApiValidationException e)
         {

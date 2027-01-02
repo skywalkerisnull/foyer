@@ -29,9 +29,9 @@ public class OverdueJourneyTests(Containers containers, Browsers browsers) : Jou
             else await Expect(tile).ToHaveAttributeAsync("data-band", band);
             var words = page.Locator("#today .nows .nt:has(.long) .band span");
             await Expect(words).ToHaveTextAsync(band is null ? "" : band == "amber" ? "Over 3h" : "Over 4h");
-            // The colour is the band's own, and ink till there's one.
-            var (drawn, expected) = (await tile.EvaluateAsync<string>("e => getComputedStyle(e).color"),
-                await tile.EvaluateAsync<string>("(e, name) => { const probe = e.appendChild(document.createElement('i')); probe.style.color = `var(--${name})`; const is = getComputedStyle(probe).color; probe.remove(); return is; }", band ?? "ink"));
+            // The colour is the band's own, and ink till there's one. Both at once, as the tile may be drawn again between.
+            var looks = await page.EvaluateAsync<string[]>("name => { const e = document.querySelector('#today .nows .long'), probe = e.appendChild(document.createElement('i')); probe.style.color = `var(--${name})`; const is = getComputedStyle(probe).color; probe.remove(); return [is, getComputedStyle(e).color]; }", band ?? "ink");
+            var (expected, drawn) = (looks[0], looks[1]);
             Assert.Equal(expected, drawn);
             await visit.LooksRightAsync($"overdue-{name}-{look}");
         }

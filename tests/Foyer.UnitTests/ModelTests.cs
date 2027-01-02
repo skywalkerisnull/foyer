@@ -812,31 +812,32 @@ public class ModelTests
     }
 
     [Fact]
-    public void A_proof_is_for_one_question_once_and_not_for_long()
+    public async Task A_proof_is_for_one_question_once_and_not_for_long()
     {
         var (keys, clock) = (new EphemeralDataProtectionProvider(), new Clock());
-        var (part, front) = (new ModelProof(keys, clock), new ModelProof(keys, clock));
+        var used = new UsedHere();
+        var (part, front) = (new ModelProof(keys, used, clock), new ModelProof(keys, used, clock));
         using var home = CurrentHome.Be(Guid.NewGuid());
         var (tidy, nightly) = (Encoding.UTF8.GetBytes("""{"use":"beta.tidy"}"""), Encoding.UTF8.GetBytes("""{"use":"beta.nightly"}"""));
 
         var proof = part.Make("/a", tidy);
         Assert.True(front.IsOne(proof));
-        Assert.False(front.Take(proof, "/a", nightly));
-        Assert.False(front.Take(proof, "/b", tidy));
-        Assert.True(front.Take(proof, "/a", tidy));
-        Assert.False(front.Take(proof, "/a", tidy));
+        Assert.False(await front.TakeAsync(proof, "/a", nightly, Ct));
+        Assert.False(await front.TakeAsync(proof, "/b", tidy, Ct));
+        Assert.True(await front.TakeAsync(proof, "/a", tidy, Ct));
+        Assert.False(await front.TakeAsync(proof, "/a", tidy, Ct));
 
         var late = part.Make("/a", tidy);
         clock.Now += TimeSpan.FromSeconds(31);
         Assert.False(front.IsOne(late));
-        Assert.False(front.Take(late, "/a", tidy));
+        Assert.False(await front.TakeAsync(late, "/a", tidy, Ct));
         // Used once and forgotten isn't good again.
-        Assert.False(front.Take(proof, "/a", tidy));
+        Assert.False(await front.TakeAsync(proof, "/a", tidy, Ct));
 
-        foreach (var forged in new[] { null, "", "x", new ModelProof(new EphemeralDataProtectionProvider(), clock).Make("/a", tidy), keys.CreateProtector("foyer.assistant-call.v1").Protect(JsonSerializer.Serialize(new { Until = clock.Now.AddDays(1) })) })
+        foreach (var forged in new[] { null, "", "x", new ModelProof(new EphemeralDataProtectionProvider(), used, clock).Make("/a", tidy), keys.CreateProtector("foyer.assistant-call.v1").Protect(JsonSerializer.Serialize(new { Until = clock.Now.AddDays(1) })) })
         {
             Assert.False(front.IsOne(forged));
-            Assert.False(front.Take(forged, "/a", tidy));
+            Assert.False(await front.TakeAsync(forged, "/a", tidy, Ct));
         }
     }
 

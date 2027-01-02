@@ -148,7 +148,7 @@ public class MoveTests(Containers containers)
     private static async Task<string[]> CountsAsync(string database, string schema)
     {
         var counts = new List<string>();
-        foreach (var table in (await TablesAsync(database, schema)).Order(StringComparer.Ordinal).Where(t => t is not ("__EFMigrationsHistory" or "Babies" or "DataProtectionKeys" or "DistributedCache")))
+        foreach (var table in (await TablesAsync(database, schema)).Order(StringComparer.Ordinal).Where(t => t is not ("__EFMigrationsHistory" or "Babies" or "DataProtectionKeys" or "DistributedCache" or "HeldFiles" or "RecordsVersions")))
             counts.Add($"{table} {(await ReadAsync(database, $"SELECT count(*) FROM {schema}.\"{table}\""))[0]}");
         return [.. counts];
     }

@@ -78,10 +78,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
         // Without the right to change it, a page that says something as well is still worth reading.
         if (Id is null || ChildContent is null || !HttpMethods.IsGet(Context.Request.Method)) Rights.Need(Kind);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
+        version = await Live.VersionAsync(Context.RequestAborted);
         try
         {
             if (Id is { } id) open = await Corrections.OpenAsync(Kind, id, Context.RequestAborted);

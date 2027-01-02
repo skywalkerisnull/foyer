@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const root = () => document.querySelector('.fd[data-version]');
-  let latest = '', busy = false, owed = false, hub;
+  let latest = '', busy = false, owed = false, hub, container;
   // The child something on a page is about: its form's, or the page's. Another tab may have gone on to another child since.
   // What doesn't say is about the page's own child, not the one last looked at in another tab.
   const whose = part => part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby ?? document.querySelector('[data-baby]')?.dataset.baby ?? '';
@@ -132,6 +132,8 @@
     if (!hub) {
       hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
+      // What was saved as the one before went may never have been told of: looked at once more, as the version comes.
+      hub.on('container', which => { if (container && container !== which) owed = fed = true; container = which; });
       hub.on('changed', version => { latest = version; refresh(); lastFeed(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });

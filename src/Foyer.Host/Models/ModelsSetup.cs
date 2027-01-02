@@ -49,7 +49,7 @@ internal static partial class ModelsSetup
         if (http.Request.Headers[ModelProof.Header] is not [{ } header] || !proof.IsOne(header) || http.Request.ContentLength is not { } length || length is <= 0 || length > MostBytes(http)) return Results.NotFound();
         var body = new byte[length];
         await http.Request.Body.ReadExactlyAsync(body, http.RequestAborted);
-        if (!proof.Take(header, http.Request.Path, body) || JsonSerializer.Deserialize<Question>(body, JsonSerializerOptions.Web) is not { } question || !IsForElsewhere(question.Use, modules)) return Results.NotFound();
+        if (!await proof.TakeAsync(header, http.Request.Path, body, http.RequestAborted) || JsonSerializer.Deserialize<Question>(body, JsonSerializerOptions.Web) is not { } question || !IsForElsewhere(question.Use, modules)) return Results.NotFound();
         return Results.Json(await answer(question), JsonSerializerOptions.Web);
     }
 

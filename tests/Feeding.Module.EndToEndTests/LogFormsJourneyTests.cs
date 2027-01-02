@@ -107,7 +107,8 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         await Expect(start.Locator("[data-ago]")).ToHaveTextAsync("Starting now");
         await start.GetByRole(AriaRole.Button, new() { Name = "15 minutes earlier" }).ClickAsync();
         await start.GetByRole(AriaRole.Button, new() { Name = "5 minutes earlier", Exact = true }).ClickAsync();
-        await Expect(start.Locator("[data-ago]")).ToHaveTextAsync(new Regex("Back-timed 2[01]m"));
+        // A moment less than 20 when the minute has just begun.
+        await Expect(start.Locator("[data-ago]")).ToHaveTextAsync(new Regex("Back-timed (19|2[01])m"));
 
         await page.GetByText("Add one that's over").ClickAsync();
         var (length, past) = (page.Locator("[data-length]"), page.Locator("#log form").Last);

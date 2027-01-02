@@ -53,10 +53,10 @@ public partial class ApartTests(Containers containers)
     }
 
     /// <summary>Every row of a home's tables, whole, but for the home.</summary>
-    private static async Task<Dictionary<string, List<string>>> RowsAsync(string database, string where = "")
+    private static async Task<Dictionary<string, List<string>>> RowsAsync(string database, string where = "", string[]? but = null)
     {
         Dictionary<string, List<string>> rows = [];
-        foreach (var table in Homes()) rows[table] = await AskAsync(database, $"SELECT (to_jsonb(t) - 'household_id')::text FROM \"{table}\" t {where} ORDER BY 1");
+        foreach (var table in Homes().Except(but ?? [])) rows[table] = await AskAsync(database, $"SELECT (to_jsonb(t) - 'household_id')::text FROM \"{table}\" t {where} ORDER BY 1");
         return rows;
     }
 
@@ -78,7 +78,9 @@ public partial class ApartTests(Containers containers)
             INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "VitaminDAdministered", "CreatedAt", "IsDeleted", "ClientId") SELECT 1, now() - n * interval '1 minute', true, false, false, false, now(), false, gen_random_uuid() FROM generate_series(1, 60000) n;
             INSERT INTO "MedicationDoses" ("BabyId", "MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted", "ClientId") SELECT 1, 1, now() - n * interval '1 minute', now(), false, gen_random_uuid() FROM generate_series(1, 20000) n;
             """);
-        var before = await RowsAsync(database);
+        // Nobody's records, and made after this.
+        string[] since = ["HeldFiles", "RecordsVersions"];
+        var before = await RowsAsync(database, but: since);
         Assert.All(before, t => Assert.True(t.Value.Count >= 2, t.Key));
 
         var (given, longest, done) = (new List<string>(), TimeSpan.Zero, false);
@@ -125,7 +127,7 @@ public partial class ApartTests(Containers containers)
         }
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{string.Join(", ", times)}. {given.Count} doses meanwhile, and the longest took {longest.TotalMilliseconds:0} ms.");
-        var after = await RowsAsync(database);
+        var after = await RowsAsync(database, but: since);
         Assert.Equal(before.Keys, after.Keys);
         foreach (var (table, rows) in after)
         {
@@ -142,9 +144,9 @@ public partial class ApartTests(Containers containers)
         // Back, for whoever needs to, and on again.
         await migrator.MigrateAsync(MoveTests.BeforeHomes, Ct);
         Assert.Equal(["0"], await AskAsync(database, "SELECT (SELECT count(*) FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'household_id') + (SELECT count(*) FROM pg_indexes WHERE schemaname = 'feeding' AND indexname LIKE '%\\_home')"));
-        Assert.Equal(after, await RowsAsync(database));
+        Assert.Equal(after, await RowsAsync(database, but: since));
         await db.Database.MigrateAsync(Ct);
-        Assert.Equal(after, await RowsAsync(database));
+        Assert.Equal(after, await RowsAsync(database, but: since));
     }
 
     /// <summary>A number that a page, an app or a file brings isn't the database's own: two homes may have the same. Each old index has one beside it with the home, which is what's left after step 14.</summary>
@@ -183,6 +185,7 @@ public partial class ApartTests(Containers containers)
                         AND NOT EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_class r ON r.oid = f.confrelid WHERE f.conrelid = c.oid AND f.contype = 'f' AND r.relname <> ALL (done) AND r.oid <> c.oid) LOOP
                         SELECT string_agg(quote_ident(a.attname), ','), string_agg(CASE
                             WHEN a.attname = 'household_id' THEN quote_literal('{Other}')
+                            WHEN format_type(a.atttypid, NULL) = 'uuid' THEN 'gen_random_uuid()'
                             WHEN a.attname = 'Id' OR EXISTS (SELECT 1 FROM pg_constraint f WHERE f.contype = 'f' AND f.conrelid = t.oid AND a.attnum = ANY (f.conkey)) THEN '{Theirs}'
                             WHEN a.attname = 'MeasurementType' THEN quote_literal('Weight')
                             WHEN a.attname = 'Tier' THEN quote_literal('Ingredient')
@@ -198,7 +201,6 @@ public partial class ApartTests(Containers containers)
                             WHEN format_type(a.atttypid, NULL) IN ('integer', 'bigint', 'numeric', 'double precision', 'real') THEN '7'
                             WHEN format_type(a.atttypid, NULL) LIKE 'timestamp%' OR format_type(a.atttypid, NULL) = 'date' THEN 'now()'
                             WHEN format_type(a.atttypid, NULL) = 'interval' THEN quote_literal('1 hour')
-                            WHEN format_type(a.atttypid, NULL) = 'uuid' THEN 'gen_random_uuid()'
                             ELSE quote_literal('theirsonly') END, ',')
                         INTO names, vals FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = ''
                             AND (a.attnotnull OR a.attname IN ('Notes', 'Title', 'Content', 'MealLogId'));
@@ -224,7 +226,7 @@ public partial class ApartTests(Containers containers)
         await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
         string[][] off = [[], [FeedingContext.Deleted], [FeedingContext.Whose], [FeedingContext.Deleted, FeedingContext.Whose]];
         var types = db.Model.GetEntityTypes().Where(t => t.BaseType is null && t.IsKeptApart()).ToList();
-        Assert.Equal(26, types.Count);
+        Assert.Equal(28, types.Count);
         Assert.Equal(["FoodReactionFoods", "SolidFoodClassifications"], types.Where(t => t.HasSharedClrType).Select(t => t.GetTableName()!).Order(StringComparer.Ordinal));
         using (WhoseRecords.Everyone())
         foreach (var type in types)
@@ -323,18 +325,18 @@ public partial class ApartTests(Containers containers)
         string theirs;
         using (CurrentHome.Be(Other))
         {
-            theirs = live.Version;
+            var before = await live.VersionAsync(Ct);
             await signal.NotifyDataChanged();
-            await UntilAsync(() => live.Version != theirs);
-            theirs = live.Version;
+            theirs = await live.VersionAsync(Ct);
+            Assert.NotEqual(before, theirs);
         }
 
         // One after the other on the same connection, so theirs would have come first.
         await signal.NotifyDataChanged();
         await UntilAsync(() => told.Count > 1);
-        Assert.Equal(live.Version, told.Last());
+        Assert.Equal(await live.VersionAsync(Ct), told.Last());
         Assert.Equal(2, told.Count);
-        using (CurrentHome.Be(Other)) Assert.Equal(theirs, live.Version);
+        using (CurrentHome.Be(Other)) Assert.Equal(theirs, await live.VersionAsync(Ct));
     }
 
     private static async Task UntilAsync(Func<bool> so)
@@ -346,22 +348,23 @@ public partial class ApartTests(Containers containers)
         }
     }
 
-    /// <summary>What's kept between two presses is the home's: the same number, or the same person, in another home gets nothing of it.</summary>
+    /// <summary>What waits between two pages is the home's: the same person in another home has none of it, and holding one there takes nothing's place here.</summary>
     [Fact]
-    public async Task What_waits_in_memory_waits_in_its_home()
+    public async Task What_waits_between_pages_waits_in_its_home()
     {
-        using var memory = new MemoryCache(new MemoryCacheOptions());
-        var (presses, id) = (new SubmissionDedupService(memory), Guid.NewGuid());
-        Task<string> PressAsync(string what) => presses.RunIdempotentAsync("dose", id, () => Task.FromResult(what));
-        Assert.Equal("ours", await PressAsync("ours"));
-        using (CurrentHome.Be(Other)) Assert.Equal("theirs", await PressAsync("theirs"));
-        Assert.Equal("ours", await PressAsync("again"));
-
+        await using var app = await FeedingApp.StartAsync(containers);
+        var held = app.Services.GetRequiredService<HeldFiles>();
         var sam = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("sub", "sam"), new("iss", "https://here")], "test"));
-        FileEndpoints.Hold(memory, sam, [1], TimeSpan.FromMinutes(1));
-        var kept = memory.Keys.Count();
-        using (CurrentHome.Be(Other)) FileEndpoints.Hold(memory, sam, [2], TimeSpan.FromMinutes(1));
-        Assert.Equal(kept + 1, memory.Keys.Count());
+        var ours = await held.HoldAsync(sam, HeldFiles.File, [1], TimeSpan.FromMinutes(1));
+        using (CurrentHome.Be(Other))
+        {
+            Assert.Null(await held.FindAsync(sam, HeldFiles.File, ours, Ct));
+            var theirs = await held.HoldAsync(sam, HeldFiles.File, [2], TimeSpan.FromMinutes(1));
+            await held.DropAsync(sam, HeldFiles.File, ours);
+            Assert.Equal([2], await held.FindAsync(sam, HeldFiles.File, theirs, Ct));
+        }
+
+        Assert.Equal([1], await held.FindAsync(sam, HeldFiles.File, ours, Ct));
     }
 
     private static IEnumerable<MethodDescriptor> Methods() => typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))

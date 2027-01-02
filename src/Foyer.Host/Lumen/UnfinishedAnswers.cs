@@ -36,7 +36,8 @@ internal sealed class UnfinishedAnswers(HomeDbContext db, Notifier notifier, Ans
         {
             var at = question.AskedAt + longest;
             if (!moments.IsDue(at, worth)) continue;
-            if (answers.Of(question.Talk) is not null)
+            // In any container.
+            if (await answers.OfAsync(question.Talk, ct) is not null)
             {
                 moments.LookAgainAt(moments.Now.AddMinutes(1));
                 continue;

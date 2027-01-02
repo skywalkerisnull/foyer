@@ -16,23 +16,25 @@ public partial class AboutPeopleTests
 
     private readonly Clock clock = new();
     private static readonly IDataProtectionProvider Keys = new EphemeralDataProtectionProvider();
-    private FrontProof Proof(IDataProtectionProvider? keys = null) => new(keys ?? Keys, clock);
+    private FrontProof Proof(IDataProtectionProvider? keys = null) => new(keys ?? Keys, used, clock);
+    private readonly UsedHere used = new();
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void A_proof_is_for_one_question_at_one_address_once()
+    public async Task A_proof_is_for_one_question_at_one_address_once()
     {
         using var home = CurrentHome.Be(Guid.NewGuid());
         var (front, part) = (Proof(), Proof());
         var made = front.Make("/_about-people/alpha", [1, 2]);
         Assert.True(part.IsOne(made));
-        Assert.False(part.Take(made, "/_about-people/beta", [1, 2]));
-        Assert.False(part.Take(made, "/_about-people/alpha", [1, 3]));
-        Assert.True(part.Take(made, "/_about-people/alpha", [1, 2]));
-        Assert.False(part.Take(made, "/_about-people/alpha", [1, 2]));
+        Assert.False(await part.TakeAsync(made, "/_about-people/beta", [1, 2], Ct));
+        Assert.False(await part.TakeAsync(made, "/_about-people/alpha", [1, 3], Ct));
+        Assert.True(await part.TakeAsync(made, "/_about-people/alpha", [1, 2], Ct));
+        Assert.False(await part.TakeAsync(made, "/_about-people/alpha", [1, 2], Ct));
     }
 
     [Fact]
-    public void A_proof_lasts_half_a_minute_and_only_our_keys_make_one()
+    public async Task A_proof_lasts_half_a_minute_and_only_our_keys_make_one()
     {
         using var home = CurrentHome.Be(Guid.NewGuid());
         var made = Proof().Make("/a", [1]);
@@ -40,7 +42,7 @@ public partial class AboutPeopleTests
         Assert.False(Proof().IsOne("anything"));
         Assert.False(Proof().IsOne(null));
         clock.Now += TimeSpan.FromSeconds(31);
-        Assert.False(Proof().Take(made, "/a", [1]));
+        Assert.False(await Proof().TakeAsync(made, "/a", [1], Ct));
     }
 
     private static PartSaid<Yes> Said(string name, bool? answer) =>

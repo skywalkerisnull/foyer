@@ -215,7 +215,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version; // Before reading: behind is only a look too many, ahead would be a change missed.
+        version = await Live.VersionAsync(default); // Before reading: behind is only a look too many, ahead would be a change missed.
         var day = $"{Home.Today:yyyy-MM-dd}";
         var used = await Uses.OfAsync();
         var solids = used[Switches.Solids];

@@ -71,6 +71,7 @@ public static class FoyerApp
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<IWeeks, HouseWeeks>();
         services.AddScoped<IPeople, People>();
+        services.AddSingleton<IUsedProofs, UsedProofs>();
         services.AddSingleton<FrontProof>();
         services.AddSingleton<PartsAboutPeople>();
         services.AddScoped<Merging>();

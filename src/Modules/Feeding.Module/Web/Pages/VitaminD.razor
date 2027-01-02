@@ -81,7 +81,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        (version, starts) = (Live.Version, Weeks.Home);
+        starts = Weeks.Home;
+        version = await Live.VersionAsync(default);
         name = await Api.NameAsync() is { Length: > 0 } called ? called : "this child";
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
         if (answer.MedicineIds.Count > 0 && On[Switches.Medicines]) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];

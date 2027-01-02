@@ -177,7 +177,7 @@ public partial class WhoseRecordsTests(Containers containers)
     [Fact]
     public void Every_table_is_one_childs_or_is_shared_on_purpose()
     {
-        Type[] shared = [typeof(Baby), typeof(SolidFood), typeof(FoodClassification), typeof(SolidFoodHierarchy), typeof(Meal), typeof(MealComponent), typeof(Medicine), typeof(EnvironmentReading), typeof(PumpSession), typeof(PumpSessionSegment), typeof(SeedHistory), typeof(AppSetting), typeof(DataProtectionKeyRecord), typeof(DistributedCacheEntry)];
+        Type[] shared = [typeof(RecordsVersion), typeof(HeldFile), typeof(Baby), typeof(SolidFood), typeof(FoodClassification), typeof(SolidFoodHierarchy), typeof(Meal), typeof(MealComponent), typeof(Medicine), typeof(EnvironmentReading), typeof(PumpSession), typeof(PumpSessionSegment), typeof(SeedHistory), typeof(AppSetting), typeof(DataProtectionKeyRecord), typeof(DistributedCacheEntry)];
         using var db = new FeedingContext(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql("Host=nowhere").Options);
         foreach (var table in db.Model.GetEntityTypes().Where(e => e.BaseType is null && !e.HasSharedClrType && !shared.Contains(e.ClrType)))
         {
@@ -207,9 +207,9 @@ public partial class WhoseRecordsTests(Containers containers)
         var found = Sources().SelectMany(s => Bulk().Matches(s.Text).Select(m => (s.File, Text: s.Text[s.Text[..m.Index].LastIndexOf(';')..s.Text.IndexOf(';', m.Index)]))).ToList();
         // Signals touch no table.
         var ofRecords = found.Where(f => !f.Text.Contains("pg_notify", StringComparison.Ordinal)).ToList();
-        Assert.Equal(["Clearing.cs", "Kept.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
-        // How much room the home's rows take is no child's. What's cleared out is every child's, and FileGrpcService says so around it.
-        Assert.All(ofRecords.Where(f => f.File is not ("Clearing.cs" or "Kept.cs")), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
+        Assert.Equal(["Clearing.cs", "HeldFiles.cs", "HeldFiles.cs", "Kept.cs", "Live.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
+        // How much room the home's rows take, and the number of its pages, are no child's. Nor is a file that waits between two pages. What's cleared out is every child's, and FileGrpcService says so around it.
+        Assert.All(ofRecords.Where(f => f.File is not ("Clearing.cs" or "HeldFiles.cs" or "Kept.cs" or "Live.cs")), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
     }
 
     [GeneratedRegex(@"IgnoreQueryFilters\(((?:[^()]|\([^()]*\))*)\)")]

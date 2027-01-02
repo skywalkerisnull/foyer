@@ -35,7 +35,13 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
     /// </summary>
     public async Task<T> MakeOnceAsync<T>(Guid? clientId, string what, Func<T, bool> isOne, Func<Task<T>> make, CancellationToken ct) where T : class, IMadeOnce
     {
-        if (await BeforeAsync() is { } before) return before;
+        if (await BeforeAsync() is { } before)
+        {
+            // It may be sent again because the container that saved it died before it told anyone.
+            await changes.NotifyDataChanged();
+            return before;
+        }
+
         try
         {
             var made = await make();

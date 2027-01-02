@@ -26,22 +26,16 @@ public class SolidsService
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<SolidsService> _logger;
-    private readonly SubmissionDedupService? _dedup;
 
     public SolidsService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
-        ILogger<SolidsService> logger,
-        SubmissionDedupService? dedup = null)
+        ILogger<SolidsService> logger)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
-        _dedup = dedup;
     }
-
-    private Task<T> WithNonceAsync<T>(string op, Guid? key, Func<Task<T>> create) where T : class =>
-        _dedup is null ? create() : _dedup.RunIdempotentAsync(op, key, create);
 
     // ── Classifications ──────────────────────────────────────────────────────
 
@@ -325,37 +319,35 @@ public class SolidsService
 
     // ── Logging ──────────────────────────────────────────────────────────────
 
-    public Task<SolidFoodLog> LogFoodAsync(
+    public async Task<SolidFoodLog> LogFoodAsync(
         int foodId,
         DateOnly logDate,
         MealType? mealType,
         string? notes = null,
-        DateTime? loggedAtUtc = null,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("food-log", submissionKey, async () =>
+        DateTime? loggedAtUtc = null)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        // loggedAtUtc carries the user-picked time-of-day from the WhenPicker.
+        // The timeline sorts + displays by this column, so silently snapping
+        // to DateTime.UtcNow makes back-dated entries show up at the wrong
+        // hour (e.g. logging 16:30 lunch at 22:15 appeared at 22:15). Default
+        // to "now" only when the caller doesn't provide a value.
+        var when = loggedAtUtc ?? DateTime.UtcNow;
+        var log = new SolidFoodLog
         {
-            using var context = _contextFactory.CreateDbContext();
-            // loggedAtUtc carries the user-picked time-of-day from the WhenPicker.
-            // The timeline sorts + displays by this column, so silently snapping
-            // to DateTime.UtcNow makes back-dated entries show up at the wrong
-            // hour (e.g. logging 16:30 lunch at 22:15 appeared at 22:15). Default
-            // to "now" only when the caller doesn't provide a value.
-            var when = loggedAtUtc ?? DateTime.UtcNow;
-            var log = new SolidFoodLog
-            {
-                FoodId   = foodId,
-                LogDate  = logDate,
-                LoggedAt = when,
-                MealType = mealType,
-                Notes    = notes,
-                CreatedAt = DateTime.UtcNow
-            };
-            context.SolidFoodLogs.Add(log);
-            await context.SaveChangesAsync();
-            _logger.LogInformation("Logged food {FoodId} on {Date} ({MealType})", foodId, logDate, mealType);
-            await _realTimeService.NotifyDataChanged();
-            return log;
-        });
+            FoodId   = foodId,
+            LogDate  = logDate,
+            LoggedAt = when,
+            MealType = mealType,
+            Notes    = notes,
+            CreatedAt = DateTime.UtcNow
+        };
+        context.SolidFoodLogs.Add(log);
+        await context.SaveChangesAsync();
+        _logger.LogInformation("Logged food {FoodId} on {Date} ({MealType})", foodId, logDate, mealType);
+        await _realTimeService.NotifyDataChanged();
+        return log;
+    }
 
     public async Task UnlogFoodAsync(int logId)
     {

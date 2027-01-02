@@ -13,7 +13,8 @@ namespace Feeding.Module.Tests;
 public sealed class FeedingApp : IAsyncDisposable
 {
     private readonly Containers containers;
-    private readonly string keys = Directory.CreateTempSubdirectory("feeding-keys-").FullName;
+    private readonly string keys;
+    private readonly bool beside;
     private readonly int port = Ports.Free();
     private WebApplication app = null!;
     private WebApplication? own; // Feeding's own server, when split
@@ -37,7 +38,26 @@ public sealed class FeedingApp : IAsyncDisposable
     /// <summary>Of the server Feeding itself runs in.</summary>
     public IServiceProvider Own => (own ?? app)!.Services.InTheirHome();
 
-    private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
+    private FeedingApp(Containers containers, string database, string? keys = null) =>
+        (this.containers, Database, this.keys, beside) = (containers, database, keys ?? Directory.CreateTempSubdirectory("feeding-keys-").FullName, keys is not null);
+
+    /// <summary>A second container with the same parts on the same database and with the same keys, at an address of its own. Dispose of it first.</summary>
+    public async Task<FeedingApp> BesideAsync(params string[] extra)
+    {
+        var f = new FeedingApp(containers, Database, keys);
+        f.app = await f.ServeAsync(f.port, extra);
+        return f;
+    }
+
+    /// <summary>Two containers started at once on one database, as a deploy of several does.</summary>
+    public static async Task<(FeedingApp One, FeedingApp Other)> TwoAtOnceAsync(Containers containers, string database)
+    {
+        var one = new FeedingApp(containers, database);
+        var other = new FeedingApp(containers, database, one.keys);
+        var (first, second) = (one.ServeAsync(one.port, []), other.ServeAsync(other.port, []));
+        (one.app, other.app) = (await first, await second);
+        return (one, other);
+    }
 
     public static Task<FeedingApp> StartAsync(Containers containers, string? database = null, params string[] extra) => StartAsync(containers, database, false, extra);
 
@@ -172,7 +192,7 @@ public sealed class FeedingApp : IAsyncDisposable
             await server.DisposeAsync();
         }
 
-        Directory.Delete(keys, true);
+        if (!beside) Directory.Delete(keys, true);
     }
 
     /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>

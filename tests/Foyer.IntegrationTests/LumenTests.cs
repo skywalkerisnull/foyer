@@ -896,6 +896,9 @@ public class LumenTests(Services services)
 
         async Task<bool> ListedAsync(string id) => (await parent.GetStringAsync("/v1/attention", Ct)).Contains("/lumen/" + id, StringComparison.Ordinal);
         var (soon, left, old) = (await LeftAsync("Is it still going?", "3 minutes"), await LeftAsync("How many?", "7 minutes"), await LeftAsync("And last week?", "3 days"));
+        // Another container is still writing this one: only the database knows.
+        var elsewhere = await LeftAsync("And elsewhere?", "7 minutes");
+        await SqlAsync(foyer, $"INSERT INTO home.lumen_answering (conversation_id, holder, text, looked_at, said_at, household_id) SELECT id, gen_random_uuid(), '', '{{}}', now() + interval '1 hour', household_id FROM home.lumen_conversations WHERE id = '{elsewhere}'");
         var asked = foyer.Gateway.Asked.Count;
 
         await LookAsync();
@@ -906,6 +909,7 @@ public class LumenTests(Services services)
         // What was asked isn't for the front of a phone.
         Assert.DoesNotContain("How many", told.Body, StringComparison.Ordinal);
         Assert.Equal((false, true, false), (await ListedAsync(soon), await ListedAsync(left), await ListedAsync(old)));
+        Assert.False(await ListedAsync(elsewhere));
         Assert.Equal("Lumen was stopped before it finished.", (await TalkAsync(parent, left)).GetProperty("problem").GetString());
         Assert.Equal(asked, foyer.Gateway.Asked.Count);
 

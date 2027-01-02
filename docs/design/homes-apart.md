@@ -311,7 +311,7 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 - **`Shared = true`** lets every container of the same build have it from Valkey, where there is one. Then it's a plain record or a message, its key says everything it was worked out from, and it's in `Whose.SharedKinds` with a reason. `SharedKindsTests` sees that it comes back whole. Never for who may do what, or a secret.
 - **`TellOthers(kind)`**, after saving, has the other containers read a kind again that stays in each: who may open what, settings, the day a week starts on. `MemorySignal` carries it by PostgreSQL's `NOTIFY`. A container that lost its connection for a while forgets what it alone had and reads its settings again.
 - **In Valkey:** Prospera's worked-out answers, what needs a look, what seems to recur, coming bills, and where a sent form led. Everything else stays here: who may open what, settings, models and agreements, the week's first day, and the parts Prospera's answers share while they're worked out.
-- **Not remembered but going on, and right in each container:** answers under way (Lumen, Feeding, Prospera), turns, open pages, who watches the camera, limits on requests. **Wrong with two containers, for step 13:** Feeding's second presses, its file between two pages, the number that says its pages are current, and proofs that are good once.
+- **Not remembered but going on, and right in each container:** answers under way (Lumen, Feeding, Prospera), turns, open pages, who watches the camera, limits on requests. **What two containers would have got wrong** is mended in step 13.
 - **Live pages:** `LivePages` is in front of every hub. It gives a connection the home of the sign-in it was opened with, puts it in that home's group, and does what it asks as that home. A part sends to `LiveGroups.Of(home)` or `LiveGroups.Mine("name")`, never to all. It's the one place where step 15 compares the home a page says it was drawn for. `Close` ends the connections of a session, a person or a home, in this container.
 - **`ContainersSignal`** says which home, and which kind of thing. Feeding's `ChangeSignal` and `MemorySignal` are two of it, each with a channel and a connection of its own. What the version before says has no home, and counts for any.
 - **A turn** is `{home}/{name}`. `TakeInstallationsTurnAsync` is for before a home is known, and only `HouseholdRecords` takes it, as Foyer starts. Within one container, `OneAtATime` is the same by home and name.
@@ -468,6 +468,27 @@ What the inventory lists under "once two containers run the same part" goes to t
 
 **Taken back by:** running one container.
 
+#### 13, as built
+
+Two or more containers may run the same part in front of one database. Each request may go to any of them. One is still enough for a home that hosts itself.
+
+**In the database now:**
+
+- **Proofs good once** (`ProofOnce`: `ModelProof`, `FrontProof`): `home.used_proofs`, the installation's. Whoever puts the row in first has the proof.
+- **Lumen's answers under way:** `home.lumen_answering` says which conversation has one and, each second, how far it is. Any container shows it and refuses a second question. Deleting the conversation stops it wherever it's written. If its container dies, the question can be asked again after 20 seconds (`Answers.Gone`).
+- **Feeding's live number:** `RecordsVersions`. It only goes up, and it's raised before anyone is told. A page that gets another container than it had looks again whatever the number.
+- **Feeding's file between choosing and bringing in**, and what it then says: `HeldFiles`, for as long as `feeding.file_held`.
+- **Feeding's second press** was already the database's: `ClientId` is unique, and `MakeOnceAsync` answers with the record that's there. The guard in memory beside it did nothing and is gone. A repeat now also tells open pages, in case the first container died between saving and telling.
+
+**Told to the other containers:**
+
+- **Mise's cook mode and kitchen timers**, by `CookSignal`. It listens on a connection of its own, one more for each container.
+- **A part's container stopping.** Another says at once that the part is there, and takes over from one that died before it would be thought silent. Without that, a deploy of one of two shut the part for some seconds.
+
+**Looser, and let be:** `Whose.SeveralContainers` has each with its reason. Work in the background is claimed in the database, a turn or a row at a time. Migrations and set-up wait for each other (`InTurnAsync`).
+
+**What an installation with several needs:** the same folder for the keys that close cookies (`DataProtection:KeysPath`) until the keys go into the database with accounts (docs/design/accounts.md), a file store they all reach, and WebSockets or a balancer that keeps a browser with its container.
+
 ### 14. What was only for going back is taken away
 
 A release or more after step 10, a pull request for each part. Old unique indexes, primary keys and foreign keys go, and the default becomes the home that's been said, in place of the first home's id. **`Whose.OldKeys` is empty then,** and has to be before a second home may be begun.
@@ -549,11 +570,11 @@ The home goes with everything that leaves Foyer, as with everything that comes i
 | `Microsoft365Link`, `GoogleLink`, and the way back from signing in there | the home | done |
 | `RecipeImporter` | the home | done |
 | `ProductSearch` (a shop's) | the home; tokens by home | done |
-| `IPushTransport` | the home whose notice it is | done. Mise's `NotificationQueue` has to keep the home with what waits (steps 7 and 13) |
+| `IPushTransport` | the home whose notice it is | done. Mise's plan news waits in the database, with its home |
 | `Gateway`, `ModelsAtFront`, `LiteLlmClient` (models) | the home | done |
 | `EcowittClient`, `CameraEndpoints`, `CameraSource` | the one home that runs alone | done; not there where there are many |
 | `ServiceTries`, by HTTP and the camera's socket | whoever runs Foyer, from their home | done |
-| `S3Store`, `AzureStore` | the home, which `PartFiles` asks for first; whose the store is and whether it's there are the installation's | done. Paths by home: step 8 |
+| `S3Store`, `AzureStore` | the home, which `PartFiles` asks for first; whose the store is and whether it's there are the installation's | done |
 | `PartsGateway`, `PartsAboutPeople`, the parts' API clients, and requests passed on (`PartRoutes`) | our own containers, which are told the home (`OwnCall`) | done |
 | Signing in: the provider's addresses and keys (OpenID Connect) | the installation | done |
 | The database | the home, in front of every command (step 3) | done there |

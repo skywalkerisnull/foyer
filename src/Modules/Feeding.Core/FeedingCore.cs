@@ -14,9 +14,6 @@ public static class FeedingCore
     /// </summary>
     public static IServiceCollection AddFeedingCore(this IServiceCollection services)
     {
-        // Server-side nonce guard against tap-twice and network-retry duplicates on Create calls.
-        services.AddMemoryCache();
-        services.AddSingleton<SubmissionDedupService>();
         services.AddSingleton<WhoGrowthChartService>();
 
         services.AddScoped<FeedingService>();

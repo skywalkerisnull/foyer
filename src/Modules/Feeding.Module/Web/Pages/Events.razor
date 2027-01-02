@@ -63,8 +63,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
         only = Kinds.FirstOrDefault(k => ((int)k.Kind).ToString(System.Globalization.CultureInfo.InvariantCulture) == Category).Kind;
+        version = await Live.VersionAsync(Context.RequestAborted);
         events = await Api.EventsAsync(Context.RequestAborted);
     }
 }

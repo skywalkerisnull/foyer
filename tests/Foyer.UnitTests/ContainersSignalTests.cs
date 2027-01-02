@@ -9,6 +9,10 @@ public class ContainersSignalTests
     public void What_is_said_is_read_as_it_was_meant(string what) =>
         Assert.Equal(("me", Home, what), ContainersSignal.Read(ContainersSignal.Said("me", Home, what)));
 
+    /// <summary>What's the installation's own is no home's, and is still said.</summary>
+    [Fact]
+    public void What_is_no_homes_says_what_it_is() => Assert.Equal(("me", null, "parts.stopped"), ContainersSignal.Read(ContainersSignal.Said("me", null, "parts.stopped")));
+
     /// <summary>From a version that had one home, or from one that says more than this one knows: it may be anybody's, or anything.</summary>
     [Fact]
     public void What_isnt_understood_counts_for_all()

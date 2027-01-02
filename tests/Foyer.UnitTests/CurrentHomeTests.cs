@@ -57,8 +57,8 @@ public sealed class CurrentHomeTests
     {
         var own = new OwnCall(Keys, TimeProvider.System);
         Assert.Throws<InvalidOperationException>(own.Word);
-        Assert.Throws<InvalidOperationException>(() => new FrontProof(Keys, TimeProvider.System).Make("/a", []));
-        Assert.Throws<InvalidOperationException>(() => new Foyer.Host.Models.ModelProof(Keys, TimeProvider.System).Make("/a", []));
+        Assert.Throws<InvalidOperationException>(() => new FrontProof(Keys, new UsedHere(), TimeProvider.System).Make("/a", []));
+        Assert.Throws<InvalidOperationException>(() => new Foyer.Host.Models.ModelProof(Keys, new UsedHere(), TimeProvider.System).Make("/a", []));
         var sent = new List<string?>();
         using var client = new HttpMessageInvoker(new AccessTokenHandler(new HttpContextAccessor(), own) { InnerHandler = new Heard(sent) });
         await Assert.ThrowsAsync<InvalidOperationException>(() => client.SendAsync(new(HttpMethod.Get, "http://inside/"), TestContext.Current.CancellationToken));
@@ -82,14 +82,14 @@ public sealed class CurrentHomeTests
     }
 
     [Fact]
-    public void A_proof_for_one_home_is_none_in_another()
+    public async Task A_proof_for_one_home_is_none_in_another()
     {
-        var (front, models) = (new FrontProof(Keys, TimeProvider.System), new Foyer.Host.Models.ModelProof(Keys, TimeProvider.System));
+        var (front, models) = (new FrontProof(Keys, new UsedHere(), TimeProvider.System), new Foyer.Host.Models.ModelProof(Keys, new UsedHere(), TimeProvider.System));
         string asked, question;
         using (CurrentHome.Be(Ours)) (asked, question) = (front.Make("/a", [1]), models.Make("/a", [1]));
-        using (CurrentHome.Be(Another)) Assert.False(front.IsOne(asked) || front.Take(asked, "/a", [1]) || models.IsOne(question) || models.Take(question, "/a", [1]));
+        using (CurrentHome.Be(Another)) Assert.False(front.IsOne(asked) || await front.TakeAsync(asked, "/a", [1], TestContext.Current.CancellationToken) || models.IsOne(question) || await models.TakeAsync(question, "/a", [1], TestContext.Current.CancellationToken));
         Assert.False(front.IsOne(asked) || models.IsOne(question));
-        using (CurrentHome.Be(Ours)) Assert.True(front.Take(asked, "/a", [1]) && models.Take(question, "/a", [1]));
+        using (CurrentHome.Be(Ours)) Assert.True(await front.TakeAsync(asked, "/a", [1], TestContext.Current.CancellationToken) && await models.TakeAsync(question, "/a", [1], TestContext.Current.CancellationToken));
         // As the version before made them, with no home in it.
         var old = $$"""{"Once":"{{Guid.NewGuid()}}","Of":"x","Until":"{{DateTimeOffset.UtcNow.AddSeconds(20):O}}"}""";
         using (CurrentHome.Be(Ours)) Assert.False(front.IsOne(Keys.CreateProtector("foyer.front-asks.v1").Protect(old)) || models.IsOne(Keys.CreateProtector("foyer.model-question.v1").Protect(old)));

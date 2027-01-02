@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102091249_KeptApartIndexed";
+    public override string LastMigrationId => "20270102100500_SeveralContainers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -839,6 +839,56 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAtUtc");
 
                 b.ToTable("DistributedCache");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Persistence.HeldFile", b =>
+            {
+                b.Property<string>("Person")
+                    .HasColumnType("text");
+
+                b.Property<string>("What")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("bytea");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("Until")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Person", "What");
+
+                b.ToTable("HeldFiles");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Persistence.RecordsVersion", b =>
+            {
+                b.Property<string>("What")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<long>("Number")
+                    .HasColumnType("bigint");
+
+                b.HasKey("What");
+
+                b.ToTable("RecordsVersions");
             });
 
         modelBuilder.Entity("Feeding.Models.PumpSession", b =>
