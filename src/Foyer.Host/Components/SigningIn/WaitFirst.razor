@@ -9,6 +9,12 @@
             case Waits.ForTheDay:
                 <p>There have been too many wrong tries for that name today, from all over. Until then a password only works on a device you've signed in on before. A passkey or a code from your paper works as always.</p>
                 break;
+            case Waits.BeingRecovered:
+                <p>Somebody is getting back in to this account with a code from its paper, and nothing else opens it until they've finished. If that isn't you, sign in after that as you always do, and get new recovery codes straight away. Then that paper is no good.</p>
+                break;
+            case Waits.AfterRecovery:
+                <p>A code from this paper was used a while ago, and nobody finished. In case that wasn't you, the next one has to wait. A passkey or a password works as always.</p>
+                break;
             default:
                 <p>There have been too many different names from where you are. A passkey works as always.</p>
                 break;

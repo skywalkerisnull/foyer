@@ -187,6 +187,13 @@ public static class FoyerApp
             };
             return next(context);
         });
+        // A script that got into a page could have any other file of Foyer's be the worker for some of its addresses. The browser says what it's asking for, and no page can have it say otherwise.
+        app.Use((context, next) =>
+        {
+            if (!context.Request.Headers.ContainsKey("Service-Worker") || context.Request.Path == "/sw.js") return next(context);
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        });
         foreach (var (at, files) in assets.All)
         {
             app.UseStaticFiles(new StaticFileOptions { RequestPath = at, FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
@@ -209,6 +216,7 @@ public static class FoyerApp
         }
 
         app.UseAuthentication();
+        if (ProviderSetup.IsHere(app.Configuration, modules.IsFront)) app.UseEndings(modules);
         // Before the limits, which count those with a place here apart.
         app.UseMiddleware<PlaceGate>();
         // Counted first: what the next refuses costs something too.

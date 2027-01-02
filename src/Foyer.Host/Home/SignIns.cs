@@ -254,15 +254,34 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await IsStillAsync(me, user, ct) && await db.Memberships.AnyAsync(m => m.PersonId == me.Id && m.Kind == MembershipEntity.Adult, ct) && SignInRules.MaySay(whose == me.Id, await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct), letting.MayEnter(user),
             await db.People.AnyAsync(p => p.Id != me.Id && p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed), ct));
 
+    /// <summary>Why this adult can't let that person back in as things are, or null: what <see cref="LetBackInAsync"/> would refuse, for whoever asks before anything is used up by it.</summary>
+    internal async Task<string?> WhyNotBackInAsync(PersonEntity person, PersonEntity me, CancellationToken ct)
+    {
+        foreach (var part in await db.Parts.AsNoTracking().Where(p => p.LetInOnly).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(ct))
+        {
+            if (await WhyNotCloseAsync(part, person, me, $"let {person.Name} back in", ct) is { } why) return why;
+        }
+
+        return null;
+    }
+
+    private Task<bool> IsInAsync(string part, PersonEntity person, CancellationToken ct) => db.PersonAccess.AnyAsync(a => a.PersonId == person.Id && a.What == part && a.Allowed, ct);
+
+    private async Task<string?> WhyNotCloseAsync(string part, PersonEntity person, PersonEntity me, string does, CancellationToken ct)
+    {
+        if (!await IsInAsync(part, person, ct)) return null;
+        var (name, adults) = (modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part, await letting.AdultsInAsync(part, ct));
+        return !adults.Contains(me.Id) ? $"Only an adult who's in {name} can {does}."
+            : adults is [var last] && last == person.Id ? $"Someone has to stay in {name}. Let another adult in first." : null;
+    }
+
     /// <summary>Puts them out of every part that opens only to those let in, by the same rules as doing it part by part.</summary>
     private async Task CloseAsync(PersonEntity person, PersonEntity me, string field, string does, CancellationToken ct)
     {
         foreach (var part in (await db.Parts.AsNoTracking().Where(p => p.LetInOnly).OrderBy(p => p.Id).ForUpdate().ToListAsync(ct)).Select(p => p.Id))
         {
-            if (!await db.PersonAccess.AnyAsync(a => a.PersonId == person.Id && a.What == part && a.Allowed, ct)) continue;
-            var (name, adults) = (modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part, await letting.AdultsInAsync(part, ct));
-            if (!adults.Contains(me.Id)) throw RpcErrors.Invalid(field, $"Only an adult who's in {name} can {does}.");
-            if (adults is [var last] && last == person.Id) throw RpcErrors.Invalid(field, $"Someone has to stay in {name}. Let another adult in first.");
+            if (!await IsInAsync(part, person, ct)) continue;
+            if (await WhyNotCloseAsync(part, person, me, does, ct) is { } why) throw RpcErrors.Invalid(field, why);
             await letting.NoteAsync(part, person.Name, me.Name, false, clock.GetUtcNow(), ct);
         }
     }

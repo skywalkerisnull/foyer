@@ -49,6 +49,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     /// <summary>As a browser is given its cookie. Without a refresh token, or with staying signed in turned off, the session ends when the sign-in's token does.</summary>
     public async Task BeginAsync(CookieSigningInContext context)
     {
+        context.Properties.Items[OldCookies.Named] = "1";
         var (session, now) = (context.Properties, clock.GetUtcNow());
         var tokens = session.GetTokens().ToList();
         var refresh = tokens.Find(t => t.Name == "refresh_token")?.Value;
@@ -93,7 +94,17 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         }
 
         // Written again as it is, by its new name.
-        if (OldCookies.HadSession(context.HttpContext)) (context.ShouldRenew, session.IssuedUtc) = (true, now);
+        if (OldCookies.HadSession(context.HttpContext))
+        {
+            if (session.Items.ContainsKey(OldCookies.Named))
+            {
+                context.RejectPrincipal();
+                return;
+            }
+
+            (context.ShouldRenew, session.IssuedUtc, session.Items[OldCookies.Named]) = (true, now, "1");
+        }
+
         // One of the shorter kind ends by itself.
         if (!session.Items.TryGetValue(IdItem, out var said)) return;
         if (!Guid.TryParse(said, out var key) || !Read(session, AskItem, out var askAt) || !Read(session, GoodItem, out var goodUntil) || context.Principal?.FindFirst("sub")?.Value is not { } subject)

@@ -15,19 +15,23 @@ internal static class OldCookies
 
     private const string Item = "foyer.old-session";
 
+    /// <summary>In every session that was ever given by the new name. Brought by the old one it's somebody else's, put there from a site beside this one to have them signed in as another.</summary>
+    public const string Named = "foyer.named";
+
     /// <summary>Whether this request's session came by its old name, so that it's written again (<see cref="KeptSignIns"/>).</summary>
     public static bool HadSession(HttpContext context) => context.Items.ContainsKey(Item);
 
     /// <summary>Before anything reads a cookie, in every container.</summary>
     public static void UseOldCookies(this WebApplication app)
     {
-        var clock = app.Services.GetRequiredService<TimeProvider>();
+        // Foyer's own accounts came after the old names: with them, one that comes by its old name was put there by somebody else.
+        var (clock, own) = (app.Services.GetRequiredService<TimeProvider>(), FoyerAuthOptions.IsOwnProvider(app.Configuration));
         app.Use((context, next) =>
         {
             var cookies = context.Request.Cookies;
             var old = cookies.Keys.Where(k => k == Form || IsSession(k)).ToList();
             if (old.Count == 0) return next(context);
-            var (taken, newSession, newForm) = (clock.GetUtcNow() < Until, cookies.Keys.Any(k => k.StartsWith(AuthSetup.SessionCookie, StringComparison.Ordinal)), cookies.ContainsKey(PartsGateway.FormCookie));
+            var (taken, newSession, newForm) = (!own && clock.GetUtcNow() < Until, cookies.Keys.Any(k => k.StartsWith(AuthSetup.SessionCookie, StringComparison.Ordinal)), cookies.ContainsKey(PartsGateway.FormCookie));
             // The new one goes first. An old one beside it may be anybody's.
             var (session, form) = (taken && !newSession && old.Any(IsSession), taken && !newForm ? cookies[Form] : null);
             context.Request.Headers.Cookie = Renamed(context.Request.Headers.Cookie.ToString(), session, form is not null);

@@ -12,6 +12,10 @@ public enum Waits
     ForTheDay,
     /// <summary>Too many different names from one address.</summary>
     ForTheAddress,
+    /// <summary>Somebody is getting back in with a code from paper, and nothing else opens the account meanwhile (<see cref="Recovery"/>).</summary>
+    BeingRecovered,
+    /// <summary>The paper was used a while ago by somebody who never finished.</summary>
+    AfterRecovery,
 }
 
 /// <param name="Why">What it's for.</param>

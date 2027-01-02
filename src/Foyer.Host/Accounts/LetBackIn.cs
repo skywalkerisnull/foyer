@@ -28,7 +28,7 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
 
     /// <summary>Whether this account may let that person back in, now: a confirmed adult here, for somebody else who signs in.</summary>
     /// <returns>Both of them, and who's asking as the home knows them; or why not.</returns>
-    public async Task<((PersonEntity Me, ClaimsPrincipal As, PersonEntity Who)? Yes, string Why)> MayAsync(Account account, Guid person, CancellationToken ct)
+    public async Task<((PersonEntity Me, ClaimsPrincipal As, PersonEntity Who)? Yes, string Why)> MayAsync(Account account, Guid person, CancellationToken ct, bool toCancel = false)
     {
         var issuer = AccountsSetup.PublicAddress(configuration).AbsoluteUri;
         var me = await place.InHomeAsync(new(new ClaimsIdentity([new("sub", account.Subject), new("name", account.Name), new("iss", issuer)], "foyer", "name", null)), ct);
@@ -39,6 +39,7 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
         return who is null ? (null, "They aren't here any more.")
             : who.Id == mine.Id ? (null, "That's you. Another adult has to do it for you.")
             : who.Subject is null ? (null, $"{who.Name} has never signed in, so there's no account to replace.")
+            : !toCancel && await signIns.WhyNotBackInAsync(who, mine, ct) is { } why ? (null, why)
             : ((mine, me, who), "");
     }
 
@@ -114,7 +115,10 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
         try
         {
             // To the end, though the browser may have gone.
-            return await SettleAsync(account, CancellationToken.None) ? account : null;
+            if (await SettleAsync(account, CancellationToken.None)) return account;
+            // Refused by what has changed since it was looked at. Nobody got in by it, so the code isn't used up.
+            await codes.GiveBackAsync(Purpose, begun.Code, CancellationToken.None);
+            return null;
         }
         catch (Exception e)
         {
@@ -144,7 +148,8 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     {
         // Theirs already: it was cut short after the home had it. Asked first, as whoever let them in may have left since.
         if (await home.People.AsNoTracking().AnyAsync(p => p.Id == person && p.Subject == account.Subject, ct)) return true;
-        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => a.Id == account.LetInBy, ct) is not { } maker || (await MayAsync(maker, person, ct)).Yes is not { } may) return false;
+        // As it is now: their word may have been taken back since this account was read.
+        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => db.Accounts.Any(w => w.Id == account.Id && w.LetInBy == a.Id), ct) is not { } maker || (await MayAsync(maker, person, ct)).Yes is not { } may) return false;
         try
         {
             return await signIns.LetBackInAsync(person, from, new SignIn(account.Subject, account.Name, false, AccountsSetup.PublicAddress(configuration).AbsoluteUri, null, account.Username), may.Me, may.As, ct);
