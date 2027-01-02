@@ -1,5 +1,9 @@
 using Foyer.Host.Accounts;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Foyer.UnitTests;
@@ -38,6 +42,21 @@ public sealed class AccountSetupTests
         var configuration = With((AccountsSetup.PublicUrlKey, said));
         if (good) Assert.Equal(new Uri(said!), AccountsSetup.PublicAddress(configuration));
         else Assert.Contains(AccountsSetup.PublicUrlKey, Assert.Throws<InvalidOperationException>(() => AccountsSetup.PublicAddress(configuration)).Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A browser says a name with other letters in it the way the name servers do, and a passkey is for that.</summary>
+    [Fact]
+    public async Task A_name_with_other_letters_is_written_as_a_browser_writes_it()
+    {
+        var configuration = With((AccountsSetup.PublicUrlKey, "https://küche.example:8443"), ("ConnectionStrings:foyer", "Host=db"));
+        Assert.Equal("https://xn--kche-0ra.example:8443/", AccountsSetup.PublicAddress(configuration).AbsoluteUri);
+        await using var services = new ServiceCollection().AddAccounts(configuration).BuildServiceProvider();
+        var passkeys = services.GetRequiredService<IOptions<IdentityPasskeyOptions>>().Value;
+        Assert.Equal("xn--kche-0ra.example", passkeys.ServerDomain);
+        async Task<bool> Good(string origin) => await passkeys.ValidateOrigin!(new() { HttpContext = new DefaultHttpContext(), Origin = origin, CrossOrigin = false, TopOrigin = null });
+        Assert.True(await Good("https://xn--kche-0ra.example:8443"));
+        Assert.False(await Good("https://xn--kche-0ra.example"));
+        Assert.False(await Good("https://kuche.example:8443"));
     }
 
     [Fact]

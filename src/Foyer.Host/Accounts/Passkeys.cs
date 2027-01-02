@@ -68,11 +68,11 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
             return null;
         }
 
-        var (id, now) = (given.Passkey.CredentialId, clock.GetUtcNow());
-        // How often it has been used, which shows up a copied one, and when last.
-        if (!(await accounts.AddOrUpdatePasskeyAsync(given.User, given.Passkey)).Succeeded) return null;
-        // Removed meanwhile, it's good for nothing.
-        return await db.Passkeys.Where(p => p.Id == id && p.AccountId == given.User.Id).ExecuteUpdateAsync(p => p.SetProperty(x => x.UsedAt, now), ct) == 1 ? given.User : null;
+        var (id, count, backedUp, now) = (given.Passkey.CredentialId, (long)given.Passkey.SignCount, given.Passkey.IsBackedUp, clock.GetUtcNow());
+        // How often it has been used, which shows up a copied one, and when last. Only on the one that's there: Identity's own way adds it again when it was removed meanwhile, and a stolen phone
+        // would have it back. And never to fewer than another sign-in has just written.
+        return await db.Passkeys.Where(p => p.Id == id && p.AccountId == given.User.Id && (p.SignCount < count || (p.SignCount == 0 && count == 0)))
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.SignCount, count).SetProperty(x => x.BackedUp, backedUp).SetProperty(x => x.UsedAt, now), ct) == 1 ? given.User : null;
     }
 
     private ITimeLimitedDataProtector Protector(string what) => keys.CreateProtector("foyer.accounts.passkey.v1", what).ToTimeLimitedDataProtector();
