@@ -25,10 +25,12 @@ internal sealed class MovedParts(HomeMover mover, IEnumerable<IMovesHome> parts)
     public static async Task<bool> IsSettledAsync(IMovesHome part, HomeMove move, CancellationToken ct) => await part.HasMovedAsync(move, ct) == move.SwitchedAt is not null;
 
     /// <summary>Changes one over for every move it hasn't, in turn, and puts back what was taken back.</summary>
-    public async Task SettleAsync(IMovesHome part, CancellationToken ct)
+    /// <returns>False when it still wasn't done after a few times.</returns>
+    public async Task<bool> SettleAsync(IMovesHome part, CancellationToken ct)
     {
         // Looked at again once it's done: somebody may have taken the move back, or made it, while this was changing over.
-        for (var (again, looks) = (true, 0); again && looks < 3; looks++)
+        var again = true;
+        for (var looks = 0; again && looks < 3; looks++)
         {
             again = false;
             foreach (var move in await mover.AllAsync(ct))
@@ -39,55 +41,20 @@ internal sealed class MovedParts(HomeMover mover, IEnumerable<IMovesHome> parts)
                 again = true;
             }
         }
-    }
 
-    public async Task SettleAllAsync(ILogger log, CancellationToken ct)
-    {
-        foreach (var part in parts)
-        {
-            try
-            {
-                await SettleAsync(part, ct);
-            }
-            catch (Exception e) when (!ct.IsCancellationRequested)
-            {
-                // The others do all the same.
-                log.LogWarning(e, "{Part} couldn't change over for the move. Trying again shortly.", part.Module);
-            }
-        }
+        return !again;
     }
 }
 
-/// <summary>Changes over the parts here that weren't asked, or couldn't finish: one that's turned off, closed to whoever pressed, or wasn't running.</summary>
-internal sealed class MovedPartsWatch(IServiceScopeFactory scopes, TimeProvider clock, ILogger<MovedPartsWatch> log) : BackgroundService
+/// <summary>Changes over a part that wasn't asked, or couldn't finish: one that's turned off, closed to whoever pressed, or wasn't running. Whatever changes a move changes Foyer itself, so this is run then.</summary>
+internal sealed class MovedPartsWatch(string part, MovedParts moved) : IDueWork
 {
-    private static readonly TimeSpan Every = TimeSpan.FromSeconds(30);
+    public string Part => part;
+    public string Name => "moving-home";
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(Every, clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync("home", "parts changing over", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        await scope.ServiceProvider.GetRequiredService<MovedParts>().SettleAllAsync(log, stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't see whether home has moved. Trying again shortly.");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
+        if (moved.Of(part) is { } its && !await moved.SettleAsync(its, ct)) moments.LookAgainAt(moments.Now.AddSeconds(30));
     }
 }
 

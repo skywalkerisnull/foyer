@@ -47,6 +47,46 @@ public class ShellJourneyTests(Services services, Browser browser)
         return page;
     }
 
+    /// <summary>A switch in Settings saves as it's pressed, once the page's script is there to hear it. On a slow phone it can be pressed before that.</summary>
+    [Fact]
+    public async Task A_switch_pressed_before_the_script_is_there_is_saved()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        string[] ids = ["home.setup_shown", "home.assistants"];
+        ILocator Of(string id) => page.Locator($"[id='{id}']");
+        var held = new TaskCompletionSource();
+        await page.RouteAsync("**/_foyer/js/foyer.js*", async route => { await held.Task; await route.ContinueAsync(); });
+        await page.GotoAsync(foyer.Address + "settings/at/" + ids[0], new() { WaitUntil = WaitUntilState.Commit });
+        foreach (var id in ids)
+        {
+            if (!await Of(id).IsVisibleAsync()) await page.Locator("details", new() { Has = Of(id) }).Last.Locator("summary").First.ClickAsync();
+            await Expect(Of(id).GetByRole(AriaRole.Switch)).ToBeCheckedAsync();
+            // Until then there's a button, as there is without JavaScript.
+            await Expect(Of(id).GetByRole(AriaRole.Button, new() { Name = "Save" })).ToBeVisibleAsync();
+            await Of(id).GetByRole(AriaRole.Switch).UncheckAsync();
+        }
+
+        held.SetResult();
+        await Expect(Of(ids[^1]).GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+        await page.UnrouteAllAsync();
+        foreach (var id in ids)
+        {
+            await page.GotoAsync(foyer.Address + "settings/at/" + id);
+            await Expect(Of(id).GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = false });
+        }
+
+        // And nothing is sent for one that nobody pressed: not for a page that's loaded again, or gone back to.
+        var sent = 0;
+        page.Request += (_, r) => { if (r.Method == "POST") Interlocked.Increment(ref sent); };
+        await page.ReloadAsync();
+        await page.GotoAsync(foyer.Address + "people");
+        await page.GoBackAsync();
+        await Expect(Of(ids[^1])).ToBeVisibleAsync();
+        await page.WaitForTimeoutAsync(1000);
+        Assert.Equal(0, sent);
+    }
+
     /// <summary>One form of each part has the same test; what each lands on is found here, in the shell (js/foyer.js).</summary>
     [Fact]
     public async Task A_refused_form_goes_to_the_first_thing_wrong()

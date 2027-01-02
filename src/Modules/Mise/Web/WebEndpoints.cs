@@ -299,7 +299,7 @@ internal static class WebEndpoints
                     if (together && main is not null) entry.WithEntryId = main;
                     var created = await api.CreateMealEntryAsync(entry, ct);
                     main ??= created.Id;
-                    added.Add(created.RecipeTitle);
+                    added.Add(created.RecipeTitle is { Length: > 0 } title ? title : "the first"); // no title: it was added when this was sent before
                 });
                 if (error is null) continue;
                 if (added.Count > 0) error = $"Added {string.Join(" and ", added)}. {entry.RecipeTitle}{(entry.RecipeTitle.Length > 0 ? ": " : "")}{error}";

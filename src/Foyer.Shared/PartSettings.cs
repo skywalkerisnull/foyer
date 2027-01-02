@@ -23,11 +23,11 @@ public static class PartSettings
     public static TimeSpan Moment(this ISettings settings, Setting<string> setting) => TimeSpan.FromMilliseconds(int.Parse(settings.Get(setting), CultureInfo.InvariantCulture));
 
     public static Setting<TimeSpan> Beat { get; } = Runs(Setting.Duration("home.parts_beat", "Home:PartsBeat", "How often parts say they're running",
-        "Each part's container says so for its parts.", TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30)));
+        "Each part's container says so for its parts.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(30)));
 
     /// <summary>Ask <see cref="SilenceOf"/>.</summary>
     public static Setting<TimeSpan> Silence { get; } = Runs(Setting.Duration("home.parts_silence", "Home:PartsSilence", "When a part is taken to have stopped",
-        "Once it has said nothing for this long. Never less than twice how often it says so.", TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(2)));
+        "Once it has said nothing for this long. Never less than twice how often it says so. One that's stopped as it should be says so at once.", TimeSpan.FromSeconds(75), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(2)));
 
     public static IReadOnlyList<Setting> All { get; } = [AnswerWait, ConnectWait, Beat, Silence];
 

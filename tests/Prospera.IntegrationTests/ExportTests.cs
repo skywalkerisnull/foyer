@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,7 +14,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The Excel files, opened and compared with what the API says. Today is Friday 25 December 2026.</summary>
-public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
+public sealed partial class ExportTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private BudgetScene scene = null!;
@@ -483,7 +484,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.True(timer.Elapsed < TimeSpan.FromSeconds(20), $"It took {timer.Elapsed}.");
         Assert.Equal(rows, new ExcelFile(content)["Transactions"].Rows.Count);
         await DownloadAsync($"/prospera/export/transactions?text={secret}1", "transactions");
-        Assert.DoesNotContain(scene.Host.Logs.Lines, l => l.Contains(secret, StringComparison.OrdinalIgnoreCase) || l.Contains("7391", StringComparison.Ordinal));
+        Assert.DoesNotContain(scene.Host.Logs.Lines, l => l.Contains(secret, StringComparison.OrdinalIgnoreCase) || Amounts().IsMatch(l.WithoutIds()));
     }
 
     [Theory]
@@ -499,4 +500,8 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal((given, 5, given < 5), (page.Transactions.Count, page.TotalCount, page.NextPageToken.Length > 0));
         foreach (var wrong in new[] { -1, 1001 }) Assert.Contains("page_size", (await Assert.ThrowsAsync<Foyer.ApiValidationException>(() => Api.ListTransactionsAsync(new() { PageSize = wrong }, Ct))).Fields.Keys);
     }
+
+    /// <summary>The first thousand of those of a large household, in cents or dollars. Whole, as four digits may also be how long something took.</summary>
+    [GeneratedRegex(@"7391\d{3}|73,?91\d\.\d\d")]
+    private static partial Regex Amounts();
 }

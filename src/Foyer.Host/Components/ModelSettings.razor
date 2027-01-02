@@ -25,7 +25,7 @@
     else if (choices.Count == 0) { <p class="note">Nothing answers: there's no model to use.</p> }
     @if (choices.Count > 1)
     {
-        <form class="li part setting now" id="model-home" method="post" action="/settings/model">
+        <form class="li part setting now" id="model-home" method="post" autocomplete="off" action="/settings/model">
             <AntiforgeryToken /><input type="hidden" name="of" value="home" />
             @* An app that has none of its own would go with it, to somebody else perhaps, and nobody asked for that. *@
             @foreach (var part in Of.Parts.Where(p => p.Chosen.Length == 0 && p.Uses.Any(u => u.Chosen.Length == 0 && u.Model == Of.Model) && choices.Any(m => m.Alias == Of.Model))) { <input type="hidden" name="keep" value="@part.Id" /> }

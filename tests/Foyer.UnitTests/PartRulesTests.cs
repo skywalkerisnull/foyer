@@ -53,8 +53,8 @@ public class PartRulesTests
     [Fact] public void Someone_with_no_role_sees_nothing() => Assert.Equal(PartState.Hidden, PartRules.For(Part(), Nobody, Now));
 
     [Theory]
-    [InlineData(14.0, PartState.Ready)]
-    [InlineData(16.0, PartState.NotAnswering)]
+    [InlineData(74.0, PartState.Ready)]
+    [InlineData(76.0, PartState.NotAnswering)]
     [InlineData(null, PartState.NotAnswering)]
     public void Silence_is_not_answering(double? secondsAgo, PartState expected) => Assert.Equal(expected, PartRules.For(Part(secondsAgo: secondsAgo), Adult, Now));
 
