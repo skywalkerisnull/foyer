@@ -24,9 +24,16 @@ if [ -n "${FOYER_PRIVATE_WORDS:-}" ]; then
   there=$(wc -l < "$work/all"); read=$(LC_ALL=C.UTF-8 grep -ac '' "$work/all" || true)
   [ "$read" = "$there" ] || { echo "Not pushed: only $read of $there lines were read for private words."; exit 1; }
   found=0; LC_ALL=C.UTF-8 grep -aniE -f <(echo "$words") "$work/all" > "$work/found" || found=$?
+  # A line that's on main already, letter for letter, can be read there: one from a merge, or one that was moved.
+  while [ $found = 0 ] && IFS= read -r line; do
+    text=${line#*:}
+    [[ $text == +* ]] && grep -qaxF -e "${text#+}" <(git grep -ahF -e "${text#+}" origin/main) && continue
+    printf '%s\n' "$line"
+  done < "$work/found" > "$work/new"
+  [ $found != 0 ] || [ -s "$work/new" ] || found=1
   case $found in
-    0) cut -c1-300 "$work/found" | tr -cd '[:print:]\n'; echo "Not pushed: the lines above have words from the private list."; exit 1 ;;
-    1) echo "None of the private words in $there lines of $(git rev-list --count "origin/main..$commit") commits" ;;
+    0) cut -c1-300 "$work/new" | tr -cd '[:print:]\n'; echo "Not pushed: the lines above have words from the private list."; exit 1 ;;
+    1) echo "Nothing new with a private word in $there lines of $(git rev-list --count "origin/main..$commit") commits" ;;
     *) echo "Not pushed: the private words couldn't be looked for."; exit 1 ;;
   esac
 fi
