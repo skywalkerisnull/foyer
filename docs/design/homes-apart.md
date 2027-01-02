@@ -214,7 +214,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
-4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, and put a row in `home.households`.
+4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, which makes the household too.
 
 **Good to know:**
 
