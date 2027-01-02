@@ -16,7 +16,6 @@ public static class Whose
         ["potager.__migrations"] = "which migrations have run",
         ["tablinum.__migrations"] = "which migrations have run",
         ["home.households"] = "the list of homes. Reached through functions alone",
-        ["home.sign_ins"] = "joins an account to the person they are in each home, and is read before a home is known (ADR-0029). Gains the home, in its unique indexes too, and a policy. Across homes it's reached through functions alone",
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.setting_trials"] = "trials of the installation's own settings",
@@ -89,7 +88,7 @@ public static class Whose
         [
             "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
             "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
-            "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
+            "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
         ],
         ["mise"] =
         [
