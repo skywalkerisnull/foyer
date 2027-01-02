@@ -8,7 +8,7 @@ namespace Foyer.Host.Data.Migrations;
 public partial class _20270102055129_KeptApartHomeChecked : Migration
 {
     /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CheckTheHome(HomeDbContext.Schema, _20270102034413_KeptApartHome.Tables);
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CheckTheHome(HomeDbContext.Schema, _20270102055113_KeptApartHome.Tables);
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
