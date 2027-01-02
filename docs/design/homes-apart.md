@@ -283,6 +283,35 @@ Weather, calendars and banks fetched only for a home that's used, or when a remi
 
 **Taken back by:** each limit is a setting.
 
+#### 12a. What a home may have: decided outside it
+
+An adult of a home turns its apps on and off. Whoever runs the installation can say two more things of a home, and nobody in it can undo them:
+
+**It may not have an app.** It's then as if the app were turned off: no pages, links, cards, search, notices, assistants' tools or work in the background, and its addresses say there's nothing there. **What was recorded is kept**, still goes along when two people are made one, and is back as it was when the app is. In Settings an adult sees it, without a switch:
+
+> Not available for this home. Whoever runs Foyer decides this. What you've recorded is kept.
+
+Turning it on is refused in the same words, by the page, the API and an assistant alike.
+
+**It may only look.** Everything can be read, searched and worked out, and nothing added or changed. At the top of every page, for everyone in the home:
+
+> This home can only be looked at for now. Nothing can be added or changed. Whoever runs Foyer decides this.
+
+A form that's sent anyway is refused in those words, and an assistant hears them too. What a phone wrote down while it was offline **stays on the phone**, and is sent when the home may change things again. Some things still work, because they're about who may look, not what's recorded: signing in and out, saying who you are, taking away somebody's access, an assistant, a connection or a phone, and the theme. Work by itself goes on: reminders already due, and calendars and weather as they're read.
+
+**How it's decided.** One place, in front of every address (`MayChange`), refuses whatever isn't a question: anything but GET and HEAD. An address that only reads though it's posted to, or has to work all the same, says so with `[OnlyReads("why")]`, and a test has the list. So a new one that says nothing is refused, not let through.
+
+**Where it's kept.** A row in `home.server_marks` for each home it's said of, `may:` and the home's id. No row, as in every home now: it may do everything. It's read in the question every page asks already (`PartsStore`), so it costs no trip and holds in every container within a second or two. It's said from outside, in the container:
+
+    homes
+    homes may <home> without prospera mise
+    homes may <home> only-look
+    homes may <home> everything
+
+What's said takes the place of what was. Nobody in a home can read or change it, whatever they may do there.
+
+**Taken back by:** `everything`. A version from before this takes no notice of it, and every home may do everything.
+
 ### 13. Several containers
 
 What the inventory lists under "once two containers run the same part" goes to the database: files waiting between two pages, Lumen's answers, Mise's queue, Feeding's second presses and version, proofs good once. Keys that close cookies go in the database too (ADR-0029, "Keys"). Live pages use WebSockets alone, so no page needs the same container twice.
@@ -317,7 +346,7 @@ With it comes the accounts' step 13: each home a client, and tokens for one home
 
 ### 16. Export, closing, deleting, putting one back
 
-As ADR-0028, section 11.
+As ADR-0028, section 11. **The home's `may:` row in `home.server_marks` goes too** (12a): no foreign key takes it.
 
 **Tests:** both go by the list of tables. A and B are full. A is exported: the file has every row of A's and nothing of B's. A is deleted: nothing of A's in any table or file, and B's rows are the same as before. A is put back from a copy, and is as it was. A backup from before the deletion is put back, and A goes again.
 
