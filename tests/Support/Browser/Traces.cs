@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using Microsoft.Playwright;
 using Xunit.v3;
@@ -8,14 +9,15 @@ using Xunit.v3;
 namespace Foyer.Tests;
 
 /// <summary>
-/// What the browsers did in a test that failed, when BROWSER_TRACES names a folder: open one with "npx playwright show-trace". Each test
-/// beside it that had a page open at that moment leaves one too, as a page doesn't say whose it is.
+/// What the browsers did in a test that failed, when BROWSER_TRACES names a folder: open one with "npx playwright show-trace". A page
+/// doesn't say whose it is, so each opened since that test began is there, and one beside it may have opened some of them.
 /// </summary>
 [AttributeUsage(AttributeTargets.Assembly)]
 public sealed class TracesAttribute : BeforeAfterTestAttribute
 {
     private static readonly string? Folder = Environment.GetEnvironmentVariable("BROWSER_TRACES") is { Length: > 0 } folder ? folder : null;
-    private static readonly ConcurrentDictionary<IBrowserContext, Task> Open = new();
+    private static readonly ConcurrentDictionary<IBrowserContext, (long At, Task Started)> Open = new();
+    private static readonly ConcurrentDictionary<string, long> Began = new();
 
     /// <summary>Everything from here on that this browser does is kept until its page is closed.</summary>
     public static IBrowser Keep(IBrowser browser)
@@ -24,19 +26,24 @@ public sealed class TracesAttribute : BeforeAfterTestAttribute
         {
             browser.Context += (_, context) =>
             {
-                Open[context] = context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true });
-                context.Close += (_, _) => Open.TryRemove(context, out Task? _);
+                Open[context] = (Stopwatch.GetTimestamp(), context.Tracing.StartAsync(new() { Screenshots = true, Snapshots = true }));
+                context.Close += (_, _) => Open.TryRemove(context, out _);
             };
         }
 
         return browser;
     }
 
+    public override void Before(MethodInfo methodUnderTest, IXunitTest test)
+    {
+        if (Folder is not null) Began[test.UniqueID] = Stopwatch.GetTimestamp();
+    }
+
     public override void After(MethodInfo methodUnderTest, IXunitTest test)
     {
-        if (Folder is null || TestContext.Current.TestState?.Result != TestResult.Failed) return;
+        if (!Began.TryRemove(test.UniqueID, out var began) || TestContext.Current.TestState?.Result != TestResult.Failed) return;
         var name = string.Concat($"{methodUnderTest.DeclaringType!.Name}.{methodUnderTest.Name}".Take(120));
-        Task.Run(() => Task.WhenAll(Open.ToArray().Select((one, n) => SaveAsync(one.Key, one.Value, $"{name}-{test.UniqueID[..6]}-{n + 1}.zip")))).Wait(TimeSpan.FromSeconds(30));
+        Task.Run(() => Task.WhenAll(Open.ToArray().Where(o => o.Value.At >= began).Select((one, n) => SaveAsync(one.Key, one.Value.Started, $"{name}-{test.UniqueID[..6]}-{n + 1}.zip")))).Wait(TimeSpan.FromSeconds(30));
     }
 
     private static async Task SaveAsync(IBrowserContext context, Task started, string name)
