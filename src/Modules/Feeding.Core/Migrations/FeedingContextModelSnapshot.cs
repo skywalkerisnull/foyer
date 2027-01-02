@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231232358_BabyColour";
+    public override string LastMigrationId => "20270102055249_KeptApartIndexed";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -39,6 +39,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Key")
                     .IsRequired()
@@ -91,6 +97,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("FormulaSettings")
                     .HasColumnType("text");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -147,6 +159,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime>("GeneratedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("ModelAlias")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
@@ -193,6 +211,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -277,6 +301,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<string>("DraftOutcome")
                     .HasColumnType("text");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -342,6 +372,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Channel")
                     .HasColumnType("integer");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int?>("HumidityPercent")
                     .HasColumnType("integer");
 
@@ -394,6 +430,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -467,6 +509,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<string>("DirtyNappies")
                     .HasColumnType("text");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsBF")
                     .HasColumnType("boolean");
 
@@ -537,6 +585,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("FeedingEntryId")
                     .HasColumnType("integer");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("HowSaid")
                     .HasColumnType("text");
 
@@ -597,6 +651,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -635,6 +695,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("IntervalHours")
                     .HasColumnType("integer");
@@ -685,6 +751,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<bool>("Given")
                     .HasColumnType("boolean");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int?>("IntervalHours")
                     .HasColumnType("integer");
@@ -777,6 +849,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<decimal?>("LeftBreastVolume")
                     .HasPrecision(6, 1)
                     .HasColumnType("numeric(6,1)");
@@ -823,6 +901,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("PumpSessionId")
                     .HasColumnType("integer");
@@ -891,6 +975,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -931,6 +1021,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -967,6 +1063,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<int?>("FoodId")
                     .HasColumnType("integer");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1026,6 +1128,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("text");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1075,6 +1183,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1110,6 +1224,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("FoodId")
                     .HasColumnType("integer");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("MealId")
                     .HasColumnType("integer");
@@ -1150,6 +1270,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1206,6 +1332,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1243,6 +1375,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<int>("ChildId")
                     .HasColumnType("integer");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("ParentId", "ChildId");
 
                 b.HasIndex("ChildId");
@@ -1273,6 +1411,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("FoodId")
                     .HasColumnType("integer");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1322,6 +1466,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Property<int>("SuspectedFoodsId")
                     .HasColumnType("integer");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("FoodReactionId", "SuspectedFoodsId");
 
                 b.HasIndex("SuspectedFoodsId");
@@ -1336,6 +1486,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("FoodsId")
                     .HasColumnType("integer");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("ClassificationsId", "FoodsId");
 

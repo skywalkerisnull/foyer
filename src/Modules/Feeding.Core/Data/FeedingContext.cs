@@ -82,7 +82,7 @@ public class FeedingContext : PartDbContext
         entity.Property(e => e.ClientId).Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore);
     }
 
-    /// <summary>The names of the filters. Taking off <see cref="Deleted"/> shows what's been deleted; taking off both would show every child's.</summary>
+    /// <summary>The names of the filters. Taking off <see cref="Deleted"/> shows what's been deleted; taking off both would show every child's. Neither takes off the home's (<see cref="HomesApart.Filter"/>).</summary>
     public const string Deleted = "deleted", Whose = "baby";
 
     // What the filter compares with, on the context: EF keeps the filter for every context there is, but reads these for each query. A
@@ -180,9 +180,6 @@ public class FeedingContext : PartDbContext
         [typeof(DistributedCacheEntry)] = "a cache of the app Feeding was. Nothing writes it now",
         [typeof(SeedHistory)] = "which seeds ran, in the app Feeding was",
     };
-
-    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
-    public override bool HasNoHomeYet(Type row) => true;
 
     protected override void OnPartModelCreating(ModelBuilder modelBuilder)
     {

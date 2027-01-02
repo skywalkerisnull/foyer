@@ -57,7 +57,7 @@ internal static class FileEndpoints
         }).WithMetadata(new ByChartAttribute());
     }
 
-    /// <summary>Held for a while, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
+    /// <summary>Held for a while, for whoever sent it and in the home it was sent in, so that it needn't be chosen twice. One each: the next takes its place.</summary>
     public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file, TimeSpan howLong)
     {
         var id = Guid.NewGuid().ToString("N");
@@ -76,7 +76,7 @@ internal static class FileEndpoints
     public static ImportRecordsResponse? Told(IMemoryCache held, ClaimsPrincipal person, string? id) =>
         id is not null && held.TryGetValue((Key(person), "told"), out (string Id, ImportRecordsResponse Brought) told) && told.Id == id ? told.Brought : null;
 
-    private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
+    private static object Key(ClaimsPrincipal person) => ("feeding.file", CurrentHome.Id, SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 
     /// <summary>A name as part of a file's, whatever is in it.</summary>
     public static string InAFile(string child) => child.Length == 0 ? "" : string.Join('-', new string([.. child.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries)) + "-";
