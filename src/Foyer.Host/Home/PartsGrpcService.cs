@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, ISettings settings, TimeProvider clock) : PartsService.PartsServiceBase
+internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsStore parts, LettingIn letting, PersonDirectory people, ChangingPeople changing, ModuleSet modules, ISettings settings, TimeProvider clock) : PartsService.PartsServiceBase
 {
     public override async Task<ListPartsResponse> ListParts(ListPartsRequest request, ServerCallContext context)
     {
@@ -32,7 +32,8 @@ internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsS
         if (info is { NoChildren: true } && request is { HasAdultsOnly: true, AdultsOnly: false }) throw RpcErrors.Invalid("who", $"{info.Name} isn't ready for children yet.");
         // Whoever closes it is known by then, and so kept in.
         var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
-        // Who can open it changes with it, so nobody becomes somebody else meanwhile.
+        // Who can open it changes with it, so nobody becomes somebody else meanwhile, or is removed: that locks the person and then the part, and this the other way round.
+        await using var turn = await changing.BeginAsync(context.CancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
         await PersonDirectory.OneAtATimeAsync(db, context.CancellationToken);
         await signIns.MustSayAsync(me, context.GetHttpContext().User, context.CancellationToken);

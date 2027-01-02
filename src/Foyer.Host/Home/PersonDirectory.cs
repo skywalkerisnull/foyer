@@ -17,7 +17,10 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
     public async Task<(SignInAnswer Answer, IReadOnlyList<PersonEntity> CouldBe)> LookAsync(SignIn signIn, CancellationToken ct)
     {
         var (answer, _, people) = await WhoseAsync(signIn, db.People.AsNoTracking(), ct);
-        return (answer, answer == SignInAnswer.Asks ? [.. people.Where(p => SignInRules.CouldBe(p, signIn.IsAdult)).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)] : []);
+        if (answer != SignInAnswer.Asks) return (answer, []);
+        // Not one of two being made one: what's theirs is half way between them. Still asked, though they may be all there was, so that an adult looks at whoever says they're new.
+        var half = await db.Merges.Where(m => db.People.Any(p => p.Id == m.OtherId)).Select(m => new { m.PersonId, m.OtherId }).ToListAsync(ct);
+        return (answer, [.. people.Where(p => SignInRules.CouldBe(p, signIn.IsAdult) && !half.Exists(m => m.PersonId == p.Id || m.OtherId == p.Id)).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)]);
     }
 
     /// <summary>Their person: the one they're known as, or a new one when there's nobody they could be. Someone who has yet to say who they are is refused.</summary>

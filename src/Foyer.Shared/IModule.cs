@@ -62,6 +62,7 @@ public interface IModule
 /// <param name="StartsClosed">Nobody opens it until they're let in, adults too. Someone the server's <c>Home:FirstIn</c> names lets themselves in; after that only an adult who's in lets in others.</param>
 /// <param name="NoChildren">It turns children away itself, so letting one in isn't offered.</param>
 /// <param name="KeepsNothing">True when nothing of it may be kept on a device: the Home saved for being without a connection leaves out its card and what needs a look.</param>
+/// <param name="AboutPeople">True when it registers an <see cref="IAboutPeople"/>. Without it, the pages that remove someone or make two one say that it stays as it is.</param>
 /// <param name="HearsBack">True when it registers an <see cref="IHearsBack"/>.</param>
 /// <param name="Ongoing">Addresses a page keeps asking for as long as it's open, so that whoever watches isn't cut off: they aren't counted in how fast someone's requests may come.</param>
 /// <param name="OnADay">What can be added to it from a day in the calendar.</param>
@@ -74,7 +75,7 @@ public sealed record ModuleInfo(string Id, string Name, string About, string Ico
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
     IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
     IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null, IReadOnlyList<DayAdd>? OnADay = null, OnCalendar? Calendar = null,
-    PlainWords? Plain = null);
+    PlainWords? Plain = null, bool AboutPeople = false);
 
 /// <param name="Name">"Shopping".</param>
 public sealed record Shortcut(string Name, string Path);

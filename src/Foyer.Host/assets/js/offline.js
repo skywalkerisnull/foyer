@@ -127,6 +127,14 @@
     }
     details.append(Object.assign(document.createElement('summary'), { textContent: `${changes.length === 1 ? '1 change' : changes.length + ' changes'} to send` }), ul);
     el.append(details);
+    // Made under another sign-in: someone else's, or one's own from before Foyer was registered afresh. It never goes from this one, and holds up the rest.
+    if (!user || !changes.some(c => c.user && c.user !== user)) return;
+    el.append(Object.assign(document.createElement('p'), { textContent: "Some of these were made with another sign-in, so they can't be sent from yours. They're kept for whoever made them. If that was you, remove them and do them again." }));
+    el.append(button('Remove those', () => {
+      if (!confirm("What was made with another sign-in hasn't been sent. If you remove it, it's lost. Remove it anyway?")) return;
+      setList(OUTBOX, list(OUTBOX).filter(c => !c.user || c.user === user));
+      location.reload();
+    }));
   }
 
   // One that was refused was pressed some time ago, perhaps far down another page: the person is brought to why, once.
@@ -175,8 +183,8 @@
   async function live(url, options = {}, wait = waits.form ?? 8000) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(wait), ...options, headers: { 'X-Foyer-Live': '1', ...options.headers } });
     if (!response.headers.has('X-Foyer')) throw new Error('not Foyer');
-    // Too much at once isn't a no: what waits is kept, and goes later.
-    if (response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
+    // Too much at once isn't a no: what waits is kept, and goes later. Nor is that it's still being done, from a page that was left (SentChanges.cs).
+    if (response.headers.has('X-Foyer-Not-Yet') || response.status === 429) throw Object.assign(new Error('not now'), { busy: true });
     return { response, text: await response.text() };
   }
 

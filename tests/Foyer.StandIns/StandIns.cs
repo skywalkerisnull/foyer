@@ -220,7 +220,7 @@ public sealed class Costs(NpgsqlDataSource data, IConfiguration configuration)
 public sealed class Beta(params string[] features) : IModule, IHasCard
 {
     public ModuleInfo Info { get; init; } = new("beta", "Beta", "Money", "prospera", "light-dark(#9fdcb9,#63c492)",
-        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill], KeepsNothing: true);
+        [new("/beta/week", "This week", "home"), new("/beta/costs", "Costs", "bank")], features.Length > 0 ? features : ["costs.v1"], AdultsOnly: true, Notifications: [Bill], KeepsNothing: true, AboutPeople: true);
 
     public static NotificationKind Bill { get; } = new("bill", "A bill is due", "The day before.");
 
@@ -228,7 +228,7 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
     public string ToolsGuide => "Beta is about money.";
     public Type Card => typeof(BetaCard);
 
-    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention, Bills>();
+    public void AddServices(IServiceCollection services, IConfiguration configuration) => services.AddSingleton<IAttention, Bills>().AddSingleton<IAboutPeople, Payers>();
 
     public void Map(IEndpointRouteBuilder routes) => routes.MapGet("/v1/costs", () => new[] { "$38" });
 
@@ -236,8 +236,42 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
         CREATE SCHEMA IF NOT EXISTS beta;
         CREATE TABLE IF NOT EXISTS beta.costs (meal text PRIMARY KEY, amount text NOT NULL);
         INSERT INTO beta.costs VALUES ('Roast chicken', '$38') ON CONFLICT DO NOTHING;
+        CREATE TABLE IF NOT EXISTS beta.payers (id text PRIMARY KEY, name text NOT NULL, person_id uuid UNIQUE REFERENCES home.people (id) ON DELETE RESTRICT);
         CREATE OR REPLACE VIEW beta.costs_v1 AS SELECT meal, amount FROM beta.costs;
         """, ct);
+
+    /// <summary>Its own people, none until a test adds some.</summary>
+    private sealed class Payers(NpgsqlDataSource data) : IAboutPeople
+    {
+        public string Module => "beta";
+
+        public async Task<bool> HoldsAsync(Guid person, CancellationToken ct) => await CountAsync("SELECT 1 FROM beta.payers WHERE person_id = $1", ct, person) > 0;
+
+        public Task<bool> PointsAtAsync(Guid person, CancellationToken ct) => HoldsAsync(person, ct);
+
+        public async Task<IReadOnlyList<PartPerson>> UnlinkedAsync(CancellationToken ct)
+        {
+            var found = new List<PartPerson>();
+            await using var c = data.CreateCommand("SELECT id, name FROM beta.payers WHERE person_id IS NULL ORDER BY id");
+            await using var rows = await c.ExecuteReaderAsync(ct);
+            while (await rows.ReadAsync(ct)) found.Add(new(rows.GetString(0), rows.GetString(1)));
+            return found;
+        }
+
+        public async Task<bool> LinkAsync(string id, Guid person, CancellationToken ct) =>
+            await CountAsync("UPDATE beta.payers SET person_id = $1 WHERE id = $2 AND person_id IS NULL AND NOT EXISTS (SELECT 1 FROM beta.payers WHERE person_id = $1) RETURNING 1", ct, person, id) > 0;
+
+        public async Task<bool> MayMoveAsync(Guid from, Guid to, CancellationToken ct) => !(await HoldsAsync(from, ct) && await HoldsAsync(to, ct));
+
+        public Task MoveAsync(Guid from, Guid to, CancellationToken ct) => CountAsync("UPDATE beta.payers SET person_id = $2 WHERE person_id = $1", ct, from, to);
+
+        private async Task<int> CountAsync(string sql, CancellationToken ct, params object[] values)
+        {
+            await using var c = data.CreateCommand(sql);
+            foreach (var value in values) c.Parameters.Add(new NpgsqlParameter { Value = value });
+            return await c.ExecuteScalarAsync(ct) as int? ?? 0;
+        }
+    }
 
     private sealed class Bills : IAttention
     {
