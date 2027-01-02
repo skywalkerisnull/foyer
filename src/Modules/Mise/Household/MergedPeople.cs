@@ -11,6 +11,29 @@ public static class MergedPeople
 {
     public static IReadOnlyList<PersonColumn> Naming(DbContext db) => db.PersonColumns<PersonEntity>();
 
+    /// <summary>What names one of Foyer's people.</summary>
+    public static IReadOnlyList<PersonColumn> HomeNaming(DbContext db) => db.PersonColumns<PersonRow>();
+
+    /// <summary>
+    /// Makes two of Mise's people one, inside the caller's transaction: what was the other's is the kept one's, with every allergy and dislike, and its sign-in and link where the kept one has none.
+    /// </summary>
+    public static async Task FoldAsync(MiseDbContext db, PersonEntity kept, PersonEntity other, DateTimeOffset now, CancellationToken ct)
+    {
+        var (subject, subjectName, home) = (other.Subject, other.SubjectName, other.HomePersonId);
+        await GiveAsync(db, other.Id, kept.Id, ct);
+        // Remove the other first: its sign-in, name and link are unique, and may be about to move.
+        db.People.Remove(other);
+        await db.SaveChangesAsync(ct);
+        if (kept.Subject is null && subject is not null) (kept.Subject, kept.SubjectName) = (subject, subjectName);
+        kept.HomePersonId ??= home;
+        // Every allergy is kept, even past the usual 20: dropping one would be the worse failure.
+        kept.Allergies = [.. PeopleRules.CleanFoods(kept.Allergies.Concat(other.Allergies))];
+        kept.AllergiesSaid |= other.AllergiesSaid;
+        kept.Dislikes = [.. PeopleRules.CleanFoods(kept.Dislikes.Concat(other.Dislikes))];
+        kept.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+    }
+
     public static async Task GiveAsync(MiseDbContext db, Guid from, Guid to, CancellationToken ct)
     {
         // These have rules of their own, by what state a row is in. One question at a time is on its way, and one photo waits for the next in each cook: the kept person's.
@@ -23,6 +46,6 @@ public static class MergedPeople
         // What both asked of Lumen on a day is what the one has asked.
         await db.CookHelpUses.Where(u => u.PersonId == to && db.CookHelpUses.Any(o => o.PersonId == from && o.Day == u.Day))
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.Asked, x => x.Asked + db.CookHelpUses.Where(o => o.PersonId == from && o.Day == x.Day).Select(o => o.Asked).FirstOrDefault()), ct);
-        await db.GiveRowsAsync(Naming(db), from, to, ct);
+        await db.GiveRowsAsync(db.PersonColumns<PersonEntity>(), from, to, ct);
     }
 }

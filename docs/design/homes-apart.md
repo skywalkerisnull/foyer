@@ -280,6 +280,14 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 **Taken back by:** the version before. What it writes in the meantime has no person's id, and gets one at the next start. Columns, keys and indexes may stay. If a migration stops half way it's undone, as each is one transaction. It gives up if it waits five seconds for a table.
 
+#### Mise's 6b, and its share of ADR-0014's step 5
+
+- **Mise keeps its own people this release.** Each gains `person_id`, Foyer's id: set from a sign-in Foyer knows, as Foyer starts and as somebody first comes, and **never by name**. Whoever is left is listed on "Are these the same people?". Portions, allergies, dislikes and days out stay on Mise's row.
+- **Beside each sign-in Mise wrote down** is Foyer's id, written together and filled as Foyer starts. One that's nobody's any more stays empty. Nothing shows them yet: the votes, which are shown, name Mise's person, and so keep up when a sign-in changes.
+- **Foyer's merging and removing ask Mise.** Two made one are one in Mise, with every allergy and dislike. Someone with an allergy, a dislike or a day out can't be removed until that's taken out in Mise.
+- **Going back** a version works: the new columns are empty to it, and a person's removal leaves them with nobody.
+- **The release after** reads names, colours and birth years from Foyer for those who are linked, makes new people there, and leaves Mise's People page with food only. The sign-in columns go in step 14.
+
 ### 7. Memory, live pages and turns by home
 
 - One store, `HomeMemory`, with one limit for all homes. What "has to change" in the inventory's "Kept in memory" moves to it, a part at a time.

@@ -14,7 +14,7 @@ namespace Mise.Server.Household;
 
 /// <summary>Hand-written handlers behind the generated <c>PeopleService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory directory, MealServings servings, TimeProvider clock) : PeopleService.PeopleServiceBase
+public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory directory, MealServings servings, TimeProvider clock, IPeople foyer) : PeopleService.PeopleServiceBase
 {
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
@@ -90,6 +90,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
     public override async Task<UnlinkPersonResponse> UnlinkPerson(UnlinkPersonRequest request, ServerCallContext context)
     {
         var entity = await FindAsync(request.Id, context.CancellationToken, track: true);
+        if (entity.Subject is { } had && await HomeOfAsync(had, context.CancellationToken) == entity.HomePersonId) entity.HomePersonId = null;
         entity.Subject = null;
         entity.SubjectName = "";
         entity.ClaimableByName = false;
@@ -120,12 +121,24 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         target.Subject = subject;
         target.SubjectName = subjectName;
         target.UpdatedAt = now;
+        // The link the sign-in made goes with it. Somebody already said to be another of Foyer's people stays so.
+        var home = await HomeOfAsync(subject, ct);
+        if (home is not null && from.HomePersonId == home)
+        {
+            from.HomePersonId = null;
+            await db.SaveChangesAsync(ct);
+            target.HomePersonId ??= home;
+        }
+
         await db.SaveChangesAsync(ct);
         // The sign-in's votes go with it.
         await db.MealVotes.Where(v => v.VoterSubject == subject).ExecuteUpdateAsync(u => u.SetProperty(v => v.PersonId, target.Id), ct);
         await transaction.CommitAsync(ct);
         return new LinkPersonResponse { Person = ToContract(target, Me(context)) };
     }
+
+    /// <summary>Which of Foyer's people a sign-in is; null for nobody's.</summary>
+    private async Task<Guid?> HomeOfAsync(string subject, CancellationToken ct) => (await foyer.WhoseAsync([subject], ct)).TryGetValue(subject, out var id) ? id : null;
 
     [Authorize(Policy = MisePolicies.Adult)]
     public override async Task<MergePeopleResponse> MergePeople(MergePeopleRequest request, ServerCallContext context)
@@ -137,24 +150,11 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         RefuseSelf(other, context);
         if (target.Subject is not null && other.Subject is not null) throw RpcErrors.FailedPrecondition("Both have a sign-in. Unlink one first.");
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (subject, subjectName) = (other.Subject, other.SubjectName);
-        await MergedPeople.GiveAsync(db, other.Id, target.Id, ct);
-        // Remove the other first: its sign-in and name are unique, and may be about to move.
-        db.People.Remove(other);
-        await db.SaveChangesAsync(ct);
-        if (subject is not null)
-        {
-            target.Subject = subject;
-            target.SubjectName = subjectName;
-        }
+        if (target.HomePersonId is { } one && other.HomePersonId is { } two && one != two)
+            throw RpcErrors.FailedPrecondition("They're two people in Foyer. Make them one on its People page.");
 
-        // Every allergy is kept, even past the usual 20: dropping one would be the worse failure.
-        target.Allergies = [.. PeopleRules.CleanFoods(target.Allergies.Concat(other.Allergies))];
-        target.AllergiesSaid |= other.AllergiesSaid;
-        target.Dislikes = [.. PeopleRules.CleanFoods(target.Dislikes.Concat(other.Dislikes))];
-        target.UpdatedAt = clock.GetUtcNow();
-        await db.SaveChangesAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await MergedPeople.FoldAsync(db, target, other, clock.GetUtcNow(), ct);
         // One person eating where two were (and with the kept person's portion) needs fewer from the freezer.
         await servings.ReconcileFreezerFromTodayAsync(ct);
         await transaction.CommitAsync(ct);
@@ -175,7 +175,7 @@ public sealed class PeopleGrpcService(MiseDbContext db, PersonDirectory director
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Marking someone out again for the same meal replaces the note and keeps when they were first marked out.
-        await db.UpsertAsync(new AbsenceEntity { PersonId = personId, Date = date, Slot = slot, Note = note, CreatedBy = by, CreatedAt = now }, ct, change: a => a.Note);
+        await db.UpsertAsync(new AbsenceEntity { PersonId = personId, Date = date, Slot = slot, Note = note, CreatedBy = by, CreatedByPersonId = (await foyer.MeAsync(context.GetHttpContext().User, ct))?.Id, CreatedAt = now }, ct, change: a => a.Note);
         // Freezer meals that day put back what they'd have had.
         await servings.ReconcileFreezerAsync([(date, slot)], ct);
         await transaction.CommitAsync(ct);

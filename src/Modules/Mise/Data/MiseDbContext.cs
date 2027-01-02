@@ -73,9 +73,6 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
-    public override bool HasNoHomeYet(Type row) => true;
-
     protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDbFunction(typeof(MiseDbContext).GetMethod(nameof(ArrayToString))!).HasName("array_to_string").IsBuiltIn();
@@ -293,6 +290,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(m => m.MovedFrom).HasColumnName("moved_from");
             e.Property(m => m.Reason).HasColumnName("reason").HasMaxLength(200).IsRequired().HasDefaultValue("");
             e.Property(m => m.CreatedBy).HasColumnName("created_by").HasMaxLength(200).IsRequired();
+            e.Property(m => m.CreatedByPersonId).HasColumnName("created_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(m => m.CreatedByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(m => m.CreatedAt).HasColumnName("created_at");
             e.Property(m => m.PlacedAt).HasColumnName("placed_at");
             e.HasIndex(m => new { m.Date, m.Slot });
@@ -612,8 +611,18 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(c => c.CheckedAt).HasColumnName("checked_at");
         });
 
+        // Foyer's people, whose table is Foyer's: here so that what names one can point at them.
+        model.Entity<PersonRow>(e =>
+        {
+            e.ToTable("people", "home", t => t.ExcludeFromMigrations());
+            e.Property(p => p.Id).HasColumnName("id");
+        });
+
         model.Entity<PersonEntity>(e =>
         {
+            e.Property(p => p.HomePersonId).HasColumnName("person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(p => p.HomePersonId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(p => p.HomePersonId).IsUnique();
             e.ToTable("people", t =>
             {
                 t.HasCheckConstraint("ck_people_role", "role BETWEEN 1 AND 2");
@@ -650,6 +659,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(a => a.Slot).HasColumnName("slot");
             e.Property(a => a.Note).HasColumnName("note").HasMaxLength(80).IsRequired();
             e.Property(a => a.CreatedBy).HasColumnName("created_by").HasMaxLength(200).IsRequired();
+            e.Property(a => a.CreatedByPersonId).HasColumnName("created_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(a => a.CreatedByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(a => a.CreatedAt).HasColumnName("created_at");
             e.HasOne(a => a.Person).WithMany().HasForeignKey(a => a.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(a => new { a.Date, a.Slot });
@@ -672,6 +683,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(w => w.WeekStart).HasColumnName("week_start");
             e.Property(w => w.Via).HasColumnName("via");
             e.Property(w => w.ShoppedBy).HasColumnName("shopped_by").HasMaxLength(200).IsRequired();
+            e.Property(w => w.ShoppedByPersonId).HasColumnName("shopped_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(w => w.ShoppedByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(w => w.ShoppedAt).HasColumnName("shopped_at");
         });
 
@@ -733,8 +746,12 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(s => s.Count).HasColumnName("count");
             e.Property(s => s.At).HasColumnName("at");
             e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.ByPersonId).HasColumnName("by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(s => s.ByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(s => s.UndoneAt).HasColumnName("undone_at");
             e.Property(s => s.UndoneBy).HasColumnName("undone_by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.UndoneByPersonId).HasColumnName("undone_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(s => s.UndoneByPersonId).OnDelete(DeleteBehavior.SetNull);
         });
 
         model.Entity<ShoppingGotEntity>(e =>
@@ -751,6 +768,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(g => g.Needed).HasColumnName("needed");
             e.Property(g => g.At).HasColumnName("at");
             e.Property(g => g.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(g => g.ByPersonId).HasColumnName("by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(g => g.ByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(g => g.FromStart).HasColumnName("from_start");
             e.Property(g => g.ClearedBy).HasColumnName("cleared_by");
             e.HasOne(g => g.Entry).WithMany().HasForeignKey(g => g.EntryId).OnDelete(DeleteBehavior.Cascade);
@@ -769,6 +788,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(h => h.Answer).HasColumnName("answer");
             e.Property(h => h.At).HasColumnName("at");
             e.Property(h => h.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(h => h.ByPersonId).HasColumnName("by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(h => h.ByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(h => h.FromStart).HasColumnName("from_start");
             e.Property(h => h.ClearedBy).HasColumnName("cleared_by");
             e.HasIndex(h => h.UntilDate);
@@ -787,6 +808,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(s => s.Quantity).HasColumnName("quantity");
             e.Property(s => s.At).HasColumnName("at");
             e.Property(s => s.By).HasColumnName("by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.ByPersonId).HasColumnName("by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(s => s.ByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.HasMany(s => s.Shares).WithOne().HasForeignKey(s => s.SendId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(s => s.Press);
         });
@@ -814,6 +837,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(s => s.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
             e.Property(s => s.Quantity).HasColumnName("quantity");
             e.Property(s => s.SentBy).HasColumnName("sent_by").HasMaxLength(200).IsRequired();
+            e.Property(s => s.SentByPersonId).HasColumnName("sent_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(s => s.SentByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(s => s.SentAt).HasColumnName("sent_at");
         });
 
@@ -1055,6 +1080,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(c => c.State).HasColumnName("state");
             e.PrimitiveCollection(c => c.Picks).HasColumnName("picks").HasColumnType("text[]");
             e.Property(c => c.SaidBy).HasColumnName("said_by").HasMaxLength(200).IsRequired();
+            e.Property(c => c.SaidByPersonId).HasColumnName("said_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(c => c.SaidByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(c => c.SaidAt).HasColumnName("said_at");
             // What was said goes with either meal.
             e.HasOne<MealEntryEntity>().WithMany().HasForeignKey(c => c.LaterEntryId).OnDelete(DeleteBehavior.Cascade);
@@ -1070,6 +1097,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : Par
             e.Property(c => c.Was).HasColumnName("was");
             e.Property(c => c.PutBack).HasColumnName("put_back");
             e.Property(c => c.ChangedBy).HasColumnName("changed_by").HasMaxLength(200).IsRequired();
+            e.Property(c => c.ChangedByPersonId).HasColumnName("changed_by_person_id");
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(c => c.ChangedByPersonId).OnDelete(DeleteBehavior.SetNull);
             e.Property(c => c.ChangedAt).HasColumnName("changed_at");
         });
 
