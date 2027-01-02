@@ -62,6 +62,8 @@ public sealed class HomesApartTests(ProsperaFixture fixture) : IClassFixture<Pro
         Assert.Equal(before["household_version"].Count, after["household_version"].Count);
         var home = (Guid)(await ScalarAsync(source, "SELECT id FROM home.households"))!;
         foreach (var table in before.Keys) Assert.Equal(0L, await ScalarAsync(source, $"SELECT count(*) FROM prospera.\"{table}\" WHERE household_id IS DISTINCT FROM '{home}'"));
+        // PostgreSQL knows from the start that they're all one home's, or it would look for this one's as if it had few.
+        Assert.Equal("", await ScalarAsync(source, $"SELECT coalesce(string_agg(t, ','), '') FROM unnest('{{{string.Join(',', before.Keys.Where(t => after[t].Count > 0))}}}'::text[]) t WHERE NOT EXISTS (SELECT 1 FROM pg_stats WHERE schemaname = 'prospera' AND tablename = t AND attname = 'household_id')"));
 
         // The version before reads and writes as it did: each row it adds is the home's without its saying so.
         Assert.Equal(home, await ScalarAsync(source, "INSERT INTO prospera.movement_words (word, meaning) VALUES ('BEFORE', 'Buy') RETURNING household_id"));

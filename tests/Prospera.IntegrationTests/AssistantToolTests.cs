@@ -448,7 +448,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
             "SELECT column_name::text AS \"Value\" FROM information_schema.columns WHERE table_name = 'assistant_calls' ORDER BY ordinal_position").ToListAsync(Ct), scene.Host);
         var rows = await fixture.WithDatabaseAsync(db => db.AssistantCalls.OrderBy(c => c.Id).ToListAsync(Ct), scene.Host);
 
-        Assert.Equal(["id", "at", "person_id", "person_name", "tool", "from_date", "to_date", "rows", "refused"], columns);
+        Assert.Equal(["id", "at", "person_id", "person_name", "tool", "from_date", "to_date", "rows", "refused", "household_id"], columns);
         Assert.All(rows, r => Assert.InRange(r.Rows, 0, 200));
         Assert.All(rows, r => Assert.Contains(r.Tool, scene.Calls.Select(c => c.Tool)));
         Assert.True(rows[^1] is { Tool: "get_spending", Refused: true, Rows: 0, From: null });

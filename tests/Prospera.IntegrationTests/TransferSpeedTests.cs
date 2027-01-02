@@ -71,11 +71,11 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
-        // 60,000 payments, and 1,500 of them wait for what came into the other account a day later.
+        // 60,000 payments, and 6,000 of them wait for what came into the other account a day later.
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, linked_by, note, occurrence, transfer_account_id)
-            SELECT gen_random_uuid(), CASE side WHEN 0 THEN {Guid.Parse(from.Id)} ELSE {Guid.Parse(to.Id)} END, DATE '2026-01-02' + i % 300 + side, CASE WHEN side = 0 THEN -(100000 + i) WHEN i < 1500 THEN 100000 + i ELSE 900000 + i END,
-                'Row ' || i, 'ROW ' || i, 'None', CASE WHEN side = 0 AND i < 1500 THEN 'Prospera' ELSE 'None' END, '', 1, CASE WHEN side = 0 AND i < 1500 THEN {Guid.Parse(to.Id)}::uuid END
+            SELECT gen_random_uuid(), CASE side WHEN 0 THEN {Guid.Parse(from.Id)} ELSE {Guid.Parse(to.Id)} END, DATE '2026-01-02' + i % 300 + side, CASE WHEN side = 0 THEN -(100000 + i) WHEN i < 6000 THEN 100000 + i ELSE 900000 + i END,
+                'Row ' || i, 'ROW ' || i, 'None', CASE WHEN side = 0 AND i < 6000 THEN 'Prospera' ELSE 'None' END, '', 1, CASE WHEN side = 0 AND i < 6000 THEN {Guid.Parse(to.Id)}::uuid END
             FROM generate_series(0, 29999) i, generate_series(0, 1) side
             """, ct);
         var role = $"app_{Guid.NewGuid():N}";
@@ -97,16 +97,17 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
         factory.Services.GetRequiredService<Npgsql.NpgsqlDataSource>().Clear();
         Assert.Equal(role, await db.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(ct));
 
-        var found = await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"));
-        Assert.Equal(1500, found.Suggestions.Count);
+        // 1.2 s on a busy machine, most of it for an answer with 6,000 in it.
+        var found = await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"), limit: TimeSpan.FromSeconds(4));
+        Assert.Equal(6000, found.Suggestions.Count);
     }
 
-    private static async Task<T> TimeAsync<T>(string what, Func<Task<T>> call, bool timed = true)
+    private static async Task<T> TimeAsync<T>(string what, Func<Task<T>> call, bool timed = true, TimeSpan? limit = null)
     {
         var watch = Stopwatch.StartNew();
         var answer = await call();
         TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {watch.ElapsedMilliseconds} ms");
-        Assert.True(!timed || watch.Elapsed < Limit, $"{what} took {watch.Elapsed.TotalSeconds:0.0} s");
+        Assert.True(!timed || watch.Elapsed < (limit ?? Limit), $"{what} took {watch.Elapsed.TotalSeconds:0.0} s");
         return answer;
     }
 }

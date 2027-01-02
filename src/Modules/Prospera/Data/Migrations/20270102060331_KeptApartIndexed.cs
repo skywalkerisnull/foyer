@@ -18,6 +18,12 @@ public partial class _20270102060331_KeptApartIndexed : Migration
         // An account's balance comes from this one alone, and it's now asked for with the home. The version before uses it as it did.
         migrationBuilder.DropIndex(name: "IX_transactions_account_id_date_id", table: "transactions");
         migrationBuilder.Sql("CREATE INDEX \"IX_transactions_account_id_date_id\" ON transactions (account_id, date DESC, id) INCLUDE (amount_cents, household_id)");
+        // Undoing an import deletes thousands of transactions, and for each of them these are looked through. The home alone is no help there, and before there are statistics PostgreSQL may take that index all the same.
+        foreach (var table in new[] { "feed_ids", "import_answers", "import_recognised" })
+        {
+            migrationBuilder.DropIndex(name: $"IX_{table}_home", table: table);
+            migrationBuilder.CreateIndex(name: $"IX_{table}_home", table: table, columns: ["household_id", "transaction_id"]);
+        }
     }
 
     /// <inheritdoc />
