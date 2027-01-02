@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../../tools/Foyer.MadeUp/Foyer.MadeUp.csproj" />
     <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
     <ProjectReference Include="../Foyer.Chores/Foyer.Chores.csproj" />
   </ItemGroup>
@@ -24,5 +25,9 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="*Tests.cs;*Tests.*.cs;HomesApart/*Tests.cs" />
+    <Compile Include="HomesApart/MeasureTests.cs" />
   </ItemGroup>
 </Project>

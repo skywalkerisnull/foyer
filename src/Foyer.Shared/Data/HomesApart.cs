@@ -22,6 +22,9 @@ public static class HomesApart
     public const string Property = "HouseholdId";
     public const string Column = "household_id";
 
+    public static bool On;
+    public static HashSet<string> Those = [];
+
     private static readonly MethodInfo Home = typeof(HomesApart).GetMethod(nameof(HomeOf), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo Of = typeof(EF).GetMethod(nameof(EF.Property))!.MakeGenericMethod(typeof(Guid));
 
@@ -96,5 +99,21 @@ public sealed class SavesOnlyTheHomes : SaveChangesInterceptor
             if (!Equals(whose.CurrentValue, home) || entry.State != EntityState.Added && !Equals(whose.OriginalValue, home))
                 throw new InvalidOperationException($"This {entry.Metadata.ClrType.Name} is another home's, so nothing was saved.");
         }
+    }
+}
+
+public sealed class TryKey : IModelCacheKeyFactory
+{
+    public object Create(DbContext context, bool designTime) => (context.GetType(), designTime, HomesApart.On);
+}
+
+public sealed class TryCustomizer(ModelCustomizerDependencies d) : RelationalModelCustomizer(d)
+{
+    public override void Customize(ModelBuilder modelBuilder, DbContext context)
+    {
+        base.Customize(modelBuilder, context);
+        if (!HomesApart.On) return;
+        var own = context.GetType().Name switch { "MiseDbContext" => "mise", "ProsperaDbContext" => "prospera", "FeedingContext" => "feeding", _ => null };
+        modelBuilder.KeepHomesApart(context, [.. modelBuilder.Model.GetEntityTypes().Where(t => !HomesApart.Those.Contains((t.GetSchema() ?? own) + "." + t.GetTableName())).Select(t => t.ClrType)]);
     }
 }

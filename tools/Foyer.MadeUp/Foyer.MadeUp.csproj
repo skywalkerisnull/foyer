@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Foyer.Pictures" />
+    <InternalsVisibleTo Include="Foyer.IntegrationTests" />
     <InternalsVisibleTo Include="Foyer.UnitTests" />
   </ItemGroup>
 </Project>
