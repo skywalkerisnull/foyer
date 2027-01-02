@@ -14,13 +14,13 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 |---|---|---|---|---|---|---|---|
 | feeding | 30 | 4 | 0 | 26 | 0 | 62 | 15 |
 | home | 56 | 14 | 5 | 37 | 0 | 79 | 17 |
-| mise | 62 | 1 | 0 | 61 | 61 | 78 | 19 |
+| mise | 62 | 1 | 0 | 61 | 0 | 180 | 19 |
 | potager | 31 | 3 | 0 | 28 | 0 | 104 | 10 |
 | prospera | 74 | 1 | 0 | 73 | 73 | 95 | 14 |
 | tablinum | 24 | 1 | 0 | 23 | 0 | 74 | 5 |
-| **All** | **277** | **24** | **5** | **248** | **134** | **492** | **80** |
+| **All** | **277** | **24** | **5** | **248** | **73** | **594** | **80** |
 
-With the home in them and an old key still beside the new: `feeding.AppSettings`, `feeding.Babies`, `feeding.ChartInsights`, `feeding.ChatConversations`, `feeding.ChatMessages`, `feeding.Events`, `feeding.FeedingEntries`, `feeding.FoodPlans`, `feeding.FoodReactionFoods`, `feeding.FoodReactions`, `feeding.MealComponents`, `feeding.MealLogs`, `feeding.Meals`, `feeding.Measurements`, `feeding.MedicationDoses`, `feeding.Medicines`, `feeding.MedicinesForBabies`, `feeding.PumpSessionSegments`, `feeding.SleepSessions`, `feeding.SolidFoodClassifications`, `feeding.SolidFoodHierarchy`, `feeding.SolidFoodLogs`, `feeding.SolidFoods`, `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`, `tablinum.battery_changes`, `tablinum.bin_changes`, `tablinum.bin_holidays`, `tablinum.bin_turns`, `tablinum.bins_out`, `tablinum.bookings`, `tablinum.consumables`, `tablinum.job_things`, `tablinum.job_uses`, `tablinum.jobs`, `tablinum.moving_answers`, `tablinum.paper_files`, `tablinum.papers`, `tablinum.purchases`, `tablinum.room_checks`, `tablinum.rooms`, `tablinum.rounds_before_move`, `tablinum.work`, `tablinum.work_uses`, `potager.areas`, `potager.beds`, `potager.beds_before_move`, `potager.chore_records`, `potager.chores`, `potager.fill_notices`, `potager.fills`, `potager.frost_nights`, `potager.grounds`, `potager.harvests`, `potager.job_ticks`, `potager.map_moves`, `potager.months_before_move`, `potager.moving_answers`, `potager.planting_moves`, `potager.plantings`, `potager.plantings_before_move`, `potager.plants`, `potager.seed_packets`, `potager.sow_notices`, `potager.spray_beds`, `potager.spray_grounds`, `potager.spray_plantings`, `potager.spray_products`, `potager.spray_waits`, `potager.sprays`, `potager.supports`.
+With the home in them and an old key still beside the new: `feeding.AppSettings`, `feeding.Babies`, `feeding.ChartInsights`, `feeding.ChatConversations`, `feeding.ChatMessages`, `feeding.Events`, `feeding.FeedingEntries`, `feeding.FoodPlans`, `feeding.FoodReactionFoods`, `feeding.FoodReactions`, `feeding.MealComponents`, `feeding.MealLogs`, `feeding.Meals`, `feeding.Measurements`, `feeding.MedicationDoses`, `feeding.Medicines`, `feeding.MedicinesForBabies`, `feeding.PumpSessionSegments`, `feeding.SleepSessions`, `feeding.SolidFoodClassifications`, `feeding.SolidFoodHierarchy`, `feeding.SolidFoodLogs`, `feeding.SolidFoods`, `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`, `tablinum.battery_changes`, `tablinum.bin_changes`, `tablinum.bin_holidays`, `tablinum.bin_turns`, `tablinum.bins_out`, `tablinum.bookings`, `tablinum.consumables`, `tablinum.job_things`, `tablinum.job_uses`, `tablinum.jobs`, `tablinum.moving_answers`, `tablinum.paper_files`, `tablinum.papers`, `tablinum.purchases`, `tablinum.room_checks`, `tablinum.rooms`, `tablinum.rounds_before_move`, `tablinum.work`, `tablinum.work_uses`, `potager.areas`, `potager.beds`, `potager.beds_before_move`, `potager.chore_records`, `potager.chores`, `potager.fill_notices`, `potager.fills`, `potager.frost_nights`, `potager.grounds`, `potager.harvests`, `potager.job_ticks`, `potager.map_moves`, `potager.months_before_move`, `potager.moving_answers`, `potager.planting_moves`, `potager.plantings`, `potager.plantings_before_move`, `potager.plants`, `potager.seed_packets`, `potager.sow_notices`, `potager.spray_beds`, `potager.spray_grounds`, `potager.spray_plantings`, `potager.spray_products`, `potager.spray_waits`, `potager.sprays`, `potager.supports`, `mise.absences`, `mise.coles_sends`, `mise.cook_help_drafts`, `mise.cook_help_messages`, `mise.cook_help_photos`, `mise.cook_help_uses`, `mise.cook_once`, `mise.cook_session_cooks`, `mise.cook_session_dishes`, `mise.cook_session_steps`, `mise.cook_session_ticks`, `mise.cook_session_timers`, `mise.cook_sessions`, `mise.files_to_remove`, `mise.freezer_batches`, `mise.kitchen_timers`, `mise.meal_entries`, `mise.meal_entry_cooks`, `mise.meal_entry_eaters`, `mise.meal_entry_parts`, `mise.meal_lines`, `mise.meal_votes`, `mise.moving_answers`, `mise.pantry_items`, `mise.people`, `mise.pizza_made`, `mise.pizza_toppings`, `mise.pizzas`, `mise.plan_news`, `mise.product_links`, `mise.product_search_results`, `mise.product_searches`, `mise.products_not_same`, `mise.recipe_change_lines`, `mise.recipe_changes`, `mise.recipe_ingredients`, `mise.recipe_notes`, `mise.recipe_photos`, `mise.recipe_steps`, `mise.recipes`, `mise.reminder_trial`, `mise.roast_timings`, `mise.saved_meal_choices`, `mise.saved_meal_dishes`, `mise.saved_meal_parts`, `mise.saved_meals`, `mise.shop_products`, `mise.shopped_weeks`, `mise.shopping_began`, `mise.shopping_checks`, `mise.shopping_got`, `mise.shopping_home`, `mise.shopping_send_shares`, `mise.shopping_sends`, `mise.shopping_starts`, `mise.takeaway_places`, `mise.week_change_meals`, `mise.week_changes`.
 
 ### The installation's
 
@@ -99,7 +99,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Foreign keys
 
-495 in all. 492 join two tables of a household's and take the household. They point at 108 different keys, each of which needs a unique index with the household first. 125 set their column to nothing when the other row goes, and must name that one column. 38 cross from a part into `home`.
+597 in all. 594 join two tables of a household's and take the household. They point at 123 different keys, each of which needs a unique index with the household first. 176 set their column to nothing when the other row goes, and must name that one column. 62 cross from a part into `home`.
 
 <details><summary>feeding: 62</summary>
 
@@ -256,88 +256,190 @@ A second home couldn't have its row until the key has the household.
 
 </details>
 
-<details><summary>mise: 78</summary>
+<details><summary>mise: 180</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
+| absences | created_by_person_id | **home.people** (id) | **set null** |
+| absences | household_id, created_by_person_id | **home.people** (household_id, id) | **set null** |
 | absences | person_id | people (id) | cascade |
+| absences | household_id, person_id | people (household_id, id) | cascade |
+| coles_sends | sent_by_person_id | **home.people** (id) | **set null** |
+| coles_sends | household_id, sent_by_person_id | **home.people** (household_id, id) | **set null** |
 | cook_help_drafts | message_id | cook_help_messages (id) | cascade |
+| cook_help_drafts | household_id, message_id | cook_help_messages (household_id, id) | cascade |
 | cook_help_messages | session_id | cook_sessions (id) | cascade |
+| cook_help_messages | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_help_messages | person_id | people (id) | cascade |
+| cook_help_messages | household_id, person_id | people (household_id, id) | cascade |
 | cook_help_photos | message_id | cook_help_messages (id) | cascade |
+| cook_help_photos | household_id, message_id | cook_help_messages (household_id, id) | cascade |
 | cook_help_photos | session_id | cook_sessions (id) | cascade |
+| cook_help_photos | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_help_photos | person_id | people (id) | cascade |
+| cook_help_photos | household_id, person_id | people (household_id, id) | cascade |
 | cook_help_uses | person_id | people (id) | cascade |
+| cook_help_uses | household_id, person_id | people (household_id, id) | cascade |
 | cook_once | first_entry_id | meal_entries (id) | cascade |
+| cook_once | household_id, first_entry_id | meal_entries (household_id, id) | cascade |
 | cook_once | later_entry_id | meal_entries (id) | cascade |
+| cook_once | household_id, later_entry_id | meal_entries (household_id, id) | cascade |
+| cook_once | said_by_person_id | **home.people** (id) | **set null** |
+| cook_once | household_id, said_by_person_id | **home.people** (household_id, id) | **set null** |
 | cook_session_cooks | session_id | cook_sessions (id) | cascade |
+| cook_session_cooks | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_session_cooks | person_id | people (id) | cascade |
+| cook_session_cooks | household_id, person_id | people (household_id, id) | cascade |
 | cook_session_dishes | session_id | cook_sessions (id) | cascade |
+| cook_session_dishes | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_session_dishes | recipe_id | recipes (id) | cascade |
+| cook_session_dishes | household_id, recipe_id | recipes (household_id, id) | cascade |
 | cook_session_steps | session_id | cook_sessions (id) | cascade |
+| cook_session_steps | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_session_steps | claimed_by | people (id) | **set null** |
+| cook_session_steps | household_id, claimed_by | people (household_id, id) | **set null** |
 | cook_session_steps | done_by | people (id) | **set null** |
+| cook_session_steps | household_id, done_by | people (household_id, id) | **set null** |
 | cook_session_ticks | session_id | cook_sessions (id) | cascade |
+| cook_session_ticks | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_session_ticks | person_id | people (id) | **set null** |
+| cook_session_ticks | household_id, person_id | people (household_id, id) | **set null** |
 | cook_session_timers | session_id | cook_sessions (id) | cascade |
+| cook_session_timers | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | cook_session_timers | started_by | people (id) | **set null** |
+| cook_session_timers | household_id, started_by | people (household_id, id) | **set null** |
 | cook_sessions | frozen_batch_id | freezer_batches (id) | **set null** |
+| cook_sessions | household_id, frozen_batch_id | freezer_batches (household_id, id) | **set null** |
 | cook_sessions | meal_entry_id | meal_entries (id) | **set null** |
+| cook_sessions | household_id, meal_entry_id | meal_entries (household_id, id) | **set null** |
 | cook_sessions | started_by | people (id) | **set null** |
+| cook_sessions | household_id, started_by | people (household_id, id) | **set null** |
 | cook_sessions | recipe_id | recipes (id) | cascade |
+| cook_sessions | household_id, recipe_id | recipes (household_id, id) | cascade |
 | freezer_batches | finish_recipe_id | recipes (id) | **set null** |
+| freezer_batches | household_id, finish_recipe_id | recipes (household_id, id) | **set null** |
 | freezer_batches | recipe_id | recipes (id) | **set null** |
+| freezer_batches | household_id, recipe_id | recipes (household_id, id) | **set null** |
 | kitchen_timers | cook_session_id | cook_sessions (id) | **set null** |
+| kitchen_timers | household_id, cook_session_id | cook_sessions (household_id, id) | **set null** |
 | kitchen_timers | created_by | people (id) | **set null** |
+| kitchen_timers | household_id, created_by | people (household_id, id) | **set null** |
 | meal_entries | freezer_batch_id | freezer_batches (id) | **set null** |
+| meal_entries | household_id, freezer_batch_id | freezer_batches (household_id, id) | **set null** |
 | meal_entries | leftovers_of_entry_id | meal_entries (id) | **set null** |
+| meal_entries | household_id, leftovers_of_entry_id | meal_entries (household_id, id) | **set null** |
 | meal_entries | with_entry_id | meal_entries (id) | **set null** |
+| meal_entries | household_id, with_entry_id | meal_entries (household_id, id) | **set null** |
+| meal_entries | created_by_person_id | **home.people** (id) | **set null** |
+| meal_entries | household_id, created_by_person_id | **home.people** (household_id, id) | **set null** |
 | meal_entries | recipe_id | recipes (id) | cascade |
+| meal_entries | household_id, recipe_id | recipes (household_id, id) | cascade |
 | meal_entries | saved_meal_id | saved_meals (id) | **set null** |
+| meal_entries | household_id, saved_meal_id | saved_meals (household_id, id) | **set null** |
 | meal_entries | takeaway_place_id | takeaway_places (id) | **set null** |
+| meal_entries | household_id, takeaway_place_id | takeaway_places (household_id, id) | **set null** |
 | meal_entry_cooks | entry_id | meal_entries (id) | cascade |
+| meal_entry_cooks | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | meal_entry_cooks | person_id | people (id) | cascade |
+| meal_entry_cooks | household_id, person_id | people (household_id, id) | cascade |
 | meal_entry_eaters | entry_id | meal_entries (id) | cascade |
+| meal_entry_eaters | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | meal_entry_eaters | person_id | people (id) | cascade |
+| meal_entry_eaters | household_id, person_id | people (household_id, id) | cascade |
 | meal_entry_parts | entry_id | meal_entries (id) | cascade |
+| meal_entry_parts | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | meal_entry_parts | done_by | people (id) | **set null** |
+| meal_entry_parts | household_id, done_by | people (household_id, id) | **set null** |
 | meal_lines | session_id | cook_sessions (id) | cascade |
+| meal_lines | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | meal_lines | freezer_batch_id | freezer_batches (id) | cascade |
+| meal_lines | household_id, freezer_batch_id | freezer_batches (household_id, id) | cascade |
 | meal_lines | entry_id | meal_entries (id) | cascade |
+| meal_lines | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | meal_lines | recipe_id | recipes (id) | **set null** |
+| meal_lines | household_id, recipe_id | recipes (household_id, id) | **set null** |
 | meal_votes | entry_id | meal_entries (id) | cascade |
+| meal_votes | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | meal_votes | person_id | people (id) | **set null** |
+| meal_votes | household_id, person_id | people (household_id, id) | **set null** |
+| people | person_id | **home.people** (id) | **set null** |
+| people | household_id, person_id | **home.people** (household_id, id) | **set null** |
 | pizza_made | pizza_id | pizzas (id) | cascade |
+| pizza_made | household_id, pizza_id | pizzas (household_id, id) | cascade |
 | pizza_made | recipe_id | recipes (id) | cascade |
+| pizza_made | household_id, recipe_id | recipes (household_id, id) | cascade |
 | pizza_toppings | pizza_id | pizzas (id) | cascade |
+| pizza_toppings | household_id, pizza_id | pizzas (household_id, id) | cascade |
 | pizza_toppings | recipe_id | recipes (id) | **set null** |
+| pizza_toppings | household_id, recipe_id | recipes (household_id, id) | **set null** |
 | pizzas | session_id | cook_sessions (id) | cascade |
+| pizzas | household_id, session_id | cook_sessions (household_id, id) | cascade |
 | pizzas | entry_id | meal_entries (id) | cascade |
+| pizzas | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | pizzas | saved_meal_id | saved_meals (id) | cascade |
+| pizzas | household_id, saved_meal_id | saved_meals (household_id, id) | cascade |
 | plan_news | entry_id | meal_entries (id) | cascade |
+| plan_news | household_id, entry_id | meal_entries (household_id, id) | cascade |
 | product_links | recipe_id | recipes (id) | cascade |
+| product_links | household_id, recipe_id | recipes (household_id, id) | cascade |
 | product_search_results | words | product_searches (words) | cascade |
+| product_search_results | household_id, words | product_searches (household_id, words) | cascade |
 | product_search_results | store, stockcode | shop_products (store, stockcode) | cascade |
+| product_search_results | household_id, store, stockcode | shop_products (household_id, store, stockcode) | cascade |
 | recipe_change_lines | changes_id | recipe_changes (id) | cascade |
+| recipe_change_lines | household_id, changes_id | recipe_changes (household_id, id) | cascade |
 | recipe_changes | made_by | people (id) | **set null** |
+| recipe_changes | household_id, made_by | people (household_id, id) | **set null** |
 | recipe_changes | recipe_id | recipes (id) | cascade |
+| recipe_changes | household_id, recipe_id | recipes (household_id, id) | cascade |
 | recipe_ingredients | recipe_id | recipes (id) | cascade |
+| recipe_ingredients | household_id, recipe_id | recipes (household_id, id) | cascade |
 | recipe_notes | session_id | cook_sessions (id) | **set null** |
+| recipe_notes | household_id, session_id | cook_sessions (household_id, id) | **set null** |
 | recipe_notes | person_id | people (id) | **set null** |
+| recipe_notes | household_id, person_id | people (household_id, id) | **set null** |
 | recipe_notes | changes_id | recipe_changes (id) | **set null** |
+| recipe_notes | household_id, changes_id | recipe_changes (household_id, id) | **set null** |
 | recipe_notes | recipe_id | recipes (id) | cascade |
+| recipe_notes | household_id, recipe_id | recipes (household_id, id) | cascade |
 | recipe_photos | recipe_id | recipes (id) | cascade |
+| recipe_photos | household_id, recipe_id | recipes (household_id, id) | cascade |
 | recipe_steps | recipe_id | recipes (id) | cascade |
+| recipe_steps | household_id, recipe_id | recipes (household_id, id) | cascade |
 | recipes | roast_profile_id | roast_profiles (id) | **set null** |
+| recipes | household_id, roast_profile_id | roast_profiles (household_id, id) | **set null** |
 | roast_timings | profile_id | roast_profiles (id) | cascade |
+| roast_timings | household_id, profile_id | roast_profiles (household_id, id) | cascade |
 | saved_meal_choices | recipe_id | recipes (id) | **set null** |
+| saved_meal_choices | household_id, recipe_id | recipes (household_id, id) | **set null** |
 | saved_meal_choices | part_id | saved_meal_parts (id) | cascade |
+| saved_meal_choices | household_id, part_id | saved_meal_parts (household_id, id) | cascade |
 | saved_meal_dishes | recipe_id | recipes (id) | **set null** |
+| saved_meal_dishes | household_id, recipe_id | recipes (household_id, id) | **set null** |
 | saved_meal_dishes | saved_meal_id | saved_meals (id) | cascade |
+| saved_meal_dishes | household_id, saved_meal_id | saved_meals (household_id, id) | cascade |
 | saved_meal_parts | saved_meal_id | saved_meals (id) | cascade |
+| saved_meal_parts | household_id, saved_meal_id | saved_meals (household_id, id) | cascade |
+| shopped_weeks | shopped_by_person_id | **home.people** (id) | **set null** |
+| shopped_weeks | household_id, shopped_by_person_id | **home.people** (household_id, id) | **set null** |
 | shopping_got | entry_id | meal_entries (id) | cascade |
+| shopping_got | household_id, entry_id | meal_entries (household_id, id) | cascade |
+| shopping_got | by_person_id | **home.people** (id) | **set null** |
+| shopping_got | household_id, by_person_id | **home.people** (household_id, id) | **set null** |
+| shopping_home | by_person_id | **home.people** (id) | **set null** |
+| shopping_home | household_id, by_person_id | **home.people** (household_id, id) | **set null** |
 | shopping_send_shares | send_id | shopping_sends (id) | cascade |
+| shopping_send_shares | household_id, send_id | shopping_sends (household_id, id) | cascade |
+| shopping_sends | by_person_id | **home.people** (id) | **set null** |
+| shopping_sends | household_id, by_person_id | **home.people** (household_id, id) | **set null** |
+| shopping_starts | by_person_id | **home.people** (id) | **set null** |
+| shopping_starts | household_id, by_person_id | **home.people** (household_id, id) | **set null** |
+| shopping_starts | undone_by_person_id | **home.people** (id) | **set null** |
+| shopping_starts | household_id, undone_by_person_id | **home.people** (household_id, id) | **set null** |
 | week_change_meals | entry_id | meal_entries (id) | cascade |
+| week_change_meals | household_id, entry_id | meal_entries (household_id, id) | cascade |
+| week_changes | changed_by_person_id | **home.people** (id) | **set null** |
+| week_changes | household_id, changed_by_person_id | **home.people** (household_id, id) | **set null** |
 
 </details>
 
@@ -637,7 +739,7 @@ A second home couldn't have its row until the key has the household.
 
 ## Unique indexes
 
-428 in all, 277 of them primary keys. 278 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
+461 in all, 277 of them primary keys. 292 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
 These 80 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 40 are primary keys.
 
 <details><summary>feeding: 15</summary>
@@ -764,7 +866,7 @@ These 80 are only of what people say, a date or a fixed value, or have an id tha
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 868 indexes, and 189 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 990 indexes, and 190 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Trigger** `home.copy_part`: copies to `running_parts` what's the installation's. All five that copy go a release after step 5.
 - **Trigger** `home.copy_setting_value`: copies to `server_setting_values`, and moves their version.
@@ -811,7 +913,7 @@ These 80 are only of what people say, a date or a fixed value, or have an id tha
 | `Modules/Prospera/Categories/StarterCategories.cs: CategoryEntity` | a home's turn |
 | `Modules/Prospera/Goals/GoalGrpcService.cs: GoalEntity` | a home's turn |
 
-Besides these, 37 turns are taken, in 24 files, by a name that's the same for every home. `TurnTaking` puts the home in each. The migrations' own (`ModuleDatabase`) stays everyone's.
+Besides these, 39 turns are taken, in 25 files, by a name that's the same for every home. `TurnTaking` puts the home in each. The migrations' own (`ModuleDatabase`) stays everyone's.
 
 ## Kept in memory
 
