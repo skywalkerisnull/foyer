@@ -25,6 +25,7 @@ public sealed class BackgroundWorkTests
         var workers = app.Services.GetServices<IHostedService>().OfType<BackgroundService>().Where(w => ours.Contains(w.GetType())).ToList();
 
         foreach (var worker in workers) await worker.StartAsync(TestContext.Current.CancellationToken);
+        HasStarted(app);
         // Those that look as soon as they start have found no database, and wait for their next turn.
         var looksAtOnce = new[] { "Heartbeat", "DueLoop", "FeedWorker", "KeptCopyCleaner", "ImportDraftCleaner", "ImportLinker", "AssistantCallCleaner", "SentFormCleaner" };
         for (var i = 0; i < 200 && !looksAtOnce.All(heard.Has); i++) await Task.Delay(50, TestContext.Current.CancellationToken);
@@ -53,6 +54,10 @@ public sealed class BackgroundWorkTests
         var loop = app.Services.GetServices<IHostedService>().OfType<Foyer.Host.Due.DueLoop>().Single();
 
         await loop.StartAsync(TestContext.Current.CancellationToken);
+        // While Foyer is still starting it makes nothing that may ask Foyer itself.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(0, tries);
+        HasStarted(app);
         for (var i = 0; i < 100 && tries < 3; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
         await loop.StopAsync(TestContext.Current.CancellationToken);
 
@@ -92,6 +97,9 @@ public sealed class BackgroundWorkTests
         // Something that gave up waiting, such as a page that never answered.
         await Assert.ThrowsAsync<TaskCanceledException>(() => BackgroundWork.UntilStoppedAsync(Task.FromException(new TaskCanceledException()), CancellationToken.None));
     }
+
+    /// <summary>As the host says once it answers: here only the workers are started.</summary>
+    private static void HasStarted(Microsoft.AspNetCore.Builder.WebApplication app) => ((Microsoft.Extensions.Hosting.Internal.ApplicationLifetime)app.Lifetime).NotifyStarted();
 
     /// <summary>Every wait is over in a moment.</summary>
     private sealed class Hurried : TimeProvider
