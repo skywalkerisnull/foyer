@@ -39,7 +39,7 @@ fetched, only when what it shows last changed. It was tried, and works without a
 
 ### 4. Foyer draws it, ready for the panel
 
-SkiaSharp, at the display's size, in its six inks, packed as the panel wants it. The firmware copies bytes. No grey and no soft edges; a pattern of dots where a tint is wanted; colour is never the only sign.
+SkiaSharp, at the display's size, in its six inks, packed as the panel wants it. The firmware copies bytes. Words and lines are whole ink with no soft edges. Fills may be any colour, blended by Foyer from dots of the six and corrected by each display's own colour profile; full colour, six plain inks, greys or black and white is a setting. Colour is never the only sign.
 
 ### 5. A wall is for visitors too
 

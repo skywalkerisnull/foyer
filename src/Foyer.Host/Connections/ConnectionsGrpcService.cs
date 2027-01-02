@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Connections;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, IEnumerable<CalendarLink> links, AccessTokens tokens, HomeDbContext db, IConfiguration configuration) : ConnectionsService.ConnectionsServiceBase
+internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistantLink house, IEnumerable<CalendarLink> links, AccessTokens tokens, HomeDbContext db, IConfiguration configuration, IAuthorizationService authorization) : ConnectionsService.ConnectionsServiceBase
 {
     public override async Task<ListConnectionsResponse> ListConnections(ListConnectionsRequest request, ServerCallContext context)
     {
@@ -124,7 +124,8 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     private async Task<List<string>> OfferedAsync(ServerCallContext context)
     {
         var offered = (await links.OfferedAsync(context.CancellationToken)).Select(l => l.Service).ToList();
-        if (context.GetHttpContext().User.IsAdult()) offered.Add(ConnectionStore.HomeAssistant);
+        // The house's, so for whoever manages the house.
+        if ((await authorization.AuthorizeAsync(context.GetHttpContext().User, Policies.Adult)).Succeeded) offered.Add(ConnectionStore.HomeAssistant);
         return offered;
     }
 

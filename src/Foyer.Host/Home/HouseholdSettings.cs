@@ -123,7 +123,7 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
 /// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
 /// </summary>
-internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, Services.ServiceStore outside, TimeProvider clock, ILogger<HouseholdSettings> log)
+internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, Services.ServiceStore outside, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";

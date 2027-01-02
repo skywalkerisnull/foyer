@@ -7,8 +7,11 @@ import "google/api/annotations.proto";
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
 // The people in the household, shared by every part. Anyone in the household can read them; only adults add, change or
-// remove them. A sign-in is linked to a person as it arrives: the oldest person without one who has the same first name
-// and may ever sign in, else a new person.
+// remove them. An adult who said they're somebody already here isn't one for that until another adult confirms it.
+//
+// A sign-in is known by its provider and its lasting id there, or its subject; never by a name. One that isn't known becomes a new
+// person when there's nobody it could be. When there are people of the same kind, adult or child, without a sign-in, whoever it is says
+// which of them they are, or that they're new. Until then every other method, page and part refuses them with FAILED_PRECONDITION.
 //
 // What someone may do always comes from their sign-in, never from a person's role here.
 service PeopleService {
@@ -47,6 +50,55 @@ service PeopleService {
   rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse) {
     option (google.api.http) = {delete: "/v1/people/{id}"};
   }
+
+  // Says whether the caller's own sign-in is known, and if they have to choose, among whom.
+  rpc GetSignIn(GetSignInRequest) returns (GetSignInResponse) {
+    option (google.api.http) = {get: "/v1/people/me/sign-in"};
+  }
+
+  // The caller says who they are, once, when they have to choose. They start with what anyone new can do, less anything closed to that
+  // person, and adults are asked to confirm it. So are they when the caller says they're someone new.
+  rpc ChoosePerson(ChoosePersonRequest) returns (ChoosePersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/me/sign-in:choose"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // An adult says that someone is who they said they are. Never oneself; and while one's own is unconfirmed, only when there's no other
+  // confirmed adult to. Someone the server's settings name always may.
+  rpc ConfirmSignIn(ConfirmSignInRequest) returns (ConfirmSignInResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/{id}/sign-in:confirm"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // An adult gives someone's sign-in to a person who has none, or to a new person of its own. What's private to whoever signs in goes with
+  // it: their connections, calendars, devices, assistants and conversations. Neither can open a part for only those let in until they're
+  // let in again, or do more than anyone new can; what was closed to the first is closed to the second too. The caller's own, given to a
+  // person already here, is unconfirmed until another adult confirms it. Anyone whose own is unconfirmed may give it to a new person.
+  rpc MoveSignIn(MoveSignInRequest) returns (MoveSignInResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/{id}/sign-in:move"
+      body: "*"
+      response_body: "person"
+    };
+  }
+}
+
+enum SignInState {
+  SIGN_IN_STATE_UNSPECIFIED = 0;
+  // It's someone's.
+  SIGN_IN_STATE_KNOWN = 1;
+  // They have to say who they are.
+  SIGN_IN_STATE_ASKING = 2;
+  // There's nobody it could be. They're added as they first use Foyer.
+  SIGN_IN_STATE_NEW = 3;
+  // It can't be told apart from somebody else's, so it's refused. An adult has to sort it out.
+  SIGN_IN_STATE_REFUSED = 4;
 }
 
 enum HouseholdRole {
@@ -73,6 +125,16 @@ message Person {
   // Someone who won't be signing in, such as a baby: no sign-in is ever linked to them. Left out of a change, it stays as it was.
   // Can't be true of someone who has a sign-in.
   optional bool never_signs_in = 8;
+  // They said themselves that this is who they are, or that they're nobody here yet (says_new), and no adult has confirmed it. Set by the server.
+  bool sign_in_unconfirmed = 9;
+  // What that sign-in calls itself, to judge by. Only for whoever may confirm it, and until it's confirmed. Set by the server.
+  string signed_in_as = 10;
+  // Whether the caller may confirm it. Set by the server.
+  bool yours_to_confirm = 11;
+  // The username it signs in with, on the same terms as signed_in_as.
+  string signed_in_username = 12;
+  // While the sign-in is unconfirmed: they said they're nobody here yet, when there was somebody they could have been. Set by the server.
+  bool says_new = 14;
 }
 
 message ListPeopleRequest {}
@@ -110,3 +172,41 @@ message DeletePersonRequest {
 }
 
 message DeletePersonResponse {}
+
+message GetSignInRequest {}
+
+message GetSignInResponse {
+  SignInState state = 1;
+  // Those they could be, when they have to say.
+  repeated Person people = 2;
+}
+
+message ChoosePersonRequest {
+  // One of those GetSignIn gave. Empty for someone new.
+  string person_id = 1;
+}
+
+message ChoosePersonResponse {
+  Person person = 1;
+}
+
+message ConfirmSignInRequest {
+  // The person.
+  string id = 1;
+}
+
+message ConfirmSignInResponse {
+  Person person = 1;
+}
+
+message MoveSignInRequest {
+  // The person who has it now.
+  string id = 1;
+  // The person to have it. Empty for a new person.
+  string to_id = 2;
+}
+
+message MoveSignInResponse {
+  // The person who has it now.
+  Person person = 1;
+}

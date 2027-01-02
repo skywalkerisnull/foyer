@@ -42,7 +42,8 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await using var scope = foyer.Front.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var now = DateTimeOffset.UtcNow;
-        var people = Family.People.Select((name, i) => new PersonEntity { Id = Guid.CreateVersion7(), Name = name, NameKey = name.ToLowerInvariant(), Role = 1, Colour = (short)(i + 1), CreatedAt = now }).ToList();
+        // They've signed in before: nobody is known by their name.
+        var people = Family.People.Select((name, i) => new PersonEntity { Id = Guid.CreateVersion7(), Name = name, NameKey = name.ToLowerInvariant(), Role = 1, Colour = (short)(i + 1), CreatedAt = now, Subject = name.ToLowerInvariant() }).ToList();
         db.People.AddRange(people);
         await db.SaveChangesAsync(Ct);
         // Connected, and waiting to be connected again: nothing is ever asked of Microsoft.

@@ -1,0 +1,44 @@
+@page "/who"
+@attribute [Authorize(Policy = Policies.Member)]
+@attribute [BeforeSayingWho]
+@inject HomeClient Api
+@inject NavigationManager Nav
+<PageTitle>Who are you?</PageTitle>
+@if (said is { State: SignInState.Asking })
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Who are you?</h1></div>
+        <section>
+            @if (Again is not null) { <p class="wrong" role="alert">Somebody else has that name now. Please choose again.</p> }
+            <p>Foyer hasn't seen this sign-in before. You're asked once, and the adults here see what you choose.</p>
+            <form method="post" action="/who" hx-boost="false">
+                <AntiforgeryToken />
+                <input type="hidden" name="to" value="@Back" />
+                @foreach (var p in said.People)
+                {
+                    <button class="row" name="person" value="@p.Id"><span class="av" style="--c:var(--p@(p.Colour))" aria-hidden="true">@p.Name[..1].ToUpperInvariant()</span><span>I'm @p.Name</span></button>
+                }
+                <button class="row" name="person" value=""><Icon Name="plus" /><span>I'm not here yet</span></button>
+            </form>
+        </section>
+    </div>
+}
+else if (said is { State: SignInState.Refused })
+{
+    <div class="wrap narrow"><section class="empty"><h1>Foyer can't tell who you are</h1><p>This sign-in looks like somebody else's, but isn't theirs. Ask whoever looks after Foyer.</p></section></div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery(Name = "to")] private string? To { get; set; }
+    [SupplyParameterFromQuery(Name = "again")] private string? Again { get; set; }
+    private GetSignInResponse? said;
+
+    private string Back => To is not null && Auth.ComeBack.IsOurs(To) ? To : "/";
+
+    protected override async Task OnInitializedAsync()
+    {
+        said = await Api.SignInAsync(Context.RequestAborted);
+        if (said.State is SignInState.Known or SignInState.New) Nav.NavigateTo(Back);
+    }
+}
