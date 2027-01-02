@@ -17,6 +17,7 @@
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
     <ProjectReference Include="../Foyer.StandIns/Foyer.StandIns.csproj" />
     <ProjectReference Include="../Foyer.Chores/Foyer.Chores.csproj" />
+    <ProjectReference Include="../../tools/Foyer.MadeUp/Foyer.MadeUp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

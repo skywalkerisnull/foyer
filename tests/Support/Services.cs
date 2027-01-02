@@ -51,6 +51,12 @@ public sealed class Services : IAsyncLifetime
                 ["claims"] = new JsonObject { ["sub"] = who.Subject, ["aud"] = new JsonArray("foyer-web", "foyer-api"), ["roles"] = new JsonArray("parent"), ["name"] = who.Name, ["preferred_username"] = who.Username, ["oid"] = who.ObjectId },
             }]),
         });
+        // An assistant of anyone's, by their name: what the file beside this has are two people who are only ever assistants' and tests'.
+        config["tokenCallbacks"]![0]!["requestMappings"]!.AsArray().Insert(0, new JsonObject
+        {
+            ["requestParam"] = "scope", ["match"] = ".*\\bassistantof\\b.*",
+            ["claims"] = new JsonObject { ["aud"] = new JsonArray("foyer-api"), ["roles"] = new JsonArray("parent"), ["sub"] = "${clientId}", ["name"] = "${clientId}", ["azp"] = "helper", ["scp"] = "assistant" },
+        });
         return System.Text.Encoding.UTF8.GetBytes(config.ToJsonString());
     }
 
@@ -63,13 +69,25 @@ public sealed class Services : IAsyncLifetime
     }
 
     /// <summary>An empty database of its own, so tests can run side by side.</summary>
-    public async Task<string> NewDatabaseAsync()
+    public Task<string> NewDatabaseAsync() => MakeDatabaseAsync("");
+
+    /// <summary>A database with all that's in another, which nobody may be using.</summary>
+    public Task<string> CopyAsync(string database) => MakeDatabaseAsync(new NpgsqlConnectionStringBuilder(database).Database!);
+
+    private async Task<string> MakeDatabaseAsync(string from)
     {
         var name = "t" + Guid.NewGuid().ToString("N");
         await using var c = new NpgsqlConnection(postgres.GetConnectionString());
         await c.OpenAsync();
-        await using var create = new NpgsqlCommand($"CREATE DATABASE {name}", c);
+        // Connections are kept a while after whoever had them has stopped.
+        await using var create = new NpgsqlCommand(from.Length == 0 ? $"CREATE DATABASE {name}" : $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{from}'", c);
         await create.ExecuteNonQueryAsync();
+        if (from.Length > 0)
+        {
+            create.CommandText = $"CREATE DATABASE {name} TEMPLATE {from}";
+            await create.ExecuteNonQueryAsync();
+        }
+
         return new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 8 }.ConnectionString;
     }
 }

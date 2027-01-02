@@ -16,9 +16,10 @@ public static class SecondHome
     public const string Header = "X-Test-Home";
 
     /// <summary>Takes the old keys away first, as step 14 will: with them two homes couldn't both have a Sam. A part that hasn't got the home in its tables yet (<see cref="Whose.NotYet"/>) isn't kept apart.</summary>
-    public static async Task<Guid> BeginAsync(Arrangement foyer, string name, CancellationToken ct)
+    /// <param name="owner">The database as whoever owns the tables, when Foyer's own user doesn't.</param>
+    public static async Task<Guid> BeginAsync(Arrangement foyer, string name, CancellationToken ct, string? owner = null)
     {
-        await using (var data = NpgsqlDataSource.Create(foyer.Database))
+        await using (var data = NpgsqlDataSource.Create(owner ?? foyer.Database))
         {
             var tables = new List<(string Schema, string Table)>();
             await using (var find = data.CreateCommand($"""
