@@ -1,3 +1,4 @@
+using Foyer;
 using System.Net;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
@@ -528,10 +529,13 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             foreach (var act in new Func<KeptCopies, Task>[] { c => c.ClearAsync(Guid.NewGuid(), Ct), c => c.PutBackAsync(cleared, Guid.NewGuid(), Ct) })
             {
                 await using var scope = host.Services.CreateAsyncScope();
-                var data = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+                // Where it looks is said with every question, so this can only be a context that was made wrongly.
+                var wrong = new DbContextOptionsBuilder<ProsperaDbContext>();
+                wrong.UseModuleDatabaseOfItsOwn(scope.ServiceProvider, "prospera", path);
+                await using var data = ActivatorUtilities.CreateInstance<ProsperaDbContext>(scope.ServiceProvider, wrong.Options);
                 await using var transaction = await data.Database.BeginTransactionAsync(Ct);
-                await data.Database.ExecuteSqlAsync($"SELECT set_config('search_path', {path}, true)", Ct);
-                await Assert.ThrowsAsync<InvalidOperationException>(() => act(scope.ServiceProvider.GetRequiredService<KeptCopies>()));
+                var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => act(ActivatorUtilities.CreateInstance<KeptCopies>(scope.ServiceProvider, data)));
+                Assert.Contains("on Prospera's own tables", refused.Message, StringComparison.Ordinal);
                 await transaction.CommitAsync(Ct); // whatever it had done by then would stay
             }
         }
