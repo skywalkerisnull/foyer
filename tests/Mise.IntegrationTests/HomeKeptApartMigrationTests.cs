@@ -56,13 +56,14 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
         using var who = home.CreateClient();
         who.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.TokenForAsync("parent"));
 
-        foreach (var (starters, add) in new[] { ("starter-recipes", "starter-recipes:add"), ("starter-meals", "starter-meals:add"), ("starter-pizzas", "starter-pizzas:add") })
+        foreach (var (starters, add) in new[] { ("starter-recipes", "starter-recipes:add"), ("starter-pizzas", "starter-pizzas:add") })
         {
             var offered = JsonNode.Parse(await who.GetStringAsync($"/mise/v1/{starters}", Ct))!.AsObject().Select(p => p.Value).OfType<JsonArray>().First();
-            await MadeAsync(who, $"/mise/v1/{add}", new { starterIds = offered.Take(6).Select(s => s!["id"]!.GetValue<string>()).ToArray() });
+            await MadeAsync(who, $"/mise/v1/{add}", new { starterIds = offered.Take(6).Select(s => s!["starterId"]!.GetValue<string>()).ToArray() });
         }
 
         var recipe = (await MadeAsync(who, "/mise/v1/recipes", new { title = "Made-up soup", servings = 4, ingredients = new[] { new { name = "leek", quantity = 2.0 } }, steps = new[] { "Chop.", "Simmer." } }))["id"]!.GetValue<string>();
+        await MadeAsync(who, "/mise/v1/saved-meals", new { name = "Made-up night", dishes = new object[] { new { title = "Soup", course = "COURSE_MAIN" }, new { title = "Toast", course = "COURSE_SIDE" } } });
         var today = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2).ToString("yyyy-MM-dd");
         var meal = (await MadeAsync(who, "/mise/v1/meal-entries", new { date = today, slot = "MEAL_SLOT_DINNER", recipeId = recipe, servings = 4, serveTime = "18:30" }))["id"]!.GetValue<string>();
         await MadeAsync(who, "/mise/v1/cook-sessions", new { mealEntryId = meal });
@@ -90,10 +91,15 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
         {
             while (!enough.IsCancellationRequested)
             {
-                var clock = Stopwatch.StartNew();
-                await using var command = data.CreateCommand("UPDATE mise.pantry_items SET name = name; UPDATE mise.meal_entries SET created_at = created_at; UPDATE mise.recipes SET updated_at = updated_at");
-                await command.ExecuteNonQueryAsync(Ct);
-                if (clock.Elapsed > longest) longest = clock.Elapsed;
+                // One table a time: a transaction over several may meet the migration the other way round, and PostgreSQL ends one of the two.
+                foreach (var write in new[] { "UPDATE mise.pantry_items SET name = name", "UPDATE mise.meal_entries SET created_at = created_at", "UPDATE mise.recipes SET updated_at = updated_at" })
+                {
+                    var clock = Stopwatch.StartNew();
+                    await using var command = data.CreateCommand(write);
+                    await command.ExecuteNonQueryAsync(Ct);
+                    if (clock.Elapsed > longest) longest = clock.Elapsed;
+                }
+
                 writes++;
                 await Task.Delay(5, Ct);
             }
