@@ -6,6 +6,7 @@
 @inject ModuleSet Modules
 @inject IZones Clocks
 @inject TimeProvider Clock
+@inject NavigationManager Nav
 <PageTitle>What will change</PageTitle>
 @if (look is { Move: { } move })
 {
@@ -57,7 +58,15 @@
 
     protected override async Task OnInitializedAsync()
     {
-        days = (await Api.MovingAsync(Context.RequestAborted)).TakeBackDays;
+        var now = await Api.MovingAsync(Context.RequestAborted);
+        if (now.Move is not { SwitchedAt: null })
+        {
+            // Moved already, or not moving.
+            Nav.NavigateTo("/moving");
+            return;
+        }
+
+        days = now.TakeBackDays;
         things = await Api.MovingThingsAsync(Context.RequestAborted);
         look = await Api.PreviewMoveAsync(Context.RequestAborted);
     }

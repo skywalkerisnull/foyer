@@ -54,8 +54,11 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
     public async Task<Hidden?> HidingAsync(IServiceProvider services, CancellationToken ct) =>
         new("child", [.. (await services.GetRequiredService<MiseApiClient>().ListPeopleAsync(ct)).Where(p => p.Role == HouseholdRole.Child).SelectMany(p => new[] { p.Name, p.SignInName }).SelectMany(n => new[] { n, n.Split(' ')[0] })]);
 
-    public void AddClient(IServiceCollection services, IConfiguration configuration) =>
-        services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>();
+    public void AddClient(IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddTransient<DoneOnceHandler>();
+        services.AddHttpClient<MiseApiClient>(c => c.BaseAddress = configuration.SelfAddress()).AddHttpMessageHandler<AccessTokenHandler>().AddHttpMessageHandler<DoneOnceHandler>();
+    }
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
@@ -79,7 +82,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<IFilesInUse, RecipePhotoFiles>();
         services.AddSingleton<PhotosOffered>();
         // A photo in, as it comes from the phone.
-        services.AddGrpc().AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
+        services.AddGrpc(o => o.Interceptors.Add<DoneOnce>()).AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
             .AddServiceOptions<RecipePhotoGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
         // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
         services.AddSingleton<NotificationQueue>();

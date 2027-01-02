@@ -45,6 +45,7 @@ public static class FoyerApp
         services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
         // Asked for late: the settings are remembered by home too.
         services.AddHomeMemory(builder.Configuration);
+        services.AddSingleton<Presence>();
         services.AddSingleton<PartsStore>();
         // In front of every part's hub: it gives each connection its home.
         services.AddSingleton<LivePages>();
@@ -87,18 +88,19 @@ public static class FoyerApp
         services.AddSingleton<VapidKeys>();
         services.AddSingleton<PagesSent>();
         services.AddScoped<Notices>();
-        services.AddHostedService<NoticesTidy>();
+        services.AddSingleton<Due.DueTimes>().AddHostedService<Due.DueLoop>();
+        services.AddScoped<IDueWork, NoticesTidy>();
         string[] hear = [.. modules.Here.Where(m => m.Info.HearsBack).Select(m => m.Info.Id)];
-        services.AddSingleton(_ => new HeardBackBell(hear));
         services.AddScoped<HeardBackQueue>();
-        if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
+        services.AddSingleton<HeardBackReader>();
+        foreach (var part in hear) services.AddScoped<IDueWork>(sp => new HeardBackWork(part, sp.GetRequiredService<HeardBackReader>()));
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
         // Files such as photos, each part's under its own name (ADR-0024). Looked after by whichever container the part runs in.
         services.AddSingleton<Files.ChosenStore>();
         services.AddSingleton<Files.StoreMark>();
         foreach (var module in modules.Here) services.AddKeyedSingleton<IFiles>(module.Info.Id, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync));
-        services.AddSingleton<Files.FilesWatch>().AddHostedService(sp => sp.GetRequiredService<Files.FilesWatch>());
+        services.AddSingleton<Files.FilesWatch>();
         // Outside services: any part may ask the house something, wherever it runs.
         services.AddScoped<ConnectionStore>();
         services.AddScoped<HomeAssistantLink>();
@@ -108,23 +110,23 @@ public static class FoyerApp
         services.AddSingleton<Calendar.CalendarReach>();
         services.AddScoped<Calendar.CalendarDesk>();
         services.AddScoped<Calendar.CalendarReader>();
-        if (modules.IsFront) services.AddHostedService<Calendar.CalendarWatch>();
+        if (modules.IsFront) services.AddSingleton<Calendar.CalendarWatch>().AddScoped<IDueWork>(sp => sp.GetRequiredService<Calendar.CalendarWatch>());
         services.AddScoped<Calendar.WebCalendars>();
         services.AddHttpClient(Calendar.WebCalendars.Client, Limits(ServerSettings.WebCalendarWait, ServerSettings.WebCalendarSize))
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler).RemoveAllLoggers();
-        if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
+        if (modules.IsFront) services.AddSingleton<Calendar.WebCalendarWatch>().AddScoped<IDueWork>(sp => sp.GetRequiredService<Calendar.WebCalendarWatch>());
         // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
         services.AddScoped<WeatherStore>();
         services.AddScoped<Moving.HomeMover>();
         services.AddScoped<Moving.MovedParts>();
         services.AddScoped<Moving.MovingJobs>();
-        services.AddHostedService<Moving.MovedPartsWatch>();
+        foreach (var part in modules.Here.Select(m => m.Info.Id)) services.AddScoped<IDueWork>(sp => new Moving.MovedPartsWatch(part, sp.GetRequiredService<Moving.MovedParts>()));
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();
         services.AddHttpClient(OpenMeteo.Client, Limits(ServerSettings.WeatherWait, ServerSettings.WeatherSize))
             .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
-        services.AddHostedService<WeatherWorker>();
+        services.AddSingleton<WeatherWorker>().AddScoped<IDueWork>(sp => sp.GetRequiredService<WeatherWorker>());
         services.AddScoped<Microsoft365Link>();
         services.AddSingleton<Services.ServiceStore>();
         services.AddScoped<Services.ServiceChanges>();
@@ -135,7 +137,7 @@ public static class FoyerApp
         services.AddHttpClient(Microsoft365Link.Client, Limits(ServerSettings.MicrosoftWait, ServerSettings.MicrosoftSize)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient(GoogleLink.Client, Limits(ServerSettings.MicrosoftWait, ServerSettings.MicrosoftSize)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }).RemoveAllLoggers();
         services.AddHttpClient<IPushTransport, WebPushTransport>((sp, c) => c.Timeout = sp.GetRequiredService<ISettings>().Get(ServerSettings.PushWait)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
-        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
+        if (modules.IsFront) services.AddScoped<IDueWork, SentNotificationsTidy>().AddScoped<IDueWork, AfterQuiet>();
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
@@ -160,6 +162,8 @@ public static class FoyerApp
         services.AddOurCompression();
         services.AddHealthChecks().AddCheck<DatabaseCheck>("database", tags: ["ready"]);
         foreach (var module in modules.Here) module.AddServices(services, builder.Configuration);
+        // Only where a part has files is there anything to look after.
+        if (services.Any(s => s.ServiceType == typeof(IFilesInUse))) services.AddScoped<IDueWork>(sp => sp.GetRequiredService<Files.FilesWatch>());
         if (modules.IsFront)
         {
             foreach (var module in catalogue.Except(modules.Here)) module.AddClient(services, builder.Configuration);
@@ -196,11 +200,17 @@ public static class FoyerApp
         app.UseRouting();
         // Before anything else of a request: signing in, settings and limits are a home's too.
         app.UseMiddleware<HomeGate>();
-        // Before anything asks what's been chosen.
-        app.Use(async (context, next) =>
+        // Before anything asks what's been chosen or who may open what. Not for a file, which is the same for everybody. In the home it's for, as what's been chosen is a home's.
+        var presence = app.Services.GetRequiredService<Presence>();
+        app.Use((context, next) =>
         {
-            if (CurrentHome.IdOrNone is not null) await context.RequestServices.GetRequiredService<HouseholdSettings>().KnowAsync(context.RequestAborted);
-            await next(context);
+            return context.Request.Path.StartsWithSegments("/health") ? next(context) : presence.WhileAsync(KnowAsync, async () =>
+            {
+                // The container is in use, and this home may not have been for a while.
+                await KnowAsync(context.RequestAborted);
+                await next(context);
+            });
+            Task KnowAsync(CancellationToken ct) => CurrentHome.IdOrNone is null ? Task.CompletedTask : context.RequestServices.GetRequiredService<HouseholdSettings>().KnowAsync(ct);
         });
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();
@@ -224,6 +234,7 @@ public static class FoyerApp
         app.UseApiFailures();
         app.UseMiddleware<BeforeReplaced>();
         app.UseMiddleware<SentChanges>();
+        app.UseMiddleware<Due.Touches>();
         app.UseAntiforgery();
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
@@ -279,8 +290,8 @@ public static class FoyerApp
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
-        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. Once one loop does what's due (ADR-0030) each job says its own,
-        // and this goes: with a second home there's no such thing as the home Foyer starts in.
+        // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. The loop that does what's due (ADR-0030) leaves it behind and opens
+        // each row's own. Once the parts' last jobs are in that loop this goes: with a second home there's no such thing as the home Foyer starts in.
         using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();

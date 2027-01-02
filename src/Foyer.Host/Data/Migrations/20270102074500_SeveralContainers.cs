@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <summary>What one container has to know of another: which proofs have been used, and how far Lumen has got with an answer (docs/design/homes-apart.md, step 13).</summary>
-public partial class _20270102071553_SeveralContainers : Migration
+public partial class _20270102074500_SeveralContainers : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

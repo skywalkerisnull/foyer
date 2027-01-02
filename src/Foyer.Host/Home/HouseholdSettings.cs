@@ -137,7 +137,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     /// <summary>How long a <see cref="Setting.Risky"/> change is tried for.</summary>
     public static readonly TimeSpan TriedFor = TimeSpan.FromMinutes(10);
 
-    /// <summary>Until it's in use in every container, a page that loads shows nothing.</summary>
+    /// <summary>Until it's in use in every container, a page that loads shows nothing. One that nobody was using takes it up before it shows one.</summary>
     private TimeSpan InUseAfter => reader.Get(ServerSettings.SettingsLook) + TimeSpan.FromSeconds(3);
 
     /// <summary>
@@ -202,6 +202,9 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     /// <summary>Takes up what has changed since last time, here or in another container, one of an older version too. When nothing has, that's one short question.</summary>
     public Task TakeUpAsync(CancellationToken ct) => TakeUpAsync(nothingYet: false, ct);
 
+    /// <summary>A database that doesn't answer keeps nobody waiting longer than this when something is known.</summary>
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+
     /// <summary>
     /// What a request begins with: this home's settings are here, and no older than they'd be in any other container. While <see cref="SettingsWatch"/> looks for it that's nothing to do. Without the database, what was
     /// last read holds.
@@ -216,25 +219,33 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             return;
         }
 
-        // Somebody who's looking already is enough.
-        if (clock.GetElapsedTime(mine.LookedAt) < InUseAfter || turns.IsTaken(Turn)) return;
+        if (clock.GetElapsedTime(mine.LookedAt) < InUseAfter) return;
+        var came = clock.GetTimestamp();
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Limit);
         try
         {
-            await TakeUpAsync(ct);
+            // Whoever comes while somebody looks waits for the same answer, and doesn't ask again.
+            await TakeUpAsync(nothingYet: false, limit.Token, came);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             log.LogWarning(ex, "Couldn't read a home's settings. The last known hold.");
+            // Nobody else waits for it until it's time to look again.
+            reader.TakeUpAll(reader.Mine with { LookedAt = clock.GetTimestamp() });
         }
     }
 
     /// <param name="nothingYet">Only when nobody else read them meanwhile.</param>
-    private async Task<HomesSettings> TakeUpAsync(bool nothingYet, CancellationToken ct)
+    /// <param name="ct">Stops it.</param>
+    /// <param name="came">Only when nobody else has begun to look since then.</param>
+    private async Task<HomesSettings> TakeUpAsync(bool nothingYet, CancellationToken ct, long came = long.MaxValue)
     {
         using (await turns.WaitAsync(Turn, ct))
         {
             Reading.Value = true;
             if (nothingYet && reader.Mine is var there && there.Kept != KeptSettings.Nothing) return there;
+            if (reader.Mine.LookedAt >= came) return reader.Mine;
             var (mine, news) = await LookAsync(reader.Mine with { LookedAt = clock.GetTimestamp() }, ct);
             if (news is null) return mine;
             // Written with the version held, as every change is, and looked at again there: another container may have been first.
@@ -410,7 +421,7 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
         // Held as every change holds it, so it can't lapse meanwhile. Nothing in force changes.
         await NextAsync(db, ct);
         // Containers that were to look less often until just now may not have looked yet.
-        var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.HeardEverywhere);
+        var (look, usual, longer) = (ServerSettings.SettingsLook.Id, InUseAfter, ServerSettings.ShownEverywhere);
         var tried = await db.Set<SettingTrialEntity>().Where(t => t.Setting == setting.Id && t.Until > DateTimeOffset.UtcNow)
             .Select(t => new { t.Id, New = t.Since > DateTimeOffset.UtcNow - (db.Set<ServerSettingChangeEntity>().Any(c => c.Setting == look && c.At > DateTimeOffset.UtcNow - longer) ? longer : usual) }).FirstOrDefaultAsync(ct);
         if (tried?.Id != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
@@ -729,17 +740,21 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
     }
 }
 
-/// <summary>Takes up what's been changed in another container. Without the database, what was last read holds.</summary>
-internal sealed class SettingsWatch(HouseholdSettings settings, SettingsReader reader, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
+/// <summary>Takes up what's been changed in another container: seldom with nobody there, when whoever comes has it done for them first (<see cref="Parts.Presence"/>). Without the database, what was last read holds.</summary>
+internal sealed class SettingsWatch(HouseholdSettings settings, SettingsReader reader, Parts.Presence presence, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         using var timer = new PeriodicTimer(reader.Get(ServerSettings.SettingsLook), clock);
-        var failing = false;
+        var (failing, last) = (false, clock.GetTimestamp());
         try
         {
             while (await timer.WaitForNextTickAsync(stopping))
             {
+                // A timer is never quite on time.
+                var look = reader.Get(ServerSettings.SettingsLook);
+                if (presence.Keep(look) is var keep && keep > look && clock.GetElapsedTime(last) < keep - TimeSpan.FromMilliseconds(500)) continue;
+                last = clock.GetTimestamp();
                 try
                 {
                     await settings.TakeUpAsync(stopping);

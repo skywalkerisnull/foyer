@@ -13,6 +13,9 @@ internal sealed class Homes
     /// <summary>The one home there is, which every address leads to.</summary>
     public Guid One => one ?? throw new InvalidOperationException("Foyer hasn't started yet: it isn't known which home is here.");
 
+    /// <summary>For what's the whole installation's and has to ask each home.</summary>
+    public IReadOnlyList<Guid> All => [One, .. more.Keys];
+
     public bool Has(Guid home) => home == One || more.ContainsKey(home);
 
     /// <summary>A second is refused. Before that changes, nothing may be begun in the one home as Foyer starts (StartFoyerAsync).</summary>

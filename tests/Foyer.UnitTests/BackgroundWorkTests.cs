@@ -25,8 +25,9 @@ public sealed class BackgroundWorkTests
         var workers = app.Services.GetServices<IHostedService>().OfType<BackgroundService>().Where(w => ours.Contains(w.GetType())).ToList();
 
         foreach (var worker in workers) await worker.StartAsync(TestContext.Current.CancellationToken);
+        HasStarted(app);
         // Those that look as soon as they start have found no database, and wait for their next turn.
-        var looksAtOnce = new[] { "Heartbeat", "CalendarWatch", "FeedWorker", "KeptCopyCleaner", "ImportDraftCleaner", "ImportLinker", "AssistantCallCleaner", "SentFormCleaner" };
+        var looksAtOnce = new[] { "Heartbeat", "DueLoop", "FeedWorker", "KeptCopyCleaner", "ImportDraftCleaner", "ImportLinker", "AssistantCallCleaner", "SentFormCleaner" };
         for (var i = 0; i < 200 && !looksAtOnce.All(heard.Has); i++) await Task.Delay(50, TestContext.Current.CancellationToken);
         await Task.WhenAll(workers.Select(w => w.StopAsync(TestContext.Current.CancellationToken)));
 
@@ -37,23 +38,42 @@ public sealed class BackgroundWorkTests
 
     /// <summary>Something that gave up waiting looks like a stop. Taken for one, it ended the worker for good, and nothing said so.</summary>
     [Fact]
-    public async Task A_round_that_gave_up_waiting_is_said_and_tried_again()
+    public async Task A_look_that_gave_up_waiting_is_said_and_tried_again()
     {
-        var heard = new Listener();
+        var (heard, tries) = (new Listener(), 0);
         await using var app = FoyerApp.Create(["--environment=Testing", "--Auth:Authority=http://localhost:1/foyer", "--ConnectionStrings:foyer=Host=127.0.0.1;Port=1;Timeout=2"], [], services =>
         {
             services.AddLogging(b => b.ClearProviders().AddProvider(heard));
             services.AddSingleton<TimeProvider>(new Hurried());
-            services.AddScoped<HomeDbContext>(_ => throw new TaskCanceledException());
+            services.AddScoped<HomeDbContext>(_ =>
+            {
+                Interlocked.Increment(ref tries);
+                throw new TaskCanceledException();
+            });
         });
-        string[] names = ["NoticesTidy", "SentNotificationsTidy", "AfterQuiet"];
-        var workers = app.Services.GetServices<IHostedService>().OfType<BackgroundService>().Where(w => names.Contains(w.GetType().Name)).ToList();
+        var loop = app.Services.GetServices<IHostedService>().OfType<Foyer.Host.Due.DueLoop>().Single();
 
-        foreach (var worker in workers) await worker.StartAsync(TestContext.Current.CancellationToken);
-        for (var i = 0; i < 100 && !names.All(n => heard.Times(n) > 1); i++) await Task.Delay(20, TestContext.Current.CancellationToken);
-        await Task.WhenAll(workers.Select(w => w.StopAsync(TestContext.Current.CancellationToken)));
+        await loop.StartAsync(TestContext.Current.CancellationToken);
+        // While Foyer is still starting it makes nothing that may ask Foyer itself.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.Equal(0, tries);
+        HasStarted(app);
+        for (var i = 0; i < 100 && tries < 3; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await loop.StopAsync(TestContext.Current.CancellationToken);
 
-        Assert.All(names, n => Assert.True(heard.Times(n) > 1, $"{n} said it {heard.Times(n)} times."));
+        Assert.InRange(tries, 3, int.MaxValue);
+        // Once, and not at every try while the database is away.
+        Assert.Equal(1, heard.Times("DueLoop"));
+    }
+
+    /// <summary>Work that's due goes in <see cref="IDueWork"/>, which asks nothing while nothing's due (ADR-0030). These are what there was before it, and what has to go on by itself: brought down as each part's moves over.</summary>
+    [Fact]
+    public void Nothing_new_looks_by_itself_every_so_often()
+    {
+        string[] stay = ["DueLoop", "Heartbeat", "SettingsWatch", "ChangeSignal", "CookSignal", "MemorySignal", "ValkeyWatch", "CameraSource", "CameraWatchers"],
+            until = ["NotificationWorker", "CookHelpTidy", "NoticeWorker", "ReminderWorker", "RoomReadings", "EcowittCaptureService", "BillReminderWorker", "FeedWorker", "ImportDraftCleaner", "ImportLinker", "AssistantCallCleaner", "SentFormCleaner", "KeptCopyCleaner"];
+        var there = Parts.Select(p => p.GetType().Assembly).Append(typeof(FoyerApp).Assembly).Append(typeof(global::Feeding.Services.ChangeSignal).Assembly).Distinct().SelectMany(a => a.GetTypes()).Where(t => t.IsSubclassOf(typeof(BackgroundService))).Select(t => t.Name);
+        Assert.Equal(stay.Concat(until).Order(StringComparer.Ordinal), there.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -77,6 +97,9 @@ public sealed class BackgroundWorkTests
         // Something that gave up waiting, such as a page that never answered.
         await Assert.ThrowsAsync<TaskCanceledException>(() => BackgroundWork.UntilStoppedAsync(Task.FromException(new TaskCanceledException()), CancellationToken.None));
     }
+
+    /// <summary>As the host says once it answers: here only the workers are started.</summary>
+    private static void HasStarted(Microsoft.AspNetCore.Builder.WebApplication app) => ((Microsoft.Extensions.Hosting.Internal.ApplicationLifetime)app.Lifetime).NotifyStarted();
 
     /// <summary>Every wait is over in a moment.</summary>
     private sealed class Hurried : TimeProvider
