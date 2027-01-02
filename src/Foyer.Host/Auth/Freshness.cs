@@ -23,7 +23,7 @@ internal sealed class Freshness(IConfiguration configuration, OwnCall own, TimeP
         var forThem = http.Request.Headers.ContainsKey(AssistantCall.Header);
         if (forThem && !asked.IsToOpen) return false;
         // Asked at the door of a page, and of anyone who calls the API from outside. Home's cards and what needs a look are no door.
-        if (!forThem && asked.IsToOpen && own.Home(http.Request.Headers[OwnCall.Header]) is not null) return true;
+        if (!forThem && asked.IsToOpen && !http.Request.Headers.ContainsKey(OwnCall.FromOutside) && own.Home(http.Request.Headers[OwnCall.Header]) is not null) return true;
         // A container's clock may be a little ahead of another's.
         return ShownAt(http) is { } at && clock.GetUtcNow() - at < asked.Within;
     }

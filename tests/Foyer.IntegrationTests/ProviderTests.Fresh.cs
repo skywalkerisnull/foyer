@@ -135,6 +135,39 @@ public sealed partial class ProviderTests
         Assert.Equal("/running", (await YesItsMeAsync(browser, phone, asks.Body)).Path);
     }
 
+    /// <summary>Also where Prospera is in a container of its own, and whoever opens it is passed on to it. What Foyer's own pages ask its API for isn't asked about.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Opening_Prospera_asks_after_twelve_hours(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["prospera"], () => [new Prospera.Server.ProsperaModule()], null, Own(Public));
+        var phone = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"));
+        await RunAsync(foyer.Database, "UPDATE home.parts SET let_in_only = false WHERE id = 'prospera'");
+        await Arrangement.SettleAsync();
+        var browser = await OnAPhoneAsync(foyer, phone);
+        async Task<(HttpStatusCode Status, string Says)> AskAsAnAppAsync()
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Get, "/prospera/v1/me") { Headers = { Authorization = new AuthenticationHeaderValue("Bearer", Access(await TokensAsync(foyer, browser))) } };
+            using var got = await new Browser(foyer).Http.SendAsync(ask, Ct);
+            return (got.StatusCode, got.Headers.WwwAuthenticate.ToString());
+        }
+
+        await LongAgoAsync(foyer, browser, TimeSpan.FromHours(11));
+        var opened = await browser.GoAsync("/prospera");
+        Assert.Equal(HttpStatusCode.OK, opened.Status);
+        Assert.StartsWith("/prospera", opened.Path, StringComparison.Ordinal);
+        Assert.Equal(HttpStatusCode.OK, (await AskAsAnAppAsync()).Status);
+
+        await LongAgoAsync(foyer, browser, TimeSpan.FromHours(13));
+        var asks = await browser.GoAsync("/prospera");
+        Assert.Equal(AccountPages.Still, asks.Path);
+        var (status, says) = await AskAsAnAppAsync();
+        Assert.Equal(HttpStatusCode.Unauthorized, status);
+        Assert.Contains("max_age=\"43200\"", says, StringComparison.Ordinal);
+        // Home isn't Prospera, and goes on showing its card.
+        Assert.Equal(HttpStatusCode.OK, (await browser.GoAsync("/")).Status);
+        Assert.StartsWith("/prospera", (await YesItsMeAsync(browser, phone, asks.Body)).Path, StringComparison.Ordinal);
+    }
+
     /// <summary>A home that signs in elsewhere sees nothing of it.</summary>
     [Fact]
     public async Task Another_provider_asks_nothing_again()

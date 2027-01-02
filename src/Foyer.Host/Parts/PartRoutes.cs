@@ -167,7 +167,8 @@ internal sealed class AsItCame(BuildId build, OwnCall own) : HttpTransformer
             if (PartsGateway.ForParts(from.Headers.Cookie.ToString()) is { Length: > 0 } cookies) request.Headers.TryAddWithoutValidation("Cookie", cookies);
         }
 
-        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value), (Infrastructure.Pipeline.BuildHeader, build.Value), (OwnCall.Header, own.Word()) })
+        foreach (var (name, value) in new[] { ("X-Forwarded-For", context.Connection.RemoteIpAddress?.ToString()), ("X-Forwarded-Proto", from.Scheme), ("X-Forwarded-Host", from.Host.Value), (Infrastructure.Pipeline.BuildHeader, build.Value), (OwnCall.Header, own.Word()),
+            (OwnCall.FromOutside, own.Home(from.Headers[OwnCall.Header]) is null ? "1" : null) })
         {
             request.Headers.Remove(name);
             if (!string.IsNullOrEmpty(value)) request.Headers.TryAddWithoutValidation(name, value);

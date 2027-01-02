@@ -11,6 +11,12 @@ namespace Foyer;
 public sealed class OwnCall(IDataProtectionProvider keys, TimeProvider clock)
 {
     public const string Header = "X-Foyer-Own-Call";
+
+    /// <summary>
+    /// Beside it on what the front passes on to a part in another container, when that came from outside: it says which home it's for, and is no question of Foyer's own. It's a browser's or an app's, and is asked what
+    /// theirs are asked. The front sets it whatever came, and it only ever makes somebody be asked more.
+    /// </summary>
+    public const string FromOutside = "X-Foyer-From-Outside";
     private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(10);
     private readonly IDataProtector protector = keys.CreateProtector("foyer.own-call.v2");
     private sealed record Made(string Word, DateTimeOffset At, Guid Home);
