@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Foyer.Host.Accounts;
 using Foyer.Tests;
@@ -43,6 +44,8 @@ public class AccountsJourneyTests(Services services, Browser browser)
         public Task KnowsTheFingerAsync(bool does) => session.SendAsync("WebAuthn.setUserVerified", new() { ["authenticatorId"] = id, ["isUserVerified"] = does });
     }
 
+    /// <summary>The passkeys on somebody's account, beside what else is there.</summary>
+    private static PageLocatorOptions Phones => new() { HasText = "Android phone" };
     private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name });
 
     private async Task<(IPage Page, List<string> Refused)> OpenAsync(int width)
@@ -65,7 +68,8 @@ public class AccountsJourneyTests(Services services, Browser browser)
         Assert.Equal("Atkinson Hyperlegible Next", await page.EvaluateAsync<string>("() => getComputedStyle(document.querySelector('h1')).fontFamily.split(',')[0].replaceAll('\"', '')"));
     }
 
-    private static async Task BeginAsync(IPage page, Arrangement foyer)
+    /// <returns>The ten codes on their paper.</returns>
+    private static async Task<IReadOnlyList<string>> BeginAsync(IPage page, Arrangement foyer)
     {
         var code = await CodeAsync(foyer);
         await page.GotoAsync(foyer.Address.ToString());
@@ -83,7 +87,27 @@ public class AccountsJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("h1")).ToHaveTextAsync("Now make your way in");
         await FitsAsync(page);
         await Button(page, "Make my passkey").ClickAsync();
+        await Expect(page.Locator(".stage")).ToHaveTextAsync("Step 3 of 3");
+        var codes = await WriteDownAsync(page);
         await Expect(page.Locator("#me > summary")).ToBeVisibleAsync();
+        return codes;
+    }
+
+    private static async Task<IReadOnlyList<string>> WriteDownAsync(IPage page)
+    {
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Ten codes to keep on paper");
+        await Expect(page.Locator("li code")).ToHaveCountAsync(10);
+        await FitsAsync(page);
+        await page.EvaluateAsync("() => { window.print = () => { document.title = 'printed'; }; }");
+        await Button(page, "Print them").ClickAsync();
+        await Expect(page).ToHaveTitleAsync("printed");
+        var codes = await page.Locator("li code").AllTextContentsAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "I've written them down" }).ClickAsync();
+        await FitsAsync(page);
+        var asked = int.Parse((await page.Locator("h1").TextContentAsync())!.Split(' ')[2], CultureInfo.InvariantCulture);
+        await page.GetByLabel($"Code number {asked}").FillAsync(codes[asked - 1]);
+        await Button(page, "That's it").ClickAsync();
+        return codes;
     }
 
     private static async Task<string> CodeAsync(Arrangement foyer)
@@ -156,7 +180,7 @@ public class AccountsJourneyTests(Services services, Browser browser)
         // On another phone.
         await reader.AnotherAsync();
         await Button(page, "Make my passkey").ClickAsync();
-        await Expect(page.Locator(".li")).ToHaveCountAsync(2);
+        await Expect(page.Locator(".li", Phones)).ToHaveCountAsync(2);
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Change Android phone", Exact = true }).ClickAsync();
         await page.GetByLabel("What you call it").FillAsync("The lost one");
@@ -166,8 +190,115 @@ public class AccountsJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "Remove it" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("You're about to remove The lost one, so Foyer checks first.");
         await Button(page, "Yes, it's me").ClickAsync();
-        await Expect(page.Locator(".li")).ToHaveCountAsync(1);
-        await Expect(page.Locator(".li")).ToContainTextAsync("Android phone 2");
+        await Expect(page.Locator(".li", Phones)).ToHaveCountAsync(1);
+        await Expect(page.Locator(".li", Phones)).ToContainTextAsync("Android phone 2");
         Assert.Empty(refused);
+    }
+
+    private static ILocator Link(IPage page, string name) => page.GetByRole(AriaRole.Link, new() { Name = name });
+
+    [Fact]
+    public async Task A_code_from_paper_opens_Foyer_on_a_new_phone()
+    {
+        await using var foyer = await StartAsync(services, false);
+        var (lost, _) = await OpenAsync(390);
+        await Reader.OnAsync(lost);
+        var codes = await BeginAsync(lost, foyer);
+
+        var (page, refused) = await OpenAsync(390);
+        await Reader.OnAsync(page);
+        await page.GotoAsync(foyer.Address.ToString());
+        await Link(page, "Another way").ClickAsync();
+        await Link(page, "None of these work").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Let's get you back in");
+        await FitsAsync(page);
+        await Link(page, "My paper with the ten codes").ClickAsync();
+        await page.GetByLabel("Your username").FillAsync("alex");
+        await page.GetByLabel("Recovery code").FillAsync("not one of them");
+        await Button(page, "Let me in").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("don't go together");
+        await FitsAsync(page);
+        await page.GetByLabel("Your username").FillAsync("alex");
+        await page.GetByLabel("Recovery code").FillAsync(codes[6]);
+        await Button(page, "Let me in").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("You're in. Cross that code out");
+        await FitsAsync(page);
+        await Button(page, "Make my passkey").ClickAsync();
+        await WriteDownAsync(page);
+        await Expect(page.Locator("#me > summary")).ToBeVisibleAsync();
+        await lost.GotoAsync(foyer.Address + "account");
+        await Expect(lost.Locator("h1")).ToHaveTextAsync("Sign in to Foyer");
+        Assert.Empty(refused);
+    }
+
+    [Theory]
+    [InlineData(390)]
+    [InlineData(1280)]
+    public async Task A_password_and_its_app_open_Foyer_and_wrong_ones_wait(int width)
+    {
+        await using var foyer = await StartAsync(services, false);
+        var (page, refused) = await OpenAsync(width);
+        await Reader.OnAsync(page);
+        await BeginAsync(page, foyer);
+        await page.GotoAsync(foyer.Address + "account/add");
+        await Button(page, "Yes, it's me").ClickAsync();
+        await Link(page, "Use a password instead").ClickAsync();
+        await page.GetByLabel("Your password").FillAsync("four quiet otters swim");
+        await FitsAsync(page);
+        await Button(page, "Next").ClickAsync();
+        if (width < 800)
+        {
+            Assert.StartsWith("otpauth://totp/Foyer:alex?", await Link(page, "Open my numbers app").GetAttributeAsync("href"), StringComparison.Ordinal);
+            await FitsAsync(page);
+            await Link(page, "It's on another phone").ClickAsync();
+        }
+
+        await Expect(page.GetByRole(AriaRole.Img, new() { Name = "The square for your numbers app" })).ToBeVisibleAsync();
+        await page.GetByText("It can't see the square").ClickAsync();
+        await FitsAsync(page);
+        var secret = (await page.Locator("details code").TextContentAsync())!.Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant();
+        await Link(page, "It says Foyer now").ClickAsync();
+        await FitsAsync(page);
+        await page.GetByLabel("The numbers it shows now").FillAsync(AppCodes.Show(secret, 0));
+        await Button(page, "Save my password").ClickAsync();
+        await Expect(page.Locator(".li", new() { HasText = "Your password" })).ToBeVisibleAsync();
+
+        var (other, stopped) = await OpenAsync(width);
+        async Task TypeAsync(string password)
+        {
+            await other.GetByLabel("Username").FillAsync("alex");
+            await other.GetByLabel("Password").FillAsync(password);
+            await Button(other, "Next").ClickAsync();
+        }
+
+        await other.GotoAsync(foyer.Address + "sign-in/other");
+        await Link(other, "A password").ClickAsync();
+        await FitsAsync(other);
+        for (var n = 0; n < 4; n++)
+        {
+            await TypeAsync("four quiet otters sank");
+            await Expect(other.GetByRole(AriaRole.Alert)).ToContainTextAsync("don't go together");
+        }
+
+        await TypeAsync("four quiet otters swim");
+        await Expect(other.Locator("h1")).ToHaveTextAsync("Type the six numbers");
+        await FitsAsync(other);
+        await other.GetByLabel("The numbers it shows now").FillAsync("000000");
+        await Button(other, "Sign in").ClickAsync();
+        await Expect(other.Locator("h1")).ToHaveTextAsync("Wait one minute, then try again");
+        await FitsAsync(other);
+        // Their own computer or phone isn't held up by it.
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("#me > summary").ClickAsync();
+        await Button(page, "Sign out").ClickAsync();
+        await Link(page, "Another way").ClickAsync();
+        await Link(page, "A password").ClickAsync();
+        await page.GetByLabel("Username").FillAsync("alex");
+        await page.GetByLabel("Password").FillAsync("four quiet otters swim");
+        await Button(page, "Next").ClickAsync();
+        await page.GetByLabel("The numbers it shows now").FillAsync(AppCodes.Show(secret, 1));
+        await Button(page, "Sign in").ClickAsync();
+        await Expect(page.Locator("#me > summary")).ToBeVisibleAsync();
+        Assert.Empty(refused.Concat(stopped));
     }
 }

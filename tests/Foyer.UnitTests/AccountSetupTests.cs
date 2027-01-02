@@ -99,4 +99,16 @@ public sealed class AccountSetupTests
         Assert.Equal(2, await FoyerCommand.RunAsync(["first-code"], said, TestContext.Current.CancellationToken));
         Assert.Contains("aren't turned on", said.ToString(), StringComparison.Ordinal);
     }
+
+    /// <summary>A wait is never said to be shorter than it is.</summary>
+    [Theory]
+    [InlineData(1, "one minute")]
+    [InlineData(60, "one minute")]
+    [InlineData(61, "two minutes")]
+    [InlineData(300, "five minutes")]
+    [InlineData(3599, "an hour")]
+    [InlineData(3600, "an hour")]
+    [InlineData(3601, "two hours")]
+    [InlineData(86_400, "24 hours")]
+    public void A_wait_is_said_in_words(int seconds, string said) => Assert.Equal(said, Foyer.Host.Components.SigningIn.WaitFirst.Lasts(TimeSpan.FromSeconds(seconds)));
 }

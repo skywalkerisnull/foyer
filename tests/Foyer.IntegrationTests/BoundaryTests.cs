@@ -256,6 +256,10 @@ public partial class BoundaryTests(Services services)
         Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(me, "/people/new", "/people/new", ("_handler", "person"), ("Form.Name", "Robin"), ("Form.Role", "2"), ("Form.Colour", "3"))).StatusCode);
         Assert.Contains("Robin", await me.GetStringAsync("/people", Ct));
         Assert.DoesNotContain("Remove Sam", await me.GetStringAsync($"/people/{id}", Ct));
+        // Who signs in is another's business here, so nobody is let back in by Foyer.
+        var theirs = await me.GetStringAsync($"/people/{list[2].GetProperty("id").GetString()}", Ct);
+        Assert.Contains("Move the sign-in", theirs);
+        Assert.DoesNotContain("back in", theirs);
         await PostAsync(me, "/people", "/people/remove", ("id", id));
         Assert.Contains(id, await api.GetStringAsync("/v1/people", Ct));
     }

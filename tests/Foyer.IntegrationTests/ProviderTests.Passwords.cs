@@ -21,7 +21,10 @@ public sealed partial class ProviderTests
         public string Next() => AccountTests.Code(secret, left.Dequeue());
     }
 
-    private static string SecretIn(string page) => Regex.Match(WebUtility.HtmlDecode(page), "secret=([A-Z2-7]+)&").Groups[1].Value;
+    /// <summary>In the link on a phone, and written out beside the square on a computer.</summary>
+    private static string SecretIn(string page) => Regex.Match(WebUtility.HtmlDecode(page), "secret=([A-Z2-7]+)&") is { Success: true } link
+        ? link.Groups[1].Value
+        : Regex.Match(page, "<code>([^<]+)</code>").Groups[1].Value.Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant();
 
     /// <summary>From the page for a password to the app's numbers, which they type.</summary>
     private static async Task<(string? To, App App)> ChooseAsync(Browser browser, string at, string password, string username = "")

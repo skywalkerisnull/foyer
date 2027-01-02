@@ -7,7 +7,7 @@
                 <p>That's @Number(Waiting.Wrong) wrong tries. Each wrong one now makes the wait longer, in case it isn't you.@if (Waiting.Known) { @(" ")<strong>This @Device.Word still works, with no wait.</strong> }</p>
                 break;
             case Waits.ForTheDay:
-                <p>There have been too many wrong tries for that name today, from all over. Until then a password only works on a device that has signed in with it before. A passkey or a code from your paper works as always.</p>
+                <p>There have been too many wrong tries for that name today, from all over. Until then a password only works on a device you've signed in on before. A passkey or a code from your paper works as always.</p>
                 break;
             default:
                 <p>There have been too many different names from where you are. A passkey works as always.</p>

@@ -24,9 +24,9 @@
 @media(min-width:800px){
 .app.out.wide{grid-template:minmax(0,1fr)/minmax(0,5fr) minmax(0,6fr)}.app.out.wide .brand{display:none}.app.out.wide .wall-side{grid-area:1/1;background:#13211b;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;position:relative;color:#eef2f0}
 .wall-side .door{width:min(62%,360px);margin:0}.wall-side .name{position:absolute;top:36px;left:40px;font-size:24px;font-weight:740}.wall-side .door .wall{fill:none}
-.app.out.wide main{grid-area:1/2;justify-content:center;padding:40px 72px}.app.out.wide main>div{width:100%;max-width:440px;margin-inline:auto}.app.out.wide main>.door{display:none}.app.out.wide h1{font-size:42px}.app.out.wide .does.low{margin-top:30px;padding-top:0}.app.out.wide .say{margin-top:0;text-align:start}.app.out.wide .plain{justify-content:flex-start}.wall-side .door{margin:0}}
+.app.out.wide main{grid-area:1/2;justify-content:center;padding:40px 72px}.app.out.wide main>:is(div,form){width:100%;max-width:440px;margin-inline:auto}.app.out.wide main>.door{display:none}.app.out.wide h1{font-size:42px}.app.out.wide .does.low{margin-top:30px;padding-top:0}.app.out.wide .say{margin-top:0;text-align:start}.app.out.wide .plain{justify-content:flex-start}.wall-side .door{margin:0}}
 @media(max-width:799px){.wall-side{display:none}}
-.whole{display:flex;flex-direction:column;flex:1;margin-top:22px}.tell.plainly{display:block;margin-top:16px;background:var(--sunken);font-size:16px;overflow-wrap:anywhere}
+.whole{display:flex;flex-direction:column;flex:1;margin-top:22px}.app.out.wide .whole{flex:none}.tell.plainly{display:block;margin-top:16px;background:var(--sunken);font-size:16px;overflow-wrap:anywhere}
 .app.out.in .in-page{width:100%;margin:0}.app.out.in .say{margin-top:0;padding-inline:0}
 /* A tablet has no door beside it, and no line or button is wider than it's easy to read. */
 .app.out:not(.wide) main{width:100%;max-width:604px;margin-inline:auto}
@@ -34,6 +34,6 @@ form[aria-busy]{opacity:.6}
 .paper p{font-size:17px}.paper ol{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px 24px;margin:14px 0 0;padding-inline-start:36px}.paper li{font-size:16px;color:var(--soft)}.paper li code{font-size:19px;color:var(--ink);white-space:nowrap}
 @media print{.brand,.does,.say .stage{display:none!important}.app.out,.app.out main,.in-page{display:block}.paper li{margin-block:10px}}
 .square{display:block;width:min(100%,300px);margin:8px auto 0;border-radius:12px}.ways a.row{color:inherit;text-decoration:none}
-.instead summary{cursor:pointer;list-style:none;text-decoration:underline}.instead summary::-webkit-details-marker{display:none}.instead[open] summary{display:none}.instead form{display:grid;gap:16px}
+.instead summary{font-weight:640;cursor:pointer;list-style:none;text-decoration:underline}.instead summary::-webkit-details-marker{display:none}.instead[open] summary{display:none}.instead form{display:grid;gap:16px}
 .field+.field{margin-top:18px}input[readonly]{background:var(--sunken)}
 }

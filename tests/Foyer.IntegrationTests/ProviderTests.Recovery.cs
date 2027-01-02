@@ -39,6 +39,7 @@ public sealed partial class ProviderTests
         // The same ten when they look again, and none is kept anywhere until one has been typed back.
         Assert.Equal(CodesIn(shown), CodesIn((await browser.GoAsync(CodesPages.Codes)).Body));
         Assert.Equal(0L, await CodesLeftAsync(foyer));
+        foreach (var page in new[] { CodesPages.Codes, CodesPages.Check, CodesPages.Check + "?wrong=1" }) await StrictAsync(browser, page, AccountPages.Ask);
         var codes = await WriteDownAsync(browser, "/");
         Assert.Equal(CodesIn(shown), codes);
         Assert.Equal("/", (await browser.GoAsync("/")).Path);

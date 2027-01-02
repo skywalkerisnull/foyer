@@ -535,7 +535,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 
 **Size:** large. Steps 1 to 8 are most of it, and 8 and 15 are where not to hurry.
 
-**Built:** 1 and 2, and of 3 all but trying it by hand on real phones. How 2 came out, where the plan left it open:
+**Built:** 1, 2 and 4, and of 3 all but trying it by hand on real phones. How 2 came out, where the plan left it open:
 
 - Foyer has no client secret to set or lose. It proves itself to its provider with a word made from `foyer-keys`, good for two minutes.
 - Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. And `/signout`, which is Foyer's own button and ends the account's session in that browser too: Foyer's cookie may be over before the account's is, and asked to sign in first, they'd be signed straight back in. It takes only a form of Foyer's own.
@@ -547,12 +547,24 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 How 3 came out:
 
 - **The addresses added**, each there only while it's on. Public: `/sign-in` and, under it, `/other`, `/passkey` (what the browser is to ask for) and `/forget` ("I'm not Alex"); `/welcome` and, under it, `/name`, `/passkey` and `/passkey/ask`. Once somebody has an account, everything under `/welcome` sends to `/sign-in`, and before that `/sign-in` sends to `/welcome`. `/account` and what's under it ask for the account's own session, and no token opens them.
-- **A way that isn't built yet isn't offered.** "Use a password instead", "I have a code" and "None of these work" come with their steps, and so does changing a username. The first person's steps say "of 2" until recovery codes make a third. **So until step 4 whoever loses their only passkey has no way back**, and this isn't for a real home before then.
+- **A way that isn't built yet isn't offered.** "Use a password instead", "None of these work" and changing a username came with step 4, and "I have a code" on the sign-in page comes with step 7.
 - **Nothing is written for the first person until their passkey is there.** What they've typed waits in an encrypted cookie. Then, in one transaction, Foyer looks again that nobody has an account, uses up the code, and makes the account, the passkey and the person. Of several who get that far, one gets in.
 - **Who runs Foyer** is whoever used the first code: their account is marked, as a subject nobody sees can't be typed in `Foyer:RunBy`. That setting still works, and either is enough. On the server `foyer runners` lists the marked, and `add` and `remove` change them by username; the last can't be removed. No page gives the mark. It counts only while they're an adult in the home, and never for an assistant.
 - **If somebody of that name is there as an adult and has no sign-in**, as in a home that was on another provider, the first person is them. Never a child, and never somebody who signs in.
 - **Asking every time** is one place, `AskAgain.GoodFor`, with no time at all for the four acts. The question is made for one act in one session, and its answer is refused for any other. What a browser makes a new passkey from is only given after that.
 - **Removing a way in** ends the account's other sessions, and the other devices forget whose they are. The last one can't be removed.
+
+How 4 came out:
+
+- **The addresses added.** Public: under `/sign-in`, `/password`, `/numbers`, `/code`, `/lost`, `/at-home`, `/nothing`, and `/invitation` with its `/passkey` and `/password`; and `/welcome/password`. Under each `/password` that makes one are `/app`, `/square`, `/numbers` and `/none`. A test lists them all.
+- **Recovery codes are kept only once one has been typed back.** Until then they're in an encrypted cookie in that browser, and the old ones still work. Whoever has none yet sees that page before anything else of Foyer.
+- **A password and its app are saved together**, when the app's first numbers are right. Before that both are in such a cookie too.
+- **The wrong tries** (`Attempts`) are counted before anything is checked, so that many at once count as many, and a right one is taken off again. Five are free; then one minute, five, 15, and an hour each time, until a day goes by with none. They're counted for a name at an address (for IPv6, its /64), or for a name on a device that has signed in with it: a stranger can't hold that one up. A hundred a day for one name, from everywhere, holds a password on other devices only, and `/account` says so. Twenty different names an hour from one address. Recovery codes wait by the first and third. Passkeys never wait.
+- **A name nobody has** costs the same work: one slow hash for a password and ten for a recovery code, however many are left. Two are worked out at a time in a container, so that guessing can't take the whole computer; what waits for it is passwords and codes, and never passkeys.
+- **Coming back by a code** ends every session, forgets the devices, and takes the password and its app away. Passkeys stay. The session it gives opens nothing but making a new way in, and then ten new codes.
+- **Breached passwords** are asked about with five characters of a hash and with padding, for three seconds at most. `Auth:AskAboutPasswords=false` turns that off. Found at a later sign-in, the password has to be changed before anything else.
+- **Another adult** lets somebody back in from that person's page: a code, good once and for seven days, typed at `/sign-in/invitation`. Whoever made it has to be a confirmed adult still when it's used. The new account takes the place, with what was shut to the old one still shut, and nothing it had been let into. Being marked as running Foyer doesn't follow. Then an adult is asked whether it's really them (ADR-0014).
+- **Left for step 8:** telling the account's other devices, "This wasn't me", the three days afterwards, and `foyer let-in`. The pages don't promise any of them yet.
 
 **To prove early**, as throwaway work, as each could change the plan:
 

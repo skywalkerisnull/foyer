@@ -43,7 +43,7 @@ internal static class PasswordPages
                 return Results.LocalRedirect(wrong != Refusal.None ? $"{at}?wrong={wrong}" : at + (DeviceKind.Of(http.Request).IsComputer ? "/square" : "/app"));
             }),
             pages.MapGet(at + "/app", async (HttpContext http, NewPasswords passwords, CancellationToken ct) =>
-                await ChosenAsync(http, passwords, ct) is { } chosen ? StrictPages.Page<NumbersApp>(new { At = at, Link = NewPasswords.Link(chosen) }) : Results.LocalRedirect(at)),
+                await ChosenAsync(http, passwords, ct) is not { } chosen ? Results.LocalRedirect(at) : DeviceKind.Of(http.Request).IsComputer ? Results.LocalRedirect(at + "/square") : StrictPages.Page<NumbersApp>(new { At = at, Link = NewPasswords.Link(chosen) })),
             pages.MapGet(at + "/square", async (HttpContext http, NewPasswords passwords, CancellationToken ct) =>
                 await ChosenAsync(http, passwords, ct) is { } chosen ? StrictPages.Page<AppSquare>(new { At = at, Square = Square.Of(NewPasswords.Link(chosen)), chosen.Secret }) : Results.LocalRedirect(at)),
             pages.MapGet(at + "/none", async (HttpContext http, NewPasswords passwords, CancellationToken ct) =>
