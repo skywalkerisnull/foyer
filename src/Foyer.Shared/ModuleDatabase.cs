@@ -101,12 +101,14 @@ public static class ModuleDatabase
         return await ask.ExecuteScalarAsync(ct) is true;
     }
 
-    /// <summary>Asked as Foyer itself asks: <see cref="HomePolicies.WhyOneHomeAsync"/>.</summary>
+    /// <summary>Asked as Foyer itself asks: <see cref="HomePolicies.WhyOneHomeAsync"/>. And there's one home for as long as a table holds a home's rows beside the installation's, as no policy keeps those apart.</summary>
     public static async Task<string?> WhyOneHomeAsync(IServiceProvider services, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(services);
         await using var asking = await services.GetRequiredService<NpgsqlDataSource>().OpenConnectionAsync(ct);
-        return await HomePolicies.WhyOneHomeAsync(asking, services.GetRequiredService<HomesTables>().BySchema, ct);
+        var tables = services.GetRequiredService<HomesTables>();
+        return await HomePolicies.WhyOneHomeAsync(asking, tables.BySchema, ct)
+            ?? (tables.Mixed is { Count: > 0 } mixed ? $"Some tables hold a home's rows beside the installation's: {string.Join(", ", mixed)}." : null);
     }
 
     private static ILogger LogOf(IServiceProvider services) => services.GetService<ILoggerFactory>()?.CreateLogger("Foyer.HomePolicies") ?? NullLogger.Instance;
@@ -120,7 +122,7 @@ public static class ModuleDatabase
             var db = scope.ServiceProvider.GetRequiredService<TContext>();
             if ((await db.Database.GetPendingMigrationsAsync(ct)).Any())
                 throw new InvalidOperationException($"The database is from an older version, and this Foyer's database user may not change it. Run \"foyer migrate\" first, with ConnectionStrings:{Owner}.");
-            services.GetRequiredService<HomesTables>().Are(SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model, SchemaOf(db, schemas)));
+            services.GetRequiredService<HomesTables>().Are(SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model, SchemaOf(db, schemas)), HomePolicies.MixedOf(db, SchemaOf(db, schemas)));
             return;
         }
 
@@ -129,7 +131,7 @@ public static class ModuleDatabase
             await db.Database.MigrateAsync(ct);
             var (owner, schema, tables, configuration) = ((NpgsqlConnection)db.Database.GetDbConnection(), SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model, SchemaOf(db, schemas)), services.GetService<IConfiguration>());
             await db.Database.OpenConnectionAsync(ct);
-            services.GetRequiredService<HomesTables>().Are(schema, tables);
+            services.GetRequiredService<HomesTables>().Are(schema, tables, HomePolicies.MixedOf(db, schema));
             if (await HomePolicies.KeepAsync(owner, schema, tables, configuration?[HomePolicies.Setting] is not { Length: > 0 } said || !bool.TryParse(said, out var on) || on, ct) is { Count: > 0 } busy) HomePolicies.Busy(LogOf(services), string.Join(", ", busy));
             var asks = new NpgsqlConnectionStringBuilder(services.GetRequiredService<NpgsqlDataSource>().ConnectionString).Username;
             if (asks is not null && asks != new NpgsqlConnectionStringBuilder(owner.ConnectionString).Username) await HomePolicies.LetAsync(owner, schema, asks, ct);

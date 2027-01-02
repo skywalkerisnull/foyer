@@ -158,7 +158,10 @@ public sealed class PolicedStartsTests(Services services)
         await command.ExecuteNonQueryAsync(Ct);
     }
 
-    /// <summary>As the owner, as a superuser, or with a table that lacks its policy, it's one home and no more.</summary>
+    /// <summary>What's left to stand in the way when the policies hold: looked at last, so nothing else does.</summary>
+    private static string? OnlyMixed => Whose.Both.Count == 0 ? null : $"Some tables hold a home's rows beside the installation's: {string.Join(", ", Whose.Both.Keys.Order(StringComparer.Ordinal))}.";
+
+    /// <summary>As the owner, as a superuser, or with a table that lacks its policy or can't have one yet, it's one home and no more.</summary>
     [Fact]
     public async Task Only_a_user_whom_the_policies_hold_may_have_a_second_home()
     {
@@ -182,7 +185,9 @@ public sealed class PolicedStartsTests(Services services)
 
         // The same database with a second user, which is all that step 11 asks of a home.
         await using var two = await Arrangement.StartOnAsync(theirs, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds);
-        Assert.Null(two.Front.Services.GetRequiredService<Homes>().WhyOne);
+        // But for the tables that hold both kinds of row. Once they're split this is null, and a second home is let in.
+        Assert.Equal(OnlyMixed, two.Front.Services.GetRequiredService<Homes>().WhyOne);
+        Assert.EndsWith(OnlyMixed!, Assert.IsType<InvalidOperationException>(await SecondAsync(two)).Message, StringComparison.Ordinal);
     }
 
     /// <summary>The setting, the command, and that neither deletes anything.</summary>
@@ -225,7 +230,7 @@ public sealed class PolicedStartsTests(Services services)
         await using (await Arrangement.StartOnAsync(database, services, split: false, null, null, null)) { }
         await using (var app = await Arrangement.StartOnAsync(database, services, split: false, null, null, null, without))
         {
-            Assert.Null(app.Front.Services.GetRequiredService<Homes>().WhyOne);
+            Assert.Equal(OnlyMixed, app.Front.Services.GetRequiredService<Homes>().WhyOne);
             var said = new StringWriter();
             Assert.Equal(1, await DatabaseCommand.RunAsync(app.Front, migrate: false, said, Ct));
             Assert.Contains("ConnectionStrings:foyer-owner", said.ToString());
@@ -314,7 +319,7 @@ public sealed class PolicedStartsTests(Services services)
         Assert.Equal(rows.Tables.Count, await OnAsync(back));
         // It starts there, as it did where it came from.
         await using var foyer = await Arrangement.StartOnAsync(to, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds);
-        Assert.Null(foyer.Front.Services.GetRequiredService<Homes>().WhyOne);
+        Assert.Equal(OnlyMixed, foyer.Front.Services.GetRequiredService<Homes>().WhyOne);
     }
 
     private sealed class Kept : ILoggerProvider, ILogger

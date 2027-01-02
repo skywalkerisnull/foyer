@@ -9,11 +9,14 @@ namespace Foyer;
 /// <summary>A home's tables in the parts that run here, as their contexts have them: what has to have a policy.</summary>
 public sealed class HomesTables
 {
-    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> bySchema = [];
+    private readonly ConcurrentDictionary<string, IReadOnlyList<string>> bySchema = [], mixed = [];
 
-    internal void Are(string schema, IReadOnlyList<string> tables) => bySchema[schema] = tables;
+    internal void Are(string schema, IReadOnlyList<string> tables, IReadOnlyList<string> notYet) => (bySchema[schema], mixed[schema]) = (tables, notYet);
 
     public IReadOnlyDictionary<string, IReadOnlyList<string>> BySchema => bySchema;
+
+    /// <summary>Those that hold a home's rows and have no policy, as they hold the installation's too: <see cref="PartDbContext.HasNoHomeYet"/>.</summary>
+    public IReadOnlyList<string> Mixed => [.. mixed.SelectMany(s => s.Value.Select(t => $"{s.Key}.{t}")).Order(StringComparer.Ordinal)];
 }
 
 /// <summary>
@@ -34,6 +37,10 @@ public static partial class HomePolicies
         ArgumentNullException.ThrowIfNull(model);
         return [.. model.GetEntityTypes().Where(t => t.GetRootType().IsKeptApart() && (t.GetSchema() ?? schema) == schema).Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>A context's own tables that aren't kept apart yet.</summary>
+    internal static IReadOnlyList<string> MixedOf(PartDbContext db, string schema) =>
+        [.. db.Model.GetEntityTypes().Where(t => db.HasNoHomeYet(t.ClrType) && (t.GetSchema() ?? schema) == schema).Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
 
     private static string Quoted(string name) => '"' + name.Replace("\"", "\"\"", StringComparison.Ordinal) + '"';
 
