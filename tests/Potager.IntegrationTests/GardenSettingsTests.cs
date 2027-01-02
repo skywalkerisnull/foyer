@@ -108,6 +108,7 @@ public sealed class GardenSettingsTests(Services services)
 
         foreach (var (settings, days) in new[] { ((ISettings)new Chosen(16), 16), (new Chosen(7), 7) })
         {
+            using var home = foyer.InItsHome();
             await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
             var asked = new Asked();
             await ActivatorUtilities.CreateInstance<Boxes>(scope.ServiceProvider, asked, settings).NowAsync(Ct);

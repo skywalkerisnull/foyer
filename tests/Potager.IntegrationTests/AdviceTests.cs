@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foyer;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -354,6 +355,7 @@ public sealed partial class AdviceTests(Services services)
 
     private static async Task<int> RunAsync<T>(Arrangement foyer) where T : notnull
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         var notices = scope.ServiceProvider.GetRequiredService<T>();
         return notices is FrostNotices frost ? await frost.RunOnceAsync(Ct) : await ((SowNotices)(object)notices).RunOnceAsync(Ct);
@@ -376,8 +378,8 @@ public sealed partial class AdviceTests(Services services)
     [Fact]
     public async Task A_garden_in_use_keeps_its_months_and_a_renamed_plant_is_left_alone()
     {
-        await using var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(await services.NewDatabaseAsync(), n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
-        await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", Ct);
+        await using var db = Garden.TablesOn(await services.WithAHomeAsync());
+        using var home = CurrentHome.Be(await db.HomeThereAsync());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261228070603_Families", Ct);
         await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'; UPDATE potager.plants SET sow_from = 10, sow_to = 3 WHERE name_key = 'beans'", Ct);

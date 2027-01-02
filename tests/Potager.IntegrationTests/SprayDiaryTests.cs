@@ -383,6 +383,7 @@ public sealed partial class SprayDiaryTests(Services services)
 
     private static async Task<int> RunAsync<T>(Arrangement foyer, Func<T, Task<int>> run) where T : notnull
     {
+        using var home = foyer.InItsHome();
         await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
         return await run(scope.ServiceProvider.GetRequiredService<T>());
     }

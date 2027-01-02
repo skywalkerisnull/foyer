@@ -43,10 +43,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
     {
         [typeof(PlantFiguresEntity)] = "the figures as each release shipped them, to tell what a home has changed",
+        [typeof(PlantMonthsEntity)] = "the months for each climate, as each release shipped them. A home's own are on its plants",
     };
-
-    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
-    public override bool HasNoHomeYet(Type row) => true;
 
     protected override void OnPartModelCreating(ModelBuilder model)
     {

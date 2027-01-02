@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Foyer;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -132,8 +133,8 @@ public sealed class RotationTests(Services services)
             Assert.Equal(22, (await api.ReadAsync("/potager/v1/plants")).All("plants").Count(p => (string)p!["name"]! != "Eggplant" && (string?)p["family"] is { } f && f != "FAMILY_UNSPECIFIED"));
         }
 
-        await using var db = new PotagerDbContext(new DbContextOptionsBuilder<PotagerDbContext>().UseNpgsql(await services.NewDatabaseAsync(), n => n.MigrationsHistoryTable("__migrations", PotagerDbContext.Schema)).Options);
-        await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", Ct);
+        await using var db = Garden.TablesOn(await services.WithAHomeAsync());
+        using var home = CurrentHome.Be(await db.HomeThereAsync());
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261228070403_Wicking", Ct);
         await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'", Ct);
