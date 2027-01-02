@@ -28,11 +28,11 @@ public static partial class HomePolicies
     /// <summary>What the policies ask. It says so when nobody has said a home, and <see cref="SaysTheHome"/> hears it.</summary>
     internal const string Asks = "asking_home", NoHome = "FY001";
 
-    /// <summary>A home's tables of a context, by their names.</summary>
-    public static IReadOnlyList<string> TablesOf(IModel model)
+    /// <summary>A home's tables of a context, by their names. Not one of another schema that it only reads, such as Foyer's people: that's seen to by whoever makes it.</summary>
+    public static IReadOnlyList<string> TablesOf(IModel model, string schema)
     {
         ArgumentNullException.ThrowIfNull(model);
-        return [.. model.GetEntityTypes().Where(t => t.GetRootType().IsKeptApart()).Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
+        return [.. model.GetEntityTypes().Where(t => t.GetRootType().IsKeptApart() && (t.GetSchema() ?? schema) == schema).Select(t => t.GetTableName()).OfType<string>().Distinct().Order(StringComparer.Ordinal)];
     }
 
     private static string Quoted(string name) => '"' + name.Replace("\"", "\"\"", StringComparison.Ordinal) + '"';

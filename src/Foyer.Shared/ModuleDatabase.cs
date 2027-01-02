@@ -118,14 +118,14 @@ public static class ModuleDatabase
             var db = scope.ServiceProvider.GetRequiredService<TContext>();
             if ((await db.Database.GetPendingMigrationsAsync(ct)).Any())
                 throw new InvalidOperationException($"The database is from an older version, and this Foyer's database user may not change it. Run \"foyer migrate\" first, with ConnectionStrings:{Owner}.");
-            services.GetRequiredService<HomesTables>().Are(SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model));
+            services.GetRequiredService<HomesTables>().Are(SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model, SchemaOf(db, schemas)));
             return;
         }
 
         await AsOwnerAsync<TContext>(services, schemas, async db =>
         {
             await db.Database.MigrateAsync(ct);
-            var (owner, schema, tables, configuration) = ((NpgsqlConnection)db.Database.GetDbConnection(), SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model), services.GetService<IConfiguration>());
+            var (owner, schema, tables, configuration) = ((NpgsqlConnection)db.Database.GetDbConnection(), SchemaOf(db, schemas), HomePolicies.TablesOf(db.Model, SchemaOf(db, schemas)), services.GetService<IConfiguration>());
             await db.Database.OpenConnectionAsync(ct);
             services.GetRequiredService<HomesTables>().Are(schema, tables);
             if (await HomePolicies.KeepAsync(owner, schema, tables, configuration?[HomePolicies.Setting] is not { Length: > 0 } said || !bool.TryParse(said, out var on) || on, ct) is { Count: > 0 } busy) HomePolicies.Busy(LogOf(services), string.Join(", ", busy));
@@ -135,7 +135,7 @@ public static class ModuleDatabase
     }
 
     /// <summary>The part's own: what its model names, or else the first it looks in.</summary>
-    private static string SchemaOf(PartDbContext db, string? schemas) => db.Model.GetEntityTypes().Select(t => t.GetSchema()).OfType<string>().FirstOrDefault() ?? schemas!.Split(',')[0].Trim().Trim('"');
+    private static string SchemaOf(PartDbContext db, string? schemas) => db.Model.GetDefaultSchema() ?? schemas!.Split(',')[0].Trim().Trim('"');
 
     /// <summary>For <see cref="AddModuleDatabaseOfItsOwn"/>: its schema must be there before its first table.</summary>
     public static async Task MigrateItsOwnAsync<TContext>(IServiceProvider services, string schema, CancellationToken ct, string? schemas = null) where TContext : PartDbContext

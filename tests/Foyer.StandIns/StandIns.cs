@@ -109,7 +109,7 @@ public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
     }
 
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) =>
-        Sql.RunAsync(services, "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
+        Sql.RunAsync(services, "alpha", "CREATE SCHEMA IF NOT EXISTS alpha; CREATE TABLE IF NOT EXISTS alpha.notes (id bigserial PRIMARY KEY, text text NOT NULL)", ct);
 
     /// <summary>A roast every Sunday at six, and leftovers the day after at no time.</summary>
     private sealed class Dinners : IDates
@@ -232,7 +232,7 @@ public sealed class Beta(params string[] features) : IModule, IHasCard
 
     public void Map(IEndpointRouteBuilder routes) => routes.MapGet("/v1/costs", () => new[] { "$38" });
 
-    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => Sql.RunAsync(services, """
+    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => Sql.RunAsync(services, "beta", """
         CREATE SCHEMA IF NOT EXISTS beta;
         CREATE TABLE IF NOT EXISTS beta.costs (meal text PRIMARY KEY, amount text NOT NULL);
         INSERT INTO beta.costs VALUES ('Roast chicken', '$38') ON CONFLICT DO NOTHING;
@@ -393,9 +393,14 @@ public sealed class GammaTools
 
 internal static class Sql
 {
-    public static async Task RunAsync(IServiceProvider services, string sql, CancellationToken ct)
+    /// <summary>As the owner, as a part's own migrations are, and then what Foyer's user needs there.</summary>
+    public static async Task RunAsync(IServiceProvider services, string schema, string sql, CancellationToken ct)
     {
-        await using var c = services.GetRequiredService<NpgsqlDataSource>().CreateCommand(sql);
+        if (!await ModuleDatabase.IsOwnerAsync(services, ct)) return;
+        await using var owner = ModuleDatabase.AsOwner(services);
+        await owner.OpenAsync(ct);
+        await using var c = new NpgsqlCommand(sql, owner);
         await c.ExecuteNonQueryAsync(ct);
+        await HomePolicies.LetAsync(owner, schema, new NpgsqlConnectionStringBuilder(services.GetRequiredService<NpgsqlDataSource>().ConnectionString).Username!, ct);
     }
 }
