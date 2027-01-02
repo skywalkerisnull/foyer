@@ -69,7 +69,7 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
         var notice = await db.Notices.AsNoTracking().Where(n => n.PersonId == person && n.Part == key.Part && n.Item == key.Item).ForUpdate().FirstOrDefaultAsync(ct);
         if (notice is null || notice.Until <= clock.GetUtcNow() || !await MayAsync(notice, user, ct)) return null;
         var told = await queue.AddAsync(person, Did.Opened, [AttentionKey.Kept(notice)], ct);
-        await db.NotificationsSent.Where(s => s.Held && s.PersonId == person && s.Item == notice.Item).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+        await db.NotificationsSent.Where(s => s.PersonId == person && s.Item == notice.Item).SettleAsync(ct);
         await db.Notices.Where(n => n.Id == notice.Id).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();
@@ -82,35 +82,21 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
         && !(part.Notifications?.FirstOrDefault(k => k.Id == notice.Kind)?.Feature is { } needs && !features.On(needs));
 }
 
-/// <summary>Deletes, each minute, what's past its time. In every container, as every one keeps notices: words aren't to outlive their time because the front is down. One leaves to another what it's already deleting.</summary>
-internal sealed class NoticesTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<NoticesTidy> log) : BackgroundService
+/// <summary>Deletes what's past its time, to the minute. By any container, as every one keeps notices: words aren't to outlive their time because the front is down. One leaves to another what it's already deleting.</summary>
+internal sealed class NoticesTidy(HomeDbContext db, ISettings settings) : IDueWork
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public const string Job = "notices";
+    public string Part => ModuleSet.Home;
+    public string Name => Job;
+
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync("home", "tidy notices", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-                        await TidyAsync(db, clock.GetUtcNow(), settings.Get(ServerSettings.HeardBack), stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't delete old notices; trying again in a minute");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
+        var tried = settings.Get(ServerSettings.HeardBack);
+        await TidyAsync(db, moments.Now, tried, ct);
+        // What another is at is still there, and looked at again in a minute.
+        void Look(DateTimeOffset? at) => moments.LookAgainAt(at <= moments.Now ? moments.Now.AddMinutes(1) : at);
+        Look(await db.Notices.MinAsync(n => (DateTimeOffset?)n.Until, ct));
+        Look(await db.HeardBack.MinAsync(h => (DateTimeOffset?)h.At, ct) + tried + TimeSpan.FromHours(1));
     }
 
     internal static async Task TidyAsync(HomeDbContext db, DateTimeOffset now, TimeSpan tried, CancellationToken ct)

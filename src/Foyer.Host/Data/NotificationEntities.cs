@@ -44,6 +44,9 @@ public sealed class NotificationSentEntity
     public DateTimeOffset SentAt { get; set; }
     /// <summary>Kept from their phone by quiet hours, and they haven't been told so yet.</summary>
     public bool Held { get; set; }
+    /// <summary>Since when a container has been sending it to their phone; null once it's there, or there's nothing to send. One that stopped leaves it, and after a while it's sent by the next (<c>Notifier</c>).
+    /// Empty is "sent", so what an earlier version writes is never sent again.</summary>
+    public DateTimeOffset? PushSince { get; set; }
     /// <summary>Which it is on their list, as <c>NoticeEntity.Item</c>; null when it isn't listed.</summary>
     public string? Item { get; set; }
 }

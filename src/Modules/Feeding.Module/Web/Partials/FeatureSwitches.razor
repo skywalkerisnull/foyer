@@ -21,7 +21,7 @@
         @foreach (var (of, on, chosen, may) in found.Each)
         {
             var (id, called) = (ChildsFeaturesEndpoints.RowOf(of.Id), of.Title.ToLowerInvariant());
-            <form class="li part setting now" method="post" action="@ChildsFeaturesEndpoints.At">
+            <form class="li part setting now" method="post" autocomplete="off" action="@ChildsFeaturesEndpoints.At">
                 <AntiforgeryToken /><Whose />
                 <input type="hidden" name="_handler" value="feature" />
                 <input type="hidden" name="id" value="@of.Id" />

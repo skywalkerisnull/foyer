@@ -118,7 +118,7 @@ internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people,
         // In one order, so two at once wait for each other rather than lock each other out.
         await db.UpsertAllAsync(theirs.OrderBy(k => k.Part, StringComparer.Ordinal).ThenBy(k => k.Item, StringComparer.Ordinal).Select(k => new ClearedAttentionEntity { PersonId = me, Part = k.Part, Item = k.Item, At = now }), ct);
         // They've seen it, so it isn't among what they're told of after quiet hours.
-        await db.NotificationsSent.Where(s => s.Held && s.PersonId == me && s.Item != null && items.Contains(s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+        await db.NotificationsSent.Where(s => s.PersonId == me && s.Item != null && items.Contains(s.Item)).SettleAsync(ct);
         var told = did is { } what && await queue.AddAsync(me, what, keys, ct);
         await transaction.CommitAsync(ct);
         if (told) queue.Wake();
