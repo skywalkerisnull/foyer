@@ -259,6 +259,8 @@ Planned for after that, and not started: [a phone app](phone-app.md), and [Foyer
 
 Before other features: [less work at rest](due-and-sync.md) (with two calls for phones, later), then [keeping homes apart](homes-apart.md).
 
+Designed, and not started: [pictures for displays on the wall](wall-displays.md), and [codes that open one thing without signing in](../adr/0032-short-lived-codes.md).
+
 Today's apps keep running at their own addresses until each is replaced. Each move is rehearsed on a copy of its data.
 
 ## Departures from the platform standard
