@@ -105,6 +105,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
         [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
         [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
         [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
+        [typeof(FileEntity)] = "the file store, when it's the database: as in any other store, a file's name says whose it is",
         [typeof(FilesMarkEntity)] = "whose the file store is",
         [typeof(FilesLookedAtEntity)] = "when each part's folder was last tidied",
         [typeof(RunningPartEntity)] = "which container runs each part",

@@ -20,6 +20,7 @@ public static class Whose
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.setting_trials"] = "trials of the installation's own settings",
+        ["home.files"] = "the file store, when it's the database: as in any other store, a file's name says whose it is, and only the store reads it",
         ["home.files_mark"] = "whose the file store is: this installation's",
         ["home.files_looked_at"] = "when each part's folder was last tidied: one round over the store",
         ["home.running_parts"] = "which parts are set up here, and which container runs each",
@@ -95,7 +96,7 @@ public static class Whose
     {
         ["home"] =
         [
-            "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "files", "heard_back", "home_months",
+            "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
             "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
             "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
         ],

@@ -232,6 +232,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
   | `prospera.budgets` | The house's own budget (`ck_budgets_id_says_whose`), and the keys that point at it | Prospera's share |
 
 - **Prospera's share also looks at** each place that asks by `AssumptionsEntity.OnlyId` or `BudgetEntity.JointId` in SQL by hand, in a key for something kept in memory, or in a name of a turn: those have no filter, and need the home.
+- **A part that keeps files** has a table `files_to_remove`, today only Mise. Name it in the three migrations like any other: that puts the home in its key. Do it **in the same three as the tables `IFilesInUse.NamesAsync` reads,** and take both out of `HasNoHomeYet` together. Until then the list is every home's, and one home's round would forget another's line, so that file would never go. And `NamesAsync` would name every home's files, so the count of those missing would be wrong. Nothing in the part's code changes, as both are asked through the context.
 - Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
 - **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
 - `Find` and navigations are filtered as well. A row that's still in the context from before is given without asking: a context is for one home, as a request and a job are.
@@ -240,6 +241,8 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 **Two layers.** The filter catches ordinary questions, at once and in a part's own tests. The policies of step 10 catch the rest: SQL by hand, bulk work, a filter that was forgotten. [ADR-0028](../adr/0028-homes-kept-apart.md) has both side by side.
 
 **One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower.
+
+**`home.files` is the installation's.** It's the file store, when that's the database, and a file's name says whose it is there as in any other store (step 8). With a home's column and a policy, one home couldn't read the store's mark, and `files copy`, which is no home's, would see nothing. So no filter or policy is on it, and a test lets only the store read it.
 
 **In `home`, who's who** is where two homes would meet first:
 
