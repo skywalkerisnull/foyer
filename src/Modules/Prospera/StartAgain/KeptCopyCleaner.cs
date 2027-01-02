@@ -37,12 +37,13 @@ internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider cl
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
         var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow();
-        if (!await db.StartAgains.AnyAsync(s => s.GoneAt == null && s.KeptUntil <= now, ct)) return;
+        if (!await db.StartAgains.AnyAsync(s => s.GoneAt == null && s.KeptUntil <= now, ct) && !await db.KeptTables.AnyAsync(t => !db.StartAgains.Any(s => s.Id == t.CopyId && s.GoneAt == null), ct)) return;
         var copies = scope.ServiceProvider.GetRequiredService<KeptCopies>();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         try
         {
             await copies.TakeTurnAsync(ct);
+            await copies.DropLeftAsync(ct);
             foreach (var past in await db.StartAgains.Where(s => s.GoneAt == null && s.KeptUntil <= now).ToListAsync(ct))
             {
                 await copies.DropAsync(past.Id, ct);

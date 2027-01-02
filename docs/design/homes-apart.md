@@ -230,10 +230,11 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
   | Table | One of | Comes with |
   |---|---|---|
   | `home.weather_place` | The place weather is for, id 1 | `home`, done |
-  | `prospera.assumptions` | What forecasts assume (`ck_assumptions_one_row`) | Prospera's share |
-  | `prospera.budgets` | The house's own budget (`ck_budgets_id_says_whose`), and the keys that point at it | Prospera's share |
+  | `prospera.assumptions` | What forecasts assume (`ck_assumptions_one_row`) | Prospera, done |
+  | `prospera.budgets` | The house's own budget (`ck_budgets_id_says_whose`), and the keys that point at it | Prospera, done |
 
-- **Prospera's share also looks at** each place that asks by `AssumptionsEntity.OnlyId` or `BudgetEntity.JointId` in SQL by hand, in a key for something kept in memory, or in a name of a turn: those have no filter, and need the home.
+- **`AssumptionsEntity.OnlyId` and `BudgetEntity.JointId`** are in no SQL by hand, no name of a turn and no key for something kept in memory: they're only asked for through the context, whose filter adds the home.
+- **Prospera's `household_version`** is in the model now. Each home has its own 32 counts, made by the trigger with its first write. A write moves its own home's alone, and only that home's `start_agains` refuse a save that began before.
 - **A part that keeps files** has a table `files_to_remove`, today only Mise. Name it in the three migrations like any other: that puts the home in its key. Do it **in the same three as the tables `IFilesInUse.NamesAsync` reads,** and take both out of `HasNoHomeYet` together. Until then the list is every home's, and one home's round would forget another's line, so that file would never go. And `NamesAsync` would name every home's files, so the count of those missing would be wrong. Nothing in the part's code changes, as both are asked through the context.
 - Indexes that aren't b-trees (words, overlaps) are left alone, and are the part's to look at.
 - **SQL by hand** isn't filtered. It's for the home that's said only once the policies are on, so each has to name the home until then, or have a reason on a list.
@@ -244,9 +245,11 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 
 **A question that calculates on a column can't use an index through a policy.** PostgreSQL looks at the home first, and lets nothing else near the rows before it but plain comparisons. So `-a.amount = b.amount` or `b.day >= a.day + 3` between two tables is worked out for each pair of rows. It's only ever the home's own rows, so it's slow and not unsafe. Work the value out first and compare the column as it is, with an index that begins with the home.
 
-- **Prospera's search for two payments that are one transfer** (`TransferCandidates`) is like that: half a second with one home and no policies, 13 seconds with them ([measured](homes-apart/measured.md#the-filter-beside-the-policies)). **Prospera's share mends it, and it has to be mended before step 10.** Ask for the few that wait first. Then ask for the others by those amounts and a range of days, as values. The index for it leaves out payments with a transfer, and the question doesn't, so it can't be used even today: it needs one on the home, the amount and the day where `transfer_account_id IS NULL`.
-- Three more questions add days to a date, and weren't measured by themselves. Each part looks for its own.
-- Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts.
+- **Prospera's search for two payments that are one transfer** was like that: half a second with one home and no policies, 13 seconds with them. Now it reads the few that wait first, and then asks for the others by those amounts turned round and a range of days, as values. The index for it is on the home, the amount and the day where `transfer_account_id IS NULL`. What looks for the other side of something that went straight through an account does the same.
+- **The same goes for a question inside another that's asked once for each row.** Prospera had four: the newest price of each holding, what's not reconciled by account, the last value in each month, and a payment that a transfer's other side should have come after. Each now asks once for all, and joins that.
+- **SQL by hand names the home in each of its inner questions too,** and not only in the outer one. From step 14 the index begins with the home, and without it each look-up reads the whole index. That made the search for free transfers twenty times slower until it was put right.
+- **An index that answers by itself needs the home in it.** Prospera's for the balance of an account has it as an included column.
+- [What Prospera's questions take](homes-apart/measured.md#prosperas-share-of-step-6), before and after.
 
 **`home.files` is the installation's.** It's the file store, when that's the database, and a file's name says whose it is there as in any other store (step 8). With a home's column and a policy, one home couldn't read the store's mark, and `files copy`, which is no home's, would see nothing. So no filter or policy is on it, and a test lets only the store read it.
 
@@ -305,7 +308,7 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 ### 8. Files, and copies that were schemas
 
 - New files are called `homes/{home}/{part}/{name}`, put there by `PartFiles`. **Files there are now stay where they are**, and are the first home's: a name without `homes/` is found as before. A row says where its file is.
-- Prospera's "start again" keeps rows with a home in place of a schema. Copies there are go after their seven days.
+- Prospera's "start again" keeps rows with a home in place of a schema (done, with its share of step 6). Copies there are go after their seven days. Dropping those schemas is the owner's to do, so the code for them goes before step 10.
 - `Kept.cs` counts a home's own rows, and not the size of a table.
 
 **Tests:** old and new names, in each kind of store. B asking for A's file by its full name gets nothing. Start again, and back.
@@ -520,7 +523,7 @@ Each part has its own migrations and its own snapshot, so **two people collide o
 - Merged before step 1, and not changed in `home.sign_ins` after step 6 begins.
 - People are found by sign-in in one place only, so that place can also ask "in which home".
 - Their lock on who's who can take the home in its name.
-- ADR-0014's step 6 (Prospera's `person_id`) before Prospera's share of step 6 here. Its step 7 (the membership decides) is our 2c.
+- ADR-0014's step 6 (Prospera's `person_id`) before Prospera's share of step 6 here: done with it. Its step 7 (the membership decides) is our 2c.
 - `PersonColumnsTests`, which is our list for 6b.
 
 **From [what's due](due-and-sync.md) (ADR-0030):** its steps 1 to 4, before step 1. The home opened in one place in the loop, and nothing in `home.due` but ids, names of jobs and times. Its two calls for phones come after step 15, as it says itself.

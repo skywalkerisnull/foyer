@@ -139,7 +139,7 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
     /// <summary>How to connect to a new, empty database.</summary>
     public string NewDatabase() => containers.NewDatabase();
 
-    /// <summary>Prospera's tables with none of the server's start-up, for a migration at a time: in a schema of their own, as the module has them.</summary>
+    /// <summary>Prospera's tables with none of the server's start-up, for a migration at a time: in a schema of their own, as the module has them. Foyer's own are all there, as they come first.</summary>
     internal static async Task<Server.Data.ProsperaDbContext> TablesAsync(string connection)
     {
         await using (var database = Npgsql.NpgsqlDataSource.Create(connection))
@@ -148,9 +148,13 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
             await prepare.ExecuteNonQueryAsync();
         }
 
+        await using (var foyer = new Foyer.Host.Data.HomeDbContext(new DbContextOptionsBuilder<Foyer.Host.Data.HomeDbContext>().UseNpgsql(connection, n => n.MigrationsHistoryTable("__migrations", "home")).Options)) await foyer.Database.MigrateAsync();
         var own = new Npgsql.NpgsqlConnectionStringBuilder(connection) { SearchPath = "prospera" }.ConnectionString;
         return new(new DbContextOptionsBuilder<Server.Data.ProsperaDbContext>().UseNpgsql(own, n => n.MigrationsHistoryTable("__EFMigrationsHistory", "prospera")).Options);
     }
+
+    /// <summary>Puts the rest of a test in the home of <see cref="TablesAsync"/>'s tables, which shows its rows.</summary>
+    internal static IDisposable InTheHomeOf(Server.Data.ProsperaDbContext db) => Foyer.CurrentHome.Be(db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM home.households").Single());
 
     /// <summary>A client-credentials token whose claims the mock provider picks by <paramref name="scope"/>.</summary>
     public Task<string> AccessTokenAsync(string scope, string subject) => TokenAsync(scope, subject);

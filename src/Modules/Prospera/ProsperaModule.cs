@@ -59,7 +59,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Scripts: [.. ((string[])["app", "panel", "pages", "charts", "drop"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true, Settings: ProsperaSettings.All, Notifications: [BillReminders.Kind],
         Calendar: new("Bills, money in and transfers on the day they're due", ProsperaSettings.CalendarKinds),
-        Plain: new("Money", "Your accounts, the bills that are coming and what’s left to spend."));
+        Plain: new("Money", "Your accounts, the bills that are coming and what’s left to spend."), AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(ProsperaModule).Assembly, "assets");
 
@@ -71,6 +71,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<CurrentPerson>();
         services.AddSingleton<AskedCounts>();
         services.AddScoped<PersonClock>();
+        services.AddScoped<IAboutPeople, ProsperaPeople>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, MemberHandler>();
         services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement()));
 
@@ -107,6 +108,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<SentForms>();
         services.AddHostedService<SentFormCleaner>();
         services.AddScoped<KeptCopies>();
+        services.AddScoped<IBeginsAHome, BeginsWithProspera>();
         services.AddHostedService<KeptCopyCleaner>();
 
         // Bank feeds. Off until somebody adds a connection. Another provider is another two lines here.
@@ -229,6 +231,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         await ProsperaDatabase.WatchAsync(services, ct);
         await services.AddStarterCategoriesAsync();
         await services.AddMissingBudgetsAsync();
+        await ProsperaPeople.FillAsync(services, ct);
     }
 
     private static void Guard<TService>(Grpc.AspNetCore.Server.IGrpcServerBuilder grpc, int? maxRequestBytes = null) where TService : class =>

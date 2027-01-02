@@ -17,14 +17,14 @@ public sealed partial class ReconciliationGrpcService
         var accounts = await db.Accounts.AsNoTracking().Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn == null)
             .OrderBy(a => a.Name).ThenBy(a => a.Id).Select(a => a.Id).ToListAsync(ct);
         var statements = await db.StatementsAsync(accounts, ct);
-        var counts = await db.Unreconciled().Where(t => accounts.Contains(t.AccountId))
-            .GroupBy(t => t.AccountId)
-            .Select(g => new
-            {
-                g.Key,
-                Count = g.Count(),
-                Earlier = g.Count(t => db.Reconciliations.Any(r => r.AccountId == t.AccountId && r.IsFinished && r.StatementDate >= t.Date)),
-            })
+        // The last statement of each account first, and not for each payment that's counted.
+        var last = db.Reconciliations.Where(r => r.IsFinished).GroupBy(r => r.AccountId).Select(g => new { AccountId = g.Key, Date = (DateOnly?)g.Max(r => r.StatementDate) });
+        var counts = await (from t in db.Unreconciled()
+                            where accounts.Contains(t.AccountId)
+                            join l in last on t.AccountId equals l.AccountId into its
+                            from l in its.DefaultIfEmpty()
+                            group t.Date <= l.Date by t.AccountId into g
+                            select new { g.Key, Count = g.Count(), Earlier = g.Count(isEarlier => isEarlier) })
             .ToDictionaryAsync(g => g.Key, ct);
         var open = await db.Reconciliations.Where(r => !r.IsFinished && accounts.Contains(r.AccountId)).ToDictionaryAsync(r => r.AccountId, r => r.StatementDate, ct);
 

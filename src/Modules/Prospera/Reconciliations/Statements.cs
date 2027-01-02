@@ -52,10 +52,16 @@ internal static class Statements
         db.Transactions.Where(t => !db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && t.Date <= r.StatementDate)));
 
     /// <summary>The statement date of each of these that is reconciled, by transaction id.</summary>
-    public static async Task<IReadOnlyDictionary<Guid, DateOnly>> ReconciledOnAsync(this ProsperaDbContext db, IReadOnlyCollection<Guid> transactionIds, CancellationToken ct) =>
-        await (from k in db.ReconciliationTicks
-               join r in db.Reconciliations on k.ReconciliationId equals r.Id
-               join t in db.Transactions on k.TransactionId equals t.Id
-               where r.IsFinished && transactionIds.Contains(k.TransactionId) && t.Date <= r.StatementDate
-               select new { k.TransactionId, r.StatementDate }).ToDictionaryAsync(k => k.TransactionId, k => k.StatementDate, ct);
+    /// <remarks>The ticks first, and then those transactions' dates: just after a large import PostgreSQL takes a home to have next to no transactions, and would look for each of them among all the ids.</remarks>
+    public static async Task<IReadOnlyDictionary<Guid, DateOnly>> ReconciledOnAsync(this ProsperaDbContext db, IReadOnlyCollection<Guid> transactionIds, CancellationToken ct)
+    {
+        var ticks = await (from k in db.ReconciliationTicks
+                           join r in db.Reconciliations on k.ReconciliationId equals r.Id
+                           where r.IsFinished && transactionIds.Contains(k.TransactionId)
+                           select new { k.TransactionId, r.StatementDate }).ToListAsync(ct);
+        if (ticks.Count == 0) return new Dictionary<Guid, DateOnly>();
+        var ticked = ticks.Select(k => k.TransactionId).ToList();
+        var dates = await db.Transactions.Where(t => ticked.Contains(t.Id)).Select(t => new { t.Id, t.Date }).ToDictionaryAsync(t => t.Id, t => t.Date, ct);
+        return ticks.Where(k => dates.TryGetValue(k.TransactionId, out var date) && date <= k.StatementDate).ToDictionary(k => k.TransactionId, k => k.StatementDate);
+    }
 }

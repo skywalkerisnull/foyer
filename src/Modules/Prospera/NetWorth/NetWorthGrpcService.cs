@@ -199,9 +199,9 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
                 .ToListAsync(ct))
             .ToLookup(m => m.AccountId);
         // The last value in each month: the others never show at a month's end.
-        var values = (await db.RecordedValues.AsNoTracking()
-                .Where(v => v.Date <= today && db.Accounts.Any(a => a.Id == v.AccountId && a.Source == BalanceSource.Values)
-                    && !db.RecordedValues.Any(w => w.AccountId == v.AccountId && w.Date > v.Date && w.Date <= today && w.Date.Year == v.Date.Year && w.Date.Month == v.Date.Month))
+        var last = db.RecordedValues.Where(v => v.Date <= today).GroupBy(v => new { v.AccountId, v.Date.Year, v.Date.Month }).Select(g => new { g.Key.AccountId, Date = g.Max(v => v.Date) });
+        var values = (await db.RecordedValues.AsNoTracking().Where(v => db.Accounts.Any(a => a.Id == v.AccountId && a.Source == BalanceSource.Values))
+                .Join(last, v => new { v.AccountId, v.Date }, l => new { l.AccountId, l.Date }, (v, _) => v)
                 .OrderBy(v => v.Date).ToListAsync(ct))
             .ToLookup(v => v.AccountId);
 

@@ -170,6 +170,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
 
         (own.Username, own.Password) = (name, "invented");
         await using var db = await ProsperaFixture.TablesAsync(own.ConnectionString);
+        using var here = ProsperaFixture.InTheHomeOf(db);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261225220052_AddEnvelopeGoals", ct);
         var (debt, one, two) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());

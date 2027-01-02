@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270101083847_CalendarCategories";
+    public override string LastMigrationId => "20270102060344_KeptRows";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -32,6 +32,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("AccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("AccountId");
 
@@ -51,6 +57,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ForBudgetId")
                     .HasColumnType("uuid")
                     .HasColumnName("for_budget_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Institution")
                     .IsRequired()
@@ -127,6 +139,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(64)")
                     .HasColumnName("bsb_print");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int>("KeyId")
                     .HasColumnType("integer")
                     .HasColumnName("key_id");
@@ -143,6 +161,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Id")
                     .HasColumnType("integer")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<byte[]>("ProtectedKey")
                     .IsRequired()
@@ -163,6 +187,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("From")
                     .HasColumnType("date")
                     .HasColumnName("from_date");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("LoanId")
                     .HasColumnType("uuid")
@@ -198,6 +228,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("from_date");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int>("RateBp")
                     .HasColumnType("integer")
                     .HasColumnName("rate_bp");
@@ -223,6 +259,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("BasisPoints")
                     .HasColumnType("integer")
                     .HasColumnName("basis_points");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.HasKey("AccountId", "PersonId");
 
@@ -268,6 +310,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("FixedUntil")
                     .HasColumnType("date")
                     .HasColumnName("fixed_until");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("IncomePaidToAccountId")
                     .HasColumnType("uuid")
@@ -363,6 +411,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PersonId");
 
                 b.ToTable("assistant_agreements", t =>
@@ -387,6 +441,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("From")
                     .HasColumnType("date")
                     .HasColumnName("from_date");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
@@ -428,6 +488,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("InflationBp")
                     .HasColumnType("integer")
@@ -490,6 +556,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Name");
 
                 b.HasIndex("CategoryId");
@@ -524,6 +596,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Notice")
                     .IsRequired()
                     .HasMaxLength(80)
@@ -545,6 +623,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<bool>("InBudget")
                     .HasColumnType("boolean")
                     .HasColumnName("in_budget");
@@ -559,6 +643,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long>("OwedOpeningCents")
                     .HasColumnType("bigint")
@@ -605,6 +695,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("PersonId", "CategoryId");
 
                 b.HasIndex("CategoryId");
@@ -631,6 +727,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("group_name");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -672,6 +774,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ForBudgetId")
                     .HasColumnType("uuid")
                     .HasColumnName("for_budget_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("MatchText")
                     .IsRequired()
@@ -734,6 +842,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
@@ -776,6 +890,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(50)")
                     .HasColumnName("field");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("New")
                     .HasColumnType("text")
                     .HasColumnName("new");
@@ -799,6 +919,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("EnvelopeId", "AccountId");
 
                 b.HasIndex("AccountId");
@@ -815,6 +941,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("FromWeek")
                     .HasColumnType("date")
                     .HasColumnName("from_week");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long>("WeeklyCents")
                     .HasColumnType("bigint")
@@ -838,6 +970,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("category_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("EnvelopeId", "CategoryId");
 
                 b.HasIndex("CategoryId");
@@ -858,6 +996,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("BudgetId")
                     .HasColumnType("uuid")
                     .HasColumnName("budget_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -920,6 +1064,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("FromEnvelopeId")
                     .HasColumnType("uuid")
                     .HasColumnName("from_envelope_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -1001,6 +1151,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("FetchedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("fetched_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsOurCurrency")
                     .HasColumnType("boolean")
@@ -1142,6 +1298,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("fix_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Name")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
@@ -1192,6 +1354,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("CanDoMore")
                     .HasColumnType("boolean")
                     .HasColumnName("can_do_more");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsPaused")
                     .HasColumnType("boolean")
@@ -1274,6 +1442,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("gone_on");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("ImportId")
                     .HasColumnType("uuid")
                     .HasColumnName("import_id");
@@ -1334,6 +1508,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("description");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("Payment")
                     .HasColumnType("uuid")
                     .HasColumnName("payment");
@@ -1349,6 +1529,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("limited_by");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("NextCallAt")
                     .HasColumnType("timestamp with time zone")
@@ -1388,6 +1574,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("FeedAccountId", "Place");
 
                 b.ToTable("feed_pending");
@@ -1415,6 +1607,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("failures");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("ConnectionId");
 
                 b.ToTable("feed_turns");
@@ -1433,6 +1631,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("EnvelopeId")
                     .HasColumnType("uuid")
                     .HasColumnName("envelope_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -1512,6 +1716,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("franking_credit_cents");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Kind")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -1576,6 +1786,49 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.HomePersonRow", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.HasKey("Id");
+
+                b.ToTable("people", "home", t =>
+                    {
+                        t.ExcludeFromMigrations();
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.HouseholdMovesEntity", b =>
+            {
+                b.Property<int>("Slot")
+                    .HasColumnType("integer")
+                    .HasColumnName("slot");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<long>("Moves")
+                    .HasColumnType("bigint")
+                    .HasColumnName("moves");
+
+                b.HasKey("Slot")
+                        .HasName("household_version_pkey");
+
+                b.ToTable("household_version");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.ImportAnswerEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1594,6 +1847,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("Date")
                     .HasColumnType("date")
                     .HasColumnName("date");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("ImportId")
                     .HasColumnType("uuid")
@@ -1717,6 +1976,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("GroupId")
                     .HasColumnType("uuid")
                     .HasColumnName("group_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("KeptCount")
                     .HasColumnType("integer")
@@ -1844,6 +2109,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bytea")
                     .HasColumnName("content");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("Id");
 
                 b.ToTable("import_files");
@@ -1860,6 +2131,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(255)
                     .HasColumnType("character varying(255)")
                     .HasColumnName("bank_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid>("ImportId")
                     .HasColumnType("uuid")
@@ -1899,11 +2176,84 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("as_description");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("ImportId", "TransactionId");
 
                 b.HasIndex("TransactionId");
 
                 b.ToTable("import_recognised");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.KeptRowEntity", b =>
+            {
+                b.Property<Guid>("CopyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("copy_id");
+
+                b.Property<string>("TableName")
+                    .HasMaxLength(63)
+                    .HasColumnType("character varying(63)")
+                    .HasColumnName("table_name");
+
+                b.Property<long>("Number")
+                    .HasColumnType("bigint")
+                    .HasColumnName("number");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("Row")
+                    .IsRequired()
+                    .HasColumnType("jsonb")
+                    .HasColumnName("row");
+
+                b.HasKey("CopyId", "TableName", "Number");
+
+                b.ToTable("kept_rows");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.KeptTableEntity", b =>
+            {
+                b.Property<Guid>("CopyId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("copy_id");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(63)
+                    .HasColumnType("character varying(63)")
+                    .HasColumnName("name");
+
+                b.Property<string[]>("Columns")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("columns");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<long>("Rows")
+                    .HasColumnType("bigint")
+                    .HasColumnName("rows");
+
+                b.Property<string[]>("Types")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("types");
+
+                b.HasKey("CopyId", "Name");
+
+                b.ToTable("kept_tables");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.LinkLotEntity", b =>
@@ -1915,6 +2265,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Origin")
                     .IsRequired()
@@ -1935,6 +2291,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
                     .HasColumnName("word");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Meaning")
                     .IsRequired()
@@ -1965,6 +2327,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("cents");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("From", "DebtorId", "CreditorId");
 
                 b.HasIndex("CreditorId");
@@ -1983,6 +2351,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("GrossYearlyCents")
                     .HasColumnType("bigint")
                     .HasColumnName("gross_yearly_cents");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long?>("NetPerPayCents")
                     .HasColumnType("bigint")
@@ -2024,6 +2398,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(20)")
                     .HasColumnName("answer");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<uint>("Version")
                     .IsConcurrencyToken()
                     .ValueGeneratedOnAddOrUpdate()
@@ -2054,6 +2434,16 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("display_name");
 
+                b.Property<Guid?>("HomePersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Issuer")
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
@@ -2072,6 +2462,9 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("HomePersonId")
+                    .IsUnique();
+
                 b.HasIndex("Issuer", "Subject")
                     .IsUnique();
 
@@ -2086,6 +2479,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("PersonId")
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long>("OtherDeductionsYearlyCents")
                     .HasColumnType("bigint")
@@ -2118,6 +2517,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("ClosingCents")
                     .HasColumnType("bigint")
                     .HasColumnName("closing_cents");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsFinished")
                     .HasColumnType("boolean")
@@ -2159,6 +2564,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("transaction_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("ReconciliationId")
                     .HasColumnType("uuid")
                     .HasColumnName("reconciliation_id");
@@ -2184,6 +2595,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("amount_cents");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("AccountId", "Date");
 
                 b.ToTable("recorded_values");
@@ -2202,6 +2619,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("AmountCents")
                     .HasColumnType("bigint")
                     .HasColumnName("amount_cents");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("Varies")
                     .HasColumnType("boolean")
@@ -2226,6 +2649,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(550)")
                     .HasColumnName("key");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("AccountId", "Key");
 
                 b.ToTable("recurring_dismissals");
@@ -2240,6 +2669,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("Due")
                     .HasColumnType("date")
                     .HasColumnName("due");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -2285,6 +2720,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("frequency");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -2367,6 +2808,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("bigint")
                     .HasColumnName("capital_works_yearly_cents");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid?>("LoanAccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("loan_account_id");
@@ -2398,6 +2845,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("recurring_item_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<Guid>("PropertyAccountId")
                     .HasColumnType("uuid")
                     .HasColumnName("property_account_id");
@@ -2418,6 +2871,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Count")
                     .HasColumnType("integer")
                     .HasColumnName("count");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateTimeOffset>("Until")
                     .HasColumnType("timestamp with time zone")
@@ -2484,6 +2943,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int?>("GrowthBp")
                     .HasColumnType("integer")
                     .HasColumnName("growth_bp");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Indexation")
                     .HasMaxLength(20)
@@ -2676,6 +3141,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("basis_points");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.HasKey("ChangeId", "PersonId");
 
                 b.ToTable("scenario_change_owners", t =>
@@ -2693,6 +3164,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("CreatedBy")
                     .HasColumnType("uuid")
                     .HasColumnName("created_by");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Name")
                     .IsRequired()
@@ -2736,6 +3213,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("exchange");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<string>("Kind")
                     .IsRequired()
@@ -2785,6 +3268,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(20)")
                     .HasColumnName("code");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateOnly>("Until")
                     .HasColumnType("date")
                     .HasColumnName("until");
@@ -2808,6 +3297,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("source");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<long>("PriceMicros")
                     .HasColumnType("bigint")
@@ -2837,6 +3332,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly>("Date")
                     .HasColumnType("date")
                     .HasColumnName("date");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("NewUnits")
                     .HasColumnType("integer")
@@ -2872,6 +3373,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("bytea")
                     .HasColumnName("content");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDone")
                     .HasColumnType("boolean")
@@ -2919,6 +3426,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("file_name");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<int>("KeptCount")
                     .HasColumnType("integer")
@@ -2978,6 +3491,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(64)")
                     .HasColumnName("number_print");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<int>("KeyId")
                     .HasColumnType("integer")
                     .HasColumnName("key_id");
@@ -2996,6 +3515,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("EntryId")
                     .HasColumnType("uuid")
                     .HasColumnName("entry_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<DateOnly?>("PriceDate")
                     .HasColumnType("date")
@@ -3072,6 +3597,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("gone_at");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<DateTimeOffset>("KeptUntil")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("kept_until");
@@ -3143,6 +3674,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("for_chosen_by");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<Guid?>("ImportId")
                     .HasColumnType("uuid")
@@ -3244,7 +3781,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasFilter("bank_id IS NOT NULL");
 
                 b.HasIndex("AmountCents", "Date")
-                    .HasFilter("transfer_id IS NULL AND transfer_account_id IS NULL");
+                    .HasFilter("transfer_account_id IS NULL");
 
                 b.HasIndex("Date", "Id")
                     .IsDescending(true, false);
@@ -3292,6 +3829,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("for_budget_id");
 
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
                 b.Property<string>("Note")
                     .IsRequired()
                     .HasMaxLength(1000)
@@ -3321,6 +3864,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ChangedBy")
                     .HasColumnType("uuid")
                     .HasColumnName("changed_by");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
 
                 b.Property<short>("Starts")
                     .HasColumnType("smallint")
@@ -3892,6 +4441,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("Prospera.Server.Data.PaymentAnswerEntity", "TransactionId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.HomePersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("HomePersonId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>

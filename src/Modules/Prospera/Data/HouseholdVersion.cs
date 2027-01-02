@@ -1,9 +1,31 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Prospera.Server.Data;
 
 /// <summary>
-/// A version of everything in the database. PostgreSQL moves it on inside each transaction that writes a row, whoever writes it
+/// One of the 32 counts that a home's version is the sum of: a write moves on any that no other write holds, so writes don't wait for each other. Only the trigger writes them, and it makes a home's with its first write.
+/// </summary>
+public sealed class HouseholdMovesEntity
+{
+    public int Slot { get; set; }
+    public long Moves { get; set; }
+}
+
+internal sealed class HouseholdMovesConfiguration : IEntityTypeConfiguration<HouseholdMovesEntity>
+{
+    public void Configure(EntityTypeBuilder<HouseholdMovesEntity> e)
+    {
+        e.ToTable("household_version");
+        // As the migration that made it, which was written by hand, had it called.
+        e.HasKey(m => m.Slot).HasName("household_version_pkey");
+        e.Property(m => m.Slot).HasColumnName("slot").ValueGeneratedNever();
+        e.Property(m => m.Moves).HasColumnName("moves");
+    }
+}
+
+/// <summary>
+/// A version of everything a home has here. PostgreSQL moves it on inside each transaction that writes a row of the home's, whoever writes it
 /// and however, so two reads that find one version saw the same records. A transaction that writes must be of the ordinary kind
 /// (read committed), as they all are: a stricter one may be refused here when another commits first.
 /// </summary>
@@ -28,6 +50,9 @@ internal static class HouseholdVersion
         // Whose turn it is to fetch from a bank, and when it may next be asked: written every few seconds while a feed is read. What was fetched is in tables that count.
         "feed_paces",
         "feed_turns",
+        // What "start again" keeps, which nobody is shown until it's put back: that writes the tables it came from.
+        "kept_rows",
+        "kept_tables",
         // What somebody was told when an assistant asked to add a rule: a write for each question.
         "rule_counts",
         // Which forms were sent: two writes for each, besides what the form itself changes.
@@ -68,9 +93,9 @@ internal static class HouseholdVersion
     private static string Names => string.Join(", ", LeftOut.Select(name => $"'{name}'"));
 
     /// <summary>
-    /// The version as a transaction or a single statement sees it. A database that is put back from a copy, which could count to the
-    /// same number again, has a table or a start of its own.
+    /// The home's version as a transaction or a single statement sees it. A database that is put back from a copy, which could count to the
+    /// same number again, has a table or a start of its own. A home that nothing was written for yet is at nought.
     /// </summary>
-    public static Task<string> ReadAsync(ProsperaDbContext db, CancellationToken ct) => db.Database.SqlQueryRaw<string>(
-        """SELECT sum(moves) || '/' || min(tableoid::bigint) || '/' || pg_postmaster_start_time() AS "Value" FROM household_version""").SingleAsync(ct);
+    public static Task<string> ReadAsync(ProsperaDbContext db, CancellationToken ct) => db.Database.SqlQuery<string>(
+        $"""SELECT coalesce(sum(moves), 0) || '/' || 'household_version'::regclass::oid::bigint || '/' || pg_postmaster_start_time() AS "Value" FROM household_version WHERE household_id = {CurrentHome.Id}""").SingleAsync(ct);
 }
