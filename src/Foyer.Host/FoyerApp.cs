@@ -98,7 +98,8 @@ public static class FoyerApp
         // Files such as photos, each part's under its own name (ADR-0024). Looked after by whichever container the part runs in.
         services.AddSingleton<Files.ChosenStore>();
         services.AddSingleton<Files.StoreMark>();
-        foreach (var module in modules.Here) services.AddKeyedSingleton<IFiles>(module.Info.Id, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync));
+        services.AddSingleton<Files.FirstHome>();
+        foreach (var module in modules.Here) services.AddKeyedSingleton<IFiles>(module.Info.Id, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync, sp.GetRequiredService<Files.FirstHome>()));
         services.AddSingleton<Files.FilesWatch>();
         // Outside services: any part may ask the house something, wherever it runs.
         services.AddScoped<ConnectionStore>();
@@ -290,6 +291,7 @@ public static class FoyerApp
         var household = app.Services.GetRequiredService<HouseholdSettings>();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await using (var scope = app.Services.CreateAsyncScope()) app.Services.GetRequiredService<Homes>().Is(await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct));
+        await using (var scope = app.Services.CreateAsyncScope()) await app.Services.GetRequiredService<Files.FirstHome>().ReadAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), app.Services.GetRequiredService<Homes>().One, ct);
         // What's done as it starts is the one home's, and so are the background jobs, which go on in the home they're started in. The loop that does what's due (ADR-0030) leaves it behind and opens
         // each row's own. Once the parts' last jobs are in that loop this goes: with a second home there's no such thing as the home Foyer starts in.
         using var home = CurrentHome.Be(app.Services.GetRequiredService<Homes>().One);

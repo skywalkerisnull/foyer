@@ -59,7 +59,7 @@ internal sealed class VolumeStore(string folder) : FileStore
             return Task.CompletedTask;
         }
 
-        // Folders left empty go too, but the part's own. One that has something in it, or has just been given something, stays.
+        // Folders left empty go too, but the outermost: a part's own, or "homes". One that has something in it, or has just been given something, stays.
         for (var up = Path.GetDirectoryName(at)!; Path.GetDirectoryName(up) is { } above && above != folder && up.Length > folder.Length; up = above)
         {
             try

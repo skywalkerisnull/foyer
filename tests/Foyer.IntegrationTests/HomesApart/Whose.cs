@@ -27,7 +27,7 @@ public static class Whose
         ["home.server_setting_values"] = "what the server's files and whoever runs Foyer say of a setting, for every home",
         ["home.server_setting_changes"] = "the history of those",
         ["home.server_settings_version"] = "moves with each of those",
-        ["home.server_marks"] = "what Foyer notes for itself: which gateway the yeses were for",
+        ["home.server_marks"] = "what Foyer notes for itself: which gateway the yeses were for, and whose the files from before homes are",
         ["feeding.DataProtectionKeys"] = "keys of the app Feeding was. Nothing writes it now",
         ["feeding.DistributedCache"] = "a cache of the app Feeding was. Nothing writes it now",
         ["feeding.SeedHistory"] = "which seeds ran, in the app Feeding was",
@@ -177,7 +177,8 @@ public static class Whose
         ["Foyer.Host.Calendar.CalendarWatch"] = "by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "by calendar, a random id",
         ["Foyer.Host.Due.DueLoop"] = "which work there is in this container",
-        ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
+        ["Foyer.Host.Files.FilesWatch"] = "one round over the store, a home's folder at a time",
+        ["Foyer.Host.Files.FirstHome"] = "the installation's: whose the files from before homes are, written down once",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",
         ["Foyer.Host.Home.HouseholdFeatures"] = "what the parts declare",
         ["Foyer.Host.Infrastructure.Assets"] = "prints of Foyer's own files",
@@ -337,7 +338,7 @@ public static class Whose
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 
-    /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>
+    /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part.</summary>
     public static readonly Dictionary<string, string> Files = new()
     {
         ["mise"] = "`recipe-photos/{photo}/large.jpg` and `small.jpg`",

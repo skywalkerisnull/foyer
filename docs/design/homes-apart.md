@@ -333,6 +333,36 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 **Taken back by:** the version before finds old files, and **not new ones.** So reading both ships one release before writing the new.
 
+#### 8, as built
+
+- **`PartFiles` puts the home in the name,** from `CurrentHome`, and no part can say which. With no home it fails.
+- **The first home is written down,** once, in `home.server_marks` (`files.first_home`), by the first server to start with this version. Only it looks under `{part}/{name}`. It isn't worked out from which home is oldest, as deleting the first home would then hand its old files to the next.
+- **In the first release the first home's files are still written under `{part}/{name}`,** so the version before finds them. Another home's are never anywhere but in its own folder. The second release writes the first home's there too.
+- **Whichever is written, a file of that name in the other place is removed,** so there's never an older one to be read in its place, going forward or back.
+- **A name has to fit with the folder in front of it,** 43 characters longer than before. A recipe's photos are well inside.
+- **Tidying goes a home at a time,** each in its own folder. The list of homes is one long until step 9 or 15 gives a longer one (`FilesWatch.TidyAsync`).
+- The only address that serves from a store is a recipe's photo. Tablinum's papers, cook help's photos and the exports are made from rows, which steps 6 and 10 keep apart.
+
+**What this needs from step 6 and after**
+
+| Who | What |
+|---|---|
+| `home` | `home.files`, the database store, is the installation's: every name in it says whose. With a home's column and a policy, one home couldn't read the store's mark, and `files copy`, which is no home's, would see nothing |
+| Each part that keeps files | The home in the key of `files_to_remove`. Until then the list is every home's, and one home's round would forget another's line, and so never remove that file |
+| Each part that keeps files | `IFilesInUse.NamesAsync` gives the current home's rows alone, or the count of files missing is wrong with two |
+| Step 16 | Deleting the first home takes `{part}/` as well as its folder. A home put back under a new id has its files moved |
+
+**Not built: Prospera's "start again"** (`StartAgain/KeptCopies`). It needs the home's column on Prospera's tables, so it's Prospera's share of step 6:
+
+1. Every table it copies has `household_id`, and from step 10 a policy. Its `DELETE`s and `SELECT`s then see the home's rows alone.
+2. In place of a schema for each copy, two tables of the home's: one for each copy, with the migrations it was made under, and one for its rows (copy, table, the row). A copy can't lie in the tables themselves, where every question and unique key would meet it.
+3. Putting back inserts by the columns each row was kept with, so a column added since takes its default, and keeps `OVERRIDING SYSTEM VALUE`. `CopiesFit` then speaks of the kept rows and not of schemas.
+4. Holding every table (`LOCK TABLE … EXCLUSIVE`) stops every home. It becomes the home's turn (step 7).
+5. The migration that adds the column is `CopiesFit(true)`, so that copies already in schemas, which are the first home's, can still be put back: the column's default is that home. The code for schema copies stays until the last has gone, seven days or more, and before a second home is begun.
+6. `KeptCopyCleaner` drops a copy's rows in its own home.
+
+**Not built: `Kept.cs`,** Feeding's count of what's kept. Its counts go through the model, and are the home's own once there are policies. The size, "All of Feeding takes up … in the database", is the tables', and so every home's. Rows can be measured (`pg_column_size`, under the policy), but that leaves out indexes, so the one home there is would see another number. Feeding's share decides: show the tables' size while there's one home and the rows' after, which the part would have to be told, or take the sentence away.
+
 ### 9. Two homes in tests, and the test that goes through everything
 
 **Changes:** `Homes.BeginAsync`, which makes a home, and `IBeginsAHome`, by which each part gives it its first rows (roast guides, starting plants, categories). 9 of a home's tables have rows before anyone signs in. From outside tests it refuses.

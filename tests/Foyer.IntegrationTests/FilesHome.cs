@@ -16,28 +16,35 @@ internal sealed class FilesHome : IAsyncDisposable
     private readonly ServiceProvider services;
     private readonly Later clock = new();
 
-    /// <summary>Its photos are this home's, so a look at the files that says no home finds none of them, and takes every file for nobody's.</summary>
-    private static readonly Guid Home = Guid.Parse("0199e000-0000-7000-8000-0000000000f1");
+    private readonly string database;
+    private readonly Guid one;
 
-    private FilesHome(string database, FileStore store)
+    private FilesHome(string database, FileStore store, Guid one, Guid first)
     {
+        (this.database, this.one) = (database, one);
         var homes = new Homes();
-        homes.Is(Home);
-        services = new ServiceCollection().AddSingleton(homes).AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
+        homes.Is(one);
+        services = new ServiceCollection().AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
             .AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddModuleDatabase<PhotosDbContext>(Part).AddScoped<IFilesInUse, Photos>()
-            .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<Foyer.Host.Parts.Presence>().AddSingleton<FilesWatch>()
-            .AddKeyedSingleton<IFiles>(Part, (sp, _) => new PartFiles(Part, sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync)).BuildServiceProvider();
+            .AddSingleton(new ChosenStore(store)).AddSingleton(homes).AddSingleton(new FirstHome(first)).AddSingleton<StoreMark>().AddSingleton<Foyer.Host.Parts.Presence>().AddSingleton<FilesWatch>()
+            .AddKeyedSingleton<IFiles>(Part, (sp, _) => new PartFiles(Part, sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync, sp.GetRequiredService<FirstHome>())).BuildServiceProvider();
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static async Task<FilesHome> NewAsync(Services containers, FileStore store)
     {
-        var home = new FilesHome(await containers.NewDatabaseAsync(), store);
+        var one = Guid.NewGuid();
+        var home = new FilesHome(await containers.NewDatabaseAsync(), store, one, one);
         await ModuleDatabase.MigrateAsync<HomeDbContext>(home.services, Ct);
         await home.InAsync(async (PhotosDbContext db) => { await db.GetService<IRelationalDatabaseCreator>().CreateTablesAsync(Ct); return 0; });
         return home;
     }
+
+    /// <summary>Another home in the same database and store, which has no files from before.</summary>
+    public FilesHome Another() => new(database, services.GetRequiredService<ChosenStore>().Store!, Guid.NewGuid(), one);
+
+    public Guid Id => one;
 
     public IFiles Files => services.GetRequiredKeyedService<IFiles>(Part);
 
@@ -48,6 +55,7 @@ internal sealed class FilesHome : IAsyncDisposable
     /// <summary>A file and its row, or the row alone.</summary>
     public async Task KeepAsync(string name, bool file = true)
     {
+        using var _ = CurrentHome.Be(one);
         if (file) await Files.PutAsync(name, new MemoryStream([1]), "image/jpeg", Ct);
         await InAsync(async (PhotosDbContext db) => { db.Add(new PhotoEntity { Name = name }); return await db.SaveChangesAsync(Ct); });
     }
@@ -73,7 +81,7 @@ internal sealed class FilesHome : IAsyncDisposable
 
     private async Task<T> InAsync<TContext, T>(Func<TContext, Task<T>> what) where TContext : DbContext
     {
-        using var here = CurrentHome.Be(Home);
+        using var here = CurrentHome.Be(one);
         await using var scope = services.CreateAsyncScope();
         return await what(scope.ServiceProvider.GetRequiredService<TContext>());
     }

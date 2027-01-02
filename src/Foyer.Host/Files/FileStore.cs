@@ -6,7 +6,7 @@ namespace Foyer.Host.Files;
 internal sealed record StoredFile(string Name, long Size);
 
 /// <summary>
-/// Somewhere files can be kept (ADR-0024). Each of the four passes the same tests, so that whoever runs Foyer can choose any and move from one to another. A name here starts with its part's id.
+/// Somewhere files can be kept (ADR-0024). Each of the four passes the same tests, so that whoever runs Foyer can choose any and move from one to another. A name here starts with its home's folder or its part's id (<see cref="HomeFolders"/>).
 /// What goes wrong in a store is said by kind alone: its own words may hold an address, an account or a key.
 /// </summary>
 internal abstract class FileStore
@@ -44,10 +44,10 @@ internal abstract class FileStore
         return TryAsync<object?>(async () => { await DropAsync(name, ct); return null; }, ct);
     }
 
-    /// <summary>Every file, or a part's own. What isn't a file of Foyer's isn't among them.</summary>
-    public async IAsyncEnumerable<StoredFile> ListAsync(string? part, [EnumeratorCancellation] CancellationToken ct)
+    /// <summary>Every file, or those in one folder. What isn't a file of Foyer's isn't among them.</summary>
+    public async IAsyncEnumerable<StoredFile> ListAsync(string? folder, [EnumeratorCancellation] CancellationToken ct)
     {
-        await using var files = AllAsync(part is null ? "" : FileNames.Check(part) + "/", ct).GetAsyncEnumerator(ct);
+        await using var files = AllAsync(folder is null ? "" : FileNames.Check(folder) + "/", ct).GetAsyncEnumerator(ct);
         while (await TryAsync(async () => await files.MoveNextAsync(), ct))
             if (FileNames.IsOne(files.Current.Name)) yield return files.Current;
     }

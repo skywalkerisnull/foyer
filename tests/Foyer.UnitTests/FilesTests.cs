@@ -33,7 +33,7 @@ public sealed class FilesTests : IDisposable
         // Compose sends what .env leaves out as empty.
         var chosen = Choose(log, ("Store", ""), ("Folder", Path.Combine(folder, "made")), ("SecretKey", ""));
         Assert.Equal("volume", chosen.Store!.Kind);
-        var files = new PartFiles("alpha", chosen, new Chosen(), _ => Task.FromResult(true));
+        var files = new PartFiles("alpha", chosen, new Chosen(), _ => Task.FromResult(true), new FirstHome(CurrentHome.Id));
         Assert.True(files.AreKept);
         await files.PutAsync("photos/one.jpg", new MemoryStream([1]), "image/jpeg", Ct);
         Assert.Equal([1], await File.ReadAllBytesAsync(Path.Combine(folder, "made/alpha/photos/one.jpg"), Ct));
@@ -59,7 +59,7 @@ public sealed class FilesTests : IDisposable
         Assert.InRange(chosen.Doubt!.Length, 1, 400);
 
         // Nothing is offered, and whoever asks all the same is told as when it's away.
-        var files = new PartFiles("alpha", chosen, new Chosen(), _ => Task.FromResult(true));
+        var files = new PartFiles("alpha", chosen, new Chosen(), _ => Task.FromResult(true), new FirstHome(CurrentHome.Id));
         Assert.False(files.AreKept);
         await Assert.ThrowsAsync<FilesAwayException>(() => files.OpenAsync("one.jpg", Ct));
         await Assert.ThrowsAsync<FilesAwayException>(() => files.PutAsync("one.jpg", new MemoryStream(), "image/jpeg", Ct));

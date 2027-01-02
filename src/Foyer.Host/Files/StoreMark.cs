@@ -24,7 +24,7 @@ internal enum Whose
 /// </summary>
 internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes, Homes homes, TimeProvider clock)
 {
-    /// <summary>A part's files are all in a folder of its own, so none can be called this.</summary>
+    /// <summary>A part's files are all in folders of their own, so none can be called this.</summary>
     public const string Name = "foyer-mark.txt";
 
     /// <summary>How long a search that found nothing of ours is believed: it reads the whole list.</summary>
@@ -58,7 +58,7 @@ internal sealed class StoreMark(ChosenStore chosen, IServiceScopeFactory scopes,
         {
             if (file.Name == Name) continue;
             any = true;
-            if (known = named.Contains(file.Name)) break;
+            if (known = named.Contains(HomeFolders.Without(file.Name))) break;
         }
 
         if (any && !known)

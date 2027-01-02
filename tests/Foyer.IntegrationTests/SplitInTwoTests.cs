@@ -28,7 +28,7 @@ public sealed class SplitInTwoTests(Services services)
             SELECT 'part' AS kind, to_jsonb(p) AS what FROM home.running_parts p
             UNION ALL SELECT 'value', to_jsonb(v) - 'version' FROM home.server_setting_values v
             UNION ALL SELECT 'change', to_jsonb(c) - 'copy_of' || jsonb_build_object('id', c.copy_of) FROM home.server_setting_changes c
-            UNION ALL SELECT 'mark', to_jsonb(m) FROM home.server_marks m)
+            UNION ALL SELECT 'mark', to_jsonb(m) FROM home.server_marks m WHERE m.id = 'home.gateway_for')
         SELECT concat_ws(E'\n', (SELECT string_agg('Only in the old: ' || kind || ' ' || what, E'\n') FROM (SELECT * FROM was EXCEPT ALL SELECT * FROM now) a),
             (SELECT string_agg('Only in the new: ' || kind || ' ' || what, E'\n') FROM (SELECT * FROM now EXCEPT ALL SELECT * FROM was) b))
         """;

@@ -11,6 +11,7 @@ one wants a single thing to back up. Where files are is hard to change once ther
 
 - **One interface, `IFiles`** in the shared library: put, open, remove. A part asks for its own (`[FromKeyedServices("mise")] IFiles`), under its own id, and can't name another's. It isn't given a list of what's there: its rows say that. A name is small letters, digits,
   hyphens and single dots, with slashes between, so that it means the same in every store and never leaves its folder.
+- **A file is in its home's folder** ([ADR-0028](0028-homes-kept-apart.md)): `homes/{home}/{part}/{name}`, put there by Foyer and never by the part, which asks for `{name}` as before. Files there before are under `{part}/{name}` and stay there; they're the first home's, and no other's. For one release its new files go there too, so that the version before finds them.
 - **Four stores, chosen by one variable,** `Files__Store`. The same tests are run on each.
 
   | Store | What it needs | How it's backed up | Choose it when |
@@ -26,7 +27,7 @@ one wants a single thing to back up. Where files are is hard to change once ther
 - **Always through Foyer's own addresses,** with the sign-in checked. No links that open a file by themselves, and never a public bucket.
 - **The file first, then its row.** A file whose row fails is removed. When a row goes, its files are written down in the part's own table (`files_to_remove`) in the same transaction, and are removed 30 days later (`home.files_kept`): a backup of the database brought back within that time still finds them.
   A few times a day the store is held against the rows. What no row names is written down as well, from that day, and goes the same way: a server that stopped between the two leaves nothing behind for good.
-- **The store carries a mark of whose it is:** `foyer-mark.txt`, beside the parts' folders, so no part can write it. It holds an id that the home's database made once and that is in every backup of it. It's read before every tidy and each minute.
+- **The store carries a mark of whose it is:** `foyer-mark.txt`, beside the folders of files, so no part can write it. It holds an id that the home's database made once and that is in every backup of it. It's read before every tidy and each minute.
 
   | In the store | What Foyer does |
   |---|---|

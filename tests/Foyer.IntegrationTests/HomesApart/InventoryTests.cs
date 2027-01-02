@@ -181,7 +181,7 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
     {
         Say("## Files in the store");
         Say();
-        Say("Names are `{part}/{name}`, and the mark `foyer-mark.txt` is beside the parts' folders. Each becomes `homes/{household}/{part}/{name}`, put there by `PartFiles` and not by the part.");
+        Say("A file is in its home's folder, `homes/{household}/{part}/{name}`, put there by `PartFiles` and not by the part. Those there before are under `{part}/{name}`, and are the first home's alone. The mark `foyer-mark.txt` is beside them all.");
         Say();
         Table(["Part", "Names"], Whose.Files.Select(f => new[] { f.Key, f.Value }));
         Say("## What Foyer connects to");
