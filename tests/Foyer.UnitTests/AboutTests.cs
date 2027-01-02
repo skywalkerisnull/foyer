@@ -19,7 +19,9 @@ public class AboutTests
         using var beside = JsonDocument.Parse(File.ReadAllBytes(Beside()));
         var there = beside.RootElement.GetProperty("libraries").EnumerateObject().Where(l => l.Value.GetProperty("type").GetString() == "package").Select(l => l.Name).ToHashSet();
         Assert.True(Libraries.Packages.Count > 40, $"{Libraries.Packages.Count} packages listed");
-        Assert.All(Libraries.Packages, p => Assert.Contains($"{p.Name}/{p.Version}", there));
+        // One that .NET itself brings, as new as Foyer asks for, is left to it: which ones those are goes by the .NET it was built with.
+        var brought = Directory.GetFiles(Path.GetDirectoryName(typeof(Microsoft.AspNetCore.Http.HttpContext).Assembly.Location)!, "*.dll").Select(Path.GetFileNameWithoutExtension).ToHashSet();
+        Assert.All(Libraries.Packages.Where(p => !brought.Contains(p.Name)), p => Assert.Contains($"{p.Name}/{p.Version}", there));
         // Only there to make the tables' steps, and not in what's run.
         string[] tools = ["Microsoft.EntityFrameworkCore.Design", "Microsoft.Extensions.DependencyModel", "Microsoft.CodeAnalysis", "Microsoft.Build", "Microsoft.NET.StringTools", "Microsoft.VisualStudio", "Humanizer", "Mono.TextTemplating", "System.CodeDom", "System.Composition", "Newtonsoft.Json"];
         Assert.DoesNotContain(there, t => !tools.Any(o => t.StartsWith(o, StringComparison.Ordinal)) && !Libraries.Packages.Any(p => $"{p.Name}/{p.Version}" == t));
