@@ -42,6 +42,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         return new() { Connection = await NowAsync(request.Id, person, ct) };
     }
 
+    [OnlyReads("Who may look is never kept from them.")]
     public override async Task<DisconnectResponse> Disconnect(DisconnectRequest request, ServerCallContext context)
     {
         var (person, ct) = (await WhoseAsync(request.Id, context, made: true), context.CancellationToken);

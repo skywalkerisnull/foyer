@@ -15,6 +15,7 @@ internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, Perso
     public override async Task<GetPersonAccessResponse> GetPersonAccess(GetPersonAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(await FindAsync(request.PersonId, context), context) };
 
+    [OnlyReads("Who may look is never kept from them.")]
     [Authorize(Policy = Policies.Adult)]
     public override async Task<UpdatePersonAccessResponse> UpdatePersonAccess(UpdatePersonAccessRequest request, ServerCallContext context)
     {

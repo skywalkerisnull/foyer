@@ -13,8 +13,8 @@ public enum PartState
     Ready,
 }
 
-/// <summary>A part as last recorded. <paramref name="SeenAt"/> is null when no container has it running; <paramref name="Files"/> changes with its stylesheets and scripts.</summary>
-public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOffset? SeenAt, IReadOnlySet<string> Features, string Files = "", bool LetInOnly = false, bool NoChildren = false);
+/// <summary>A part as last recorded. <paramref name="SeenAt"/> is null when no container has it running; <paramref name="Files"/> changes with its stylesheets and scripts. One the home may not have (<paramref name="Withheld"/>) is never on.</summary>
+public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOffset? SeenAt, IReadOnlySet<string> Features, string Files = "", bool LetInOnly = false, bool NoChildren = false, bool Withheld = false);
 
 /// <summary>The one rule for whether a part, or a link to it, shows.</summary>
 public static class PartRules

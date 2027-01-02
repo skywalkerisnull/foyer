@@ -15,6 +15,7 @@
 
     protected override void OnParametersSet() => words = Status switch
     {
+        403 when Context.Items.ContainsKey(Parts.MayChange.Item) => ("That wasn't saved", Parts.HomeMay.LookSays),
         403 => ("That isn't yours to change", "Ask an adult to do it, or to let you."),
         400 => ("That didn't save", "The page had been open too long. Go back, load it again and try once more."),
         413 => ("That file is too big", "Nothing was saved. Go back and choose a smaller one."),

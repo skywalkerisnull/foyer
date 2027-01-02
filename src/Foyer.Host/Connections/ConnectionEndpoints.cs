@@ -24,7 +24,7 @@ internal static class ConnectionEndpoints
             (api, handshake, state, code, ct) => api.FinishGoogleAsync(handshake, state, code, ct));
 
         app.MapPost(Page + "/test", ([FromForm] string id, HomeClient api, CancellationToken ct) => SayAsync(id, () => api.TestConnectionAsync(id, ct), "tested"));
-        app.MapPost(Page + "/disconnect", ([FromForm] string id, HomeClient api, CancellationToken ct) => SayAsync(id, () => api.DisconnectAsync(id, ct), "gone"));
+        app.MapPost(Page + "/disconnect", ([FromForm] string id, HomeClient api, CancellationToken ct) => SayAsync(id, () => api.DisconnectAsync(id, ct), "gone")).WithMetadata(new OnlyReadsAttribute("Who may look is never kept from them."));
     }
 
     /// <summary>There to agree to it, and back.</summary>

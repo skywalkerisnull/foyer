@@ -25,6 +25,7 @@ public sealed partial class BudgetGrpcService
         return new() { Sharing = message };
     }
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     public override async Task<PreviewSharingResponse> PreviewSharing(PreviewSharingRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

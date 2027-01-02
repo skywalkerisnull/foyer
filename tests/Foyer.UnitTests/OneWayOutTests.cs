@@ -49,14 +49,16 @@ public sealed partial class OneWayOutTests
     [InlineData("new SmtpClient()"), InlineData("new MailKit.Net.Smtp.SmtpClient()"), InlineData("WebRequest.Create(a)"), InlineData("GrpcChannel.ForAddress(a)"), InlineData("new ServiceBusClient(a)"), InlineData("new EmailClient(a)"), InlineData("new UdpClient()")]
     public void Another_way_would_be_seen(string made) => Assert.Matches(Making(), made);
 
+    /// <summary>Foyer as it is, with every part there is.</summary>
+    internal static WebApplication Whole(Action<IServiceCollection>? instead = null) => Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=https://sign-in.example/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None", "--Lumen:LiteLlm:BaseUrl=http://localhost:1/", "--Lumen:LiteLlm:ApiKey=made-up", "--Lumen:LiteLlm:DefaultModel=made-up"],
+            [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()], instead);
+
     /// <summary>The real app with its real parts: whoever registered a client, and however.</summary>
     [Fact]
     public async Task Every_client_there_is_goes_by_it_and_keeps_no_cookies()
     {
         var registered = new List<string>();
-        await using var app = Host.FoyerApp.Create(["--environment=Testing", "--Auth:Authority=https://sign-in.example/foyer", "--ConnectionStrings:foyer=Host=unused", "--Logging:LogLevel:Default=None", "--Lumen:LiteLlm:BaseUrl=http://localhost:1/", "--Lumen:LiteLlm:ApiKey=made-up", "--Lumen:LiteLlm:DefaultModel=made-up"],
-            [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()],
-            s => registered.AddRange(s.Select(d => d.ImplementationInstance).OfType<ConfigureNamedOptions<HttpClientFactoryOptions>>().Select(o => o.Name).OfType<string>()));
+        await using var app = Whole(s => registered.AddRange(s.Select(d => d.ImplementationInstance).OfType<ConfigureNamedOptions<HttpClientFactoryOptions>>().Select(o => o.Name).OfType<string>()));
         var names = registered.Distinct().ToList();
         Assert.Contains("IPushTransport", names);
         Assert.Contains("RecipeImporter", names);

@@ -29,10 +29,10 @@ internal static class NotificationEndpoints
             Back("on", await ProblemAsync(() => api.AddDeviceAsync(new PushDevice { Endpoint = endpoint ?? "", P256Dh = p256dh ?? "", Auth = auth ?? "", Label = PushEndpoints.LabelFor(http.Request.Headers.UserAgent, endpoint ?? "") }, ct)), setup));
 
         app.MapPost(Page + "/devices/{id}/on", async (string id, [FromForm] bool on, HomeClient api, CancellationToken ct) =>
-            Back(on ? "resumed" : "off", await ProblemAsync(() => api.ChangeDeviceAsync(id, on, null, ct))));
+            Back(on ? "resumed" : "off", await ProblemAsync(() => api.ChangeDeviceAsync(id, on, null, ct)))).WithMetadata(new OnlyReadsAttribute("Their own phone, to leave alone."));
 
         app.MapPost(Page + "/devices/{id}/remove", async (string id, [FromForm] IFormCollection _, HomeClient api, CancellationToken ct) =>
-            Back("removed", await ProblemAsync(() => api.RemoveDeviceAsync(id, ct))));
+            Back("removed", await ProblemAsync(() => api.RemoveDeviceAsync(id, ct)))).WithMetadata(new OnlyReadsAttribute("Their own phone, to leave alone."));
 
         app.MapPost(Page + "/test", async Task<IResult> ([FromForm] bool? setup, HomeClient api, CancellationToken ct) =>
         {

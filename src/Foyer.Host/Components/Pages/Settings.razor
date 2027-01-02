@@ -58,6 +58,12 @@
                 <h2 class="unseen">Apps</h2>
                 @foreach (var p in parts)
                 {
+                    if (p.Withheld)
+                    {
+                        <div class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@view.Lands("part-" + p.Id)"><AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" /><span class="grow"><strong>@p.Name</strong><small>@HomeMay.WithheldSays</small></span></div>
+                        continue;
+                    }
+
                     <form class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@view.Lands("part-" + p.Id)" method="post" action="/settings/part">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@p.Id" />

@@ -58,7 +58,7 @@ internal static class HomeEndpoints
             }
 
             return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?{said}#access");
-        }).RequireAuthorization(Policies.Adult);
+        }).RequireAuthorization(Policies.Adult).WithMetadata(new OnlyReadsAttribute("Who may look is never kept from them."));
 
         // Someone whose sign-in isn't known says who they are (WhoGate).
         app.MapPost(WhoGate.Page, async ([FromForm] string? person, [FromForm] string? to, HomeClient api, CancellationToken ct) =>
@@ -74,7 +74,7 @@ internal static class HomeEndpoints
                 // Somebody else is them by now, or they've chosen already. The page knows which.
                 return Results.LocalRedirect(QueryHelpers.AddQueryString(WhoGate.Page, new Dictionary<string, string?> { ["to"] = next, ["again"] = "1" }));
             }
-        }).RequireAuthorization(Policies.Member).WithMetadata(new BeforeSayingWhoAttribute());
+        }).RequireAuthorization(Policies.Member).WithMetadata(new BeforeSayingWhoAttribute()).WithMetadata(new OnlyReadsAttribute("Without it they can look at nothing."));
 
         app.MapPost("/people/sign-in/confirm", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
@@ -331,7 +331,7 @@ internal static class HomeEndpoints
             {
                 return Results.LocalRedirect($"/calendar/calendars?error={Uri.EscapeDataString(ex.Message)}");
             }
-        });
+        }).WithMetadata(new OnlyReadsAttribute("Who may look is never kept from them."));
 
         app.MapCalendarShown();
 
@@ -383,14 +383,14 @@ internal static class HomeEndpoints
             if (chosen == settings.Get(HouseSettings.Theme, Whom.Person(http.User))) http.Response.Cookies.Delete(HouseSettings.Theme.Cookie!);
             else http.Response.Cookies.Append(HouseSettings.Theme.Cookie!, chosen, new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
             return Results.LocalRedirect(ComeBack.To(http));
-        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
+        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute()).WithMetadata(new OnlyReadsAttribute("Kept in this browser alone."));
 
         app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
         {
             http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
+        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute()).WithMetadata(new OnlyReadsAttribute("Anyone may leave."));
 
         // The number on the bell: what the page behind it lists. The page doesn't wait for it.
         app.MapGet("/attention/count", async (HomeClient api, HttpContext http, CancellationToken ct) =>

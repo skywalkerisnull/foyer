@@ -13,6 +13,7 @@ public sealed partial class ForecastGrpcService
 {
     private const int EventsPerPage = 200;
 
+    [OnlyReads("Works it out, and keeps nothing.")]
     public override async Task<RunForecastResponse> RunForecast(RunForecastRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

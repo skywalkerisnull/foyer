@@ -206,6 +206,7 @@ public static class FoyerApp
         app.UseAuthorization();
         // After both of those, so that a feature that's off is known only to someone who could have used it.
         app.UseFeatures();
+        app.UseMiddleware<MayChange>();
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
@@ -237,7 +238,7 @@ public static class FoyerApp
             app.MapGrpcService<WeatherGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
-            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(McpSetup.LargestRequest));
+            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(McpSetup.LargestRequest)).WithMetadata(new OnlyReadsAttribute("Its tools call the API, which says no by itself."));
             app.MapGrpcService<AssistantsGrpcService>();
             app.MapAssistantEndpoints();
             app.MapGrpcService<LumenGrpcService>();

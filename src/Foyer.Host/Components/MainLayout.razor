@@ -131,6 +131,10 @@
             {
                 <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual. The emergency number is still @Reader.Get(HouseSettings.Emergency).</p>
             }
+            @if (onlyLooks)
+            {
+                <p class="notice" role="status">@HomeMay.LookSays</p>
+            }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>
             <p id="update-bar" class="notice" role="status" hidden>Foyer has been updated. <button type="button" class="words" id="update-now">Update now</button></p>
@@ -163,7 +167,7 @@
     private Tab? current;
     private Me me = null!;
     private string theme = "";
-    private bool manages;
+    private bool manages, onlyLooks;
     private MarkupString? named, above, beside;
     private IReadOnlyList<Under> under = [];
     private Under? at;
@@ -189,6 +193,7 @@
         var open = await Shell.AreasAsync();
         me = await Shell.MeAsync();
         manages = Inside && Failed is null && await Context.ManagesAsync();
+        onlyLooks = await Shell.OnlyLooksAsync();
         // Changed, js/foyer.js loads the page whole: it's on <html>.
         theme = Reader.Get(HouseSettings.Theme, Whom.Asking(Context));
         var path = Failed ?? Context.Request.Path;

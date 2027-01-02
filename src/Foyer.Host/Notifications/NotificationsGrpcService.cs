@@ -71,6 +71,7 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         return new ListPushDevicesResponse { Devices = { devices.Select(ToContract) } };
     }
 
+    [OnlyReads("Their own phone, to leave alone.")]
     public override async Task<UpdatePushDeviceResponse> UpdatePushDevice(UpdatePushDeviceRequest request, ServerCallContext context)
     {
         if (request.HasLabel && request.Label.Trim().Length > PushEndpoints.MaxLabel) throw RpcErrors.Invalid("label", $"Keep the name to {PushEndpoints.MaxLabel} characters.");
@@ -81,6 +82,7 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         return new UpdatePushDeviceResponse { Device = ToContract(device) };
     }
 
+    [OnlyReads("Their own phone, to leave alone.")]
     public override async Task<DeletePushDeviceResponse> DeletePushDevice(DeletePushDeviceRequest request, ServerCallContext context)
     {
         db.PushDevices.Remove(await MineAsync(request.Id, context));

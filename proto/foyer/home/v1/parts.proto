@@ -15,7 +15,8 @@ service PartsService {
     option (google.api.http) = {get: "/v1/parts"};
   }
 
-  // Turns a part on or off and says who may open it. Adults only. Turning one off keeps everything in it.
+  // Turns a part on or off and says who may open it. Adults only. Turning one off keeps everything in it. Turning on one this home may not have is
+  // FAILED_PRECONDITION, saying so.
   rpc UpdatePart(UpdatePartRequest) returns (UpdatePartResponse) {
     option (google.api.http) = {
       put: "/v1/parts/{id}"
@@ -46,6 +47,8 @@ message Part {
   bool no_children = 11;
   // Who was let in and put out lately, newest first, while only those let in may open it. Told to the adults who are in.
   repeated AccessChange changes = 12;
+  // This home may not have it: whoever runs the installation decides that, and no one here can turn it on. Its records are kept.
+  bool withheld = 13;
 }
 
 message AccessChange {

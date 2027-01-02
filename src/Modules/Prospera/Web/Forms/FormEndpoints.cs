@@ -28,6 +28,7 @@ internal static class FormEndpoints
         if (!AppPages.AnyAt(pattern)) app.MapGet(ProsperaAddress.Within(pattern), (HttpContext context) => Results.Redirect(FormPage.Of(context))).WithMetadata(metadata);
         var form = app.MapPost(ProsperaAddress.Within(pattern), handler);
         if (changes) form.RequireAuthorization(ProsperaPolicies.Change);
+        else form.WithMetadata(new OnlyReadsAttribute("It looks or works something out, or the API says no."));
         return form
             .WithMetadata(metadata, new RequireAntiforgeryTokenAttribute())
             .AddEndpointFilter(LinkedPerson.RequireAsync)

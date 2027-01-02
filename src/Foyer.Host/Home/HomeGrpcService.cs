@@ -75,6 +75,7 @@ internal sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, As
         return [.. sent.Select(k => AttentionKey.Parse(k) ?? throw RpcErrors.Invalid("keys", "Give the keys as ListAttention gave them.")).Distinct()];
     }
 
+    [OnlyReads("A question, posted so that its words are in no address.")]
     public override async Task<SearchResponse> Search(SearchRequest request, ServerCallContext context)
     {
         var words = request.Q.Trim();

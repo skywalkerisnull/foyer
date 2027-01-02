@@ -150,7 +150,7 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
 
 internal static class RequestLimitsPipeline
 {
-    /// <summary>On the answer to what was turned away: which kind of request it was. A form's own is "POST"; "GET" is the page after it, when what was sent has been done (js/offline.js).</summary>
+    /// <summary>On the answer to what was turned away: which kind of request it was. A form's own is "POST"; "GET" is the page after it, when what was sent has been done (js/offline.js). <see cref="MayChange.Looking"/> when the home may change nothing.</summary>
     public const string Refused = "X-Foyer-Refused";
 
     /// <summary>Goes before signing in is worked out.</summary>

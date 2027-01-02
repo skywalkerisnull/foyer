@@ -144,7 +144,7 @@ internal static class SettingsLook
     public static bool IsChanged(Part p, ModuleInfo info) => !p.On || p.LetInOnly != info.StartsClosed || !p.LetInOnly && p.AdultsOnly != info.AdultsOnly;
 
     /// <summary>What's said under a part's name. One that isn't as it starts says how it does: it could be so without anyone having chosen it here.</summary>
-    public static string Says(Part p, ModuleInfo info) => (p.On && !p.Answering ? "Not running just now" : p.About)
+    public static string Says(Part p, ModuleInfo info) => p.Withheld ? HomeMay.WithheldSays : (p.On && !p.Answering ? "Not running just now" : p.About)
         + (!IsChanged(p, info) ? "" : !p.On ? ". Usually on." : $". Usually {(info.StartsClosed ? "only for those let in" : info.AdultsOnly ? "for adults" : "for everyone")}.");
 
     /// <summary>The models chosen and the yeses given: none of either is there until somebody says so.</summary>

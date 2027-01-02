@@ -63,14 +63,14 @@ internal static class PartRoutes
                 var of = await says.GetAsync(asked, http.User, ct);
                 return of is null or { Says.Length: > 0, Link: null, LinkTitle: null } or { Says.Length: > 0, LinkTitle.Length: > 0 } && (of?.Link is not { } link || link.StartsWith($"/{id}/", StringComparison.Ordinal))
                     ? Results.Ok(new PartsGateway.Said(of)) : throw new InvalidOperationException($"What {id} says of {asked.Setting} has to be a sentence, and a link one of its own pages with words for it.");
-            }).RequireAuthorization(Policies.Adult);
+            }).RequireAuthorization(Policies.Adult).WithMetadata(new OnlyReadsAttribute("Says what would change."));
             routes.MapPartsMove(id);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];
                 LetRead(http, id, search, nameof(ISearch.FindAsync));
                 return await search.FindAsync(asked.Q.Trim(), http.User, ct);
-            });
+            }).WithMetadata(new OnlyReadsAttribute("A question, posted so that its words are in no address."));
         }
     }
 
