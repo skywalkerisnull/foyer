@@ -8,6 +8,8 @@ using Grpc.AspNetCore.Server;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
+[assembly: AssemblyFixture(typeof(Foyer.Tests.Services))]
+
 namespace Foyer.IntegrationTests.HomesApart;
 
 /// <summary>Writes docs/design/homes-apart/inventory.md: what <see cref="Found"/> finds beside what <see cref="Whose"/> says, for someone to read. It checks nothing, so it's only run when it's asked for.</summary>
