@@ -149,6 +149,72 @@ public class ChangeSignalTests(Containers containers)
         await UntilAsync(() => program.GetRequiredService<Flags>().Reloads > 0);
     }
 
+    /// <summary>What's saved in one home is told of in that home, and its pages and memory alone are brought up to date.</summary>
+    [Fact]
+    public async Task A_change_names_its_home_and_is_heard_in_that_one()
+    {
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        using var other = await ProgramAsync(database);
+        var theirs = Guid.NewGuid();
+        var heard = new System.Collections.Concurrent.ConcurrentQueue<Guid>();
+        other.Services.GetRequiredService<ChangeSignal>().Received += () => { heard.Enqueue(CurrentHome.Id); return Task.CompletedTask; };
+        var live = other.Services.GetRequiredService<Live>();
+        var (ours, before) = (live.Version, "");
+        using (CurrentHome.Be(theirs))
+        {
+            before = live.Version;
+            await one.Services.GetRequiredService<ChangeSignal>().SendAsync();
+        }
+
+        await UntilAsync(() => !heard.IsEmpty);
+        await one.Services.GetRequiredService<ChangeSignal>().SendAsync();
+        await UntilAsync(() => heard.Count == 2);
+        Assert.Equal([theirs, Containers.Home], heard);
+        Assert.Equal(before, ours);
+    }
+
+    /// <summary>While a deploy is under way the version before may still say that something changed: there's only the one home then.</summary>
+    [Fact]
+    public async Task What_the_version_before_says_is_of_the_home_this_was_started_in()
+    {
+        var home = Guid.NewGuid();
+        Assert.Equal(("them", Containers.Home), ChangeSignal.Read("them", Containers.Home));
+        Assert.Equal(("them", home), ChangeSignal.Read($"them {home:N}", Containers.Home));
+        // What can't be read is no home's, and nobody's told. It isn't taken for the one this was started in.
+        Assert.Equal(("them", null), ChangeSignal.Read("them nonsense", Containers.Home));
+        Assert.Equal(("them", null), ChangeSignal.Read("them", null));
+
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        var heard = 0;
+        one.Services.GetRequiredService<ChangeSignal>().Received += () => { Assert.Equal(Containers.Home, CurrentHome.Id); Interlocked.Increment(ref heard); return Task.CompletedTask; };
+        await using var before = NpgsqlDataSource.Create(database);
+        await using (var c = before.CreateCommand("SELECT pg_notify('feeding_changed', 'aabbccdd')")) await c.ExecuteNonQueryAsync(Ct);
+        await UntilAsync(() => Volatile.Read(ref heard) == 1);
+    }
+
+    /// <summary>A child's number is no other child's, but what's read again is one home's, and has to leave the rest.</summary>
+    [Fact]
+    public async Task Reading_one_homes_sleeps_again_leaves_anothers_as_they_are()
+    {
+        var database = await containers.NewDatabaseAsync();
+        using var one = await ProgramAsync(database);
+        using var whose = WhoseRecords.Of(1);
+        await SleepAsync(one, s => s.StartSleepSessionAsync());
+        using (CurrentHome.Be(Guid.NewGuid()))
+        {
+            Assert.False(Kept(one).IsCurrentlySleeping);
+            await Kept(one).ReloadAsync(Ct);
+            Kept(one).SetSleeping();
+        }
+
+        Assert.True(Kept(one).IsCurrentlySleeping);
+        Kept(one).SetAwake();
+        await Kept(one).ReloadAsync(Ct);
+        Assert.True(Kept(one).IsCurrentlySleeping);
+    }
+
     private sealed class Flags(IRealTimeService changes) : IKeptInMemory
     {
         public int Reloads { get; private set; }

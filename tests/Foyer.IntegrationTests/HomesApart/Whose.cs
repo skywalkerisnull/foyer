@@ -50,12 +50,6 @@ public static class Whose
     /// <summary>A home's tables with no home in them yet, or not in each key and index: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
     public static readonly Dictionary<string, string[]> NotYet = new()
     {
-        ["feeding"] =
-        [
-            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "EnvironmentReadings", "Events", "FeedingEntries", "FoodClassifications", "FoodPlans", "FoodReactionFoods", "FoodReactions",
-            "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
-            "SolidFoodLogs", "SolidFoods",
-        ],
         ["potager"] =
         [
             "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moved", "moving_answers",
@@ -64,18 +58,18 @@ public static class Whose
         ],
         ["prospera"] =
         [
-            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts", "assistant_agreements", "assistant_calls", "assumptions",
-            "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "categories", "category_rules", "changed_fields", "changes", "envelope_accounts", "envelope_amounts",
-            "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries",
-            "household_version", "import_answers", "import_files", "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people",
-            "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts",
-            "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised",
-            "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
+            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts", "assistant_agreements", "assistant_calls",
+            "assumptions", "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "categories", "category_rules", "changed_fields", "changes", "envelope_accounts",
+            "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals",
+            "holding_entries", "household_version", "import_answers", "import_files", "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details",
+            "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items",
+            "rental_details", "rental_flows", "rule_counts", "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms",
+            "share_report_numbers", "share_report_recognised", "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
         ],
         ["tablinum"] =
         [
-            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moved", "moving_answers", "paper_files", "papers", "purchases",
-            "room_checks", "rooms", "rounds_before_move", "things", "trades", "work", "work_uses",
+            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moved", "moving_answers", "paper_files", "papers",
+            "purchases", "room_checks", "rooms", "rounds_before_move", "things", "trades", "work", "work_uses",
         ],
     };
 
@@ -85,6 +79,11 @@ public static class Whose
     /// </summary>
     public static readonly Dictionary<string, string[]> OldKeys = new()
     {
+        ["feeding"] =
+        [
+            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "Events", "FeedingEntries", "FoodPlans", "FoodReactionFoods", "FoodReactions", "MealComponents", "MealLogs", "Meals",
+            "Measurements", "MedicationDoses", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy", "SolidFoodLogs", "SolidFoods",
+        ],
         ["home"] =
         [
             "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
@@ -93,12 +92,11 @@ public static class Whose
         ],
         ["mise"] =
         [
-            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
-            "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
-            "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
-            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
-            "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places",
-            "week_change_meals", "week_changes",
+            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps",
+            "cook_session_ticks", "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts",
+            "meal_lines", "meal_votes", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same",
+            "recipe_change_lines", "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts",
+            "saved_meals", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places", "week_change_meals", "week_changes",
         ],
     };
 
@@ -150,6 +148,11 @@ public static class Whose
     /// <summary>Kept in memory, and right as it is with many homes.</summary>
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
+        ["Feeding.Module.Live"] = "a version for each home",
+        ["Feeding.Module.ModuleChanges"] = "raised in the home that changed",
+        ["Feeding.Services.ChangeSignal"] = "which homes were heard of here. Each notice names its home",
+        ["Feeding.Services.SleepStateSingleton"] = "by home and child, and read again a home at a time",
+        ["Feeding.Services.SubmissionDedupService"] = "the home is in the key",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
@@ -190,13 +193,8 @@ public static class Whose
         ["Feeding.Module.Api.Answers"] = "by conversation, of a chat that's off for good; goes with it",
         ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: a home's own, or absent",
         ["Feeding.Module.Api.Turns"] = "household in the key: a turn is named by child",
-        ["Feeding.Module.Live"] = "a version for each home",
-        ["Feeding.Module.ModuleChanges"] = "says which home changed",
         ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: the first home's, and absent for others",
         ["Feeding.Module.Web.CameraWatchers"] = "household in the key",
-        ["Feeding.Services.ChangeSignal"] = "the home's id goes with the notice",
-        ["Feeding.Services.SleepStateSingleton"] = "household in the key: by child today, from all rows",
-        ["Feeding.Services.SubmissionDedupService"] = "household in the key",
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
         ["Foyer.Host.Due.DueTimes"] = "when each home was last noted as used, by home. The bell only wakes the loop",
         ["Foyer.Host.Home.HouseholdSettings"] = "by home: who signs in by which subject, what's been chosen",
@@ -272,9 +270,9 @@ public static class Whose
     /// <summary>Files that use a cache everybody shares.</summary>
     public static readonly Dictionary<string, string> Caches = new()
     {
-        ["Modules/Feeding.Core/Services/SubmissionDedupService.cs"] = "what was just sent, by the press's id: the home in the key",
+        ["Modules/Feeding.Core/Services/SubmissionDedupService.cs"] = "what was just sent, by the home, the child and the press's id",
         ["Modules/Feeding.Module/FeedingModule.cs"] = "registers it",
-        ["Modules/Feeding.Module/Web/FileEndpoints.cs"] = "a file between two pages: the home in the key, and in the database once there are two containers",
+        ["Modules/Feeding.Module/Web/FileEndpoints.cs"] = "a file between two pages, by home and person. In the database once there are two containers",
         ["Modules/Feeding.Module/Web/Pages/Files.razor"] = "the same",
         ["Modules/Feeding.Core/Data/FeedingContext.cs"] = "names the table of a cache from before Foyer: nothing writes it",
         ["Modules/Feeding.Core/Models/Persistence/PersistenceEntities.cs"] = "the same",
@@ -290,15 +288,15 @@ public static class Whose
     /// <summary>Live pages.</summary>
     public static readonly Dictionary<string, string> Hubs = new()
     {
-        ["FeedingHub"] = "a group for each home",
+        ["FeedingHub"] = "a group for each home, joined as a page connects, by the home the connection is for",
         ["CookHub"] = "a cook is found in the home first, and then its group joined",
     };
 
     /// <summary>Files that tell live pages something, or put them in a group.</summary>
     public static readonly Dictionary<string, string> ToldByHubs = new()
     {
-        ["Modules/Feeding.Module/Live.cs"] = "tells everybody: has to tell one home. And each container tells only its own pages, so it has to hear of the others' changes",
-        ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "tells only who has just come",
+        ["Modules/Feeding.Module/Live.cs"] = "tells the group of the home it was made in. Each container tells its own pages, and hears of the others' changes by ChangeSignal",
+        ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "puts who has just come in their home's group, and tells only them",
         ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group goes by a random id, the kitchen's has to be a home's",
         ["Modules/Mise/Cooking/CookHub.cs"] = "joins those groups",
     };
@@ -311,8 +309,8 @@ public static class Whose
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "the home's id is what's said; listens on a connection with no home",
-        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of a table is every home's: count the home's own rows",
+        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "who says it, and the home's id; listens on a connection with no home",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
         ["Modules/Prospera/Data/HouseholdVersion.cs"] = "a version for each home, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
         ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "makes schemas, which the app may no longer do: copies become rows with a household",
