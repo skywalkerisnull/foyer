@@ -77,7 +77,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         var made = 0;
         foreach (var table in Whose.NotYetTables)
         {
-            await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}' ON CONFLICT DO NOTHING")}");
+            await DoAsync($"SET session_replication_role = replica; {Copy(table, "md5('home' || g.n::text)::uuid", "'h'||g.n::text", $", generate_series(1, 30) AS g(n) WHERE household_id = '{home}'{(table == "prospera.account_offsets" ? "" : " ON CONFLICT DO NOTHING")}")}");
             made++;
         }
 
