@@ -42,6 +42,7 @@ public static class FoyerApp
         services.AddSingleton<Assets>();
         services.AddSingleton<IAssets>(sp => sp.GetRequiredService<Assets>());
         services.AddSingleton(Pipeline.Build([typeof(FoyerApp).Assembly, .. catalogue.Select(m => m.GetType().Assembly)]));
+        services.AddSingleton<Presence>();
         services.AddSingleton<PartsStore>();
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
@@ -177,6 +178,10 @@ public static class FoyerApp
             app.UseStaticFiles(new StaticFileOptions { RequestPath = at, FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = assets.CacheControl(c.Context.Request) });
         }
 
+        // Before anything asks what's been chosen or who may open what. Not for a file, which is the same for everybody.
+        var presence = app.Services.GetRequiredService<Presence>();
+        app.Use((context, next) => context.Request.Path.StartsWithSegments("/health") ? next(context)
+            : presence.WhileAsync(ct => context.RequestServices.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct), () => next(context)));
         app.UseRouting();
         // A part's own container is only ever asked by the front, which has counted already.
         if (modules.IsFront) app.UseSignInLimit();

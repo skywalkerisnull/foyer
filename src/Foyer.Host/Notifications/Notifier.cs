@@ -42,7 +42,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(notice.About?.Length ?? 0, notice.Occasion?.Length ?? 0), Notice.LongestAbout, nameof(notice));
         // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
         if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
-        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
+        if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllNowAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
         var choice = Key(module, kind);
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new
             {

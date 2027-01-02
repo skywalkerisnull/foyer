@@ -132,7 +132,7 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
     /// <summary>How long a <see cref="Setting.Risky"/> change is tried for.</summary>
     public static readonly TimeSpan TriedFor = TimeSpan.FromMinutes(10);
 
-    /// <summary>Until it's in use in every container, a page that loads shows nothing.</summary>
+    /// <summary>Until it's in use in every container, a page that loads shows nothing. One that nobody was using takes it up before it shows one.</summary>
     private TimeSpan InUseAfter => reader.Get(ServerSettings.SettingsLook) + TimeSpan.FromSeconds(3);
 
     /// <summary>
@@ -698,17 +698,21 @@ internal sealed class HouseholdSettings(IServiceScopeFactory scopes, ModuleSet m
     }
 }
 
-/// <summary>Takes up what's been changed in another container. Without the database, what was last read holds.</summary>
-internal sealed class SettingsWatch(HouseholdSettings settings, SettingsReader reader, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
+/// <summary>Takes up what's been changed in another container: seldom with nobody there, when whoever comes has it done for them first (<see cref="Parts.Presence"/>). Without the database, what was last read holds.</summary>
+internal sealed class SettingsWatch(HouseholdSettings settings, SettingsReader reader, Parts.Presence presence, TimeProvider clock, ILogger<SettingsWatch> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
         using var timer = new PeriodicTimer(reader.Get(ServerSettings.SettingsLook), clock);
-        var failing = false;
+        var (failing, last) = (false, clock.GetTimestamp());
         try
         {
             while (await timer.WaitForNextTickAsync(stopping))
             {
+                // A timer is never quite on time.
+                var look = reader.Get(ServerSettings.SettingsLook);
+                if (presence.Keep(look) is var keep && keep > look && clock.GetElapsedTime(last) < keep - TimeSpan.FromMilliseconds(500)) continue;
+                last = clock.GetTimestamp();
                 try
                 {
                     await settings.TakeUpAsync(stopping);

@@ -140,7 +140,7 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings set
         var who = await db.People.AsNoTracking().Where(p => p.Id == news.PersonId)
             .Select(p => new { p.Subject, p.SignedInAsAdult, LetIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == news.Part).Select(a => (bool?)a.Allowed).FirstOrDefault() }).FirstOrDefaultAsync(ct);
         // Closed to them since, the part isn't told of them.
-        if (who?.Subject is not { } subject || (await parts.AllAsync(ct)).GetValueOrDefault(news.Part) is not { On: true } part || !Notifier.MayOpen(part, who.SignedInAsAdult, who.LetIn)) return;
+        if (who?.Subject is not { } subject || (await parts.AllNowAsync(ct)).GetValueOrDefault(news.Part) is not { On: true } part || !Notifier.MayOpen(part, who.SignedInAsAdult, who.LetIn)) return;
         await Telemetry.RoundAsync(news.Part, "heard back", async () =>
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);

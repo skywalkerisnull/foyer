@@ -77,7 +77,7 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
         var (notifier, modules, features) = (services.GetRequiredService<Notifier>(), services.GetRequiredService<ModuleSet>(), services.GetRequiredService<IFeatures>());
         // As they stand now: moved or turned off a moment ago, on whichever container.
         await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
-        var parts = await services.GetRequiredService<PartsStore>().AllAsync(ct);
+        var parts = await services.GetRequiredService<PartsStore>().AllNowAsync(ct);
         var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: ModuleSet.Home, Kind: PagesSent.Kind)).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
         foreach (var person in people)
         {

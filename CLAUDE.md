@@ -30,7 +30,7 @@ dotnet ef migrations add <Name> --project src/Foyer.Host --output-dir Data/Migra
 
 - `src/Foyer.Shared`: all a module may use. `IModule` (its pages, API, tables), `ModuleInfo`, `PartRules` (the one rule for whether a part or a link shows), `PartLink` (the only way to show another part's data), `ApiClient`, `ModuleDatabase`.
 - `src/Foyer.Host`: `FoyerApp.Create(args, catalogue)` is the program. `Parts/ModuleSet` reads `Modules` and `Remote:{id}`; `PartGate` refuses a part that's off or closed to someone exactly as if it didn't exist; `PartRoutes` maps parts here and passes on requests for the rest; `PartsGateway` asks each part for its Home card, "Needs a look" and search results at `/{id}/_parts/...` with the person's own session.
-- Each container records the parts it runs in `home.parts` every 5 seconds. Unseen for 15 seconds, or stopped, is "not answering". The same rule serves both arrangements.
+- Each container records the parts it runs in `home.parts` every 30 seconds. Unseen for 75 seconds, or stopped, is "not answering". The same rule serves both arrangements.
 - A module's files are embedded in it and served from `/{id}/_assets/`; the shell's from `/_foyer/`. Link them through `Assets.Url`.
 - Split containers share one session through the data protection keys (a volume) and believe `X-Forwarded-*` only from `ForwardedHeaders:KnownProxies` or `KnownNetworks`: set the front's.
 - Offline, installing and new builds are the shell's (`docs/adr/0003`): `js/offline.js`, `js/sw.js`. A part adds a `Worker` script and `foyer.canWait([...])`; set-up for a page swapped in goes on the `foyer:page` event as well as on load. A new shell script goes in the list at `/sw.js` (`HomeEndpoints`).
