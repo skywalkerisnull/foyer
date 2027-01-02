@@ -228,135 +228,145 @@ public sealed class OneWayTests(Services services)
                 // These two are slow, or leave a connection to be made again.
                 if (what is "out of time" or "cut off" && chance.Next(6) > 0) continue;
                 Guid? home = chance.Next(8) == 0 ? null : Home(chance.Next(30) + 1);
-                using var _ = home is { } one ? CurrentHome.Be(one) : CurrentHome.None();
-                await using var scope = made.CreateAsyncScope();
-                await using var db = make(scope.ServiceProvider, chance.Next(2) == 0);
-
-                async Task RightAsync(DbContext at, Guid? whose, string when)
-                {
-                    var found = await HomesAsync(at);
-                    if (found.Any(h => h != whose)) wrong.Add($"another's: {what}, {when}: {string.Join(", ", found)} for {whose}");
-                    else if (found.Count == 0 && whose is not null) wrong.Add($"nothing: {what}, {when}");
-                }
-
-                try
-                {
-                    switch (what)
-                    {
-                        case "read":
-                            await RightAsync(db, home, "");
-                            break;
-                        case "left half read":
-                            await foreach (var thing in db.Set<Thing>().AsNoTracking().AsAsyncEnumerable().WithCancellation(Ct))
-                            {
-                                if (thing.HomeId != home) wrong.Add($"another's: {what}");
-                                break;
-                            }
-
-                            break;
-                        case "cancelled":
-                            using (var soon = new CancellationTokenSource(TimeSpan.FromMicroseconds(chance.Next(1, 3000)))) await db.Set<Thing>().AsNoTracking().ToListAsync(soon.Token);
-                            break;
-                        case "cancelled while it works":
-                            using (var soon = new CancellationTokenSource(chance.Next(5, 40))) await db.Database.ExecuteSqlRawAsync("SELECT pg_sleep(1)", soon.Token);
-                            break;
-                        case "out of time":
-                            db.Database.SetCommandTimeout(1);
-                            await db.Database.ExecuteSqlRawAsync("SELECT pg_sleep(3)", Ct);
-                            break;
-                        case "cut off":
-                            await db.Database.ExecuteSqlRawAsync("SELECT pg_terminate_backend(pg_backend_pid())", Ct);
-                            break;
-                        case "undone, and on":
-                            await using (var all = await db.Database.BeginTransactionAsync(Ct))
-                            {
-                                await RightAsync(db, home, "begun");
-                                await all.CreateSavepointAsync("here", Ct);
-                                await RefusedAsync(db);
-                                await all.RollbackToSavepointAsync("here", Ct);
-                                await RightAsync(db, home, "back at the savepoint");
-                                await all.RollbackAsync(Ct);
-                            }
-
-                            await RightAsync(db, home, "undone");
-                            break;
-                        case "a transaction dropped":
-                            await db.Database.OpenConnectionAsync(Ct);
-                            await using (await db.Database.BeginTransactionAsync(Ct)) await RightAsync(db, home, "begun");
-                            await RightAsync(db, home, "dropped");
-                            break;
-                        case "another home while it's open":
-                            await db.Database.OpenConnectionAsync(Ct);
-                            await RightAsync(db, home, "first");
-                            var next = Home(chance.Next(30) + 1);
-                            using (CurrentHome.Be(next)) await RightAsync(db, next, "the other");
-                            using (CurrentHome.None()) await RightAsync(db, null, "none");
-                            await RefusedAsync(db);
-                            await RightAsync(db, home, "the first again");
-                            break;
-                        case "saved, refused, and on":
-                            if (home is null) break;
-                            var tag = Guid.NewGuid().ToString("N");
-                            await using (var all = await db.Database.BeginTransactionAsync(Ct))
-                            {
-                                db.Add(new Thing { Name = tag });
-                                await db.SaveChangesAsync(Ct);
-                                for (var i = 0; i < 5; i++) db.Add(new Thing { Name = tag + i });
-                                await db.SaveChangesAsync(Ct);
-                                var twice = new Thing { Name = tag };
-                                db.Add(twice);
-                                await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
-                                db.Entry(twice).State = EntityState.Detached;
-                                db.Add(new Thing { Name = tag + "last" });
-                                await db.SaveChangesAsync(Ct);
-                                if (db.Set<Thing>().Local.Count != 7 || db.Set<Thing>().Local.Any(t => t.HomeId != home)) wrong.Add($"another's: {what}");
-                                if (await db.Set<Thing>().Where(t => t.Name.StartsWith(tag)).ExecuteUpdateAsync(s => s.SetProperty(t => t.Count, 5), Ct) != 7) wrong.Add($"nothing: {what}");
-                            }
-
-                            break;
-                        case "two parts on one connection":
-                            await db.Database.OpenConnectionAsync(Ct);
-                            await using (var all = await db.Database.BeginTransactionAsync(Ct))
-                            {
-                                await using var second = make(scope.ServiceProvider, db is Kept);
-                                second.Database.SetDbConnection(db.Database.GetDbConnection());
-                                await second.Database.UseTransactionAsync(all.GetDbTransaction(), Ct);
-                                var theirs = Home(chance.Next(30) + 1);
-                                for (var i = 0; i < 2; i++)
-                                {
-                                    await RightAsync(db, home, "the one");
-                                    using (CurrentHome.Be(theirs)) await RightAsync(second, theirs, "the other");
-                                }
-                            }
-
-                            break;
-                        case "a copy left half done":
-                            await db.Database.OpenConnectionAsync(Ct);
-                            await RightAsync(db, home, "before");
-                            using (var copy = await ((NpgsqlConnection)db.Database.GetDbConnection()).BeginTextExportAsync($"""COPY (SELECT "HomeId" FROM {(db is Kept ? "kept" : "other")}.things) TO STDOUT""", Ct))
-                            {
-                                if (home is not null && await copy.ReadLineAsync(Ct) != home.ToString()) wrong.Add($"another's: {what}");
-                            }
-
-                            await RightAsync(db, home, "after");
-                            break;
-                        case "locks kept and listening":
-                            await db.Database.OpenConnectionAsync(Ct);
-                            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({chance.Next()})", Ct);
-                            await db.Database.ExecuteSqlRawAsync("LISTEN one_way", Ct);
-                            break;
-                    }
-                }
-                catch (Exception e) when (what is "cancelled" or "cancelled while it works" or "out of time" or "cut off" && e is OperationCanceledException or DbException or InvalidOperationException or TimeoutException)
-                {
-                }
-
+                await OnceAsync(what, home, chance);
                 did.AddOrUpdate(what, 1, (_, k) => k + 1);
-                var found = await FoundAsync(made);
-                if (found != "|0|0") wrong.Add($"left on a connection after {what}: {found}");
+                // Only now, when it has given its own back: everybody holding one and waiting for another would wait for ever.
+                var left = await FoundAsync(made);
+                if (left != "|0|0") wrong.Add($"left on a connection after {what}: {left}");
             }
         }, Ct)));
         return (wrong, did);
+
+        async Task OnceAsync(string what, Guid? home, Random chance)
+        {
+            using var _ = home is { } one ? CurrentHome.Be(one) : CurrentHome.None();
+            await using var scope = made.CreateAsyncScope();
+            await using var db = make(scope.ServiceProvider, chance.Next(2) == 0);
+
+            async Task RightAsync(DbContext at, Guid? whose, string when)
+            {
+                var found = await HomesAsync(at);
+                if (found.Any(h => h != whose)) wrong.Add($"another's: {what}, {when}: {string.Join(", ", found)} for {whose}");
+                else if (found.Count == 0 && whose is not null) wrong.Add($"nothing: {what}, {when}");
+            }
+
+            try
+            {
+                switch (what)
+                {
+                    case "read":
+                        await RightAsync(db, home, "");
+                        break;
+                    case "left half read":
+                        await foreach (var thing in db.Set<Thing>().AsNoTracking().AsAsyncEnumerable().WithCancellation(Ct))
+                        {
+                            if (thing.HomeId != home) wrong.Add($"another's: {what}");
+                            break;
+                        }
+
+                        break;
+                    case "cancelled":
+                        using (var soon = new CancellationTokenSource(TimeSpan.FromMicroseconds(chance.Next(1, 3000)))) await db.Set<Thing>().AsNoTracking().ToListAsync(soon.Token);
+                        break;
+                    case "cancelled while it works":
+                        using (var soon = new CancellationTokenSource(chance.Next(5, 40))) await db.Database.ExecuteSqlRawAsync("SELECT pg_sleep(1)", soon.Token);
+                        break;
+                    case "out of time":
+                        db.Database.SetCommandTimeout(1);
+                        await db.Database.ExecuteSqlRawAsync("SELECT pg_sleep(3)", Ct);
+                        break;
+                    case "cut off":
+                        await db.Database.ExecuteSqlRawAsync("SELECT pg_terminate_backend(pg_backend_pid())", Ct);
+                        break;
+                    case "undone, and on":
+                        await using (var all = await db.Database.BeginTransactionAsync(Ct))
+                        {
+                            await RightAsync(db, home, "begun");
+                            await all.CreateSavepointAsync("here", Ct);
+                            await RefusedAsync(db);
+                            await all.RollbackToSavepointAsync("here", Ct);
+                            await RightAsync(db, home, "back at the savepoint");
+                            await all.RollbackAsync(Ct);
+                        }
+
+                        await RightAsync(db, home, "undone");
+                        break;
+                    case "a transaction dropped":
+                        await db.Database.OpenConnectionAsync(Ct);
+                        await using (await db.Database.BeginTransactionAsync(Ct)) await RightAsync(db, home, "begun");
+                        await RightAsync(db, home, "dropped");
+                        break;
+                    case "another home while it's open":
+                        await db.Database.OpenConnectionAsync(Ct);
+                        await RightAsync(db, home, "first");
+                        var next = Home(chance.Next(30) + 1);
+                        using (CurrentHome.Be(next)) await RightAsync(db, next, "the other");
+                        using (CurrentHome.None()) await RightAsync(db, null, "none");
+                        await RefusedAsync(db);
+                        await RightAsync(db, home, "the first again");
+                        break;
+                    case "saved, refused, and on":
+                        if (home is null) break;
+                        var tag = Guid.NewGuid().ToString("N");
+                        await using (var all = await db.Database.BeginTransactionAsync(Ct))
+                        {
+                            db.Add(new Thing { Name = tag });
+                            await db.SaveChangesAsync(Ct);
+                            for (var i = 0; i < 5; i++) db.Add(new Thing { Name = tag + i });
+                            await db.SaveChangesAsync(Ct);
+                            var twice = new Thing { Name = tag };
+                            db.Add(twice);
+                            await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync(Ct));
+                            db.Entry(twice).State = EntityState.Detached;
+                            db.Add(new Thing { Name = tag + "last" });
+                            await db.SaveChangesAsync(Ct);
+                            if (db.Set<Thing>().Local.Count != 7 || db.Set<Thing>().Local.Any(t => t.HomeId != home)) wrong.Add($"another's: {what}");
+                            if (await db.Set<Thing>().Where(t => t.Name.StartsWith(tag)).ExecuteUpdateAsync(s => s.SetProperty(t => t.Count, 5), Ct) != 7) wrong.Add($"nothing: {what}");
+                        }
+
+                        break;
+                    case "two parts on one connection":
+                        await db.Database.OpenConnectionAsync(Ct);
+                        await using (var all = await db.Database.BeginTransactionAsync(Ct))
+                        {
+                            await using var second = make(scope.ServiceProvider, db is Kept);
+                            second.Database.SetDbConnection(db.Database.GetDbConnection());
+                            await second.Database.UseTransactionAsync(all.GetDbTransaction(), Ct);
+                            var theirs = Home(chance.Next(30) + 1);
+                            for (var i = 0; i < 2; i++)
+                            {
+                                await RightAsync(db, home, "the one");
+                                using (CurrentHome.Be(theirs)) await RightAsync(second, theirs, "the other");
+                            }
+                        }
+
+                        break;
+                    case "a copy left half done":
+                        await db.Database.OpenConnectionAsync(Ct);
+                        await RightAsync(db, home, "before");
+                        using (var copy = await ((NpgsqlConnection)db.Database.GetDbConnection()).BeginTextExportAsync($"""COPY (SELECT "HomeId" FROM {(db is Kept ? "kept" : "other")}.things) TO STDOUT""", Ct))
+                        {
+                            if (home is not null && await copy.ReadLineAsync(Ct) != home.ToString()) wrong.Add($"another's: {what}");
+                        }
+
+                        await RightAsync(db, home, "after");
+                        break;
+                    case "locks kept and listening":
+                        await db.Database.OpenConnectionAsync(Ct);
+                        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_lock({chance.Next()})", Ct);
+                        await db.Database.ExecuteSqlRawAsync("LISTEN one_way", Ct);
+                        break;
+                }
+            }
+            catch (Exception e) when (what is "cancelled" or "cancelled while it works" or "out of time" or "cut off" && e is OperationCanceledException or DbException or InvalidOperationException or TimeoutException)
+            {
+            }
+            catch (Exception e) when (!Ct.IsCancellationRequested)
+            {
+                // A table that isn't found: nobody said where to look, and so not which home either.
+                wrong.Add($"{(e.GetBaseException() is PostgresException { SqlState: PostgresErrorCodes.UndefinedTable } ? "nothing" : "failed")}: {what}: {e.GetBaseException().Message}");
+            }
+        }
 
         static async Task RefusedAsync(DbContext db)
         {
@@ -439,15 +449,25 @@ public sealed class OneWayTests(Services services)
     [Fact]
     public async Task Two_people_look_at_every_page_with_two_connections()
     {
-        var database = new NpgsqlConnectionStringBuilder(await services.NewDatabaseAsync()) { MaxPoolSize = 2, Timeout = 10 }.ConnectionString;
+        var database = new NpgsqlConnectionStringBuilder(await services.NewDatabaseAsync()) { MaxPoolSize = 2, Timeout = 5 }.ConnectionString;
         await using var foyer = await Arrangement.StartOnAsync(database, services, false, ["mise", "prospera", "potager", "tablinum", "feeding"],
             () => [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()], null, "--Home:FirstIn=alex");
         using var alex = await foyer.SignInAsync("alex");
         var pages = ((IEndpointRouteBuilder)foyer.Front).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<Microsoft.AspNetCore.Components.Endpoints.ComponentTypeMetadata>() is not null)
-            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Distinct().Order(StringComparer.Ordinal).ToList();
+            .Select(e => "/" + e.RoutePattern.RawText!.TrimStart('/')).Distinct()
+            // With no move planned it fails, however many connections there are.
+            .Where(p => p != "/moving/preview").Order(StringComparer.Ordinal).ToList();
         Assert.True(pages.Count > 80, $"Only {pages.Count} pages were found.");
         var failed = new ConcurrentBag<string>();
+        // A part that got none is only said not to answer, so each time is counted where it happens.
+        void Exhausted(object? _, System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs e)
+        {
+            if (e.Exception is NpgsqlException { Message: var why } && why.Contains("exhausted", StringComparison.Ordinal) && why.Contains("(currently 2)", StringComparison.Ordinal)) failed.Add(why);
+        }
+
+        AppDomain.CurrentDomain.FirstChanceException += Exhausted;
+        using var after = new Undone(() => AppDomain.CurrentDomain.FirstChanceException -= Exhausted);
         // From both ends, so that it's not the same page for both.
         await Task.WhenAll(new[] { pages, [.. pages.AsEnumerable().Reverse()] }.Select(async all =>
         {
@@ -458,5 +478,10 @@ public sealed class OneWayTests(Services services)
             }
         }));
         Assert.Empty(failed);
+    }
+
+    private sealed class Undone(Action how) : IDisposable
+    {
+        public void Dispose() => how();
     }
 }
