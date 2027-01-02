@@ -76,5 +76,6 @@ public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext
         model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
         model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();
         if (IsNarrowed) Narrow(model);
+        else model.HasTakenBack();
     }
 }

@@ -59,7 +59,7 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Somebody is using their home. It's written down once an hour; one that nobody had used for a day has all its work looked at, as that had been left alone.</summary>
+    /// <summary>Somebody is using their home. It's written down once an hour; one that nobody had used for a day has all its work looked at, as that had been left alone, and is cleared up in the coming night.</summary>
     public async Task UsedAsync(CancellationToken ct)
     {
         var (now, its) = (clock.GetUtcNow(), CurrentHome.Id);
@@ -73,7 +73,14 @@ internal sealed class DueTimes(IServiceScopeFactory scopes, TimeProvider clock)
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var (hour, day) = (now - Noted, now - DueLoop.UsedFor);
         var back = await db.Households.Where(h => h.Id == its && (h.UsedAt == null || h.UsedAt < day)).ExecuteUpdateAsync(h => h.SetProperty(x => x.UsedAt, now), ct) == 1;
-        if (back) await TouchAsync(null, now, ct);
+        if (back)
+        {
+            // Clearing up that was done while it was quiet isn't due for a month. It's for the coming night again.
+            var night = new Moments(now);
+            night.LookAgainTonight(scope.ServiceProvider.GetRequiredService<IZones>().Home);
+            await ForwardAsync(db, db.Due.Where(d => d.HouseholdId == its && d.Tidy), night.Next!.Value, ct);
+            await TouchAsync(null, now, ct);
+        }
         else await db.Households.Where(h => h.Id == its && h.UsedAt < hour).ExecuteUpdateAsync(h => h.SetProperty(x => x.UsedAt, now), ct);
     }
 }

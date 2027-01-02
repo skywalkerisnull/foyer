@@ -7,6 +7,7 @@ using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Models;
+using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
@@ -16,7 +17,7 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, ISettings settings, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, Notifications.Notifier notifier, ISettings settings, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
 {
     public override async Task<GetLumenResponse> GetLumen(GetLumenRequest request, ServerCallContext context)
     {
@@ -145,6 +146,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 await transaction.CommitAsync(ct);
             }
 
+            if (request.ConversationId.Length > 0) await notifier.WithdrawAsync(ModuleSet.Home, UnfinishedAnswers.About(talk.Id), ct: CancellationToken.None);
             answers.Start(new(talk, question.Id, me, day, user, (await AccessTokenHandler.TokenAsync(context.GetHttpContext()))!));
             started = true;
             return new() { ConversationId = talk.Id.ToString() };
@@ -160,6 +162,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var talk = await TheirsAsync(request.Id, await MeAsync(context), context.CancellationToken);
         answers.Stop(talk.Id);
         await db.LumenConversations.Where(c => c.Id == talk.Id).ExecuteDeleteAsync(context.CancellationToken);
+        await notifier.WithdrawAsync(ModuleSet.Home, UnfinishedAnswers.About(talk.Id), ct: CancellationToken.None);
         return new();
     }
 

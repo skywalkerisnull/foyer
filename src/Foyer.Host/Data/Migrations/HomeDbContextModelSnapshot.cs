@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102055035_SplitInTwo";
+    public override string LastMigrationId => "20270102075821_TakenBack";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2657,6 +2657,44 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.TakenBackEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("About")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("Occasion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("occasion");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.HasKey("Id");
+
+                b.HasIndex("HouseholdId", "Part");
+
+                b.ToTable("taken_back", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.AssistantActEntity", b =>
             {
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
@@ -2999,6 +3037,15 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("SetBy")
                     .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.TakenBackEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }

@@ -3,6 +3,8 @@
 # where to read the rest. It pushes the commit to try/<this branch>, so everybody can read it from then on. A later push to the same
 # branch stops this run. FOYER_PRIVATE_WORDS may name a file of words that mustn't get out, a pattern to a line (grep -iE): it then looks
 # for them first, in every commit that main doesn't have.
+# About twenty jobs go at once for everybody, and what's about to land goes first: a run of only some suites waits here, before it's pushed,
+# while two others like it are going or a whole one still has jobs to begin. A whole one never waits.
 # Needs gh, signed in. A run there, not a Meridian verdict.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -36,6 +38,27 @@ if [ -n "${FOYER_PRIVATE_WORDS:-}" ]; then
     1) echo "Nothing new with a private word in $there lines of $(git rev-list --count "origin/main..$commit") commits" ;;
     *) echo "Not pushed: the private words couldn't be looked for."; exit 1 ;;
   esac
+fi
+
+# What a run of only some suites has to wait for, or nothing.
+ahead() {
+  local id branch event parts=0
+  while read -r id event branch; do
+    if [ "$event" = push ] && [[ $branch == *--* ]]; then
+      [ "$branch" = "$try" ] || parts=$((parts + 1))
+    # Its other jobs are only there once it's built.
+    elif [ "$(gh api "repos/$repo/actions/runs/$id/jobs?per_page=100" --jq 'any(.jobs[]; .status == "queued" or (.name == "Build" and .status != "completed")) or .total_count == 0')" = true ]; then
+      echo "a whole run, $branch"; return
+    fi
+  done < <(gh api "repos/$repo/actions/workflows/tests.yml/runs?per_page=50" --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.event) \(.head_branch)"')
+  [ $parts -lt 2 ] || echo "$parts others of only some suites"
+}
+if [ $# -gt 0 ]; then
+  said=
+  while why=$(ahead); [ -n "$why" ]; do
+    [ "$why" = "$said" ] || echo "$(date +%T) waiting for $why"
+    said=$why; sleep 30
+  done
 fi
 
 git push origin "$commit:refs/heads/$try" || { echo "Not pushed. If $try has commits this branch no longer has, delete it there first: git push origin --delete '$try'"; exit 1; }

@@ -44,6 +44,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     {
         model.HasDefaultSchema(Schema);
         model.HasMoving();
+        model.HasTakenBack();
         MayBeLeft<BedEntity>();
         MayBeLeft<AreaEntity>();
         MayBeLeft<SupportEntity>();

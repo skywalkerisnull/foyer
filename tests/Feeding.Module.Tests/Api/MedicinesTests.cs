@@ -28,6 +28,19 @@ public class MedicinesTests(Containers containers)
     }
 
     [Fact]
+    public async Task One_sent_twice_is_added_once()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var sent = new Medicine(Panadol) { ClientId = Rest.NewId() };
+        var made = await api.PostAsync<Medicine>("medicines", sent);
+        Assert.Equal(made.Id, (await api.PostAsync<Medicine>("medicines", sent)).Id);
+        // Somebody else's of that name is still refused.
+        Assert.Contains("name", await api.RefusedAsync(HttpMethod.Post, "medicines", new Medicine(Panadol) { ClientId = Rest.NewId() }));
+        Assert.Single((await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines);
+    }
+
+    [Fact]
     public async Task Medicines_are_changed_deleted_and_restored()
     {
         await using var app = await FeedingApp.StartAsync(containers);

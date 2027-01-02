@@ -17,6 +17,9 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 {
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
+    /// <summary>What Foyer itself tells people, beside an assistant's asking, which has ways of its own.</summary>
+    public static IReadOnlyList<NotificationKind> OfHome { get; } = [PagesSent.Kind, Lumen.UnfinishedAnswers.Kind];
+
     /// <summary>How a kind is kept: "mise.start_by".</summary>
     public static string Key(string module, NotificationKind kind) => $"{module}.{kind.Id}";
 
@@ -45,27 +48,36 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
         if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllNowAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
-        var choice = Key(module, kind);
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new
             {
                 p.Id, p.SignedInAsAdult,
                 LetIn = db.PersonAccess.Where(a => a.PersonId == p.Id && a.What == module).Select(a => (bool?)a.Allowed).FirstOrDefault(),
             }).FirstOrDefaultAsync(ct) is not { } person) return false;
         if (person.LetIn == false || part.LetInOnly && person.LetIn is null) return false;
+        return await OnceAsync(person.Id, module, kind, about, due, notice, kind.Listed > TimeSpan.Zero && MayOpen(part, person.SignedInAsAdult, person.LetIn), part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+    }
+
+    /// <summary>The same for what Foyer itself has to say to one person (<see cref="OfHome"/>): it's always there, and open to all of them.</summary>
+    public Task<bool> SendOnceAsync(Guid person, NotificationKind kind, string about, DateTimeOffset due, Notice notice, CancellationToken ct) =>
+        OnceAsync(person, ModuleSet.Home, kind, about, due, notice, kind.Listed > TimeSpan.Zero, adultsOnly: false, ct);
+
+    private async Task<bool> OnceAsync(Guid person, string module, NotificationKind kind, string about, DateTimeOffset due, Notice notice, bool listed, bool adultsOnly, CancellationToken ct)
+    {
+        var choice = Key(module, kind);
         // To the second: the same moment worked out again is the same row.
         var at = new DateTimeOffset(due.UtcTicks - due.UtcTicks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
-        var (now, listed) = (clock.GetUtcNow(), kind.Listed > TimeSpan.Zero && MayOpen(part, person.SignedInAsAdult, person.LetIn));
+        var now = clock.GetUtcNow();
         var key = listed ? Notices.KeyOf(module, notice, at) : null;
         // "Off" holds from the moment it was said, whichever container was told: what's sent can't be had back. Before it's claimed, or one that failed here would never be sent.
         await house.TakeUpAsync(ct);
         // "Off" is off the phone. In quiet hours it's marked as held, and AfterQuiet says that there was something.
-        var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
-        var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
-        var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, PushSince = push && !held ? now : null, Item = key?.Item };
+        var push = settings.Get(NotificationSettings.IsOn(choice, kind), person);
+        var held = push && !kind.AnyHour && await IsQuietAsync(person, ct);
+        var claim = new NotificationSentEntity { PersonId = person, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, PushSince = push && !held ? now : null, Item = key?.Item };
         if (!(key is null ? await ClaimAsync(claim, ct) : await ClaimListedAsync(claim, key, module, kind, notice, ct)) && !await TakeOverAsync(claim, ct)) return false;
         if (claim.PushSince is null) return true;
         var its = Row(claim);
-        await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct, still: () => its.Where(n => n.PushSince != null).ExecuteUpdateAsync(s => s.SetProperty(n => n.PushSince, clock.GetUtcNow()), ct));
+        await SendAsync(person, module, kind, notice, key, adultsOnly, ct, still: () => its.Where(n => n.PushSince != null).ExecuteUpdateAsync(s => s.SetProperty(n => n.PushSince, clock.GetUtcNow()), ct));
         // It's gone, so that's written down even as the container stops.
         await its.SettleAsync(CancellationToken.None);
         return true;
@@ -179,15 +191,38 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     {
         try
         {
-            var told = db.Notices.Where(Told(module, about, occasion));
-            await db.NotificationsSent.Where(s => told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).SettleAsync(ct);
-            await told.ExecuteDeleteAsync(ct);
+            await WithdrawAsync(db.Notices.Where(Told(module, about, occasion)), ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
             // What it's about is saved already: failing here would have it done again. The notice goes when its time is up.
             log.LogWarning(e, "Couldn't withdraw a notice of {Part}'s", module);
         }
+    }
+
+    public async Task TakenBackAsync(string module, IReadOnlyCollection<Guid>? just, CancellationToken ct)
+    {
+        try
+        {
+            var home = CurrentHome.Id;
+            foreach (var row in await db.TakenBack.AsNoTracking().Where(t => t.HouseholdId == home && t.Part == module && (just == null || just.Contains(t.Id))).OrderBy(t => t.At).ToListAsync(ct))
+            {
+                var told = db.Notices.Where(Told(module, row.About, row.Occasion));
+                await WithdrawAsync(just is null ? told.Where(n => n.At <= row.At) : told, ct);
+                await db.TakenBack.Where(t => t.Id == row.Id).ExecuteDeleteAsync(ct);
+            }
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            // As above, though these are still there, and are looked at again.
+            log.LogWarning(e, "Couldn't withdraw what {Part} took back", module);
+        }
+    }
+
+    private async Task WithdrawAsync(IQueryable<NoticeEntity> told, CancellationToken ct)
+    {
+        await db.NotificationsSent.Where(s => told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).SettleAsync(ct);
+        await told.ExecuteDeleteAsync(ct);
     }
 
     /// <summary>Sends to each of a person's devices that's turned on. One its push service says is gone is removed. <c>Push:Enabled=false</c> stops this and nothing else: the list goes on.</summary>

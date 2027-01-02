@@ -201,6 +201,8 @@ public static class MiseSettings
 
     public static readonly Setting<TimeSpan> ThawWorth = Runs(Setting.Duration("mise.thaw_worth", "Mise:ThawWorth", "“Thaw from the freezer” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromHours(12), TimeSpan.FromHours(6), TimeSpan.FromHours(24))) with { Takes = Takes.NextRound };
 
+    public static readonly Setting<TimeSpan> PlanNewsWorth = Runs(Setting.Duration("mise.plan_news_worth", "Mise:PlanNewsWorth", "News of the plan is still worth sending for", "Who suggested, voted for or picked a meal. What's later than this, as after a stop, isn't sent.", TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), TimeSpan.FromHours(1))) with { Takes = Takes.NextRound };
+
     public static readonly Setting<TimeSpan> NoticesLook = Runs(Setting.Duration("mise.notices_look", "Mise:NoticesLook", "Look for notifications to send every", "More often tells people sooner, and works the server harder.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(120))) with { Takes = Takes.NextRound };
 
     public static readonly Setting<int> MostPacks = Runs(Setting.Number("mise.most_packs", "Mise:MostPacks", "Most of one product sent to Coles", "Asked for more, the trolley gets this many.", 99, 10, 99)) with { Measure = "packs" };
@@ -233,7 +235,7 @@ public static class MiseSettings
         FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, MealTicks, MealsFirst, PartWords, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, AskNextTime, SuggestChanges, RecipeNotesEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ShopAhead, FreshShopKeepsHome, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimerMore, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, FinishAsks, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
-        StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
+        StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, PlanNewsWorth, NoticesLook, CookPhotoFile,
     ];
 
     /// <summary>Whether the home says its pizza sizes in inches.</summary>

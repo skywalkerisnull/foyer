@@ -67,8 +67,26 @@ public class ShellJourneyTests(Services services, Browser browser)
             await Of(id).GetByRole(AriaRole.Switch).UncheckAsync();
         }
 
+        // The second's answer comes once the page has come to rest from the first's, so that what's shown is the second's doing alone.
+        var (first, second, posts) = (new TaskCompletionSource(), new TaskCompletionSource(), 0);
+        await page.RouteAsync("**/settings/**", async route =>
+        {
+            if (route.Request.Method == "POST" && Interlocked.Increment(ref posts) == 2)
+            {
+                first.TrySetResult();
+                await second.Task;
+            }
+
+            await route.ContinueAsync();
+        });
         held.SetResult();
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await Expect(Of(ids[0]).GetByRole(AriaRole.Switch, new() { IncludeHidden = true })).Not.ToBeCheckedAsync();
+        await page.WaitForTimeoutAsync(500);
+        second.SetResult();
         await Expect(Of(ids[^1]).GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+        await Expect(Of(ids[^1]).GetByRole(AriaRole.Switch)).ToBeInViewportAsync();
+        await Expect(page.Locator($"[id='{ids[^1]}'] :focus, [id='{ids[^1]}']:focus")).ToHaveCountAsync(1);
         await page.UnrouteAllAsync();
         foreach (var id in ids)
         {

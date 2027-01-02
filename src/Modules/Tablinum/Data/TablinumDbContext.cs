@@ -170,6 +170,7 @@ public sealed partial class TablinumDbContext(DbContextOptions<TablinumDbContext
             e.HasOne<ThingEntity>().WithMany().HasForeignKey(r => r.ThingId);
         });
         model.HasMoving();
+        model.HasTakenBack();
         MayBeLeft<ThingEntity>();
         MayBeLeft<PaperEntity>();
         MayBeLeft<JobEntity>();
