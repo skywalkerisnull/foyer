@@ -52,6 +52,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("by_whom");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -95,6 +96,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -160,6 +162,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("change");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -222,6 +225,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("given_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -250,6 +254,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("address");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -321,6 +326,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("ends_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -351,6 +357,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
             {
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
@@ -388,6 +395,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -409,6 +417,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -463,6 +472,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("connected_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -526,6 +536,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("changed_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -554,6 +565,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("bytes");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -644,6 +656,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -747,6 +760,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -851,6 +865,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -961,6 +976,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("asked_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -998,6 +1014,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("arguments");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1085,6 +1102,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("cut_short");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1139,6 +1157,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("answers");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1225,6 +1244,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("by_subject");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1265,6 +1285,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("asked_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1305,6 +1326,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("asked");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1329,6 +1351,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("from_home");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1408,6 +1431,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("done_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1480,6 +1504,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1554,6 +1579,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("enabled");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1605,6 +1631,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("held");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1706,6 +1733,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("allowed");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1744,6 +1772,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("device_zone");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1834,6 +1863,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("failures");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1924,6 +1954,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("id");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2357,6 +2388,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2378,6 +2410,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2523,6 +2556,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("hours");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2582,6 +2616,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("gust_kmh");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2677,6 +2712,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");

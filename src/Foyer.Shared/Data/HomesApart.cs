@@ -26,7 +26,9 @@ public static class HomesApart
             if (type.HasSharedClrType) throw new InvalidOperationException($"{type.Name} has no class of its own, so it can't be given the home: give it one.");
             if (type.GetDeclaredQueryFilters().Any(f => f.Key is null)) throw new InvalidOperationException($"{type.ClrType.Name}'s own filter has no name, and would be lost beside the home's: give it one.");
             var entity = model.Entity(type.ClrType);
-            if (type.FindProperty(Property) is null) entity.Property<Guid>(Property).HasColumnName(Column).ValueGeneratedOnAdd().HasValueGenerator<TheHome>();
+            if (type.FindProperty(Property) is null) entity.Property<Guid>(Property).HasColumnName(Column).ValueGeneratedOnAdd().HasValueGenerator<TheHome>()
+                // In the WHERE of each change, so a row that was never read, only named by its id, can't be another home's either.
+                .IsConcurrencyToken();
             var row = Expression.Parameter(type.ClrType, "row");
             entity.HasQueryFilter(Filter, Expression.Lambda(Expression.Equal(Expression.Convert(Expression.Call(Of, row, Expression.Constant(Property)), typeof(Guid?)),
                 Expression.Property(Expression.Constant(context, context.GetType()), typeof(PartDbContext), nameof(PartDbContext.HomeAsking))), row));

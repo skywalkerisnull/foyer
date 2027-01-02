@@ -50,6 +50,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("by_whom");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -93,6 +94,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -158,6 +160,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("change");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -220,6 +223,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("given_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -248,6 +252,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("address");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -319,6 +324,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("ends_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -349,6 +355,7 @@ partial class _20270102035123_ChangingPeople
         modelBuilder.Entity("Foyer.Host.Data.ChangingPeopleEntity", b =>
             {
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
 
@@ -386,6 +393,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -407,6 +415,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -461,6 +470,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("connected_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -524,6 +534,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("changed_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -552,6 +563,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("bytes");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -642,6 +654,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -745,6 +758,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -849,6 +863,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("frost_nights");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -959,6 +974,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("asked_at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -996,6 +1012,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("arguments");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1083,6 +1100,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("cut_short");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1137,6 +1155,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("answers");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1223,6 +1242,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("by_subject");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1263,6 +1283,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("asked_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1303,6 +1324,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("asked");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1327,6 +1349,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("from_home");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1406,6 +1429,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("done_by");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1478,6 +1502,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1552,6 +1577,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("enabled");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1603,6 +1629,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("held");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1704,6 +1731,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("allowed");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1742,6 +1770,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("device_zone");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1832,6 +1861,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("failures");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -1922,6 +1952,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("id");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2355,6 +2386,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2376,6 +2408,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("at");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2521,6 +2554,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("hours");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2580,6 +2614,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("gust_kmh");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");
@@ -2675,6 +2710,7 @@ partial class _20270102035123_ChangingPeople
                     .HasColumnName("house_weather");
 
                 b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uuid")
                     .HasColumnName("household_id");

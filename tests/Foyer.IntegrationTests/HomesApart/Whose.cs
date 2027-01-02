@@ -91,7 +91,15 @@ public static class Whose
     /// A home's tables with an old key or index still beside the new one that has the home, for the version before: step 6 puts them here as it takes them off <see cref="NotYet"/>, and step 14 takes
     /// them off. It has to be empty before a second home may be begun.
     /// </summary>
-    public static readonly Dictionary<string, string[]> OldKeys = new();
+    public static readonly Dictionary<string, string[]> OldKeys = new()
+    {
+        ["home"] =
+        [
+            "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "files", "heard_back", "home_months",
+            "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
+            "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
+        ],
+    };
 
     /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each goes the way of the others, and comes off here as its old key goes (step 14).</summary>
     public static readonly Dictionary<string, string> FixedKeys = new()
@@ -157,7 +165,7 @@ public static class Whose
         ["Feeding.Module.Live"] = "what may have changed in any home. Each home's own version is in HomeMemory",
         ["Feeding.Module.ModuleChanges"] = "says which home changed",
         ["Feeding.Services.ChangeSignal"] = "one connection that listens. Each notice names its home",
-        ["Foyer.Upserts.HasOldKey"] = "which tables have a key without the home",
+        ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",

@@ -68,7 +68,7 @@ public static class Upserts
         if (home is { } said && !stamped && all.Find(r => !Equals(said.GetGetter().GetClrValue(r), whose)) is not null) throw new InvalidOperationException($"This {typeof(T).Name} is another home's, so nothing was saved.");
         if (stamped) given.Add(home!);
 
-        var ending = "";
+        var (ending, beside) = ("", false);
         if (otherwise == Else.Leave) ending = " ON CONFLICT DO NOTHING";
         else if (otherwise == Else.Change)
         {
@@ -76,7 +76,13 @@ public static class Upserts
             var changed = (change is null ? given.Except(same).Except(key) : Named(type, change)).Where(p => p != home).ToList();
             if (changed.Count == 0) throw new InvalidOperationException("There's nothing to change: InsertMissingAsync leaves what's there.");
             // By the key that has the home in it, once the one without has gone (step 14).
-            if (home is not null && !same.Contains(home) && !await HasOldKeyAsync(db, table.Schema, table.Name, home.GetColumnName(at)!, [.. same.Select(p => p.GetColumnName(at)!)], ct)) same = [home, .. same];
+            if (home is not null && !same.Contains(home))
+            {
+                var keys = await KeysAsync(db, table.Schema, table.Name, home.GetColumnName(at)!, [.. same.Select(p => p.GetColumnName(at)!)], ct);
+                if (!keys.HasFlag(Keys.Without)) same = [home, .. same];
+                beside = keys.HasFlag(Keys.Without | Keys.With);
+            }
+
             ending = $" ON CONFLICT ({string.Join(", ", same.Select(Column))}) DO UPDATE SET {string.Join(", ", changed.Select(p => $"{Column(p)} = excluded.{Column(p)}"))}";
             if (home is not null) ending += $" WHERE was.{Column(home)} = excluded.{Column(home)}";
         }
@@ -105,7 +111,8 @@ public static class Upserts
             }
 
             // Braces in a name would be read as a place for a value.
-            var of = await db.Database.ExecuteSqlRawAsync(text.Append(ending).Replace("{", "{{").Replace("}", "}}").ToString(), values, ct);
+            var command = text.Append(ending).Replace("{", "{{").Replace("}", "}}").ToString();
+            var of = beside ? await AgainIfBesideAsync(db, () => db.Database.ExecuteSqlRawAsync(command, values, ct), ct) : await db.Database.ExecuteSqlRawAsync(command, values, ct);
             if (otherwise == Else.Change && of < chunk.Length) throw new InvalidOperationException($"A {typeof(T).Name} with the same key is another home's, and was left as it is.");
             written += of;
         }
@@ -114,28 +121,55 @@ public static class Upserts
         return written;
     }
 
-    // Whether the key without the home is the one to go by. Not remembered while it's on its way out.
-    private static readonly ConcurrentDictionary<(string? Server, string Database, string Table, string Columns), bool> HasOldKey = new();
-
     /// <summary>
-    /// While a table has a key with the home and the same without, it's the one without that's named: PostgreSQL looks at it first, so two who add the same row at once wait for each other there. Named the other way
-    /// round, the second would be refused.
+    /// Where a table has the same key with the home and without, two who add one row at once are each told of one of the two keys only, and the later is refused by the other. By then the first is done, so asked again
+    /// it finds the row and changes it. In a transaction it's put back to just before, as a refusal would otherwise end the whole of it.
     /// </summary>
-    private static async Task<bool> HasOldKeyAsync(DbContext db, string? schema, string table, string home, string[] columns, CancellationToken ct)
+    private static async Task<int> AgainIfBesideAsync(DbContext db, Func<Task<int>> write, CancellationToken ct)
+    {
+        for (var tries = 1; ; tries++)
+        {
+            var inside = db.Database.CurrentTransaction;
+            if (inside is not null) await inside.CreateSavepointAsync("upsert", ct);
+            try
+            {
+                var written = await write();
+                if (inside is not null) await inside.ReleaseSavepointAsync("upsert", ct);
+                return written;
+            }
+            catch (PostgresException e) when (tries < 5 && e.SqlState == PostgresErrorCodes.UniqueViolation && e.ConstraintName?.EndsWith("_home", StringComparison.Ordinal) == true)
+            {
+                if (inside is not null) await inside.RollbackToSavepointAsync("upsert", ct);
+            }
+        }
+    }
+
+    [Flags]
+    private enum Keys
+    {
+        None = 0,
+        Without = 1,
+        // It has somebody's id in it, so it isn't one that goes (step 14).
+        Stays = 2,
+        With = 4,
+    }
+
+    // Not remembered where the key without the home is on its way out.
+    private static readonly ConcurrentDictionary<(string? Server, string Database, string Table, string Columns), Keys> Known = new();
+
+    private static async Task<Keys> KeysAsync(DbContext db, string? schema, string table, string home, string[] columns, CancellationToken ct)
     {
         var at = db.Database.GetDbConnection();
         var key = (at.DataSource, at.Database, $"{schema}.{table}", string.Join(',', columns));
-        if (HasOldKey.TryGetValue(key, out var known)) return known;
-        // 1: there's one without. 2: it stays, as it has somebody's id in it. 4: there's one with.
-        var there = await db.Database.SqlQueryRaw<int>($"""
+        if (Known.TryGetValue(key, out var known)) return known;
+        var there = (Keys)await db.Database.SqlQueryRaw<int>($"""
             SELECT coalesce(bit_or(CASE WHEN k.names = (SELECT array_agg(x ORDER BY x) FROM unnest(@without) x) THEN CASE WHEN k.stays THEN 3 ELSE 1 END WHEN k.names = (SELECT array_agg(x ORDER BY x) FROM unnest(@with) x) THEN 4 END), 0) AS "Value"
             FROM (SELECT (SELECT array_agg(a.attname::text ORDER BY a.attname::text) FROM pg_attribute a WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey::int2[])) AS names, {KeepApart.HasId} AS stays
               FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.oid = to_regclass(coalesce(quote_ident(@schema) || '.', '') || quote_ident(@table)) AND i.indisunique AND i.indpred IS NULL AND i.indexprs IS NULL) k
             """, new NpgsqlParameter("without", columns), new NpgsqlParameter("with", (string[])[home, .. columns]), new NpgsqlParameter("schema", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)schema ?? DBNull.Value },
             new NpgsqlParameter("table", table)).SingleAsync(ct);
-        var old = (there & 1) != 0;
-        if (there != 5) HasOldKey[key] = old;
-        return old;
+        if (there != (Keys.Without | Keys.With)) Known[key] = there;
+        return there;
     }
 
     // A number the database counts, left at nought.

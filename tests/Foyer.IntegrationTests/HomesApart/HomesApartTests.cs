@@ -102,7 +102,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     public async Task Every_table_with_the_home_is_shown_only_to_its_own()
     {
         var (filtered, above, yet, mapped) = (new List<string>(), new List<string>(), new List<string>(), new List<string>());
-        foreach (var type in Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb")) && !f.Contains("Tests", StringComparison.Ordinal)).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract))
+        foreach (var type in Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb")) && !Path.GetFileName(f).Contains("Tests", StringComparison.Ordinal)).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract))
         {
             await using var db = (DbContext)Activator.CreateInstance(type, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!).UseNpgsql("Host=nowhere").Options)!;
             // A part that was an application of its own doesn't name its schema.
@@ -116,6 +116,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             Assert.All(part.Installations, i => { Assert.True(i.Value.Length > 9, $"Why is {i.Key.Name} the installation's?"); Assert.Contains(types, t => t.ClrType == i.Key); });
         }
 
+        Assert.Equal(6, mapped.Select(t => t.Split('.')[0]).Distinct().Count());
         Same(filtered, [.. found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Except(Whose.Both.Keys).Intersect(mapped)], "the contexts");
         // What the contexts say isn't a home's, or not yet, is what the lists say. A table that only a migration or SQL by hand knows is in no context, and has no filter.
         Same(above, [.. Whose.Installations.Keys.Where(t => !t.Contains("__", StringComparison.Ordinal))], "Installations of a context");
