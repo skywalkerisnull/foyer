@@ -331,6 +331,8 @@ internal sealed partial class HouseholdSettings(IServiceScopeFactory scopes, Mod
             mine.Choices = chosen;
         }
 
+        // An older version knows only the one home, so only what's said there can be news from it. For any other home the old places are empty, and would seem to say that everything was taken back.
+        if (CurrentHome.Id != first) return null;
         if (mine.Lapsed) return old;
         if (old == mine.Olds) return null;
         // One moment for both, and a change here is written to both at once, so any difference is an older version's.

@@ -141,8 +141,13 @@ public sealed class OneAccountTwoHomesTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         await using var data = NpgsqlDataSource.Create(foyer.Database);
         await RunAsync(data, "INSERT INTO home.setting_values (setting, level, person_id, subject, value, locked, version) VALUES ('home.time_zone', 4, NULL, '', 'Europe/Oslo', false, 1000000); UPDATE home.settings_version SET version = 1000000");
+        // What somebody chose for themselves, where a version before this looks for it too.
+        using (var alex = await foyer.SignInAsync("alex")) { }
+        await RunAsync(data, "UPDATE home.people SET time_zone = 'Asia/Tokyo'; INSERT INTO home.setting_values (setting, level, person_id, subject, value, locked, version) SELECT 'home.time_zone', 6, id, '', 'Asia/Tokyo', false, 1000000 FROM home.people");
         // The table hasn't the home in it yet, so what's in it is any home's. Each reads it for itself.
-        using var _ = CurrentHome.Be(B);
-        Assert.Equal("Europe/Oslo", foyer.Front.Services.GetRequiredService<ISettings>().Get(HomeSettings.TimeZone));
+        using (CurrentHome.Be(B)) Assert.Equal("Europe/Oslo", foyer.Front.Services.GetRequiredService<ISettings>().Get(HomeSettings.TimeZone));
+        // And changes nothing by that: where B has no people, it isn't that an older version took their choices back.
+        await using var left = data.CreateCommand("SELECT count(*) FROM home.setting_values WHERE level = 6 AND value = 'Asia/Tokyo'");
+        Assert.Equal(1L, await left.ExecuteScalarAsync(Ct));
     }
 }
