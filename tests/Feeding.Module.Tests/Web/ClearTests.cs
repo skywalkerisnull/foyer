@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using System.Net;
 using Feeding.Contracts.V1;
 using Feeding.Data;
@@ -153,7 +154,7 @@ public class ClearTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         await app.GiveAsync("feeding.clear");
-        await using var db = await ContextAsync(app);
+        await using var db = (await ContextAsync(app)).AsTheOwner(app.Services, "feeding");
         db.AddRange(Feed("long ago", 40), Medicine("unused", 40));
         await db.SaveChangesAsync(Ct);
         // The last kind there is.

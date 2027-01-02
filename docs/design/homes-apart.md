@@ -211,7 +211,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
    migrationBuilder.IndexTheHome("potager", Tables);       // migrationBuilder.TakeIndexesAway("potager", Tables);
    ```
 
-   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again.
+   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again. The third also runs `ANALYZE` on the tables that have rows, as PostgreSQL would otherwise guess whose they are.
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
@@ -283,6 +283,14 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 **Taken back by:** the version before. What it writes in the meantime has no person's id, and gets one at the next start. Columns, keys and indexes may stay. If a migration stops half way it's undone, as each is one transaction. It gives up if it waits five seconds for a table.
 
+#### Mise's 6b, and its share of ADR-0014's step 5
+
+- **Mise keeps its own people this release.** Each gains `person_id`, Foyer's id: set from a sign-in Foyer knows, as Foyer starts and as somebody first comes, and **never by name**. Whoever is left is listed on "Are these the same people?". Portions, allergies, dislikes and days out stay on Mise's row.
+- **Beside each sign-in Mise wrote down** is Foyer's id, written together and filled as Foyer starts. One that's nobody's any more stays empty. Nothing shows them yet: the votes, which are shown, name Mise's person, and so keep up when a sign-in changes.
+- **Foyer's merging and removing ask Mise.** Two made one are one in Mise, with every allergy and dislike. Someone with an allergy, a dislike or a day out can't be removed until that's taken out in Mise.
+- **Going back** a version works: the new columns are empty to it, and a person's removal leaves them with nobody.
+- **The release after** reads names, colours and birth years from Foyer for those who are linked, makes new people there, and leaves Mise's People page with food only. The sign-in columns go in step 14.
+
 ### 7. Memory, live pages and turns by home
 
 - One store, `HomeMemory`, with one limit for all homes. What "has to change" in the inventory's "Kept in memory" moves to it, a part at a time.
@@ -344,7 +352,13 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 
 ### 10. The policies are turned on
 
-**This is the step.** One migration for each part turns on row-level security and makes the policy, for every table of a home's. With it come `foyer migrate`, the three functions, and the check at each start of whom Foyer is connected as.
+**This is the step.** Row-level security goes on, with a policy, for every table of a home's. With it come `foyer migrate` and the check at each start of whom Foyer is connected as. Done on `policies-on`.
+
+- **Not a migration: made from each part's model as Foyer starts,** after its migrations (`HomePolicies`). A new table has its policy from its first day, and nobody writes one. Where all is as it should be, a start touches nothing. A policy that's gone, or was changed by hand, is put back.
+- **No table is held for long.** One at a time, each in a moment of its own, and never waiting more than a second for one, as whoever comes after would wait too. One that's in use all the while is left for the next start, and the log says so. It matters only where there are two homes, and Foyer then refuses a second.
+- **A question for no home gets nothing, and the log says so as a fault of Foyer's,** with which table, at `Error`. The policy itself says it, so it's heard of SQL by hand too. EF Core's filter says it where there's one database user.
+- **`Policies__On=false` in the server's files turns them off** at the next start.
+- **The three functions** for before a home is known come with what asks them, in step 15.
 
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
@@ -353,11 +367,17 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 
-**Taken back by:** the version before, as nothing else changed. Or `foyer policies off`, as the owner, which turns them off in every table in a second and deletes nothing. It refuses when there are two homes.
+**Taken back by:** the version before, as nothing else changed. Or `foyer policies off`, as the owner, which turns them off in every table in a second and deletes nothing. It refuses when there are two homes. The next start turns them on again, unless `Policies__On=false` is there.
 
 ### 11. Two database users, for a home that runs alone
 
-**No code.** The guide for it: two roles, a second connection string. Nobody has to. It's worth doing in the first home though one doesn't need it: **the policies are then tried by real use for weeks before any stranger relies on them.** Whoever runs it is asked once more just before.
+**No code.** The guide for it: two roles, a second connection string.
+
+- `CREATE ROLE foyer_app LOGIN PASSWORD '…'`. Foyer gives it what it needs as it starts: to read and write rows, and not to own, empty or change a table.
+- `ConnectionStrings__foyer` is that one's. `ConnectionStrings__foyer-owner` is the one there was. In a shared place only `foyer migrate` gets the second.
+- **Backups go on as the owner or a superuser.** As `foyer_app`, `pg_dump` fails and says why, and leaves no rows out unsaid. A new server needs the role before a backup is put back.
+
+ Nobody has to. It's worth doing in the first home though one doesn't need it: **the policies are then tried by real use for weeks before any stranger relies on them.** Whoever runs it is asked once more just before.
 
 **What could go wrong:** something the tests missed finds no rows. A page is empty, or a save fails. Nothing is lost or shown to anyone.
 

@@ -23,7 +23,7 @@ public sealed class APolicedHome(Services services) : IAsyncLifetime
     {
         var (database, settings) = await MadeUpHome.CopyAsync(services);
         Foyer = await Arrangement.StartOnAsync(database, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds, settings);
-        (Owner, App) = (NpgsqlDataSource.Create(database), NpgsqlDataSource.Create(Services.AsTheApp(database)));
+        (Owner, App) = (NpgsqlDataSource.Create(database), NpgsqlDataSource.Create(TheApp.On(database)));
         Rows = await Rows.OfAsync(Owner);
     }
 
@@ -68,6 +68,8 @@ public sealed class PoliciesTests(APolicedHome at) : IClassFixture<APolicedHome>
         var (home, another) = (at.Foyer.Home, Guid.NewGuid());
         await using var owner = await at.Owner.OpenConnectionAsync(Ct);
         await using var app = await at.App.OpenConnectionAsync(Ct);
+        // Foyer tidies as it starts, and what it was given was old.
+        await at.Rows.FillAsync(home, MadeUpHome.Said, Ct);
         var wrong = new List<string>();
         Assert.True(at.Rows.Tables.Count > 150, $"Only {at.Rows.Tables.Count} tables were found.");
         foreach (var table in at.Rows.Tables)
@@ -299,7 +301,7 @@ public sealed class PolicedStartsTests(Services services)
         await using (await Arrangement.StartOnAsync(database, services, split: false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds)) { }
         var (from, to) = (data.ConnectionString, await services.NewDatabaseAsync());
         static string NameOf(string said) => new NpgsqlConnectionStringBuilder(said).Database!;
-        var (code, _, wrong) = await services.InPostgresAsync($"PGPASSWORD=made-up pg_dump -h 127.0.0.1 -U {Services.App} -Fc {NameOf(from)} > /tmp/not.dump");
+        var (code, _, wrong) = await services.InPostgresAsync($"PGPASSWORD=made-up pg_dump -h 127.0.0.1 -U {TheApp.Name} -Fc {NameOf(from)} > /tmp/not.dump");
         Assert.NotEqual(0, code);
         Assert.Contains("row-level security", wrong);
         (code, _, wrong) = await services.InPostgresAsync($"pg_dump -U postgres -Fc {NameOf(from)} > /tmp/{NameOf(from)}.dump && pg_restore -U postgres -d {NameOf(to)} --exit-on-error < /tmp/{NameOf(from)}.dump");

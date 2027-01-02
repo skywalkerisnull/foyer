@@ -13,8 +13,8 @@ using NpgsqlTypes;
 namespace Feeding.Migrations;
 
 [DbContext(typeof(FeedingContext))]
-[Migration("20270102055249_KeptApartIndexed")]
-partial class _20270102055249_KeptApartIndexed
+[Migration("20270102091244_KeptApartChecked")]
+partial class _20270102091244_KeptApartChecked
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -688,6 +688,9 @@ partial class _20270102055249_KeptApartIndexed
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<Guid?>("ClientId")
+                    .HasColumnType("uuid");
+
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
 
@@ -728,6 +731,9 @@ partial class _20270102055249_KeptApartIndexed
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("ClientId")
+                    .IsUnique();
 
                 b.ToTable("Medicines");
             });

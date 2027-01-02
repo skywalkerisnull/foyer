@@ -19,6 +19,8 @@ public sealed class PersonEntity
     public short? BirthYear { get; set; }
     /// <summary>The linked sign-in's OIDC <c>sub</c>; null when nobody signs in as this person.</summary>
     public string? Subject { get; set; }
+    /// <summary>Which of Foyer's people this is; null until it's said, by their sign-in or by an adult.</summary>
+    public Guid? HomePersonId { get; set; }
     /// <summary>The linked sign-in's display name when it was linked.</summary>
     public string SubjectName { get; set; } = "";
     /// <summary>For the version before, which linked by name: false once a parent unlinks the person. Nothing reads it now.</summary>
@@ -39,6 +41,8 @@ public sealed class AbsenceEntity
     public string Note { get; set; } = "";
     /// <summary>The OIDC subject of whoever marked them out.</summary>
     public string CreatedBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? CreatedByPersonId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }
 

@@ -23,7 +23,7 @@ public static class MadeUpHome
     public static IModule[] Real() => [new Mise.Server.MiseModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule()];
 
     /// <summary>What can't be just anything of its type, as the program reads it again or a check looks at two together.</summary>
-    private static readonly Dictionary<string, string> Said = new()
+    internal static readonly Dictionary<string, string> Said = new()
     {
         ["part"] = "'mise'", ["tool"] = "'add_pantry_item'", ["starts"] = "0", ["was"] = "1", ["ends_at"] = "now() + interval '20 minutes'", ["until"] = "now() + interval '1 day'", ["runs_out_at"] = "now() + interval '1 day'",
         ["duration_seconds"] = "1200", ["written_mm"] = "0", ["name_key"] = "'made-up'", ["ingredient_key"] = "'made-up'", ["time_zone"] = "'Australia/Brisbane'", ["zone"] = "'Australia/Brisbane'", ["assistant"] = "'helper'", ["stockcode"] = "'1234567'",

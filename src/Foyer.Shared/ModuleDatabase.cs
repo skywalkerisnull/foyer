@@ -46,7 +46,7 @@ public static class ModuleDatabase
 
     private static void UseModuleDatabase(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string history, string schemas) =>
         // The lock first: it looks for its tag where the question begins.
-        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas, LogOf(services)));
+        options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>(), n => n.MigrationsHistoryTable(history, schema)).AddInterceptors(RowLockInterceptor.Instance, new SaysTheHome(schemas, LogOf(services)), new TakenBackInterceptor(services));
 
     /// <summary>ARCH-025/026: an explicit pool, a client timeout and how long a connection is kept unused, unless the settings give their own.</summary>
     public static NpgsqlConnectionStringBuilder Limited(string said, int pool)
@@ -95,7 +95,9 @@ public static class ModuleDatabase
     {
         ArgumentNullException.ThrowIfNull(services);
         if (services.GetService<IConfiguration>()?.GetConnectionString(Owner) is { Length: > 0 }) return true;
-        await using var ask = services.GetRequiredService<NpgsqlDataSource>().CreateCommand("SELECT coalesce((SELECT pg_has_role(nspowner, 'USAGE') FROM pg_namespace WHERE nspname = 'home'), true)");
+        await using var connection = services.GetRequiredService<NpgsqlDataSource>().OutsideThePool();
+        await connection.OpenAsync(ct);
+        await using var ask = new NpgsqlCommand("SELECT coalesce((SELECT pg_has_role(nspowner, 'USAGE') FROM pg_namespace WHERE nspname = 'home'), true)", connection);
         return await ask.ExecuteScalarAsync(ct) is true;
     }
 

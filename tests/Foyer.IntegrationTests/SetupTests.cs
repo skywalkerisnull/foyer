@@ -291,11 +291,11 @@ public sealed class SetupTests(Services services)
         await using var before = await Arrangement.StartAsync(services, split: false);
         using var alex = await before.SignInAsync("alex");
         await using var scope = before.Front.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>().AsTheOwner(before.Front.Services, HomeDbContext.Schema);
         var all = db.Database.GetMigrations().ToList();
         var at = all.FindIndex(m => m.EndsWith("_SetupSteps", StringComparison.Ordinal));
         await db.Database.MigrateAsync(all[at - 1], Ct);
-        await db.Database.MigrateAsync(Ct);
+        await ModuleDatabase.MigrateAsync<HomeDbContext>(before.Front.Services, Ct);
         using var api = await before.ApiAsync("parent");
         var setup = await SetupAsync(api);
         Assert.Equal(("2", "home.place"), (Said(setup, "done"), Said(setup, "next")));

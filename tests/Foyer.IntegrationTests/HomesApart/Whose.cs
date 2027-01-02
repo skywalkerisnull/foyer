@@ -70,33 +70,35 @@ public static class Whose
             "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
             "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
         ],
-        ["mise"] =
+        ["tablinum"] =
         [
-            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps",
-            "cook_session_ticks", "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts",
-            "meal_lines", "meal_votes", "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "product_links", "product_search_results", "product_searches", "products_not_same",
-            "recipe_change_lines", "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts",
-            "saved_meals", "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_send_shares", "takeaway_places", "week_change_meals", "week_changes",
+            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moving_answers", "paper_files", "papers", "purchases",
+            "room_checks", "rooms", "rounds_before_move", "work", "work_uses",
         ],
         ["potager"] =
         [
             "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moving_answers",
-            "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays", "supports",
+            "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays",
+            "supports",
+        ],
+        ["mise"] =
+        [
+            "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
+            "cook_session_timers", "cook_sessions", "files_to_remove", "freezer_batches", "kitchen_timers", "meal_entries", "meal_entry_cooks", "meal_entry_eaters", "meal_entry_parts", "meal_lines", "meal_votes",
+            "moving_answers", "pantry_items", "people", "pizza_made", "pizza_toppings", "pizzas", "plan_news", "product_links", "product_search_results", "product_searches", "products_not_same", "recipe_change_lines",
+            "recipe_changes", "recipe_ingredients", "recipe_notes", "recipe_photos", "recipe_steps", "recipes", "reminder_trial", "roast_timings", "saved_meal_choices", "saved_meal_dishes", "saved_meal_parts", "saved_meals",
+            "shop_products", "shopped_weeks", "shopping_began", "shopping_checks", "shopping_got", "shopping_home", "shopping_send_shares", "shopping_sends", "shopping_starts", "takeaway_places",
+            "week_change_meals", "week_changes",
         ],
         ["prospera"] =
         [
-            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "assistant_agreements", "assumptions", "bank_categories",
-            "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "category_rules", "changed_fields", "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves",
-            "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries", "household_version", "import_answers",
-            "import_given_ids", "import_recognised", "imports", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values",
-            "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts", "scenario_change_owners", "scenario_changes", "scenarios",
-            "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports", "transaction_splits", "transactions",
-            "week_changes",
-        ],
-        ["tablinum"] =
-        [
-            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moving_answers", "paper_files", "papers", "purchases", "room_checks",
-            "rooms", "rounds_before_move", "work", "work_uses",
+            "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "assistant_agreements", "assumptions",
+            "bank_categories", "bill_reminders", "budget_accounts", "budgets", "calendar_hidden_categories", "category_rules", "changed_fields", "envelope_accounts", "envelope_amounts",
+            "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries",
+            "household_version", "import_answers", "import_given_ids", "import_recognised", "imports", "movement_words", "owed_openings", "pay_details", "payment_answers", "people",
+            "person_tax", "reconciliation_ticks", "reconciliations", "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts",
+            "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised",
+            "share_reports", "transaction_splits", "transactions", "week_changes",
         ],
     };
 
@@ -213,6 +215,7 @@ public static class Whose
         ["Foyer.Host.Connections.AccessTokens"] = "household in the key: outside tokens by connection",
         ["Foyer.Host.Due.DueTimes"] = "when each home was last noted as used, by home. The bell only wakes the loop",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "a limit for a home beside each person's",
+        ["Mise.Server.Notifications.ReminderTrial"] = "by home: what was noted already, by subject. It goes with the trial, in a week or so",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
     };
 
@@ -291,7 +294,6 @@ public static class Whose
     /// <summary>Files that make a queue in memory.</summary>
     public static readonly Dictionary<string, string> Channels = new()
     {
-        ["Modules/Mise/Notifications/PlanActivity.cs"] = "each item has to name its home",
     };
 
     /// <summary>Live pages.</summary>
@@ -320,8 +322,9 @@ public static class Whose
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ContainersSignal.cs"] = "the home's id and the kind of thing are what's said; listens on a connection with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
-        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of a table is every home's: count the home's own rows",
-        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "a version for each home, and the owner's connection for its triggers",
+        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "who says it, and the home's id; listens on a connection with no home",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
+        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "the home's own version, by its id, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
         ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "a home's own rows, by its id. It still reads and drops the schemas that the version before made of a copy, which is the owner's to do: out once a release is a week old, and before the app has a role of its own (step 10)",
         ["Modules/Prospera/Transactions/StraightThrough.cs"] = "names the home, and the policy holds",

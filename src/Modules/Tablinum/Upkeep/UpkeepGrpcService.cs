@@ -9,7 +9,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPeople home, INotifier notifier, ISettings settings) : UpkeepService.UpkeepServiceBase
+public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPeople home, ISettings settings) : UpkeepService.UpkeepServiceBase
 {
     private int Early => settings.Get(TablinumSettings.EarlyCounts);
 
@@ -105,8 +105,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         job.Revision++;
         await db.SaveChangesAsync(ct);
         var answer = new UpdateJobResponse { Job = await OneAsync(job.Id, context) };
+        if (job.NextDue != was) await TakeBackAsync(job.Id, ct);
         await transaction.CommitAsync(ct);
-        if (job.NextDue != was) await WithdrawAsync(job.Id);
         return answer;
     }
 
@@ -118,8 +118,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         var job = await LockAsync(request.Id, ct);
         await HoldTradesAsync(job.Id, ct);
         await db.Jobs.Where(j => j.Id == job.Id).ExecuteDeleteAsync(ct);
+        await TakeBackAsync(job.Id, ct);
         await transaction.CommitAsync(ct);
-        await WithdrawAsync(job.Id);
         return new DeleteJobResponse();
     }
 
@@ -137,8 +137,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         var work = await FinishAsync(job, said, context, ct);
         // Before its thing is let go: somebody may be waiting to delete it.
         var answer = new FinishJobResponse { Job = await OneAsync(job.Id, context), Work = await WorkAsync(work, context) };
+        await TakeBackAsync(job.Id, ct);
         await transaction.CommitAsync(ct);
-        await WithdrawAsync(job.Id);
         return answer;
     }
 
@@ -209,9 +209,9 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         job.UpdatedAt = clock.Now;
         await db.SaveChangesAsync(ct);
         var answer = new BookJobResponse { Job = await OneAsync(job.Id, context) };
-        await transaction.CommitAsync(ct);
         // What people were told is of another day or time now.
-        if (was is null || before != (booking.On, booking.From, booking.Until)) await WithdrawAsync(job.Id);
+        if (was is null || before != (booking.On, booking.From, booking.Until)) await TakeBackAsync(job.Id, ct);
+        await transaction.CommitAsync(ct);
         return answer;
     }
 
@@ -230,8 +230,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         job.UpdatedAt = clock.Now;
         await db.SaveChangesAsync(ct);
         var answer = new CancelBookingResponse { Job = await OneAsync(job.Id, context) };
+        await TakeBackAsync(job.Id, ct);
         await transaction.CommitAsync(ct);
-        await WithdrawAsync(job.Id);
         return answer;
     }
 
@@ -309,9 +309,9 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
         }
 
         var answer = new CheckRoomResponse { Job = await OneAsync(job.Id, context), Work = work is null ? null : await WorkAsync(work, context) };
-        await transaction.CommitAsync(ct);
         if (work is not null) gone.Add(job.Id);
-        foreach (var one in gone) await WithdrawAsync(one);
+        foreach (var one in gone) await TakeBackAsync(one, ct);
+        await transaction.CommitAsync(ct);
         return answer;
     }
 
@@ -363,8 +363,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPe
     private static IReadOnlyList<RoomEntity> InOrder(IEnumerable<RoomEntity> rooms, Guid? first) =>
         [.. rooms.OrderBy(r => r.ThingId != first).ThenBy(r => r.Thing.Name, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.ThingId).ThenBy(r => r.Position).ThenBy(r => r.Id)];
 
-    /// <summary>Takes what people were told of it off their lists. It's saved by now, so whoever asked may have gone.</summary>
-    private Task WithdrawAsync(Guid job) => notifier.WithdrawAsync(TablinumModule.Id, Reminders.About(job.ToString()), ct: CancellationToken.None);
+    /// <summary>What people were told of it is over, once this is committed.</summary>
+    private Task TakeBackAsync(Guid job, CancellationToken ct) => db.TakeBackAsync(TablinumModule.Id, Reminders.About(job.ToString()), ct);
 
     public override async Task<ListWorkResponse> ListWork(ListWorkRequest request, ServerCallContext context)
     {

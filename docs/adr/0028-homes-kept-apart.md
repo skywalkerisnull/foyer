@@ -95,6 +95,7 @@ ADR-0029 left this to us.
 - **Alone, there's one user, as now.** It owns the tables, so the policies are there and don't hold. That's right for one home. It migrates as it starts.
 - **Foyer refuses a second home with one user.** At each start it looks at whom it's connected as. If that's an owner, a superuser or one that may pass by policies, it holds one home and no more.
 - A home that runs alone may use two users as well, by a second connection string.
+- **The policies aren't in the migrations.** They're made from each part's model as the owner's Foyer starts or `foyer migrate` runs. So no table can be forgotten, and going back a version, or turning them off, needs no migration back.
 
 **Before a home is known** three functions, owned by the owner, answer one thing each: which homes this account is in, who this sign-in is in a home, and which home an invitation is for. Beyond that, the app can't read across homes. `sign_ins` and `kept_sign_ins` have the home and a policy as well, so once a home is known only its own are seen, as `PartsStore` needs.
 

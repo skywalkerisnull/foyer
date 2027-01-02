@@ -16,7 +16,7 @@ public sealed partial class PersonColumnsTests
     private static readonly Dictionary<Type, Func<DbContext, IReadOnlyList<PersonColumn>>> SeenTo = new()
     {
         [typeof(HomeDbContext)] = db => db.PersonColumns<PersonEntity>(),
-        [typeof(Mise.Server.Data.MiseDbContext)] = Mise.Server.Household.MergedPeople.Naming,
+        [typeof(Mise.Server.Data.MiseDbContext)] = db => [.. Mise.Server.Household.MergedPeople.Naming(db), .. Mise.Server.Household.MergedPeople.HomeNaming(db)],
         [typeof(Potager.Data.PotagerDbContext)] = Potager.Data.GardenPeople.Naming,
         [typeof(Tablinum.Data.TablinumDbContext)] = Tablinum.Data.HousePeople.Naming,
         // Who each of its people is in Foyer. What names one of its own people stays as it is: there's one for each person, and two are never made one there.
@@ -31,7 +31,7 @@ public sealed partial class PersonColumnsTests
     private static readonly Dictionary<string, string> Others = new()
     {
         ["changing_people.holder"] = "a number made for a turn", ["left_with"] = "the move it was left behind in", ["move_id"] = "a move", ["thing_id"] = "a thing that's asked about in a move", ["ClientId"] = "made by the phone, so that a record sent twice is one",
-        ["press"] = "one press of a button", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in",
+        ["press"] = "one press of a button", ["reminder_trial.subject"] = "a sign-in, for as long as the trial goes on", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in", ["plan_news.actor_subject"] = "a sign-in, for an hour at most",
         ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database", ["server_settings_version.began"] = "a database", ["running_parts.instance"] = "a container",
         ["server_setting_values.changed_by"] = "a copy of setting_values.changed_by, which the database keeps in step", ["server_setting_changes.changed_by"] = "the same",
         ["merges.other_id"] = "who is gone by now, and is meant to be", ["merges.by_name"] = "as they were called then", ["merges.by_subject"] = "a sign-in", ["merges.by_issuer"] = "a sign-in's", ["merges.by_object_id"] = "a sign-in's",

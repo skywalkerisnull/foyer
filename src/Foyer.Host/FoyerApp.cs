@@ -120,6 +120,7 @@ public static class FoyerApp
         services.AddScoped<Moving.MovedParts>();
         services.AddScoped<Moving.MovingJobs>();
         foreach (var part in modules.Here.Select(m => m.Info.Id)) services.AddScoped<IDueWork>(sp => new Moving.MovedPartsWatch(part, sp.GetRequiredService<Moving.MovedParts>()));
+        foreach (var part in modules.Here.Select(m => m.Info.Id)) services.AddScoped<IDueWork>(sp => new TakenBackWatch(part, sp.GetRequiredService<HomeDbContext>(), sp.GetRequiredService<Notifier>()));
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();

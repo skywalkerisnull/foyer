@@ -184,6 +184,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
         List<Guid> started = entry is null ? [] : request.OnlyThisRecipe ? [entry.Id] : await db.MealEntries.Where(m => m.Id == entry.Id || m.WithEntryId == entry.Id).Select(m => m.Id).ToListAsync(ct);
         db.CookSessions.Add(session);
+        listeners.TakeBackMeals(started);
         if (overDays is not null) await StartAtAsync(session, overDays, part, start ?? now, now, ct);
         try
         {
@@ -197,7 +198,6 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             throw RpcErrors.FailedPrecondition($"{winner} is already cooking this: join in from the Cook tab.");
         }
 
-        await listeners.WithdrawMealsAsync(started);
         return new StartCookSessionResponse { Session = await store.ContractAsync(session.Id, ct) };
     }
 
@@ -511,31 +511,27 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         await people.EnsureCallerAsync(user, ct);
 
         long version;
-        // What people were told of and is dealt with now: a timer that was done and has been stopped or started again; everything, once the cooking's finished.
-        List<string> over;
-        bool finished, stepsChanged;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             version = await store.BumpAsync(id, ct);
             var me = await store.JoinAsync(id, user, ct);
             await change(id, me, await store.PlanAsync(id, ct), ct);
-            over = [.. db.ChangeTracker.Entries<CookSessionTimerEntity>().Where(t => t.State is EntityState.Modified or EntityState.Deleted)
+            // What people were told of and is dealt with now: a timer that was done and has been stopped or started again; everything, once the cooking's finished.
+            List<string> over = [.. db.ChangeTracker.Entries<CookSessionTimerEntity>().Where(t => t.State is EntityState.Modified or EntityState.Deleted)
                 .Select(t => (t.Entity.Id, End: t.OriginalValues.GetValue<DateTimeOffset?>(nameof(CookSessionTimerEntity.EndsAt))))
                 .Where(t => t.End <= clock.GetUtcNow()).Select(t => CookNotices.Timer(t.Id, t.End!.Value))];
-            finished = db.ChangeTracker.Entries<CookSessionEntity>().Any(s => s.Entity.Id == id && s.Entity.State == CookSessionEntity.Finished);
-            stepsChanged = db.ChangeTracker.Entries<CookSessionStepEntity>().Any(s => s.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
+            var finished = db.ChangeTracker.Entries<CookSessionEntity>().Any(s => s.Entity.Id == id && s.Entity.State == CookSessionEntity.Finished);
+            var stepsChanged = db.ChangeTracker.Entries<CookSessionStepEntity>().Any(s => s.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
+            // Carried on, done or not done after all: what was said of its next part is over.
+            if (finished || stepsChanged) db.TakeBack(MiseModule.Id, CookNotices.Next(id));
+            if (finished) db.TakeBack(MiseModule.Id, CookNotices.About(id));
+            else foreach (var timer in over) db.TakeBack(MiseModule.Id, CookNotices.About(id), timer);
+            foreach (var meal in partsOver) db.TakeBack(MiseModule.Id, MealNotices.Part(meal));
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
         await notifier.ChangedAsync(id, version);
-        // Carried on, done or not done after all: what was said of its next part is over.
-        if (finished || stepsChanged) await listeners.WithdrawAsync(CookNotices.Next(id));
-        if (finished) await listeners.WithdrawAsync(CookNotices.About(id));
-        else foreach (var timer in over) await listeners.WithdrawAsync(CookNotices.About(id), timer);
-
-        foreach (var meal in partsOver) await listeners.WithdrawAsync(MealNotices.Part(meal));
-
         return await ReminderAsync(await store.ContractAsync(id, ct), user, ct);
     }
 

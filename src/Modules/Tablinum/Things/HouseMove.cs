@@ -13,7 +13,7 @@ namespace Tablinum.Things;
 /// The house when the household moves (Foyer's ADR-0027). Things that stay or are sold keep their papers and history with the old home, and their jobs stop. So do jobs that are for no thing, as they
 /// were the old house's, and its bins, which are its council's. Everything that comes goes on as it was.
 /// </summary>
-internal sealed class HouseMove(TablinumDbContext db, INotifier notifier, ISettings settings, HomeClock clock) : IMovesHome
+internal sealed class HouseMove(TablinumDbContext db, ISettings settings, HomeClock clock) : IMovesHome
 {
     public string Module => TablinumModule.Id;
 
@@ -73,8 +73,6 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier, ISetti
 
     public async Task SwitchAsync(HomeMove move, CancellationToken ct)
     {
-        List<Guid> stopped = [];
-        var bins = 0;
         await db.ChangeOverAsync(move, async () =>
         {
             var (id, at) = (move.Id, move.SwitchedAt!.Value);
@@ -93,7 +91,7 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier, ISetti
             }
 
             await db.SaveChangesAsync(ct);
-            stopped = await db.Jobs.Where(j => j.CreatedAt <= at && (j.ThingId == null || left.Contains(j.ThingId.Value))).Select(j => j.Id).ToListAsync(ct);
+            var stopped = await db.Jobs.Where(j => j.CreatedAt <= at && (j.ThingId == null || left.Contains(j.ThingId.Value))).Select(j => j.Id).ToListAsync(ct);
             await db.Jobs.Where(j => stopped.Contains(j.Id)).ExecuteUpdateAsync(j => j.SetProperty(x => x.LeftWith, id), ct);
             await db.Rooms.Where(r => left.Contains(r.ThingId)).ExecuteUpdateAsync(r => r.SetProperty(x => x.LeftWith, id), ct);
             // Before the work, which says whether a paper about no thing was this house's.
@@ -102,16 +100,11 @@ internal sealed class HouseMove(TablinumDbContext db, INotifier notifier, ISetti
             var trades = all.Where(t => t.Kept && Leaves(t)).Select(t => Guid.Parse(t.Id)).ToList();
             await db.Trades.Where(t => trades.Contains(t.Id)).ExecuteUpdateAsync(t => t.SetProperty(x => x.LeftWith, id), ct);
             var day = (short)settings.Get(BinSettings.Day);
-            bins = await db.Bins.Where(b => b.CreatedAt <= at).ExecuteUpdateAsync(b => b.SetProperty(x => x.LeftWith, id).SetProperty(x => x.LeftDay, day), ct);
+            var bins = await db.Bins.Where(b => b.CreatedAt <= at).ExecuteUpdateAsync(b => b.SetProperty(x => x.LeftWith, id).SetProperty(x => x.LeftDay, day), ct);
             await db.Things.Where(t => left.Contains(t.Id)).ExecuteUpdateAsync(t => t.SetProperty(x => x.LeftWith, id), ct);
+            DateOnly[] soon = bins == 0 ? [] : [clock.Today, clock.Today.AddDays(1)];
+            await db.TakeBackAsync(TablinumModule.Id, [.. stopped.Select(j => Reminders.About(j.ToString())), .. soon.SelectMany(on => new[] { BinWords.About(on), BinWords.AboutIn(on) })], ct);
         }, ct);
-        foreach (var job in stopped) await notifier.WithdrawAsync(TablinumModule.Id, Reminders.About(job.ToString()), ct: CancellationToken.None);
-        if (bins == 0) return;
-        foreach (var on in new[] { clock.Today, clock.Today.AddDays(1) })
-        {
-            await notifier.WithdrawAsync(TablinumModule.Id, BinWords.About(on), ct: CancellationToken.None);
-            await notifier.WithdrawAsync(TablinumModule.Id, BinWords.AboutIn(on), ct: CancellationToken.None);
-        }
     }
 
     public Task TakeBackAsync(HomeMove move, CancellationToken ct) => db.PutBackAsync(move, async () =>

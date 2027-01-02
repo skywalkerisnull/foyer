@@ -17,7 +17,7 @@ namespace Mise.IntegrationTests;
 [Collection(MiseCollection.Third)]
 public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper output)
 {
-    private const string Before = "20270101232047_RecipeNotes";
+    private const string Before = "20270102082610_PlanNews";
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     private static async Task<JsonNode> MadeAsync(HttpClient who, string url, object body)
@@ -42,7 +42,7 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
     {
         var all = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
         foreach (var table in await ColumnAsync(data, "SELECT tablename::text FROM pg_tables WHERE schemaname = 'mise' AND tablename NOT LIKE '\\_%' ORDER BY 1"))
-            all[table] = await ColumnAsync(data, $"SELECT (to_jsonb(t) - 'household_id')::text FROM mise.\"{table}\" t ORDER BY 1");
+            all[table] = await ColumnAsync(data, $"SELECT (to_jsonb(t) - ARRAY['household_id', 'created_by_person_id', 'sent_by_person_id', 'said_by_person_id', 'shopped_by_person_id', 'by_person_id', 'undone_by_person_id', 'changed_by_person_id'] - CASE WHEN '{table}' = 'people' THEN 'person_id' ELSE '' END)::text FROM mise.\"{table}\" t ORDER BY 1");
         return all;
     }
 
@@ -75,11 +75,10 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
         await MadeAsync(who, $"/mise/v1/recipes/{recipe}/notes", new { text = "Less salt.", cookSessionId = "" });
 
         // As Foyer does when it starts: the owner's work, outside the pool.
-        async Task MigrateAsync(string? to) =>
-            await ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", db => db.GetService<IMigrator>().MigrateAsync(to, Ct), Ct);
+        Task BackAsync() => ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", db => db.GetService<IMigrator>().MigrateAsync(Before, Ct), Ct);
 
         await using var data = NpgsqlDataSource.Create(connection);
-        await MigrateAsync(Before);
+        await BackAsync();
         Assert.Empty(await ColumnAsync(data, "SELECT table_name::text FROM information_schema.columns WHERE table_schema = 'mise' AND column_name = 'household_id'"));
         var before = await RowsAsync(data);
         Assert.All(new[] { "recipes", "recipe_ingredients", "meal_entries", "cook_sessions", "pantry_items", "freezer_batches", "saved_meals", "pizzas", "people" }, t => Assert.NotEmpty(before[t]));
@@ -105,7 +104,7 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
             }
         }, Ct);
         var took = Stopwatch.StartNew();
-        await MigrateAsync(null);
+        await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(home.Services, "mise", Ct);
         took.Stop();
         await enough.CancelAsync();
         await writing;

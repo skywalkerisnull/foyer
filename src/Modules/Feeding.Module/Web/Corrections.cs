@@ -99,7 +99,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             switch (kind)
             {
                 case "medicine":
-                    var medicine = new Medicine();
+                    var medicine = new Medicine { ClientId = p["client_id"] };
                     Forms.Fill(medicine, p, errors);
                     if (errors.Count == 0) await api.AddAsync(medicine, ct, p.Ids("also_baby_ids"));
                     break;

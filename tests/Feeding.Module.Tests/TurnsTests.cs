@@ -18,7 +18,7 @@ public sealed class TurnsTests(Containers containers)
     public async Task Two_turns_need_two_connections_and_no_more()
     {
         var database = await containers.NewDatabaseAsync();
-        await using var app = await FeedingApp.StartAsync(containers, null, $"--ConnectionStrings:foyer={database};Maximum Pool Size=2;Timeout=5");
+        await using var app = await FeedingApp.StartAsync(containers, database, $"--ConnectionStrings:foyer={Foyer.Tests.TheApp.On(database)};Maximum Pool Size=2;Timeout=5");
         var (turns, contexts) = (app.Services.GetRequiredService<Turns>(), app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>());
         using var both = new Barrier(2);
         await Task.WhenAll(new[] { "one", "two" }.Select(what => Task.Run(() => turns.TakeAsync(what, async () =>

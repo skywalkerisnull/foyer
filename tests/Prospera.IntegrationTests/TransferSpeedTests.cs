@@ -29,7 +29,7 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await CallAllAsync(first.Id);
 
         await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        var db = Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), scope.ServiceProvider, "prospera");
         await db.Database.ExecuteSqlAsync($"ALTER TABLE transactions SET (autovacuum_enabled = false)", TestContext.Current.CancellationToken);
         // 8,000 rows over two years, out of one account and into the other. The first 400 of each have the same amounts, a day apart.
         await db.Database.ExecuteSqlAsync($"""
@@ -78,24 +78,9 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
                 'Row ' || i, 'ROW ' || i, 'None', CASE WHEN side = 0 AND i < 6000 THEN 'Prospera' ELSE 'None' END, '', 1, CASE WHEN side = 0 AND i < 6000 THEN {Guid.Parse(to.Id)}::uuid END
             FROM generate_series(0, 29999) i, generate_series(0, 1) side
             """, ct);
-        var role = $"app_{Guid.NewGuid():N}";
-#pragma warning disable EF1002 // Its name is made here.
-        await db.Database.ExecuteSqlRawAsync($$"""
-            ANALYZE transactions;
-            CREATE ROLE {{role}}; GRANT pg_read_all_data, pg_write_all_data TO {{role}};
-            DO $d$ DECLARE t text; BEGIN
-                FOREACH t IN ARRAY ARRAY['transactions', 'accounts'] LOOP
-                    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-                    EXECUTE format('CREATE POLICY home ON %I USING (household_id = (SELECT nullif(current_setting(%L, true), %L)::uuid))', t, 'foyer.household', '');
-                END LOOP;
-                EXECUTE format('ALTER ROLE %I IN DATABASE %I SET role = %L', current_user, current_database(), '{{role}}');
-            END $d$;
-            """, ct);
-#pragma warning restore EF1002
-        // The setting is a new connection's. What it's for is looked at too: without it this would be as quick as ever, and say nothing.
-        await db.Database.CloseConnectionAsync();
-        factory.Services.GetRequiredService<Npgsql.NpgsqlDataSource>().Clear();
-        Assert.Equal(role, await db.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(ct));
+        await fixture.WithDatabaseAsync(owner => owner.Database.ExecuteSqlAsync($"ANALYZE transactions", ct), factory);
+        // What it's for is looked at too: as the owner this would be as quick as ever, and say nothing.
+        Assert.True(await db.Database.SqlQuery<bool>($"SELECT relrowsecurity AND NOT pg_has_role(relowner, 'MEMBER') AS \"Value\" FROM pg_class WHERE oid = 'transactions'::regclass").SingleAsync(ct));
 
         // 1.2 s on a busy machine, most of it for an answer with 6,000 in it.
         var found = await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"), limit: TimeSpan.FromSeconds(4));

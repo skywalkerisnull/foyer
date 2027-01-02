@@ -67,7 +67,7 @@ internal sealed class AfterQuiet(IServiceProvider services) : IDueWork
         // As they stand now: moved or turned off a moment ago, on whichever container.
         await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         var parts = await services.GetRequiredService<PartsStore>().AllNowAsync(ct);
-        var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: ModuleSet.Home, Kind: PagesSent.Kind)).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
+        var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Concat(Notifier.OfHome.Select(k => (Part: ModuleSet.Home, Kind: k))).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
         foreach (var person in people)
         {
             if (await zones.OfAsync(person.Subject!, ct) is var zone && QuietHours.IsNow(settings, person.Id, now, zone))

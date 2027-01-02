@@ -46,7 +46,11 @@ public sealed class ProsperaContainers : IAsyncLifetime
 
     public string Issuer => $"http://{oidc.Hostname}:{oidc.GetMappedPublicPort(8080)}/foyer";
 
-    public async ValueTask InitializeAsync() => await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+    public async ValueTask InitializeAsync()
+    {
+        await Task.WhenAll(postgres.StartAsync(), oidc.StartAsync());
+        await Foyer.Tests.TheApp.MakeAsync(postgres.GetConnectionString());
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -119,11 +123,11 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
         if (factory is not null) await factory.DisposeAsync();
     }
 
-    /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
+    /// <summary>Runs something against the database itself, as its owner, for what the API can't set up or show.</summary>
     internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
     {
         await using var scope = (host ?? Factory).Services.CreateAsyncScope();
-        return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
+        return await work(Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>(), scope.ServiceProvider, "prospera"));
     }
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
@@ -273,12 +277,15 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// </summary>
     public bool FeedsGoByIt { get; init; }
 
+    /// <summary>Asks as the owner of the tables, as every Foyer did before its policies.</summary>
+    public bool AsOneUser { get; init; }
+
     protected override IHost CreateHost(IHostBuilder builder) => base.CreateHost(builder).ThatSaysItsHome();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:foyer", connectionString);
+        foreach (var (key, value) in AsOneUser ? [("ConnectionStrings:foyer", connectionString)] : Foyer.Tests.TheApp.Settings(connectionString)) builder.UseSetting(key, value);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         // A page leaves a part out that takes a second, and on a busy machine the first answer can.

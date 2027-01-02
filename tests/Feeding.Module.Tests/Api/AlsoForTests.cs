@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using System.Net;
 using Feeding.Contracts.V1;
 using Feeding.Data;
@@ -177,7 +178,7 @@ public class AlsoForTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         var home = await HomeAsync(api);
-        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct))
+        await using (var db = (await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct)).AsTheOwner(app.Services, "feeding"))
         {
             foreach (var table in (string[])["SolidFoodLogs", "FoodPlans"])
 #pragma warning disable EF1002 // Names and a number of the test's own.
