@@ -33,6 +33,8 @@ internal sealed class AccountStore(AccountsDbContext db, IDataProtectionProvider
 
     public Task<IdentityResult> UpdateAsync(Account user, CancellationToken ct)
     {
+        // Nothing of one that was only looked at would be saved, and a new password would be called done while the old one still worked.
+        if (db.Entry(user).State == EntityState.Detached) throw new InvalidOperationException("This account was only looked at. Find it again to change it.");
         // Only for a change to the account itself: two devices signing in at once don't get in each other's way.
         if (db.Entry(user).State == EntityState.Modified) user.Version++;
         return SaveAsync(user, ct);

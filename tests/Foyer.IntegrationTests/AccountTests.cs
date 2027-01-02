@@ -27,6 +27,9 @@ public sealed class AccountTests(Services services)
         public required string Database { get; init; }
         public required Clock Clock { get; init; }
 
+        /// <summary>What happens once Identity has found an answer good, and before Foyer has written anything down.</summary>
+        public Func<Task>? Meanwhile { get; set; }
+
         public static async Task<Accounts> StartAsync(Services services)
         {
             var (database, clock) = (await services.NewDatabaseAsync(), new Clock());
@@ -34,9 +37,25 @@ public sealed class AccountTests(Services services)
             var all = new ServiceCollection().AddLogging().AddSingleton<TimeProvider>(clock).AddSingleton<IConfiguration>(configuration).AddSingleton(_ => NpgsqlDataSource.Create(database)).AddHttpContextAccessor();
             all.AddDataProtection().UseEphemeralDataProtectionProvider();
             all.AddAccounts(configuration);
+            Accounts? made = null;
+            all.AddScoped<IPasskeyHandler<Account>>(s => new Interrupted(ActivatorUtilities.CreateInstance<PasskeyHandler<Account>>(s), () => made!.Meanwhile?.Invoke() ?? Task.CompletedTask));
             var built = all.BuildServiceProvider(validateScopes: true);
             await ModuleDatabase.MigrateAsync<AccountsDbContext>(built, Ct);
-            return new() { Services = built, Database = database, Clock = clock };
+            return made = new() { Services = built, Database = database, Clock = clock };
+        }
+
+        private sealed class Interrupted(IPasskeyHandler<Account> real, Func<Task> meanwhile) : IPasskeyHandler<Account>
+        {
+            public Task<PasskeyCreationOptionsResult> MakeCreationOptionsAsync(PasskeyUserEntity userEntity, HttpContext httpContext) => real.MakeCreationOptionsAsync(userEntity, httpContext);
+            public Task<PasskeyRequestOptionsResult> MakeRequestOptionsAsync(Account? user, HttpContext httpContext) => real.MakeRequestOptionsAsync(user, httpContext);
+            public Task<PasskeyAttestationResult> PerformAttestationAsync(PasskeyAttestationContext context) => real.PerformAttestationAsync(context);
+
+            public async Task<PasskeyAssertionResult<Account>> PerformAssertionAsync(PasskeyAssertionContext context)
+            {
+                var result = await real.PerformAssertionAsync(context);
+                await meanwhile();
+                return result;
+            }
         }
 
         /// <summary>As one request has them.</summary>
@@ -198,6 +217,61 @@ public sealed class AccountTests(Services services)
         Assert.True(await browser.AskAsync(accounts, async (p, c, s) => await p.AddAsync(c, await accounts.FindAsync(alex.Id, s), second.Make(making, Home), null, Ct)));
         Assert.Equal(alex.Id, await browser.AnswerAsync(accounts, phone.Answer(signing, Home)));
         Assert.DoesNotContain(browser.Jar.Keys, k => k.StartsWith("Identity.", StringComparison.Ordinal));
+    }
+
+    /// <summary>A stolen phone is signing in at the moment its passkey is taken off the account.</summary>
+    [Fact]
+    public async Task A_passkey_removed_while_its_used_stays_removed()
+    {
+        await using var accounts = await Accounts.StartAsync(services);
+        var (alex, phone, browser) = (await accounts.AddAsync(), new MadeUpAuthenticator("foyer.home.example"), new Browser());
+        Assert.True(await browser.MakeAsync(accounts, alex, phone));
+        accounts.Meanwhile = () => RunAsync(accounts.Database, "DELETE FROM accounts.passkeys");
+        Assert.Null(await browser.AnswerAsync(accounts, phone.Answer(await browser.AskedAsync(accounts), Home)));
+        Assert.DoesNotContain("Phone", await EverythingAsync(accounts.Database));
+    }
+
+    /// <summary>Two sign in with it at once, and the one that counted less is written last.</summary>
+    [Fact]
+    public async Task How_often_a_passkey_was_used_never_goes_back()
+    {
+        await using var accounts = await Accounts.StartAsync(services);
+        var (alex, phone, browser) = (await accounts.AddAsync(), new MadeUpAuthenticator("foyer.home.example"), new Browser());
+        Assert.True(await browser.MakeAsync(accounts, alex, phone));
+        Task<long> Count() => accounts.InAsync(s => s.GetRequiredService<AccountsDbContext>().Passkeys.Select(p => p.SignCount).SingleAsync(Ct));
+        Assert.Equal(alex.Id, await browser.AnswerAsync(accounts, phone.Answer(await browser.AskedAsync(accounts), Home, count: 3)));
+        Assert.Equal(3, await Count());
+        accounts.Meanwhile = () => RunAsync(accounts.Database, "UPDATE accounts.passkeys SET sign_count = 7");
+        Assert.Null(await browser.AnswerAsync(accounts, phone.Answer(await browser.AskedAsync(accounts), Home, count: 5)));
+        Assert.Equal(7, await Count());
+    }
+
+    /// <summary>An account that was only looked at isn't followed, so nothing would be saved of it: that mustn't be called done.</summary>
+    [Fact]
+    public async Task A_change_that_would_be_lost_is_never_called_done()
+    {
+        await using var accounts = await Accounts.StartAsync(services);
+        var alex = await accounts.AddAsync("Alex", "alex", "a long enough sentence");
+        await accounts.InAsync(async s =>
+        {
+            var (manager, looked) = (s.GetRequiredService<AccountManager>(), await s.GetRequiredService<AccountsDbContext>().Accounts.AsNoTracking().SingleAsync(Ct));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => manager.ChangePasswordAsync(looked, "a long enough sentence", "another sentence, as long"));
+            return 0;
+        });
+        await accounts.InAsync(async s =>
+        {
+            var (manager, followed) = (s.GetRequiredService<AccountManager>(), await accounts.FindAsync(alex.Id, s));
+            Assert.True((await manager.ChangePasswordAsync(followed, "a long enough sentence", "another sentence, as long")).Succeeded);
+            return 0;
+        });
+        Assert.True(await accounts.InAsync(async s => await s.GetRequiredService<AccountManager>().CheckPasswordAsync(await accounts.FindAsync(alex.Id, s), "another sentence, as long")));
+    }
+
+    private static async Task RunAsync(string database, string sql)
+    {
+        await using var data = NpgsqlDataSource.Create(database);
+        await using var run = data.CreateCommand(sql);
+        Assert.NotEqual(0, await run.ExecuteNonQueryAsync(Ct));
     }
 
     [Fact]

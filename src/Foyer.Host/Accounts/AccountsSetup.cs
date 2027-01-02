@@ -65,7 +65,8 @@ internal static class AccountsSetup
             throw new InvalidOperationException($"{OwnKey} needs {PublicUrlKey}: the address people open Foyer at, such as https://foyer.home.example, with nothing after the name.");
         if (at.HostNameType != UriHostNameType.Dns) throw new InvalidOperationException($"{PublicUrlKey} is a number. A passkey needs a name, such as https://foyer.home.example.");
         if (at.Scheme != "https" && at.Host != "localhost") throw new InvalidOperationException($"{PublicUrlKey} has to begin with https: without it a browser has no passkeys.");
-        return at;
+        // As a browser writes it: küche.example is xn--kche-0ra.example to it, and to a passkey.
+        return at.Host == at.IdnHost ? at : new UriBuilder(at) { Host = at.IdnHost }.Uri;
     }
 
     public const string PublicUrlKey = "Auth:PublicUrl";
