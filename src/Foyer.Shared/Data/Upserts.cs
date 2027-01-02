@@ -123,7 +123,7 @@ public static class Upserts
 
     /// <summary>
     /// Where a table has the same key with the home and without, two who add one row at once are each told of one of the two keys only, and the later is refused by the other. By then the first is done, so asked again
-    /// it finds the row and changes it. In a transaction it's put back to just before, as a refusal would otherwise end the whole of it.
+    /// it finds the row and changes it. Or each waits for the other at one of the keys, and PostgreSQL ends one of them. A row that's really refused still is, after a few tries. In a transaction it's put back to just before, as a refusal would otherwise end the whole of it.
     /// </summary>
     private static async Task<int> AgainIfBesideAsync(DbContext db, Func<Task<int>> write, CancellationToken ct)
     {
@@ -137,7 +137,7 @@ public static class Upserts
                 if (inside is not null) await inside.ReleaseSavepointAsync("upsert", ct);
                 return written;
             }
-            catch (PostgresException e) when (tries < 5 && e.SqlState == PostgresErrorCodes.UniqueViolation && e.ConstraintName?.EndsWith("_home", StringComparison.Ordinal) == true)
+            catch (PostgresException e) when (tries < 8 && e.SqlState is (PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.DeadlockDetected))
             {
                 if (inside is not null) await inside.RollbackToSavepointAsync("upsert", ct);
             }

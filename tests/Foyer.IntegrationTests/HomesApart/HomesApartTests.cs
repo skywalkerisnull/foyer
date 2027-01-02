@@ -124,7 +124,8 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Same(filtered, [.. found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Except(Whose.Both.Keys).Intersect(mapped)], "the contexts");
         // What the contexts say isn't a home's, or not yet, is what the lists say. A table that only a migration or SQL by hand knows is in no context, and has no filter.
         Same(above, [.. Whose.Installations.Keys.Where(t => !t.Contains("__", StringComparison.Ordinal))], "Installations of a context");
-        Assert.Empty(yet.Except(Whose.NotYetTables).Except(Whose.Both.Keys));
+        // A part may point at another's table, which is kept apart in that one's context.
+        Assert.Empty(yet.Except(Whose.NotYetTables).Except(Whose.Both.Keys).Except(filtered));
         Assert.Empty(filtered.Intersect(Whose.NotYetTables));
         Assert.Empty(await found.AskAsync($"SELECT n.nspname || '.' || c.relname FROM pg_attrdef d JOIN pg_attribute a ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum) JOIN pg_class c ON c.oid = d.adrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE a.attname = 'household_id' AND n.nspname IN {Found.Schemas} AND pg_get_expr(d.adbin, d.adrelid) LIKE '%00000000-0000-0000-0000-000000000000%'"));
     }
