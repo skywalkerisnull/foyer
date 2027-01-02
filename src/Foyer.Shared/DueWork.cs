@@ -21,6 +21,9 @@ public interface IDueWork
     /// <summary>Longer than this and it's stopped, as one that failed.</summary>
     TimeSpan Longest => TimeSpan.FromMinutes(10);
 
+    /// <summary>How long it's left after each run, however much is changed meanwhile: it's run once for all of that. What it said is due is done at its time all the same.</summary>
+    TimeSpan Rest => TimeSpan.Zero;
+
     /// <summary>Does what's due, and tells <paramref name="moments"/> when there's more. One that fails is tried again in a minute, then after longer. Two at once are never run for one home, but one may be run again though nothing's due.</summary>
     Task RunAsync(Moments moments, CancellationToken ct);
 }

@@ -46,22 +46,6 @@ public partial class _20270102060344_KeptRows : Migration
             });
 
         migrationBuilder.KeepNewTablesApart("prospera", "kept_rows", "kept_tables");
-
-        // A column that's added has no statistics, and PostgreSQL then takes "this home's" for one row in 200 and picks the wrong index. It looks by itself only once enough rows have changed, which can take weeks.
-        // One without rows is left as it is: there's nothing to know of it.
-        migrationBuilder.Sql($"""
-            DO $$
-            DECLARE
-                one text;
-                has boolean;
-            BEGIN
-                FOREACH one IN ARRAY ARRAY[{string.Join(", ", _20270102060036_KeptApart.Tables.Select(t => $"'{t}'"))}] LOOP
-                    EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I)', one) INTO has;
-                    IF has THEN EXECUTE format('ANALYZE %I', one); END IF;
-                END LOOP;
-            END
-            $$
-            """);
     }
 
     /// <inheritdoc />

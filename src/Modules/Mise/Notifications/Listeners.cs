@@ -19,17 +19,26 @@ public sealed class Listeners(MiseDbContext db, INotifier notifier)
     public Task<bool> SendOnceAsync(Listener to, NotificationKind kind, string about, DateTimeOffset due, Notice notice, CancellationToken ct) =>
         notifier.SendOnceAsync(MiseModule.Id, kind, to.Subject, about, due, notice, ct);
 
-    /// <summary>Takes it off everyone's list. Once a change is saved this isn't stopped by whoever asked for it leaving.</summary>
+    /// <summary>Takes it off everyone's list: for what's found to be over after it was told. A change takes it back with itself.</summary>
     public Task WithdrawAsync(string about, string? occasion = null) => notifier.WithdrawAsync(MiseModule.Id, about, occasion, CancellationToken.None);
 
-    /// <summary>Nothing's left to start, thaw or get ready for these meals.</summary>
-    public async Task WithdrawMealsAsync(IEnumerable<Guid> meals)
+    /// <summary>In the transaction of the change that makes it so, before it's committed (<see cref="TakenBack"/>).</summary>
+    public Task TakeBackAsync(string about, CancellationToken ct) => db.TakeBackAsync(MiseModule.Id, about, ct);
+
+    /// <summary>Nothing's left to start, thaw or get ready for these meals. Saved by the SaveChanges that follows.</summary>
+    public void TakeBackMeals(IEnumerable<Guid> meals)
     {
         foreach (var meal in meals)
         {
-            await WithdrawAsync(MealNotices.Start(meal));
-            await WithdrawAsync(MealNotices.Thaw(meal));
-            await WithdrawAsync(MealNotices.Part(meal));
+            db.TakeBack(MiseModule.Id, MealNotices.Start(meal));
+            db.TakeBack(MiseModule.Id, MealNotices.Thaw(meal));
+            db.TakeBack(MiseModule.Id, MealNotices.Part(meal));
         }
+    }
+
+    public Task TakeBackMealsAsync(IEnumerable<Guid> meals, CancellationToken ct)
+    {
+        TakeBackMeals(meals);
+        return db.SaveChangesAsync(ct);
     }
 }

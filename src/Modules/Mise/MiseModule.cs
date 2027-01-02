@@ -37,7 +37,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
         Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use, ImproveUse.Use], Calendar: new("Meals on the plan"),
-        Plain: new("Meals", "Recipes, a plan for the week and the shopping list."));
+        Plain: new("Meals", "Recipes, a plan for the week and the shopping list."), AboutPeople: true);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
@@ -67,6 +67,8 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddSingleton(s => new WeekRule(s.GetRequiredService<HomeMemory>(), s.GetRequiredService<IServiceScopeFactory>()));
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
         services.AddScoped<PersonDirectory>();
+        services.AddScoped<PeopleByPerson>();
+        services.AddScoped<IAboutPeople, MisePeople>();
         services.AddScoped<MealServings>();
         services.AddScoped<NamesToHide>();
         services.AddScoped<MealCooking>();
@@ -83,13 +85,17 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         // A photo in, as it comes from the phone.
         services.AddGrpc(o => o.Interceptors.Add<DoneOnce>()).AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20))
             .AddServiceOptions<RecipePhotoGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
-        // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
-        services.AddSingleton<NotificationQueue>();
+        // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as soon as it's saved.
         services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
+        // For a week beside the worker, and sending nothing (ADR-0030).
+        services.AddSingleton<ReminderTrial>();
+        services.AddScoped<IDueWork, Reminders>();
+        services.AddScoped<IDueWork, RemindersCompared>();
         services.AddScoped<IHearsBack, KitchenTimerNews>();
         services.AddScoped<IBeginsAHome, MiseBeginsAHome>();
         services.AddScoped<PlanActivityNotices>();
+        services.AddScoped<IDueWork, PlanNews>();
         services.AddHostedService<NotificationWorker>();
         services.AddSingleton<SearchToken>();
         services.AddScoped<ProductCache>();
@@ -145,5 +151,6 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
         await services.GetRequiredService<WeekRule>().ReadAsync(db, ct);
         await RecipeEquipment.FillAsync(db, ct);
+        await ModuleDatabase.InTurnAsync(services, () => scope.ServiceProvider.GetRequiredService<PeopleByPerson>().FillAsync(ct), ct);
     }
 }

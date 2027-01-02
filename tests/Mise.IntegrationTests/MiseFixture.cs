@@ -23,7 +23,9 @@ namespace Mise.IntegrationTests;
 public sealed class MiseFixture : IAsyncLifetime
 {
     // Many tests start a server of their own beside this one's, and each keeps its connections for a minute: 100 weren't enough.
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off").OnTestNetwork().Build();
+    // What PostgreSQL counts of each database is in shared memory until it stops, and a container has 64 MB of that unless told otherwise. With too little, it starts again and refuses everyone.
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=300", "-c", "fsync=off")
+        .WithCreateParameterModifier(p => p.HostConfig!.ShmSize = 1L << 30).OnTestNetwork().Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)
@@ -186,8 +188,12 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             services.AddHttpClient<Foyer.Host.Parts.PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
             services.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
+            if (!Rounds) foreach (var round in services.Where(s => s.ImplementationType?.Name is "DueLoop" or "NotificationWorker").ToList()) services.Remove(round);
         });
     }
+
+    /// <summary>What's done without being asked for. Off where a test takes tables away under it: the two would wait on each other.</summary>
+    public bool Rounds { get; init; } = true;
 
     /// <summary>Where photos are kept.</summary>
     public string Files { get; } = Directory.CreateTempSubdirectory("mise-files-").FullName;

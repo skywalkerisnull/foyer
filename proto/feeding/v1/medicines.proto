@@ -131,6 +131,8 @@ message Medicine {
   bool deleted = 11;
   // What's this child's own of it. Left out of a change, it stays as it is.
   MedicineForBaby for_baby = 12;
+  // A UUID made by whoever creates it.
+  string client_id = 13;
 }
 
 message MedicineForBaby {

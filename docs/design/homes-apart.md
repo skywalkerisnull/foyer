@@ -211,7 +211,7 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
    migrationBuilder.IndexTheHome("potager", Tables);       // migrationBuilder.TakeIndexesAway("potager", Tables);
    ```
 
-   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again.
+   The tables' names are as PostgreSQL has them, capitals too, and without the schema. **The helper takes them all at once,** with what they point at and what points at them, or none and again a moment later. So it never holds one table while it waits for another, which could make PostgreSQL end somebody's save. Don't lock anything before it in the same migration. It gives up after ten seconds, and can be run again. The third also runs `ANALYZE` on the tables that have rows, as PostgreSQL would otherwise guess whose they are.
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
@@ -282,6 +282,14 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 **Tests:** the catalogue tests of step 1, for the tables that left "not yet". Migrating from the version before with a made-up home: every row there, the same, with the home's id. The time it takes with 1.4 million payments. Starting on an empty database. For 6b: somebody's subject changes, and their votes, notices and weeks are still theirs.
 
 **Taken back by:** the version before. What it writes in the meantime has no person's id, and gets one at the next start. Columns, keys and indexes may stay. If a migration stops half way it's undone, as each is one transaction. It gives up if it waits five seconds for a table.
+
+#### Mise's 6b, and its share of ADR-0014's step 5
+
+- **Mise keeps its own people this release.** Each gains `person_id`, Foyer's id: set from a sign-in Foyer knows, as Foyer starts and as somebody first comes, and **never by name**. Whoever is left is listed on "Are these the same people?". Portions, allergies, dislikes and days out stay on Mise's row.
+- **Beside each sign-in Mise wrote down** is Foyer's id, written together and filled as Foyer starts. One that's nobody's any more stays empty. Nothing shows them yet: the votes, which are shown, name Mise's person, and so keep up when a sign-in changes.
+- **Foyer's merging and removing ask Mise.** Two made one are one in Mise, with every allergy and dislike. Someone with an allergy, a dislike or a day out can't be removed until that's taken out in Mise.
+- **Going back** a version works: the new columns are empty to it, and a person's removal leaves them with nobody.
+- **The release after** reads names, colours and birth years from Foyer for those who are linked, makes new people there, and leaves Mise's People page with food only. The sign-in columns go in step 14.
 
 ### 7. Memory, live pages and turns by home
 

@@ -5,10 +5,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Foyer.Host.Data.Migrations;
 
 /// <summary>The rows there are, looked at against the new foreign keys.</summary>
-public partial class _20270102055129_KeptApartHomeChecked : Migration
+public partial class _20270102090129_KeptApartHomeChecked : Migration
 {
     /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CheckTheHome(HomeDbContext.Schema, _20270102055113_KeptApartHome.Tables);
+    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.CheckTheHome(HomeDbContext.Schema, _20270102090113_KeptApartHome.Tables);
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)

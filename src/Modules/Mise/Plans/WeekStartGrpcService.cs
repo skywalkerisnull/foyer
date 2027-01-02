@@ -13,7 +13,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Which day weeks start on, and changing it (<see cref="WeekChange"/>).</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimeProvider clock, IZones zones) : WeekStartService.WeekStartServiceBase
+public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimeProvider clock, IZones zones, IPeople foyer) : WeekStartService.WeekStartServiceBase
 {
     /// <summary>Longer than a date is ever from another, so nothing meets on the way.</summary>
     private const int FarAway = 1_000_000;
@@ -54,6 +54,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         var (to, ct) = (Day(request.Starts), context.CancellationToken);
         var user = context.GetHttpContext().User;
         var by = user.FindFirst("sub")?.Value ?? user.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "";
+        var byPerson = (await foyer.MeAsync(user, ct))?.Id;
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -85,7 +86,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
             await db.MealEntries.Join(db.WeekChangeMeals, m => m.Id, w => w.EntryId, (meal, moved) => new { meal, moved })
                 .ExecuteUpdateAsync(u => u.SetProperty(x => x.meal.ShoppingWeek, x => x.moved.Given), ct);
 
-            await db.BulkInsertAsync([new WeekChangeEntity { Number = now.Number + 1, Starts = (short)to, Was = (short)now.Starts, PutBack = work.Last?.Was == to, ChangedBy = by, ChangedAt = clock.GetUtcNow() }], ct);
+            await db.BulkInsertAsync([new WeekChangeEntity { Number = now.Number + 1, Starts = (short)to, Was = (short)now.Starts, PutBack = work.Last?.Was == to, ChangedBy = by, ChangedByPersonId = byPerson, ChangedAt = clock.GetUtcNow() }], ct);
             await tx.CommitAsync(ct);
         }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected)

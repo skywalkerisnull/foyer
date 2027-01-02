@@ -13,8 +13,8 @@ using NpgsqlTypes;
 namespace Feeding.Migrations;
 
 [DbContext(typeof(FeedingContext))]
-[Migration("20270102055244_KeptApartChecked")]
-partial class _20270102055244_KeptApartChecked
+[Migration("20270102080620_MedicineMadeOnce")]
+partial class _20270102080620_MedicineMadeOnce
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -37,12 +37,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<string>("Key")
                     .IsRequired()
@@ -95,12 +89,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<string>("FormulaSettings")
                     .HasColumnType("text");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -157,12 +145,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime>("GeneratedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("ModelAlias")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)");
@@ -209,12 +191,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -299,12 +275,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<string>("DraftOutcome")
                     .HasColumnType("text");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -370,12 +340,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<int>("Channel")
                     .HasColumnType("integer");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<int?>("HumidityPercent")
                     .HasColumnType("integer");
 
@@ -428,12 +392,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -507,12 +465,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<string>("DirtyNappies")
                     .HasColumnType("text");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsBF")
                     .HasColumnType("boolean");
 
@@ -583,12 +535,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<int?>("FeedingEntryId")
                     .HasColumnType("integer");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<string>("HowSaid")
                     .HasColumnType("text");
 
@@ -649,12 +595,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -688,17 +628,14 @@ partial class _20270102055244_KeptApartChecked
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<Guid?>("ClientId")
+                    .HasColumnType("uuid");
+
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<int>("IntervalHours")
                     .HasColumnType("integer");
@@ -729,6 +666,9 @@ partial class _20270102055244_KeptApartChecked
 
                 b.HasKey("Id");
 
+                b.HasIndex("ClientId")
+                    .IsUnique();
+
                 b.ToTable("Medicines");
             });
 
@@ -749,12 +689,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<bool>("Given")
                     .HasColumnType("boolean");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<int?>("IntervalHours")
                     .HasColumnType("integer");
@@ -847,12 +781,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<decimal?>("LeftBreastVolume")
                     .HasPrecision(6, 1)
                     .HasColumnType("numeric(6,1)");
@@ -899,12 +827,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<int>("PumpSessionId")
                     .HasColumnType("integer");
@@ -973,12 +895,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("EndTime")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1019,12 +935,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1061,12 +971,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<int?>("FoodId")
                     .HasColumnType("integer");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1126,12 +1030,6 @@ partial class _20270102055244_KeptApartChecked
                     .IsRequired()
                     .HasColumnType("text");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1181,12 +1079,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1222,12 +1114,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<int>("FoodId")
                     .HasColumnType("integer");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<int>("MealId")
                     .HasColumnType("integer");
@@ -1268,12 +1154,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1330,12 +1210,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<DateTime?>("DeletedAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
 
@@ -1373,12 +1247,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<int>("ChildId")
                     .HasColumnType("integer");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.HasKey("ParentId", "ChildId");
 
                 b.HasIndex("ChildId");
@@ -1409,12 +1277,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<int>("FoodId")
                     .HasColumnType("integer");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -1464,12 +1326,6 @@ partial class _20270102055244_KeptApartChecked
                 b.Property<int>("SuspectedFoodsId")
                     .HasColumnType("integer");
 
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
-
                 b.HasKey("FoodReactionId", "SuspectedFoodsId");
 
                 b.HasIndex("SuspectedFoodsId");
@@ -1484,12 +1340,6 @@ partial class _20270102055244_KeptApartChecked
 
                 b.Property<int>("FoodsId")
                     .HasColumnType("integer");
-
-                b.Property<Guid>("HouseholdId")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("uuid")
-                    .HasColumnName("household_id");
 
                 b.HasKey("ClassificationsId", "FoodsId");
 

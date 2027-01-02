@@ -19,7 +19,7 @@ namespace Mise.Server.Plans;
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
-    Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners, MealParts parts, MealPreps preps, CookSessionStore cooks, CookSessionNotifier cookNews) : MealPlanService.MealPlanServiceBase
+    WeekRule weekRule, Notifications.Listeners listeners, MealParts parts, MealPreps preps, CookSessionStore cooks, CookSessionNotifier cookNews, IPeople foyer) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short Candidate = (short)MealEntryStatus.Candidate;
@@ -176,6 +176,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ServeTime = serveTime,
             Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })],
             CreatedBy = Caller(context).Subject,
+            CreatedByPersonId = await MyIdAsync(context),
             CreatedAt = clock.GetUtcNow(),
             PlacedAt = clock.GetUtcNow(),
         };
@@ -298,8 +299,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         // Named eaters leave the other meals in the slot; a freezer meal there gives back what they'd have had.
         await servings.ReconcileFreezerAsync([(entity.Date, entity.Slot)], ct);
+        if (status == Candidate) await NotifyAsync(Notifications.PlanActivityKind.Suggested, entity.Id, context);
         await tx.CommitAsync(ct);
-        if (status == Candidate) Notify(Notifications.PlanActivityKind.Suggested, entity.Id, context);
         return new CreateMealEntryResponse { Entry = await ContractAsync(await LoadAsync(entity.Id, ct), Caller(context).Subject, ct) };
     }
 
@@ -349,6 +350,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        var myId = await MyIdAsync(context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var starts = await weekRule.HoldAsync(db, ct);
         MealEntryEntity New(BatchDay day, short kind, string title) => new()
@@ -364,6 +366,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ServingsOverride = request.Servings > 0 ? request.Servings : null,
             Eaters = [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })],
             CreatedBy = subject,
+            CreatedByPersonId = myId,
             CreatedAt = now,
             PlacedAt = now,
         };
@@ -474,6 +477,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         var now = clock.GetUtcNow();
         var subject = Caller(context).Subject;
+        var myId = await MyIdAsync(context);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await AlreadyAsync(asked, request, date, subject, ct) is { } already) return already;
         var starts = await weekRule.HoldAsync(db, ct);
@@ -492,6 +496,7 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             ExtraToFreeze = i == 0 ? request.ExtraToFreeze : 0,
             Eaters = i == 0 ? [.. eaterIds.Select(p => new MealEntryEaterEntity { PersonId = p })] : [],
             CreatedBy = subject,
+            CreatedByPersonId = myId,
             CreatedAt = now,
             PlacedAt = now,
         }).ToList();
@@ -503,8 +508,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         await db.SaveChangesAsync(ct);
         // Named eaters leave the other meals in the slot; a freezer meal there gives back what they'd have had.
         await servings.ReconcileFreezerAsync([(entities[0].Date, entities[0].Slot)], ct);
+        if (request.AsOption) await NotifyAsync(Notifications.PlanActivityKind.Suggested, entities[0].Id, context);
         await tx.CommitAsync(ct);
-        if (request.AsOption) Notify(Notifications.PlanActivityKind.Suggested, entities[0].Id, context);
 
         var response = new PlanSavedMealResponse();
         foreach (var entity in entities) response.Entries.Add(await ContractAsync(await LoadAsync(entity.Id, ct), subject, ct));
@@ -526,9 +531,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         // Their eaters go back to the others in each slot.
         await servings.ReconcileFreezerAsync(going.Select(m => (m.Date, m.Slot)), ct);
+        await listeners.TakeBackMealsAsync(going.Select(m => m.Id), ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(ended);
-        await listeners.WithdrawMealsAsync(going.Select(m => m.Id));
         return new DeleteMealEntryResponse();
     }
 
@@ -556,9 +561,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             entry.Votes.Add(new MealVoteEntity { VoterSubject = caller.Subject, VoterName = caller.Name, PersonId = person.Id, Person = person, CreatedAt = clock.GetUtcNow() });
         }
 
-        await db.SaveChangesAsync(context.CancellationToken);
         // A vote cast is news; one withdrawn isn't.
-        if (existing is null) Notify(Notifications.PlanActivityKind.Voted, entry.Id, context);
+        if (existing is null) await NotifyAsync(Notifications.PlanActivityKind.Voted, entry.Id, context);
+        else await db.SaveChangesAsync(context.CancellationToken);
         return new VoteForMealEntryResponse { Entry = await ContractAsync(entry, caller.Subject, context.CancellationToken) };
     }
 
@@ -614,8 +619,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         // Planned now, its named eaters leave the other meals in the slot.
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot)], context.CancellationToken);
+        await NotifyAsync(Notifications.PlanActivityKind.Chosen, entry.Id, context);
         await tx.CommitAsync(context.CancellationToken);
-        Notify(Notifications.PlanActivityKind.Chosen, entry.Id, context);
         return new ChooseMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, context.CancellationToken) };
     }
 
@@ -643,9 +648,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
 
         await db.SaveChangesAsync(ct);
         var ended = await cooks.EndRestingAsync([entry.Id], ct);
+        await listeners.TakeBackMealsAsync(cooked, ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(ended);
-        await listeners.WithdrawMealsAsync(cooked);
         return new CookMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -680,9 +685,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         await db.SaveChangesAsync(ct);
         // A skipped meal is nobody's dinner: its eaters go back to the others in the slot.
         await servings.ReconcileFreezerAsync([(entry.Date, entry.Slot), .. leftovers.Select(m => (m.Date, m.Slot))], ct);
+        await listeners.TakeBackMealsAsync([id, .. dishes.Concat(leftovers).Select(d => d.Id)], ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(ended);
-        await listeners.WithdrawMealsAsync([id, .. dishes.Concat(leftovers).Select(d => d.Id)]);
         return new SkipMealEntryResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -786,15 +791,10 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             following = await cooks.FollowAsync(await ServedAsync(rows.Where(r => moving.Contains(r.Id) && r.WithEntryId is null), ct), ct);
         }
 
+        List<string> over = [.. moved.Select(Notifications.MealNotices.Start), .. moved.Select(Notifications.MealNotices.Part), .. putOff.Select(Notifications.MealNotices.Thaw)];
+        if (over.Count > 0) await db.TakeBackAsync(MiseModule.Id, over, ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(following);
-        foreach (var meal in moved)
-        {
-            await listeners.WithdrawAsync(Notifications.MealNotices.Start(meal));
-            await listeners.WithdrawAsync(Notifications.MealNotices.Part(meal));
-        }
-
-        foreach (var meal in putOff) await listeners.WithdrawAsync(Notifications.MealNotices.Thaw(meal));
         return new MoveMealEntryResponse { Entry = await ContractAsync(await LoadAsync(id, ct), Caller(context).Subject, ct) };
     }
 
@@ -1040,15 +1040,10 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         entry.ServeTime = serveTime;
         await db.SaveChangesAsync(ct);
         var following = await cooks.FollowAsync(await ServedAsync([entry], ct), ct);
+        // It's told again if the new time comes round.
+        if (changed) await db.TakeBackAsync(MiseModule.Id, [Notifications.MealNotices.Start(entry.Id), .. (await DishesAsync(entry.Id, ct)).Select(d => d.Id).Prepend(entry.Id).Select(Notifications.MealNotices.Part)], ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(following);
-        // It's told again if the new time comes round.
-        if (changed)
-        {
-            await listeners.WithdrawAsync(Notifications.MealNotices.Start(entry.Id));
-            foreach (var meal in (await DishesAsync(entry.Id, ct)).Select(d => d.Id).Prepend(entry.Id)) await listeners.WithdrawAsync(Notifications.MealNotices.Part(meal));
-        }
-
         return new SetMealEntryServeTimeResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -1077,8 +1072,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         if (row is null && at is not null) db.MealEntryParts.Add(row = new MealEntryPartEntity { EntryId = entry.Id, Number = (short)number });
         if (row is not null) row.StartAt = at;
         await db.SaveChangesAsync(ct);
+        await listeners.TakeBackAsync(Notifications.MealNotices.Part(entry.Id), ct);
         await tx.CommitAsync(ct);
-        await listeners.WithdrawAsync(Notifications.MealNotices.Part(entry.Id));
         return new MoveMealPartResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -1098,8 +1093,8 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
             throw RpcErrors.FailedPrecondition("It's being cooked in Mise: tick the steps off there.");
         await parts.SetDoneAsync(meal, request.Number, request.Done ? at : null, me.Id, ct);
         await db.SaveChangesAsync(ct);
+        await listeners.TakeBackAsync(Notifications.MealNotices.Part(entry.Id), ct);
         await tx.CommitAsync(ct);
-        await listeners.WithdrawAsync(Notifications.MealNotices.Part(entry.Id));
         return new SetMealPartDoneResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -1159,10 +1154,10 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         }
 
         var following = changed ? await cooks.FollowAsync(await ServedAsync([entry], ct), ct) : [];
+        // Told again when the new day comes round.
+        if (changed) await listeners.TakeBackMealsAsync(made, ct);
         await tx.CommitAsync(ct);
         await TellCooksAsync(following);
-        // Told again when the new day comes round.
-        if (changed) await listeners.WithdrawMealsAsync(made);
         return new SetMealEntryCookAheadResponse { Entry = await ContractAsync(await LoadAsync(id, ct), Caller(context).Subject, ct) };
     }
 
@@ -1214,9 +1209,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         var was = (entry.WeightGrams, entry.Doneness);
         entry.WeightGrams = clearing ? null : request.WeightGrams;
         if (!request.WeightOnly) entry.Doneness = clearing ? null : (short)request.Doneness;
+        if (was != (entry.WeightGrams, entry.Doneness)) db.TakeBack(MiseModule.Id, Notifications.MealNotices.Start(entry.WithEntryId ?? entry.Id));
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
-        if (was != (entry.WeightGrams, entry.Doneness)) await listeners.WithdrawAsync(Notifications.MealNotices.Start(entry.WithEntryId ?? entry.Id));
         return new SetMealEntryRoastResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
@@ -1263,11 +1258,12 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
         return new SetMealEntryCooksResponse { Entry = await ContractAsync(entry, Caller(context).Subject, ct) };
     }
 
-    /// <summary>Tells the others what the caller did (after the change is committed); never fails the call.</summary>
-    private void Notify(Notifications.PlanActivityKind what, Guid entryId, ServerCallContext context)
+    /// <summary>Saves what the caller did with whatever else is to be saved, for the others to be told: part of the change, so before it's committed.</summary>
+    private async Task NotifyAsync(Notifications.PlanActivityKind what, Guid entryId, ServerCallContext context)
     {
         var (subject, name) = Caller(context);
-        notices.Post(new Notifications.PlanActivity(what, entryId, subject, name, clock.GetUtcNow()));
+        db.PlanNews.Add(new PlanNewsEntity { Id = Guid.CreateVersion7(), What = what, EntryId = entryId, ActorSubject = subject, ActorName = name, At = clock.GetUtcNow() });
+        await db.SaveChangesAsync(context.CancellationToken);
     }
 
     private const string NotPickable = "Only a recipe meal has anything to pick from.";
@@ -1497,6 +1493,9 @@ public sealed partial class MealPlanGrpcService(MiseDbContext db, TimeProvider c
     }
 
     private static Guid ParseId(string id) => Guid.TryParse(id, out var guid) ? guid : throw RpcErrors.NotFound("Meal");
+
+    /// <summary>Foyer's id for whoever is asking, written beside their sign-in.</summary>
+    private async Task<Guid?> MyIdAsync(ServerCallContext context) => (await foyer.MeAsync(context.GetHttpContext().User, context.CancellationToken))?.Id;
 
     private static (string Subject, string Name) Caller(ServerCallContext context)
     {

@@ -20,6 +20,8 @@ public sealed class ShoppingGotEntity
     public bool Needed { get; set; }
     public DateTimeOffset At { get; set; }
     public string By { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ByPersonId { get; set; }
     /// <summary>The start that made it, and the last that cleared it.</summary>
     public int? FromStart { get; set; }
     public int? ClearedBy { get; set; }
@@ -36,6 +38,8 @@ public sealed class ShoppingHomeEntity
     public short Answer { get; set; }
     public DateTimeOffset At { get; set; }
     public string By { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ByPersonId { get; set; }
     public int? FromStart { get; set; }
     public int? ClearedBy { get; set; }
 }
@@ -63,8 +67,12 @@ public sealed class ShoppingStartEntity
     public int Count { get; set; }
     public DateTimeOffset At { get; set; }
     public string By { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ByPersonId { get; set; }
     public DateTimeOffset? UndoneAt { get; set; }
     public string UndoneBy { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? UndoneByPersonId { get; set; }
 }
 
 /// <summary>Packs of a product sent to the Coles trolley, one row for each time.</summary>
@@ -85,6 +93,8 @@ public sealed class ShoppingSendEntity
     public int Quantity { get; set; }
     public DateTimeOffset At { get; set; }
     public string By { get; set; } = "";
+    /// <summary>The same, as Foyer's id for them. Null for a sign-in that's nobody's.</summary>
+    public Guid? ByPersonId { get; set; }
     public List<ShoppingSendShareEntity> Shares { get; set; } = [];
 }
 

@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Mise.Server.Data.Migrations;
 
 [DbContext(typeof(MiseDbContext))]
-[Migration("20270102055128_MiseKeptApart")]
-partial class _20270102055128_MiseKeptApart
+[Migration("20270102092529_MiseKeptApartChecked")]
+partial class _20270102092529_MiseKeptApartChecked
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1812,6 +1812,49 @@ partial class _20270102055128_MiseKeptApart
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.PlanNewsEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ActorName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor_name");
+
+                b.Property<string>("ActorSubject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor_subject");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<short>("What")
+                    .HasColumnType("smallint")
+                    .HasColumnName("what");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.ToTable("plan_news");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -2544,6 +2587,56 @@ partial class _20270102055128_MiseKeptApart
 
                         t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 5 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3) AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 3))");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.ReminderTrialEntity", b =>
+            {
+                b.Property<string>("Subject")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("About")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("about");
+
+                b.Property<DateTimeOffset>("DueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("due_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<DateTimeOffset?>("NewAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("new_at");
+
+                b.Property<DateTimeOffset?>("OldAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("old_at");
+
+                b.Property<short?>("Outcome")
+                    .HasColumnType("smallint")
+                    .HasColumnName("outcome");
+
+                b.Property<DateTimeOffset>("SeenAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("seen_at");
+
+                b.HasKey("Subject", "Kind", "About", "DueAt");
+
+                b.HasIndex("SeenAt");
+
+                b.ToTable("reminder_trial");
             });
 
         modelBuilder.Entity("Mise.Server.Data.RoastProfileEntity", b =>
@@ -3937,6 +4030,15 @@ partial class _20270102055128_MiseKeptApart
                     .OnDelete(DeleteBehavior.SetNull);
 
                 b.Navigation("Recipe");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PlanNewsEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>

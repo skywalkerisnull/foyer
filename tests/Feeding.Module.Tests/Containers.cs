@@ -18,7 +18,9 @@ namespace Feeding.Module.Tests;
 /// <summary>PostgreSQL 15, as Feeding runs on (or what FEEDING_TEST_POSTGRES says: Foyer's is 17), and the mock sign-in provider: one of each for a whole run.</summary>
 public sealed class Containers : IAsyncLifetime
 {
-    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder(Environment.GetEnvironmentVariable("FEEDING_TEST_POSTGRES") ?? "postgres:15").WithCommand("-c", "max_connections=300", "-c", "fsync=off").OnTestNetwork().Build();
+    // What PostgreSQL counts of each database is in shared memory until it stops, and a container has 64 MB of that unless told otherwise. With too little, it starts again and refuses everyone.
+    private readonly PostgreSqlContainer postgres = new PostgreSqlBuilder(Environment.GetEnvironmentVariable("FEEDING_TEST_POSTGRES") ?? "postgres:15").WithCommand("-c", "max_connections=300", "-c", "fsync=off")
+        .WithCreateParameterModifier(p => p.HostConfig!.ShmSize = 1L << 30).OnTestNetwork().Build();
 
     private readonly IContainer oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0")
         .WithPortBinding(8080, true)

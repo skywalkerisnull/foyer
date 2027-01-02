@@ -104,7 +104,11 @@ public sealed partial class SprayGrpcService
         await mine.Where(w => w.ProductId == null).ExecuteDeleteAsync(ct);
         try
         {
+            if (chore is not null) chores.TakeBack(chore.Id);
+            db.TakeBack(PotagerModule.Id, SprayNotices.AboutOf(product.Id));
             await db.SaveChangesAsync(ct);
+            // "Ready to pick" isn't so any more.
+            await NotReadyAsync(product.Id, ct);
             await held.CommitAsync(ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
@@ -114,10 +118,7 @@ public sealed partial class SprayGrpcService
             return await AgainAsync(await db.Sprays.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw Rpc.NotFound("Spray"), said, note, context);
         }
 
-        if (chore is not null) await chores.WithdrawAsync(chore.Id);
-        await notifier.WithdrawAsync(PotagerModule.Id, SprayNotices.AboutOf(product.Id), ct: CancellationToken.None);
-        // "Ready to pick" isn't so any more.
-        await NotReadyAsync(product.Id, user);
+        await heldBack.TellAsync(user);
         return new() { Spray = await OneAsync(id, context) };
 
         Guid[] Ids(IEnumerable<string> given, string field)
@@ -225,17 +226,17 @@ public sealed partial class SprayGrpcService
         }
 
         await db.SaveChangesAsync(ct);
+        await NotReadyAsync(id, ct);
         await held.CommitAsync(ct);
-        await NotReadyAsync(id, context.User());
+        await heldBack.TellAsync(context.User());
         return new();
     }
 
     /// <summary>"Ready to pick" isn't so any more of what this one's on, when the label says to wait or to look first.</summary>
-    private async Task NotReadyAsync(Guid product, ClaimsPrincipal user)
+    private async Task NotReadyAsync(Guid product, CancellationToken ct)
     {
-        var now = await sprayings.NowAsync(CancellationToken.None);
-        foreach (var p in now.ByPlanting.Where(p => p.Any(s => s.ProductId == product) && Withholding.On(now.Today, p) is not null)) await notifier.WithdrawAsync(PotagerModule.Id, ReadyNotices.About(p.Key.ToString()), ct: CancellationToken.None);
-        await heldBack.TellAsync(user);
+        var now = await sprayings.NowAsync(ct);
+        await db.TakeBackAsync(PotagerModule.Id, now.ByPlanting.Where(p => p.Any(s => s.ProductId == product) && Withholding.On(now.Today, p) is not null).Select(p => ReadyNotices.About(p.Key.ToString())), ct);
     }
 
     /// <summary>None is an answer, so zero is kept.</summary>
