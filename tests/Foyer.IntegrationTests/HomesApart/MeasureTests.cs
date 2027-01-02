@@ -22,7 +22,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
     [Fact]
     public async Task The_filter_beside_the_policies()
     {
-        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").WithUsername("owner").WithCommand("-c", "max_connections=300", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on", "-c", "pg_stat_statements.max=10000", "-c", "track_activity_query_size=65536").OnTestNetwork().Build();
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").WithUsername("owner").WithCommand("-c", "max_connections=300", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements,auto_explain", "-c", "auto_explain.log_min_duration=1000", "-c", "auto_explain.log_analyze=on", "-c", "auto_explain.log_buffers=on", "-c", "pg_stat_statements.track_planning=on", "-c", "pg_stat_statements.max=10000", "-c", "track_activity_query_size=65536").OnTestNetwork().Build();
         var signIn = Path.Combine(Found.Root, "deploy/try/sign-in.json");
         await using var oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0").WithPortBinding(8080, true).WithResourceMapping(await File.ReadAllBytesAsync(signIn, Ct), FilePath.Of("/config/sign-in.json"))
             .WithEnvironment("JSON_CONFIG_PATH", "/config/sign-in.json").WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080))).OnTestNetwork().Build();
@@ -79,6 +79,41 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         payments = payments[..at] + payments[at..].Replace("\"date\"", "\"date\" - g.n * 97", StringComparison.Ordinal);
         await DoAsync("SET session_replication_role = replica; " + payments);
         output.WriteLine("The home's own payments: " + (await AskAsync("SELECT count(*) FROM prospera.transactions"))[0][0]);
+        using var browser = await SignInAsync(foyer, authority);
+        // Every page the others lead to.
+        var (pages, seen, left) = (new List<string>(), new HashSet<string> { "/" }, new Queue<string>(["/"]));
+        while (left.Count > 0 && seen.Count < 1500 && pages.Count < 400)
+        {
+            var page = left.Dequeue();
+            using var answer = await browser.GetAsync(page, Ct);
+            if (answer.StatusCode != HttpStatusCode.OK || answer.Content.Headers.ContentType?.MediaType != "text/html") continue;
+            pages.Add(page);
+            foreach (var to in Links().Matches(await answer.Content.ReadAsStringAsync(Ct)).Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)))
+            {
+                if (to.Contains("sign", StringComparison.Ordinal) || !seen.Add(to)) continue;
+                // No more than a few of each kind.
+                if (seen.Count(s => Numbers().Replace(s, "#") == Numbers().Replace(to, "#")) <= 3) left.Enqueue(to);
+            }
+        }
+
+        output.WriteLine($"{pages.Count} pages");
+        async Task<(string Title, List<string[]> Rows)> OnceAsync(string title, int rounds)
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                if (round == 1) await DoAsync("SET role = 'none'; SELECT pg_stat_statements_reset()");
+                foreach (var page in pages) (await browser.GetAsync(page, Ct)).Dispose();
+            }
+
+            var rows = await AskAsync("SET role = 'none'; SELECT query, total_exec_time, total_plan_time, calls FROM pg_stat_statements WHERE query ~* '^(--.*\\n|SET [^;]*;|\\s)*(SELECT|WITH)' AND query NOT LIKE '%pg_stat_statements%'");
+            output.WriteLine($"{title}: running {rows.Sum(r => double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture)) / (rounds - 1):0} ms a round");
+            foreach (var r in rows.OrderByDescending(r => double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture) / double.Parse(r[3], System.Globalization.CultureInfo.InvariantCulture)).Take(12))
+                output.WriteLine($"  {double.Parse(r[1], System.Globalization.CultureInfo.InvariantCulture) / double.Parse(r[3], System.Globalization.CultureInfo.InvariantCulture):0.00} ms, {r[3]} times: {Short(r[0])}");
+            return (title, rows);
+        }
+
+        await DoAsync("VACUUM ANALYZE");
+        await OnceAsync("one home, larger, no policy", 4);
         var made = 0;
         foreach (var table in Whose.NotYetTables)
         {
@@ -103,28 +138,11 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         await DoAsync("SET role = 'none'; SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name <> 'measure' AND pid <> pg_backend_pid()");
         output.WriteLine($"{made} tables; " + string.Join("; ", (await AskAsync("SET role = 'none'; SELECT relnamespace::regnamespace || '.' || relname, reltuples::bigint FROM pg_class WHERE relkind = 'r' ORDER BY reltuples DESC LIMIT 6")).Select(r => string.Join(" ", r))));
 
-        using var browser = await SignInAsync(foyer, authority);
-        // Every page the others lead to.
-        var (pages, seen, left) = (new List<string>(), new HashSet<string> { "/" }, new Queue<string>(["/"]));
-        while (left.Count > 0 && seen.Count < 1500 && pages.Count < 400)
-        {
-            var page = left.Dequeue();
-            using var answer = await browser.GetAsync(page, Ct);
-            if (answer.StatusCode != HttpStatusCode.OK || answer.Content.Headers.ContentType?.MediaType != "text/html") continue;
-            pages.Add(page);
-            foreach (var to in Links().Matches(await answer.Content.ReadAsStringAsync(Ct)).Select(m => WebUtility.HtmlDecode(m.Groups[1].Value)))
-            {
-                if (to.Contains("sign", StringComparison.Ordinal) || !seen.Add(to)) continue;
-                // No more than a few of each kind.
-                if (seen.Count(s => Numbers().Replace(s, "#") == Numbers().Replace(to, "#")) <= 3) left.Enqueue(to);
-            }
-        }
-
-        output.WriteLine($"{pages.Count} pages");
+        await OnceAsync("31 homes, with policies", 4);
         var totals = new Dictionary<bool, List<(double Exec, double Plan, double Calls, double Pages)>> { [false] = [], [true] = [] };
         var each = new Dictionary<bool, Dictionary<string, (double Ms, double Calls)>> { [false] = [], [true] = [] };
         var bad = new Dictionary<bool, int> { [false] = 0, [true] = 0 };
-        for (var round = 0; round < 7; round++)
+        for (var round = 0; round < 5; round++)
         {
             foreach (var on in round % 2 == 0 ? (bool[])[false, true] : [true, false])
             {
@@ -164,8 +182,19 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
         foreach (var q in both.OrderByDescending(q => Math.Abs(q.Now - q.Was) * q.Calls).Take(15)) output.WriteLine($"  {q.Was:0.00} -> {q.Now:0.00} ms, {q.Calls:0} times: {q.Key[..Math.Min(140, q.Key.Length)]}");
         output.WriteLine("the heaviest:");
         foreach (var q in both.OrderByDescending(q => q.Was).Take(12)) output.WriteLine($"  {q.Was:0.00} -> {q.Now:0.00} ms: {q.Key[..Math.Min(140, q.Key.Length)]}");
+        var (log, log2) = await postgres.GetLogsAsync(ct: Ct);
+        var plans = (log2 + log).Split("duration: ").Where(p => p.Contains("Query Text", StringComparison.Ordinal)).ToList();
+        output.WriteLine($"{plans.Count} took over a second");
+        foreach (var p in plans.GroupBy(p => Regex.Match(p, "FROM [\\s\\S]{80}").Value).SelectMany(g => new[] { g.First(), g.Last() }).Distinct().Take(6)) output.WriteLine("PLAN " + p[..Math.Min(7000, p.Length)]);
         // So that the output is kept whatever the logger does with one that passed.
         Assert.Fail("Measured; see the output.");
+    }
+
+    private static string Short(string sql)
+    {
+        var q = Spaces().Replace(sql, " ");
+        var from = Math.Max(0, q.IndexOf("SELECT", StringComparison.Ordinal));
+        return q[from..Math.Min(from + 140, q.Length)];
     }
 
     private static string Q(string name) => string.Join('.', name.Split('.').Select(p => $"\"{p}\""));

@@ -38,10 +38,10 @@ public static class HomesApart
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(context);
-        foreach (var type in model.Model.GetEntityTypes().Where(t => !t.IsOwned() && t.BaseType is null && t.GetTableName() is not null && !except.Contains(t.ClrType)).ToList())
+        foreach (var type in model.Model.GetEntityTypes().Where(t => (t.FindPrimaryKey() is not null || t.IsKeyless) && !t.IsOwned() && t.BaseType is null && t.GetTableName() is not null && !except.Contains(t.ClrType)).ToList())
         {
             if (type.GetDeclaredQueryFilters().Any(f => f.Key is null)) throw new InvalidOperationException($"{type.ClrType.Name}'s own filter has no name, and would be lost beside the home's: give it one.");
-            var entity = model.Entity(type.ClrType);
+            var entity = type.HasSharedClrType ? model.SharedTypeEntity(type.Name, type.ClrType) : model.Entity(type.ClrType);
             if (type.FindProperty(Property) is null)
             {
                 entity.Property<Guid>(Property).HasColumnName(Column).ValueGeneratedOnAdd().HasValueGenerator<TheHome>();
