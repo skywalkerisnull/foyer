@@ -179,6 +179,27 @@ public sealed class CurrentHomeTests
         Assert.Equal((Ours, false), (homes.One, homes.Has(Another)));
     }
 
+    /// <summary>A home may be begun in a test that said so, and nowhere else. A request is for a home that's here, or for the first.</summary>
+    [Fact]
+    public async Task Only_a_test_can_begin_a_second()
+    {
+        var homes = new Homes();
+        homes.Is(Ours);
+        await using var nothing = new ServiceCollection().BuildServiceProvider();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => homes.BeginAsync(nothing, "Another", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => homes.BeginPartsAsync(nothing, Another, TestContext.Current.CancellationToken));
+        Assert.False(homes.Has(Another));
+
+        homes.HoldMoreInTests(_ => Another);
+        Assert.Equal(Ours, homes.For(new DefaultHttpContext().Request));
+        await homes.BeginPartsAsync(nothing, Another, TestContext.Current.CancellationToken);
+        Assert.Equal((true, Another, Ours), (homes.Has(Another), homes.For(new DefaultHttpContext().Request), homes.One));
+
+        var src = Path.Combine(Root(), "src");
+        Assert.Equal(["Homes.cs"], Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories).Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
+            && !f.Split(Path.DirectorySeparatorChar).Any(d => d is "obj" or "bin") && File.ReadAllText(f).Contains("HoldMoreInTests", StringComparison.Ordinal)).Select(Path.GetFileName));
+    }
+
     private static string Root()
     {
         var at = new DirectoryInfo(AppContext.BaseDirectory);

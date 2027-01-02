@@ -126,6 +126,9 @@ public static class Whose
         ["prospera.household_version"] = "the counts that its version is the sum of. Another home's are made with its first write, by the trigger",
     };
 
+    /// <summary>Of those, what a home that begins later doesn't get, and why. All the others come from the part's <c>IBeginsAHome</c>, and have to be the same as the first home's were.</summary>
+    public static readonly Dictionary<string, string> BeginsWithout = new();
+
     /// <summary>Functions that triggers call.</summary>
     public static readonly Dictionary<string, string> Triggers = new()
     {
