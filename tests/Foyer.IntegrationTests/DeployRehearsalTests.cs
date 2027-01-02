@@ -486,8 +486,34 @@ public sealed class DeployRehearsalTests(Services services)
             var had = string.Join(',', first.RootElement.EnumerateObject().Where(c => (table, c.Name) != WorkedOut).Select(c => $"'{c.Name}'"));
             var now = await ListAsync(data, $"SELECT (SELECT jsonb_object_agg(c.key, c.value) FROM jsonb_each(to_jsonb(t)) c WHERE c.key IN ({had}))::text FROM {table} t");
             var still = table == WorkedOut.Table ? [.. rows.Select(r => LessColumn(r, WorkedOut.Column))] : rows;
-            foreach (var row in now) still.Remove(table == WorkedOut.Table ? LessColumn(row, WorkedOut.Column) : row);
+            var others = new List<string>();
+            foreach (var row in now.Select(r => table == WorkedOut.Table ? LessColumn(r, WorkedOut.Column) : r)) if (!still.Remove(row)) others.Add(row);
+            if (still.Count > 0 && table.StartsWith("mise.", StringComparison.Ordinal)) await NowLinkedAsync(data, table, still, others);
             Assert.True(still.Count == 0, $"{table} lost or changed: {string.Join(" ", still.Take(3))}");
+        }
+    }
+
+    /// <summary>
+    /// Takes off the rows whose only change is that Mise wrote which of Foyer's people it was, where nothing was said
+    /// before: a version that links them does so as it starts, for what one that doesn't had written.
+    /// </summary>
+    private static async Task NowLinkedAsync(NpgsqlDataSource data, string table, List<string> still, List<string> others)
+    {
+        var people = await ListAsync(data, "SELECT id::text FROM home.people");
+        var signIns = await ListAsync(data, "SELECT person_id::text || ' ' || subject FROM home.sign_ins");
+        foreach (var row in still.ToList())
+        {
+            var was = JsonNode.Parse(row)!.AsObject();
+            var match = others.Find(o =>
+            {
+                var now = JsonNode.Parse(o)!.AsObject();
+                var changed = was.Where(c => !JsonNode.DeepEquals(c.Value, now[c.Key])).Select(c => c.Key).ToList();
+                return changed.Count > 0 && changed.All(c => c.EndsWith("person_id", StringComparison.Ordinal) && was[c] is null && now[c] is { } id && people.Contains((string)id!))
+                    && (table != "mise.people" || signIns.Contains($"{(string)now["person_id"]!} {(string?)now["subject"]}"));
+            });
+            if (match is null) continue;
+            still.Remove(row);
+            others.Remove(match);
         }
     }
 
