@@ -1,5 +1,7 @@
+using Foyer.Host.Infrastructure;
 using Foyer.StandIns;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -10,7 +12,9 @@ public class RunningJourneyTests(Services services, Browser browser)
 {
     private const string Rate = "home.rate_requests", Seats = "alpha.seats";
 
-    private Task<Arrangement> StartAsync() => Arrangement.StartAsync(services, split: false, ["alpha"], () => [new Alpha()], null, "--Foyer:RunBy=alex", "--Home:RateRequests=600");
+    /// <param name="givesBack">False where too much is asked for on purpose: otherwise some are given back each second, and a slow machine never gets there.</param>
+    private Task<Arrangement> StartAsync(bool givesBack = true) => Arrangement.StartAsync(services, split: false, ["alpha"], () => [new Alpha()],
+        givesBack ? null : s => s.AddSingleton(of => ActivatorUtilities.CreateInstance<RequestLimits>(of, false)), "--Foyer:RunBy=alex", "--Home:RateRequests=600");
 
     /// <summary>From an address outside, as nobody on this machine is counted.</summary>
     private async Task<IPage> SignInAsync(Arrangement foyer, bool script = true, int width = 390, ColorScheme scheme = ColorScheme.Light)
@@ -73,7 +77,7 @@ public class RunningJourneyTests(Services services, Browser browser)
     [Fact]
     public async Task Too_much_at_once_has_a_way_on()
     {
-        await using var foyer = await StartAsync();
+        await using var foyer = await StartAsync(givesBack: false);
         var page = await SignInAsync(foyer);
         await RefusedAsync(page, foyer);
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Try again" })).ToHaveAttributeAsync("href", "/running");
@@ -82,10 +86,10 @@ public class RunningJourneyTests(Services services, Browser browser)
     private static async Task RefusedAsync(IPage page, Arrangement foyer)
     {
         var refused = page.GetByRole(AriaRole.Heading, new() { Name = "Too much at once" });
-        // Ten are given back each second, so on a slow moment there may be one again by when the page is asked for.
+        // Until there are none left, however long it takes. Where some are given back (the pictures), there may be one again by when the page is asked for.
         for (var times = 0; times < 10 && await refused.CountAsync() == 0; times++)
         {
-            await page.EvaluateAsync("async n => { for (let i = 0; i < n; i++) await Promise.all(Array.from({ length: 100 }, () => fetch('/attention/count').then(r => r.text()))); }", times == 0 ? 12 : 1);
+            await page.EvaluateAsync("async () => { for (let i = 0; i < 100; i++) if ((await Promise.all(Array.from({ length: 50 }, () => fetch('/attention/count').then(r => r.status)))).includes(429)) return; }");
             await page.GotoAsync(foyer.Address + "running");
         }
 
