@@ -128,6 +128,7 @@ public sealed class Visit : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        await TracesAttribute.BeforeClosingAsync(Page.Context);
         await Page.Context.DisposeAsync();
         Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
