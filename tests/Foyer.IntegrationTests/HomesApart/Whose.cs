@@ -151,6 +151,7 @@ public static class Whose
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",
+        ["Foyer.Host.TakingHome.HomeExports"] = "a bell: that somebody has asked for a copy, and nothing of who",
         ["Foyer.Host.Home.HouseholdFeatures"] = "what the parts declare",
         ["Foyer.Host.Infrastructure.Assets"] = "prints of Foyer's own files",
         ["Foyer.Host.Infrastructure.QuietFailures"] = "loggers, by name",
@@ -243,6 +244,7 @@ public static class Whose
     /// <summary>Background services that do a home's work, and know of one. The shared loop takes most of them (docs/design/due-and-sync.md).</summary>
     public static readonly Dictionary<string, string> WorkHasToChange = new()
     {
+        ["Foyer.Host.TakingHome.HomeExportsWatch"] = "what's due of each home that asked for a copy",
         ["Feeding.Module.Web.CameraSource"] = "one home's: the camera in the server's files",
         ["Feeding.Module.Api.RoomReadings"] = "one home's: the station in the server's files",
         ["Foyer.Host.Calendar.CalendarWatch"] = "the shared loop, a home at a time",
@@ -307,6 +309,7 @@ public static class Whose
     public static readonly Dictionary<string, string> Sql = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "by home: when a home's records were replaced becomes a row",
+        ["Foyer.Host/TakingHome/HomesTables.cs"] = "names the home itself, as well as going through its connection",
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
@@ -340,6 +343,7 @@ public static class Whose
     /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>
     public static readonly Dictionary<string, string> Files = new()
     {
+        ["home"] = "`exports/{export}.zip`, a home's copy of everything for a few days",
         ["mise"] = "`recipe-photos/{photo}/large.jpg` and `small.jpg`",
     };
 
@@ -349,6 +353,7 @@ public static class Whose
         ["BankSyncClient.Name"] = "a bank feed's company. Each home's own key",
         ["RedbarkClient.Name"] = "a bank feed's company. Each home's own key",
         ["OpenMeteo.Client"] = "the weather, for a rounded place. Shared pace, a home's own place",
+        ["TakingHome.PartCopies.Client"] = "the parts' containers, by the front's proof, which names the home",
         ["HomeAssistantLink.Client"] = "a home's own Home Assistant, at a private address: on a hosted Foyer that would be the host's network, so it's off there",
         ["Calendar.WebCalendars.Client"] = "calendars by address. Public addresses only. A home's own",
         ["Microsoft365Link.Client"] = "each person's calendars, by the installation's registration",

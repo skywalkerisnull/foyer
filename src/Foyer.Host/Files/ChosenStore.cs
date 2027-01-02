@@ -100,7 +100,8 @@ internal sealed class ChosenStore
 
 /// <summary>One part's files: under its own id, and never waited for longer than whoever runs Foyer says.</summary>
 /// <param name="isOurs">Whether the store is this Foyer's (<see cref="StoreMark"/>). In another's, files are only looked at.</param>
-internal sealed class PartFiles(string part, ChosenStore chosen, ISettings settings, Func<CancellationToken, Task<bool>> isOurs) : IFiles
+/// <param name="longest">In place of what whoever runs Foyer says, for what nobody is waiting for and may be large.</param>
+internal sealed class PartFiles(string part, ChosenStore chosen, ISettings settings, Func<CancellationToken, Task<bool>> isOurs, TimeSpan? longest = null) : IFiles
 {
     public bool AreKept => chosen.Store is not null;
 
@@ -118,7 +119,7 @@ internal sealed class PartFiles(string part, ChosenStore chosen, ISettings setti
         var at = $"{part}/{FileNames.Check(name)}";
         var store = chosen.Store ?? throw new FilesAwayException("Files aren't kept here.");
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limited.CancelAfter(settings.Get(Home.ServerSettings.FilesWait));
+        limited.CancelAfter(longest ?? settings.Get(Home.ServerSettings.FilesWait));
         try
         {
             return await ask(store, at, limited.Token);

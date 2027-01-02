@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// A home's own copy of everything it keeps (ADR-0028, section 11): one file with every table as JSON, and its photos and papers as files, that's read without Foyer. Adults only, and not by an
+// assistant. It's made in the background. The file itself is got from /settings/export/file, as transcoding can't carry it.
+service TakingHomeService {
+  // The copy this person asked for last, if there is one.
+  rpc GetHomeExport(GetHomeExportRequest) returns (GetHomeExportResponse) {
+    option (google.api.http) = {get: "/v1/home/export"};
+  }
+
+  // Asks for one. One they asked for before goes, but while it's still being made: then it's that one.
+  rpc StartHomeExport(StartHomeExportRequest) returns (StartHomeExportResponse) {
+    option (google.api.http) = {
+      post: "/v1/home/export"
+      body: "*"
+    };
+  }
+
+  // Removes it, file and all, before its time is up.
+  rpc DeleteHomeExport(DeleteHomeExportRequest) returns (DeleteHomeExportResponse) {
+    option (google.api.http) = {delete: "/v1/home/export"};
+  }
+}
+
+enum HomeExportState {
+  HOME_EXPORT_STATE_UNSPECIFIED = 0;
+  // It's being made, or will be in a moment.
+  HOME_EXPORT_STATE_MAKING = 1;
+  // It can be got.
+  HOME_EXPORT_STATE_READY = 2;
+  // It couldn't be made. Ask again.
+  HOME_EXPORT_STATE_FAILED = 3;
+}
+
+message HomeExport {
+  string id = 1;
+  HomeExportState state = 2;
+  google.protobuf.Timestamp asked_at = 3;
+  // For one that's ready: when it was made, when it goes, and how large it is.
+  google.protobuf.Timestamp made_at = 4;
+  google.protobuf.Timestamp goes_at = 5;
+  int64 size_bytes = 6;
+  // For one that failed, why, in words for people.
+  string problem = 7;
+}
+
+message GetHomeExportRequest {}
+message GetHomeExportResponse {
+  // Not set when there's none.
+  HomeExport export = 1;
+  // False when there's nowhere to keep one: files aren't kept in this Foyer.
+  bool can_be_made = 2;
+  // Apps this person can't open, which wouldn't be in theirs.
+  repeated string not_open = 3;
+  // How many days one is kept.
+  int32 kept_days = 4;
+}
+
+message StartHomeExportRequest {}
+message StartHomeExportResponse {
+  HomeExport export = 1;
+}
+
+message DeleteHomeExportRequest {}
+message DeleteHomeExportResponse {}

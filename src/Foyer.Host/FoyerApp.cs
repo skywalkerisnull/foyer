@@ -90,6 +90,15 @@ public static class FoyerApp
         services.AddSingleton<Files.ChosenStore>();
         services.AddSingleton<Files.StoreMark>();
         foreach (var module in modules.Here) services.AddKeyedSingleton<IFiles>(module.Info.Id, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync));
+        if (modules.IsFront)
+        {
+            services.AddKeyedSingleton<IFiles>(ModuleSet.Home, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync, TimeSpan.FromHours(1)));
+            services.AddSingleton<TakingHome.PartCopies>().AddSingleton<TakingHome.HomeExports>().AddHostedService<TakingHome.HomeExportsWatch>();
+            // However long a part takes: whoever makes the copy can stop it.
+            services.AddHttpClient(TakingHome.PartCopies.Client, c => c.Timeout = Timeout.InfiniteTimeSpan)
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) });
+        }
+
         services.AddSingleton<Files.FilesWatch>().AddHostedService(sp => sp.GetRequiredService<Files.FilesWatch>());
         // Outside services: any part may ask the house something, wherever it runs.
         services.AddScoped<ConnectionStore>();
@@ -216,6 +225,7 @@ public static class FoyerApp
         app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = c => c.Tags.Contains("ready") }).AllowAnonymous().WithMetadata(new NoHomeAttribute());
         app.MapPartsHere(modules);
         PartsAboutPeople.MapDoor(app, modules);
+        TakingHome.PartCopies.MapDoor(app, modules);
         app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
         if (modules.IsFront)
         {
@@ -225,6 +235,7 @@ public static class FoyerApp
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SetupGrpcService>();
             app.MapGrpcService<Moving.MovingGrpcService>();
+            app.MapGrpcService<TakingHome.TakingHomeGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<YourSettingsGrpcService>();
             app.MapGrpcService<RunningGrpcService>();
@@ -246,6 +257,7 @@ public static class FoyerApp
             app.MapHomeEndpoints();
             app.MapSetupEndpoints();
             Moving.MovingEndpoints.MapMovingEndpoints(app);
+            TakingHome.TakingHomeEndpoints.MapTakingHomeEndpoints(app);
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
         }

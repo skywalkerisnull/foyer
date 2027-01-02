@@ -59,6 +59,10 @@
                 <a class="li" href="/moving"><Icon Name="box" /><span class="grow"><strong>Get ready, then change over on the day</strong><small>To another place that goes by the same clock</small></span><Icon Name="right" /></a>
             </section>
             <section>
+                <h2>Your records</h2>
+                <a class="li" href="/settings/export"><Icon Name="export" /><span class="grow"><strong>Take a copy of everything</strong><small>One file you can read without Foyer</small></span><Icon Name="right" /></a>
+            </section>
+            <section>
                 <h2>On Home</h2>
                 <p>@(Settings.Get(HomeSettings.SetupShown) ? "While something’s still to do, Home says what’s next." : "Home doesn’t say what’s next. Setup is always in your menu.")</p>
                 <form method="post" action="/setup/shown"><AntiforgeryToken /><input type="hidden" name="on" value="@(Settings.Get(HomeSettings.SetupShown) ? "false" : "true")" /><div class="btns"><button class="btn">@(Settings.Get(HomeSettings.SetupShown) ? "Stop showing it on Home" : "Show it on Home")</button></div></form>

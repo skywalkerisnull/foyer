@@ -94,7 +94,7 @@ public sealed partial class PersonColumnsTests
         using var db = Contexts().OfType<HomeDbContext>().Single();
         var elsewhere = SignIns.GoWithIt.Concat(SignIns.StayWithThePerson).Concat(SignIns.GoAsSettings).Concat(HouseholdSettings.ChangedBy).ToHashSet();
         Assert.Equal(db.PersonColumns<PersonEntity>().Where(c => !elsewhere.Contains(c.Type.ClrType)).Select(c => c.ToString()), SignIns.SaysWho(db).Select(c => c.ToString()));
-        Assert.Equal(["moves.planned_by", "moves.switched_by", "moves.taken_back_by", "moving_jobs.added_by", "moving_jobs.done_by", "moving_jobs.person_id", "setup_steps.person_id", "weather_place.set_by"], SignIns.SaysWho(db).Select(c => c.ToString()));
+        Assert.Equal(["exports.asked_by", "moves.planned_by", "moves.switched_by", "moves.taken_back_by", "moving_jobs.added_by", "moving_jobs.done_by", "moving_jobs.person_id", "setup_steps.person_id", "weather_place.set_by"], SignIns.SaysWho(db).Select(c => c.ToString()));
     }
 
     /// <summary>A uuid that isn't a row's own or a foreign key to something else, or text by the name of somebody.</summary>

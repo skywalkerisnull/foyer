@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102055141_KeptApartHomeIndexed";
+    public override string LastMigrationId => "20270102055815_TakingHome";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -820,6 +820,67 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_homes_dates", "until_at IS NULL OR from_at IS NULL OR from_at < until_at");
 
                         t.HasCheckConstraint("ck_homes_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HomeExportEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AskedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("asked_at");
+
+                b.Property<Guid?>("AskedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("asked_by");
+
+                b.Property<DateTimeOffset?>("DoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("done_at");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string[]>("Parts")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("parts");
+
+                b.Property<string>("Problem")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("problem");
+
+                b.Property<long>("Size")
+                    .HasColumnType("bigint")
+                    .HasColumnName("size");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<DateTimeOffset?>("TakenUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("taken_until");
+
+                b.Property<int>("Tries")
+                    .HasColumnType("integer")
+                    .HasColumnName("tries");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AskedBy");
+
+                b.ToTable("exports", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_exports_state", "state BETWEEN 1 AND 3");
                     });
             });
 
@@ -2882,6 +2943,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HomeExportEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AskedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.HomeMonthEntity", b =>

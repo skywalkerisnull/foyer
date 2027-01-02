@@ -214,7 +214,9 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 
 3. **The lists.** `Whose` and the context have to say the same. In `Whose`, each table goes from `NotYet` to `OldKeys`, if it has an old key left. `HomesApartTests` says which, and what's still missing. It also fails for a table with the column and no filter, or the other way round.
 
-4. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, which makes the household too.
+4. **What it keeps back from the home's own copy** (step 16). A new table or column with a key, a sign-in or something that's one person's own goes in the part's `KeptBack`, with why. `TakingHomeTests` finds one that looks like a secret; what's private it can't see.
+
+5. **The tests.** A context made by hand in a test shows nothing and saves nothing until a home is said: `using var home = CurrentHome.Be(...)`. A test that makes a part's tables by themselves, with rows that come from a migration, has to bring `home` up to date first, which makes the household too.
 
 **Good to know:**
 
@@ -394,7 +396,40 @@ A release or more after step 10, a pull request for each part. Old unique indexe
 
 ### 16. Export, closing, deleting, putting one back
 
-As ADR-0028, section 11.
+As ADR-0028, section 11. The export is built; the rest is as follows, and not yet.
+
+#### The export, as built
+
+An adult asks for it at `/settings/export`, and it's made in the background by `HomeExports`. Each part writes its own share, where it runs (`PartCopies`, `HomesTables`): a zip with each table as JSON, one record on a line, and its files. The front puts them together, with `README.txt` and `foyer.json` saying what's there and what isn't, and keeps the file in the file store for `home.export_kept` days, 3 unless the home says otherwise.
+
+- **Which tables:** every one in the part's own model and schema, but for its `Installations`. Nothing is listed, so a new one is in it. A part says only what it **keeps back**, in `IModule.KeptBack`, with why, and the README repeats that.
+- **Kept back:** keys and tokens, how people sign in, what's one person's own (talks with Lumen, notifications, calendars they don't share, choices of their own), and what's only of use to this Foyer.
+- **People who are in another home too:** their account, its address and its id aren't in it. So nobody can tell from two homes' copies that somebody is in both, or that there's another home.
+- **Whose it is:** whoever asked, and nobody else. It has the parts they may open, and the README names those they can't. An adult who isn't let into the money doesn't get it this way. Asked again at the download, in case that has changed.
+- **Until step 6 is done in a part,** its tables are taken whole, as there's only one home. With two, such a part refuses.
+- **JSON, not CSV:** a spreadsheet runs what's in a cell that starts with `=`, and a bank's or a calendar's words come from outside. JSON also tells nothing from an empty word, which reading it in again needs.
+- **Still to do:** "Is it still you?" before the download, and nothing for three days after a recovery, once accounts are in (`Act` in `Accounts/AskAgain`). Its watch becomes due work when the shared loop lands. Prospera's kept copies from starting again are in schemas of their own and aren't in it: they come with its share of step 6.
+- **To know:** a file store in the database holds the whole file in memory and in one row, so there a large home's copy is heavy. What's in the file store isn't encrypted by Foyer, and this has everything in it: that's why it's kept for days and not weeks.
+
+#### Closing, to be built
+
+- **Where it's said:** `home.households` gets `closed_at`, `closed_by` and `deletes_at`, and `Homes` knows them, as every request asks. `deletes_at` is written as it's closed, 30 days on, so a promise made isn't changed by a setting later.
+- **Who:** an adult, after "Is it still you?", on a page that says what will happen and offers the export first. All adults are told, on their phones and by mail where there is one.
+- **What works then:** one gate, just after the one that says the home. It lets through signing in and out, the page that says it's closed, the export, and opening it again. Everything else goes to that page; the API and assistants are refused. Parts are only reached through the front, so nothing in them changes.
+- **Jobs:** the shared loop leaves a closed home's rows alone, but for the export's and the deleting. So this waits for the loop: today's jobs would each have to ask.
+- **Opening again:** any adult, until `deletes_at`. Nothing was changed, so nothing is put back. What fell due meanwhile isn't told late.
+
+#### Deleting, to be built
+
+- **Off** by the server's own setting until it has been rehearsed. While it's off, a closed home stays closed and its page says that it's kept.
+- **First the mark:** the home's id and the day, in a place that isn't the database, before the first row goes. Started with a database that has a home that's marked, Foyer closes it before it answers anything and deletes it again.
+- **Then each part,** asked as for the export: its tables by its model, those that point at others first, by the database's own foreign keys as the old ones are there until step 14. A thousand rows at a time, each lot on its own, so nobody waits and one that's stopped goes on from there. A part without the home in all its tables refuses, and then nothing is deleted anywhere.
+- **Then its files,** by its folder (step 8), `home`'s own tables, and its line in the list of homes.
+- **Then it's counted,** in every table with the home in it by the database's own list, not by the models. Anything left is a failure that's said, not a warning.
+- **Left alone:** an account isn't the home's. Someone who was only in this home still has theirs, in no home.
+- **To decide first:** where the mark is. The file store won't do where it's the database, and the folder with Foyer's keys goes into the same backup and comes back old. It may have to be a place whoever runs Foyer names, without which deleting can't be turned on.
+
+It waits for step 6 in every part, as until then no part can tell whose its rows are.
 
 **Tests:** both go by the list of tables. A and B are full. A is exported: the file has every row of A's and nothing of B's. A is deleted: nothing of A's in any table or file, and B's rows are the same as before. A is put back from a copy, and is as it was. A backup from before the deletion is put back, and A goes again.
 

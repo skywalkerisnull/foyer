@@ -53,6 +53,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public DbSet<HomeEntity> Homes => Set<HomeEntity>();
     public DbSet<HomeMonthEntity> HomeMonths => Set<HomeMonthEntity>();
     public DbSet<MoveEntity> Moves => Set<MoveEntity>();
+    public DbSet<HomeExportEntity> Exports => Set<HomeExportEntity>();
     public DbSet<MovingJobEntity> MovingJobs => Set<MovingJobEntity>();
 
     /// <summary>PostgreSQL's own, for a query: what's long is compared without being sent.</summary>
@@ -430,6 +431,22 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.HasIndex(j => new { j.MoveId, j.Key }).IsUnique();
             e.HasOne<MoveEntity>().WithMany().HasForeignKey(j => j.MoveId).OnDelete(DeleteBehavior.Cascade);
             foreach (var who in (string[])[nameof(MovingJobEntity.PersonId), nameof(MovingJobEntity.AddedBy), nameof(MovingJobEntity.DoneBy)]) e.HasOne<PersonEntity>().WithMany().HasForeignKey(who).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<HomeExportEntity>(e =>
+        {
+            e.ToTable("exports", t => t.HasCheckConstraint("ck_exports_state", "state BETWEEN 1 AND 3"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(x => x.AskedBy).HasColumnName("asked_by");
+            e.Property(x => x.AskedAt).HasColumnName("asked_at");
+            e.Property(x => x.Parts).HasColumnName("parts");
+            e.Property(x => x.State).HasColumnName("state");
+            e.Property(x => x.TakenUntil).HasColumnName("taken_until");
+            e.Property(x => x.Tries).HasColumnName("tries");
+            e.Property(x => x.DoneAt).HasColumnName("done_at");
+            e.Property(x => x.Size).HasColumnName("size");
+            e.Property(x => x.Problem).HasColumnName("problem").HasMaxLength(200);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(x => x.AskedBy).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SettingEntity>(e =>
         {

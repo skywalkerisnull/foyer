@@ -140,6 +140,11 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddScoped<Telling>();
     }
 
+    public IReadOnlyList<Foyer.KeptBack> KeptBack { get; } =
+    [
+        new("ChatConversations", Foyer.KeptBack.SignIn, "CreatedByUserId"),
+    ];
+
     public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
     {
         await ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct, Schemas);

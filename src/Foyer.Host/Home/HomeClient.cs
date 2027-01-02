@@ -30,6 +30,9 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task<GetSetupResponse> SetupAsync(CancellationToken ct = default) => SendAsync<GetSetupResponse>(HttpMethod.Get, "v1/setup", null, ct);
     public Task SaySetupStepAsync(string id, SetupState state, CancellationToken ct = default) =>
         SendAsync<Contracts.Home.V1.SetupStep>(HttpMethod.Put, "v1/setup/steps/" + Uri.EscapeDataString(id), new UpdateSetupStepRequest { State = state }, ct);
+    public Task<GetHomeExportResponse> HomeExportAsync(CancellationToken ct = default) => SendAsync<GetHomeExportResponse>(HttpMethod.Get, "v1/home/export", null, ct);
+    public Task StartHomeExportAsync(CancellationToken ct = default) => SendAsync<StartHomeExportResponse>(HttpMethod.Post, "v1/home/export", new StartHomeExportRequest(), ct);
+    public Task DeleteHomeExportAsync(CancellationToken ct = default) => SendAsync<DeleteHomeExportResponse>(HttpMethod.Delete, "v1/home/export", null, ct);
     public Task<GetMovingResponse> MovingAsync(CancellationToken ct = default) => SendAsync<GetMovingResponse>(HttpMethod.Get, "v1/moving", null, ct);
     public Task PlanMoveAsync(PlanMoveRequest plan, CancellationToken ct = default) => SendAsync<PlanMoveResponse>(HttpMethod.Put, "v1/moving/plan", plan, ct);
     public Task CancelMoveAsync(CancellationToken ct = default) => SendAsync<CancelMoveResponse>(HttpMethod.Delete, "v1/moving/plan", null, ct);

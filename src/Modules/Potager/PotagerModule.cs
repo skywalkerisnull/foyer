@@ -83,6 +83,14 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGardenEndpoints();
     }
 
+    public IReadOnlyList<Foyer.KeptBack> KeptBack { get; } =
+    [
+        new("fill_notices", "Who has been told what, by how they sign in."),
+        new("frost_nights", "Who has been told what, by how they sign in."),
+        new("sow_notices", "Who has been told what, by how they sign in."),
+        new("spray_waits", "Who has been told what, by how they sign in."),
+    ];
+
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateAsync<PotagerDbContext>(services, ct);
 }
 

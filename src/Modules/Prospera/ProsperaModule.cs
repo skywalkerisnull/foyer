@@ -220,6 +220,26 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGroup("").RequireAuthorization(ProsperaPolicies.Member).MapWebEndpoints();
     }
 
+    public IReadOnlyList<Foyer.KeptBack> KeptBack { get; } =
+    [
+        new("people", Foyer.KeptBack.SignIn, "issuer", "subject"),
+        new("start_agains", Foyer.KeptBack.SignIn, "by_issuer", "by_subject"),
+        new("feed_connections", "A key to a bank’s records. Connect it again from the new place.", "secret"),
+        new("feed_banks", "What a bank’s connection is asked by.", "ref", "ref_print"),
+        new("feed_accounts", "What a bank’s connection is asked by, and a print of an account’s number.", "ref", "ref_print", "number_print", "bsb_print"),
+        new("feed_turns", "When each connection is asked next."),
+        new("feed_paces", "When each connection is asked next."),
+        new("account_numbers", "Prints of account numbers, to know a file by. They can’t be read, and nothing else could use them."),
+        new("share_report_numbers", "Prints of account numbers, to know a file by. They can’t be read, and nothing else could use them."),
+        new("account_number_keys", "The key those prints were made with."),
+        new("imports", "A file that was being looked through, and a print of its account’s number. What was brought in is in transactions.", "content", "file_bsb_print", "file_number_print"),
+        new("import_files", "A file that was being looked through. What was brought in is in transactions."),
+        new("share_reports", "A report that was being looked through. What was brought in is in holding_entries.", "content"),
+        new("sent_forms", "Which forms were sent, so that none is done twice."),
+        new("rule_counts", "How many payments each rule would find, worked out again when it’s wanted."),
+        new("household_version", "A count that moves as anything changes."),
+    ];
+
     public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
     {
         // A time zone that doesn't exist stops the start, not the first page that asks for today.

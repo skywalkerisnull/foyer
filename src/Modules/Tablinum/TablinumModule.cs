@@ -73,5 +73,7 @@ public sealed class TablinumModule : IModule, IHasCard
         routes.MapBinEndpoints();
     }
 
+    public IReadOnlyList<KeptBack> KeptBack { get; } = [new("papers", "Worked out from the paper itself, to tell one that’s here already.", "sha256")];
+
     public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateAsync<TablinumDbContext>(services, ct);
 }

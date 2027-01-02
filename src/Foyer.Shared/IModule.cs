@@ -38,6 +38,9 @@ public interface IModule
     /// <summary>The client of its own API. Added where the part runs, and in the front.</summary>
     void AddClient(IServiceCollection services, IConfiguration configuration) { }
 
+    /// <summary>What of its tables isn't in a home's own copy of its records, and why. All the rest is, without it saying so.</summary>
+    IReadOnlyList<KeptBack> KeptBack => [];
+
     /// <summary>Brings its own schema up to date, and no other. Runs before the container answers.</summary>
     Task MigrateAsync(IServiceProvider services, CancellationToken ct) => Task.CompletedTask;
 }

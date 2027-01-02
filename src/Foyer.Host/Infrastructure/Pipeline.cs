@@ -115,7 +115,7 @@ internal static class Pipeline
     /// Any other isn't there, on the front above all, which is on the internet.
     /// </summary>
     public static bool IsInside(PathString path, bool front) => path.Value is ['/', '_', ..] && !path.StartsWithSegments(Assets.ShellPath)
-        && !(front ? path.Equals(Models.ModelsSetup.Ask) || path.Equals(Models.ModelsSetup.State) || path.Equals(Models.ModelsSetup.Show) : path.StartsWithSegments(Parts.PartsAboutPeople.Door.TrimEnd('/')));
+        && !(front ? path.Equals(Models.ModelsSetup.Ask) || path.Equals(Models.ModelsSetup.State) || path.Equals(Models.ModelsSetup.Show) : path.StartsWithSegments(Parts.PartsAboutPeople.Door.TrimEnd('/')) || path.StartsWithSegments(TakingHome.PartCopies.Door.TrimEnd('/')));
 
     /// <summary>Failures and missing pages are pages in the shell, with nothing of the failure in them. The API and health checks keep bare ones.</summary>
     public static void UseOurErrorPages(this WebApplication app, bool front)

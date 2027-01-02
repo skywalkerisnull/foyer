@@ -58,6 +58,13 @@ public sealed class PartsStore : IParts
     /// <summary>What they may do in every part, for what isn't in one.</summary>
     public async Task<IReadOnlySet<string>> PermissionsAsync(ClaimsPrincipal user, CancellationToken ct = default) => In(await KnownAsync(ct), modules.Known, user);
 
+    /// <summary>The parts this person is let into, on or off.</summary>
+    internal async Task<IReadOnlySet<string>> MayOpenAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var known = await KnownAsync(ct);
+        return known.Parts.Values.Where(p => PartRules.MayOpen(p, user.IsMember(), user.IsAdult(), known.Of(user))).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+    }
+
     private static HashSet<string> In(Known known, IEnumerable<ModuleInfo> which, ClaimsPrincipal user)
     {
         var said = known.Of(user);

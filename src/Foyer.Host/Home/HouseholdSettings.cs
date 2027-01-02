@@ -40,6 +40,9 @@ internal static class HomeSettings
     public static Setting<int> TakeBackMove { get; } =
         Setting.Number("home.move_take_back", "Home:MoveTakeBack", "Moving home: how long it can be taken back", "After you've changed over to a new home, either adult can put it all back for this long.", 14, 1, 60) with { Measure = "days", Group = "Moving home" };
 
+    public static Setting<int> ExportKept { get; } =
+        Setting.Number("home.export_kept", "Home:ExportKept", "A copy of everything: how long it’s kept", "A copy somebody asked for can be got for this long, and is then deleted.", 3, 1, 14) with { Measure = "days", Group = "Your records" };
+
     /// <summary>The jobs of a move on someone's own calendar, under the switch for the move itself.</summary>
     public static Setting<bool> MovingJobsOnCalendar { get; } =
         Setting.Flag("home.calendar_moving_jobs", null, "Calendar: jobs for a move", "On the day each is for, until the next move.", on: true) with { Highest = SettingLevel.Person, Lowest = SettingLevel.Person, Group = "Calendar" };
@@ -69,6 +72,7 @@ internal static class HomeSettings
         SetupShown,
         BackupsAsked,
         TakeBackMove,
+        ExportKept,
         MovingJobsOnCalendar,
         AssistantGrant,
         .. Notifications.QuietHours.All,

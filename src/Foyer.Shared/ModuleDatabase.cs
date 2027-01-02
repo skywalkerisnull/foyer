@@ -15,21 +15,27 @@ public static class ModuleDatabase
 
     /// <summary>For a part whose model names its schema.</summary>
     public static IServiceCollection AddModuleDatabase<TContext>(this IServiceCollection services, string schema) where TContext : PartDbContext =>
-        services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabase(sp, schema, "__migrations", "public"));
+        services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabase(sp, schema, "__migrations", "public")).WithTables<TContext>(schema);
 
     /// <summary>
     /// For a part that was an application of its own: its questions look in its schema first, so its model, its SQL and the
     /// migrations it already has keep their plain names. A part written for Foyer names its schema in its model instead.
     /// </summary>
     public static IServiceCollection AddModuleDatabaseOfItsOwn<TContext>(this IServiceCollection services, string schema) where TContext : PartDbContext =>
-        services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema));
+        services.AddDbContext<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema)).WithTables<TContext>(schema);
 
     /// <summary>The same, where a part makes its contexts from a factory.</summary>
     /// <param name="services">What the part is given.</param>
     /// <param name="schema">The part's own.</param>
     /// <param name="schemas">When its own schema isn't all that it looks in.</param>
     public static IServiceCollection AddModuleDatabaseFactoryOfItsOwn<TContext>(this IServiceCollection services, string schema, string? schemas = null) where TContext : PartDbContext =>
-        services.AddDbContextFactory<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema, schemas));
+        services.AddDbContextFactory<TContext>((sp, o) => o.UseModuleDatabaseOfItsOwn(sp, schema, schemas)).WithTables<TContext>(schema);
+
+    private static IServiceCollection WithTables<TContext>(this IServiceCollection services, string schema) where TContext : PartDbContext
+    {
+        PartTables.Add<TContext>(services, schema);
+        return services;
+    }
 
     private static void UseModuleDatabaseOfItsOwn(this DbContextOptionsBuilder options, IServiceProvider services, string schema, string? schemas = null) =>
         options.UseModuleDatabase(services, schema, "__EFMigrationsHistory", schemas ?? schema);

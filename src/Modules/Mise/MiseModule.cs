@@ -134,6 +134,18 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapShellParts();
     }
 
+    public IReadOnlyList<Foyer.KeptBack> KeptBack { get; } =
+    [
+        new("people", Foyer.KeptBack.SignIn, "subject", "subject_name"),
+        new("meal_votes", Foyer.KeptBack.SignIn, "voter_subject"),
+        new("cook_help_messages", Foyer.KeptBack.Own),
+        new("cook_help_photos", Foyer.KeptBack.Own),
+        new("cook_help_drafts", Foyer.KeptBack.Own),
+        new("cook_help_uses", Foyer.KeptBack.Own),
+        new("sent_changes", Foyer.KeptBack.Sent),
+        new("files_to_remove", "Photos somebody removed, on their way out."),
+    ];
+
     public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
     {
         await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(services, Id, ct);

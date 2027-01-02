@@ -1,0 +1,75 @@
+@page "/settings/export"
+@using Foyer.Host.TakingHome
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+@inject IZones Zones
+<PageTitle>A copy of everything</PageTitle>
+@if (said is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><a class="backto" href="/setup">Setup</a><h1>A copy of everything</h1><p class="lead">One file with every record your home keeps here, and its photos and papers. You don’t need Foyer to read it.</p></div>
+        @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
+        @* Looks again by itself while it's being made. *@
+        <section id="export" @attributes="again">
+            @if (!said.CanBeMade)
+            {
+                <h2>It can’t be made yet</h2>
+                <p>There’s nowhere to keep it, as files aren’t kept in this Foyer. Whoever runs it can set that up.</p>
+            }
+            else if (said.Export is { State: HomeExportState.Making })
+            {
+                <h2>Your copy is being made</h2>
+                <p role="status">It can take a few minutes. You can close this page and come back.</p>
+                <form method="post" action="/settings/export/delete"><AntiforgeryToken /><div class="btns"><button class="btn">Stop making it</button></div></form>
+            }
+            else if (said.Export is { State: HomeExportState.Ready } ready)
+            {
+                <h2>Your copy is ready</h2>
+                <p role="status">Made @On(ready.MadeAt), @Size(ready.SizeBytes). It’s deleted here on @On(ready.GoesAt).</p>
+                <p class="n">It has your family’s records in it. Keep it somewhere only you can open.</p>
+                <div class="btns"><a class="btn p" href="@TakingHomeEndpoints.File" hx-boost="false" download>Download it</a></div>
+                <form method="post" action="/settings/export/delete"><AntiforgeryToken /><div class="btns"><button class="btn">Delete it here now</button></div></form>
+            }
+            else
+            {
+                <h2>@(said.Export is null ? "Make a copy" : "It couldn’t be made")</h2>
+                @if (said.Export is { } failed) { <p class="note wrong" role="alert">@failed.Problem Nothing was changed. You can try again.</p> }
+                <p>It’s made while you do something else, and kept here for @said.KeptDays @(said.KeptDays == 1 ? "day" : "days"). Only you can get it.</p>
+                <form method="post" action="/settings/export/start"><AntiforgeryToken /><div class="btns"><button class="btn p">@(said.Export is null ? "Make it" : "Try again")</button></div></form>
+            }
+        </section>
+        <section>
+            <h2>What isn’t in it</h2>
+            <ul class="how kinds">
+                <li><strong>Keys and sign-ins</strong>, such as those to a bank, a calendar or a phone. You’d connect them again.</li>
+                <li><strong>What’s one person’s own</strong>, such as their talks with Lumen and what they’re told of. That holds for yours too.</li>
+                @if (said.NotOpen.Count > 0) { <li><strong>@string.Join(", ", said.NotOpen)</strong>, as you can’t open @(said.NotOpen.Count == 1 ? "it" : "them"). Somebody who can has to make a copy of their own.</li> }
+            </ul>
+            <p class="n">README.txt in the file says exactly what was left out, and why.</p>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private GetHomeExportResponse? said;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+    private Dictionary<string, object>? again;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        var now = await Api.HomeExportAsync(Context.RequestAborted);
+        if (now.Export is { State: HomeExportState.Making }) again = new() { ["hx-get"] = TakingHomeEndpoints.Page, ["hx-trigger"] = "every 3s", ["hx-select"] = "#export", ["hx-target"] = "this", ["hx-swap"] = "outerHTML" };
+        said = now;
+    }
+
+    private string On(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM, h:mm tt", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+
+    private static string Size(long bytes)
+    {
+        var (of, unit) = bytes < 1_000_000 ? (Math.Max(1, Math.Round(bytes / 1e3)), "KB") : bytes < 1_000_000_000 ? (Math.Round(bytes / 1e6, 1), "MB") : (Math.Round(bytes / 1e9, 1), "GB");
+        return of.ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
+    }
+}
