@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Foyer.Host.Data;
 using Foyer.Host.Files;
+using Foyer.Host.Home;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -163,6 +164,52 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         Assert.Equal((0, 0), (There(left), await ToGoAsync(server, left)));
     }
 
+    /// <summary>
+    /// A server whose home isn't the one the files are of, and that has the row all the same, as rows aren't kept apart yet: asked at every address that serves a photo, it answers as for a photo there never was.
+    /// The files are where the first home's were before homes, or in another home's folder.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Another_homes_photo_is_at_none_of_its_addresses(bool beforeHomes)
+    {
+        var first = Guid.NewGuid();
+        var (server, client) = await WithAsync(s => s.AddSingleton(new FirstHome(first)));
+        var photo = await AddAsync(client, await RecipeAsync());
+        var home = server.Services.GetRequiredService<Homes>().One;
+        using var browser = await fixture.PageClientAsync("parent-files", server);
+
+        static string[] AddressesOf(Guid id) => [$"/mise/v1/recipe-photos/{id}/file", $"/mise/v1/recipe-photos/{id}/file?size=RECIPE_PHOTO_SIZE_SMALL", $"/mise/recipe-photos/{id}/large", $"/mise/recipe-photos/{id}/small"];
+        async Task<List<(HttpStatusCode, string)>> AnswersAsync(Guid id)
+        {
+            List<(HttpStatusCode, string)> said = [];
+            foreach (var address in AddressesOf(id))
+            {
+                using var answer = await (address.Contains("/v1/", StringComparison.Ordinal) ? client : browser).GetAsync(address, Ct);
+                // Which request it was is no part of what it says.
+                var words = System.Text.RegularExpressions.Regex.Replace(await answer.Content.ReadAsStringAsync(Ct), "(\"traceId\":\"|Request ID:[^0-9a-f]*)[0-9a-f-]+", "$1");
+                said.Add((answer.StatusCode, words.Replace(id.ToString(), "", StringComparison.Ordinal)));
+            }
+
+            return said;
+        }
+
+        // Its own, in its own folder: every address has it.
+        Assert.All(await AnswersAsync(photo), a => Assert.Equal(HttpStatusCode.OK, a.Item1));
+        foreach (var name in RecipePhotoFiles.Both(photo))
+        {
+            var from = Path.Combine(folder, "homes", home.ToString(), "mise", name);
+            var to = beforeHomes ? At(name) : Path.Combine(folder, "homes", first.ToString(), "mise", name);
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to);
+        }
+
+        var never = await AnswersAsync(Guid.CreateVersion7());
+        Assert.All(never, a => Assert.Equal(HttpStatusCode.NotFound, a.Item1));
+        Assert.Equal(never, await AnswersAsync(photo));
+        Assert.All(RecipePhotoFiles.Both(photo), n => Assert.True(File.Exists(beforeHomes ? At(n) : Path.Combine(folder, "homes", first.ToString(), "mise", n))));
+    }
+
     /// <summary>Between its files and its row a recipe can be deleted by somebody else.</summary>
     [Fact]
     public async Task Files_whose_row_comes_to_nothing_are_removed()
@@ -171,7 +218,7 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         var put = new List<string>();
         var (_, client) = await WithAsync(s =>
         {
-            s.AddKeyedSingleton<IFiles>("mise", (sp, _) => new Meanwhile(new PartFiles("mise", sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync), async name =>
+            s.AddKeyedSingleton<IFiles>("mise", (sp, _) => new Meanwhile(new PartFiles("mise", sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync, sp.GetRequiredService<FirstHome>()), async name =>
             {
                 put.Add(name);
                 if (put.Count == 2) await OkAsync(await parent.DeleteAsync($"/mise/v1/recipes/{recipe}", Ct));

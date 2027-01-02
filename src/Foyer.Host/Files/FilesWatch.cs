@@ -8,7 +8,7 @@ namespace Foyer.Host.Files;
 /// Looks after the files of the parts that run here (ADR-0024). Each minute: whether the store answers, for the Running Foyer page. A few times a day: what the parts' rows name is held against what's there. What's named and isn't
 /// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept. Neither is done in a store that isn't this Foyer's (<see cref="StoreMark"/>).
 /// </summary>
-internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
+internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, Homes homes, FirstHome first, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
 {
     private static readonly TimeSpan Look = TimeSpan.FromMinutes(1), Between = TimeSpan.FromHours(6);
     private static readonly TimeSpan LookThrough = TimeSpan.FromMinutes(5);
@@ -88,18 +88,30 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
     {
         // The mark is read again each time: the store may have been given to another Foyer since.
         if (chosen.Store is not { } store || await mark.LookAsync(ct) != Whose.Ours) return;
-        await using var scope = services.CreateAsyncScope();
-        foreach (var inUse in scope.ServiceProvider.GetServices<IFilesInUse>())
-            await Telemetry.RoundAsync(inUse.Part, "look after files", () => TidyAsync(store, inUse, services.GetRequiredKeyedService<IFiles>(inUse.Part), ct));
+        Dictionary<string, int> notThere = [];
+        // A home at a time, each in its own folder. There's one home until Foyer can hold more.
+        foreach (var home in (Guid[])[homes.One])
+        {
+            using var _ = CurrentHome.Be(home);
+            await using var scope = services.CreateAsyncScope();
+            foreach (var inUse in scope.ServiceProvider.GetServices<IFilesInUse>())
+                await Telemetry.RoundAsync(inUse.Part, "look after files", async () =>
+                    notThere[inUse.Part] = notThere.GetValueOrDefault(inUse.Part) + await TidyAsync(store, home, inUse, services.GetRequiredKeyedService<IFiles>(inUse.Part), ct));
+        }
+
+        foreach (var (part, count) in notThere) missing[part] = count;
     }
 
-    private async Task TidyAsync(FileStore store, IFilesInUse inUse, IFiles files, CancellationToken ct)
+    /// <returns>How many its rows name that aren't there.</returns>
+    private async Task<int> TidyAsync(FileStore store, Guid home, IFilesInUse inUse, IFiles files, CancellationToken ct)
     {
         // What's named is read first: a file is there before its row, so one that's being added now isn't taken for missing.
         var named = await inUse.NamesAsync(ct);
         var there = new HashSet<string>(StringComparer.Ordinal);
-        await foreach (var file in store.ListAsync(inUse.Part, ct)) there.Add(file.Name[(inUse.Part.Length + 1)..]);
-        missing[inUse.Part] = named.Count(n => !there.Contains(n));
+        var own = HomeFolders.Of(home, inUse.Part);
+        foreach (var folder in first.Is(home) ? [own, inUse.Part] : (string[])[own])
+            await foreach (var file in store.ListAsync(folder, ct)) there.Add(file.Name[(folder.Length + 1)..]);
+        var notThere = named.Count(n => !there.Contains(n));
 
         // One left by a server that stopped between a file and its row, or by a backup that was brought back. From now, however old it is.
         var now = clock.GetUtcNow();
@@ -115,5 +127,7 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
             if (!named.Contains(name)) await files.RemoveAsync(name, ct);
             await transaction.CommitAsync(ct);
         }
+
+        return notThere;
     }
 }

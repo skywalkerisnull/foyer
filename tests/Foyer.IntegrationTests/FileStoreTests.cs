@@ -134,7 +134,8 @@ public abstract class FileStoreTests(Services services)
     {
         var store = await NewAsync();
         var chosen = Chosen(store);
-        var (alpha, beta) = (new PartFiles("alpha", chosen, new Chosen(), Ours), new PartFiles("beta", chosen, new Chosen(), Ours));
+        using var home = CurrentHome.Be(First);
+        var (alpha, beta) = (PartOf("alpha", chosen), PartOf("beta", chosen));
         await alpha.PutAsync("one.txt", Of("alpha's"), "text/plain", Ct);
         Assert.Null(await beta.OpenAsync("one.txt", Ct));
         Assert.Null(await beta.OpenAsync("alpha/one.txt", Ct));
@@ -146,6 +147,82 @@ public abstract class FileStoreTests(Services services)
         Assert.Equal(["alpha/one.txt"], await NamesAsync(store, "alpha"));
         Assert.Equal("text/plain: alpha's", await ReadAsync(store, "alpha/one.txt"));
         Assert.Equal(["alpha/one.txt", "alphabet/one.txt", "beta/one.txt"], await NamesAsync(store));
+    }
+
+    /// <summary>The home whose files were there before they were named by home.</summary>
+    protected static readonly Guid First = Guid.Parse("0199e000-0000-7000-8000-00000000000a");
+    private static readonly Guid Second = Guid.Parse("0199e000-0000-7000-8000-00000000000b");
+
+    private static PartFiles PartOf(string part, ChosenStore chosen) => new(part, chosen, new Chosen(), Ours, new FirstHome(First));
+
+    private static async Task<string?> AskAsync(IFiles files, Guid home, string name)
+    {
+        using var _ = CurrentHome.Be(home);
+        await using var file = await files.OpenAsync(name, Ct);
+        return file is null ? null : await new StreamReader(file.Content).ReadToEndAsync(Ct);
+    }
+
+    /// <summary>Whichever home is the one with files from before, another that knows what they're called gets nothing by it, and can't tell them from files that were never there.</summary>
+    [Fact]
+    public async Task Another_home_gets_nothing_by_a_files_whole_name_old_or_new()
+    {
+        var store = await NewAsync();
+        var files = PartOf("alpha", Chosen(store));
+        var third = Guid.Parse("0199e000-0000-7000-8000-00000000000c");
+        await store.PutAsync("alpha/photos/old.jpg", Of("from before"), "image/jpeg", Ct);
+        using (CurrentHome.Be(First)) await files.PutAsync("photos/one.jpg", Of("the first's"), "image/jpeg", Ct);
+        using (CurrentHome.Be(Second)) await files.PutAsync("photos/two.jpg", Of("the second's"), "image/jpeg", Ct);
+        // The first's are where the version before looks; another's are only ever in its own folder.
+        var there = new[] { "alpha/photos/old.jpg", "alpha/photos/one.jpg", $"homes/{Second}/alpha/photos/two.jpg" };
+        Assert.Equal(there, await NamesAsync(store));
+
+        Assert.Equal("from before", await AskAsync(files, First, "photos/old.jpg"));
+        Assert.Equal("the first's", await AskAsync(files, First, "photos/one.jpg"));
+        Assert.Equal("the second's", await AskAsync(files, Second, "photos/two.jpg"));
+        foreach (var (asking, of, name) in new[]
+        {
+            (Second, First, "photos/old.jpg"), (Second, First, "photos/one.jpg"), (First, Second, "photos/two.jpg"), (third, First, "photos/one.jpg"), (third, Second, "photos/two.jpg"),
+        })
+        {
+            foreach (var whole in (string[])[name, $"alpha/{name}", $"homes/{of}/alpha/{name}"])
+            {
+                // By the name its own rows would have, that's right only for the home that has it.
+                Assert.Null(await AskAsync(files, asking, whole));
+                Assert.Null(await AskAsync(files, asking, whole.Replace(".jpg", "-never.jpg", StringComparison.Ordinal)));
+                using var _ = CurrentHome.Be(asking);
+                await files.RemoveAsync(whole, Ct);
+            }
+        }
+
+        Assert.Equal(there, await NamesAsync(store));
+
+        // Putting by another's whole name makes one of one's own, and changes nothing of theirs.
+        using (CurrentHome.Be(Second))
+        {
+            await files.PutAsync("alpha/photos/one.jpg", Of("mine"), "image/jpeg", Ct);
+            await files.PutAsync($"homes/{First}/alpha/photos/one.jpg", Of("mine"), "image/jpeg", Ct);
+            await Assert.ThrowsAsync<ArgumentException>(() => files.OpenAsync($"../{First}/alpha/photos/one.jpg", Ct));
+        }
+
+        Assert.Equal("the first's", await AskAsync(files, First, "photos/one.jpg"));
+        Assert.All((await NamesAsync(store)).Except(there), n => Assert.StartsWith($"homes/{Second}/alpha/", n, StringComparison.Ordinal));
+    }
+
+    /// <summary>A file by one name can be in either place: written by a later version and read by this one, or the other way round.</summary>
+    [Fact]
+    public async Task The_first_homes_file_is_found_in_either_place_and_leaves_both()
+    {
+        var store = await NewAsync();
+        var files = PartOf("alpha", Chosen(store));
+        var own = $"homes/{First}/alpha/one.jpg";
+        using var home = CurrentHome.Be(First);
+        await store.PutAsync(own, Of("by a later version"), "image/jpeg", Ct);
+        Assert.Equal("by a later version", await AskAsync(files, First, "one.jpg"));
+        await files.PutAsync("one.jpg", Of("newer"), "image/jpeg", Ct);
+        Assert.Equal(["alpha/one.jpg"], await NamesAsync(store));
+        await store.PutAsync(own, Of("by a later version"), "image/jpeg", Ct);
+        await files.RemoveAsync("one.jpg", Ct);
+        Assert.Empty(await NamesAsync(store));
     }
 
     /// <summary>A second Foyer, or one started on a new database, is given a store that's in use: to it no file there is named by anything.</summary>
@@ -160,6 +237,7 @@ public abstract class FileStoreTests(Services services)
         Assert.Equal((false, "", 0), (well.Others, well.Wrong, well.Missing));
 
         await using var second = await FilesHome.NewAsync(services, store);
+        using var asIt = CurrentHome.Be(second.Id);
         var told = await second.TidyAsync(days: 31);
         Assert.True(told.Others);
         Assert.Contains("another Foyer\u2019s files", told.Wrong);
@@ -188,6 +266,39 @@ public abstract class FileStoreTests(Services services)
         Assert.Equal([StoreMark.Name], await NamesAsync(store));
     }
 
+    /// <summary>The work that tidies a home's files looks in that home's folder and, for the first home alone, where files were before.</summary>
+    [Fact]
+    public async Task Tidying_one_homes_files_leaves_anothers_alone()
+    {
+        var store = await NewAsync();
+        await using var first = await FilesHome.NewAsync(services, store);
+        await first.KeepAsync("kept.jpg");
+        await using var second = first.Another();
+        await store.PutAsync("alpha/before.jpg", Of("1"), "image/jpeg", Ct);
+        await store.PutAsync($"homes/{first.Id}/alpha/later.jpg", Of("2"), "image/jpeg", Ct);
+        await store.PutAsync($"homes/{second.Id}/alpha/left.jpg", Of("3"), "image/jpeg", Ct);
+
+        await second.TidyAsync(days: 31);
+        Assert.Equal(["alpha/before.jpg", "alpha/kept.jpg", StoreMark.Name, $"homes/{first.Id}/alpha/later.jpg"], await NamesAsync(store));
+        Assert.Equal(0, await first.ToGoAsync());
+
+        Assert.Equal(0, (await first.TidyAsync(days: 31)).Missing);
+        Assert.Equal(["alpha/kept.jpg", StoreMark.Name], await NamesAsync(store));
+    }
+
+    /// <summary>As after a copy from a store that a later version has written to: only the homes' folders, and rows that name what's there.</summary>
+    [Fact]
+    public async Task Files_in_a_homes_folder_are_known_for_ours_by_our_rows()
+    {
+        var store = await NewAsync();
+        await using var home = await FilesHome.NewAsync(services, store);
+        await store.PutAsync($"homes/{home.Id}/alpha/one.jpg", Of("1"), "image/jpeg", Ct);
+        await home.KeepAsync("one.jpg", file: false);
+        var told = await home.TidyAsync();
+        Assert.Equal((false, 0), (told.Others, told.Missing));
+        Assert.Equal(await home.MarkAsync(), await StoreMark.ReadAsync(store, Ct));
+    }
+
     [Fact]
     public async Task Files_without_a_mark_are_ours_when_our_rows_name_one_and_let_be_when_they_name_none()
     {
@@ -196,6 +307,7 @@ public abstract class FileStoreTests(Services services)
         await store.PutAsync("alpha/before.jpg", Of("2"), "image/jpeg", Ct);
         await using (var stranger = await FilesHome.NewAsync(services, store))
         {
+            using var asIt = CurrentHome.Be(stranger.Id);
             var told = await stranger.TidyAsync(days: 31);
             Assert.True(told.Others);
             Assert.Contains("doesn\u2019t know", told.Wrong);
@@ -306,7 +418,8 @@ public sealed class S3StoreTests(Services services) : FileStoreTests(services)
     {
         await using var weed = await FileServers.StartS3Async();
         using var store = FileServers.S3At(FileServers.Of(weed));
-        var files = new PartFiles("alpha", Chosen(store), new Chosen().With(Foyer.Host.Home.ServerSettings.FilesWait, TimeSpan.FromSeconds(5)), Ours);
+        using var home = CurrentHome.Be(First);
+        var files = new PartFiles("alpha", Chosen(store), new Chosen().With(Foyer.Host.Home.ServerSettings.FilesWait, TimeSpan.FromSeconds(5)), Ours, new FirstHome(First));
         // Its first file, just after it starts, takes it a few seconds.
         await store.PutAsync("alpha/one.jpg", new MemoryStream([1]), "image/jpeg", Ct);
         // Still there, and saying nothing.
