@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 /// Linking a sign-in to a person by somebody's say-so: their own at first, or an adult's. Whoever ends up with it starts with what anyone new
 /// has, less what an adult has closed to them, so nobody reaches more by becoming somebody else.
 /// </summary>
-internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, TimeProvider clock)
+internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, ChangingPeople people, TimeProvider clock)
 {
     /// <summary>Private to whoever signs in, so it goes where their sign-in goes and is never left for the next.</summary>
     public static readonly IReadOnlyList<Type> GoWithIt =
@@ -21,7 +21,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     ];
 
     /// <summary>About the person, or seen to here.</summary>
-    public static readonly IReadOnlyList<Type> StayWithThePerson = [typeof(MembershipEntity), typeof(SignInEntity), typeof(PersonAccessEntity)];
+    public static readonly IReadOnlyList<Type> StayWithThePerson = [typeof(MembershipEntity), typeof(SignInEntity), typeof(PersonAccessEntity), typeof(MergeEntity), typeof(MergeRequestEntity)];
 
     /// <summary>What they chose for themselves. It goes with their sign-in as well, by way of <see cref="HouseholdSettings.FollowAsync"/>, so that every container hears of it.</summary>
     public static readonly IReadOnlyList<Type> GoAsSettings = [typeof(SettingValueEntity), typeof(SettingChangeEntity), typeof(NotificationChoiceEntity)];
@@ -29,6 +29,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <summary>They say who they are: one of those it could be, or someone new.</summary>
     public async Task<PersonEntity> ChooseAsync(SignIn signIn, Guid? chosen, CancellationToken ct)
     {
+        await using var turn = await people.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         var (answer, couldBe) = await directory.LookAsync(signIn, ct);
@@ -41,6 +42,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         {
             await settings.ForgetNoticesOfAsync(db, await settings.HoldAsync(db, ct), person.Id, ct);
             await StartAfreshAsync(person.Id, ct);
+            await ForgetMergesAsync(ct, person.Id);
         }
 
         await LinkAsync(person, signIn.Subject, signIn.IsAdult, ct);
@@ -59,6 +61,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <summary>An adult says it's them.</summary>
     public async Task<PersonEntity> ConfirmAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
+        await using var turn = await people.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         if (!await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", id == me.Id ? "Another adult has to say it's you." : First);
@@ -72,7 +75,22 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// An adult gives someone's sign-in to somebody who has none, or to a new person of its own. What's private goes with it; what each of them could do beyond
     /// what anyone new can, doesn't. What's closed to the first is closed to the second as well. Their own, to somebody here, waits for another adult to confirm.
     /// </summary>
-    public async Task<PersonEntity> MoveAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    /// <returns>Who has it now, and whether the first was only there for it: added as someone new, and confirmed by nobody.</returns>
+    internal async Task<(PersonEntity To, bool WasNew)> MoveInTurnAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var before = await db.SignIns.AsNoTracking().Where(s => s.PersonId == fromId && s.Unconfirmed).Join(db.People, s => s.PersonId, p => p.Id, (s, p) => new { p.CreatedAt, s.LinkedAt }).FirstOrDefaultAsync(ct);
+        var to = await MoveHereAsync(fromId, toId, me, user, ct);
+        await ForgetMergesAsync(ct, fromId, to.Id);
+        return (to, before is not null && SignInRules.IsNew(before.CreatedAt, before.LinkedAt));
+    }
+
+    /// <summary>What was asked about someone was asked while they were somebody else.</summary>
+    private Task ForgetMergesAsync(CancellationToken ct, params Guid[] about) => db.MergeRequests.Where(m => about.Contains(m.KeepId) || about.Contains(m.OtherId)).ExecuteDeleteAsync(ct);
+
+    /// <summary>The same, for one who has the turn (<see cref="ChangingPeople"/>).</summary>
+    /// <param name="same">The two are being made one, so what the second chose is their own and holds.</param>
+    /// <param name="also">Saved with it or not at all: nothing here can refuse any more when it's called.</param>
+    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, bool same = false, Func<Task>? also = null)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
@@ -103,11 +121,11 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await CloseAsync(from, me, ct);
         await db.SaveChangesAsync(ct);
         await StartAfreshAsync(to.Id, ct);
-        await settings.ForgetNoticesOfAsync(db, version, to.Id, ct);
+        if (!same) await settings.ForgetNoticesOfAsync(db, version, to.Id, ct);
         await settings.FollowAsync(db, version, fromId, to.Id, same: false, me.Id, ct);
         await db.PersonAccess.Where(a => a.PersonId == fromId && a.Allowed).ExecuteDeleteAsync(ct);
         await CloseToAsync(db, fromId, to.Id, ct);
-        foreach (var (type, column) in Private()) await db.GiveRowsAsync(type, column, fromId, to.Id, ct);
+        await db.GiveRowsAsync(Private(), fromId, to.Id, ct);
         to.DeviceZone = from.DeviceZone;
         (from.Subject, from.SignedInAsAdult, from.DeviceZone, from.UpdatedAt) = (null, null, null, clock.GetUtcNow());
         await db.SignIns.Where(s => s.PersonId == fromId).ExecuteDeleteAsync(ct);
@@ -118,6 +136,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await db.SaveChangesAsync(ct);
         foreach (var person in new[] { from, to }) await records.WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);
+        if (also is not null) await also();
         await transaction.CommitAsync(ct);
         parts.Forget();
         await settings.FollowedAsync();
@@ -143,7 +162,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     }
 
     /// <summary>Whether they still are who they were as they asked: their sign-in may have been moved while they waited.</summary>
-    private Task<bool> IsStillAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    internal Task<bool> IsStillAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
         var subject = PeopleRules.Read(user)?.Subject;
         return db.People.AnyAsync(p => p.Id == me.Id && p.Subject != null && p.Subject == subject, ct);
@@ -179,11 +198,17 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     {
         await db.PersonAccess.Where(a => a.PersonId == person && a.Allowed).ExecuteDeleteAsync(ct);
         await db.SignIns.Where(s => s.PersonId == person).ExecuteDeleteAsync(ct);
-        foreach (var (type, column) in Private()) await db.DeleteRowsAsync(type, column, person, ct);
+        await db.DeleteRowsAsync(Private(), person, ct);
     }
 
-    private IEnumerable<(Microsoft.EntityFrameworkCore.Metadata.IEntityType Type, Microsoft.EntityFrameworkCore.Metadata.IProperty Person)> Private() =>
-        GoWithIt.Select(t => db.Model.FindEntityType(t)!).Select(t => (t, t.GetForeignKeys().Single(k => k.PrincipalEntityType.ClrType == typeof(PersonEntity)).Properties[0]));
+    private IEnumerable<PersonColumn> Private() => db.PersonColumns<PersonEntity>().Where(c => GoWithIt.Contains(c.Type.ClrType));
+
+    /// <summary>
+    /// Every other column that names somebody, for two being made one: who planned the move, whose job it is, who chose where home is. What's private went with their sign-in, what they chose is the
+    /// settings' to move, and the rest of <see cref="StayWithThePerson"/> is each person's own.
+    /// </summary>
+    internal static IReadOnlyList<PersonColumn> SaysWho(DbContext db) =>
+        [.. db.PersonColumns<PersonEntity>().Where(c => !GoWithIt.Contains(c.Type.ClrType) && !StayWithThePerson.Contains(c.Type.ClrType) && !GoAsSettings.Contains(c.Type.ClrType) && !HouseholdSettings.ChangedBy.Contains(c.Type.ClrType))];
 
     private static string? Fit(string? said, int most) => said?.Length > most ? said[..most] : said;
 }

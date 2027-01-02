@@ -110,13 +110,21 @@ internal static class Pipeline
     /// <summary>Where trying again goes.</summary>
     public const string TryAgain = "foyer.failed.again";
 
+    /// <summary>
+    /// Addresses starting "/_" are between Foyer's own containers, and there are none but these: the shell's files, and each door, which asks for a proof only a container can make.
+    /// Any other isn't there, on the front above all, which is on the internet.
+    /// </summary>
+    public static bool IsInside(PathString path, bool front) => path.Value is ['/', '_', ..] && !path.StartsWithSegments(Assets.ShellPath)
+        && !(front ? path.Equals(Models.ModelsSetup.Ask) || path.Equals(Models.ModelsSetup.State) || path.Equals(Models.ModelsSetup.Show) : path.StartsWithSegments(Parts.PartsAboutPeople.Door.TrimEnd('/')));
+
     /// <summary>Failures and missing pages are pages in the shell, with nothing of the failure in them. The API and health checks keep bare ones.</summary>
-    public static void UseOurErrorPages(this WebApplication app)
+    public static void UseOurErrorPages(this WebApplication app, bool front)
     {
         // No page of ours has such an address, and a browser would read it as another site's.
         app.Use((context, next) =>
         {
-            if (ComeBack.IsOurs(context.Request.Path.Value is { Length: > 0 } path ? path : "/")) return next(context);
+            // Nor is what's between containers, but for the doors this one has: said here, before who's asking or any part comes into it.
+            if (ComeBack.IsOurs(context.Request.Path.Value is { Length: > 0 } path ? path : "/") && !IsInside(context.Request.Path, front)) return next(context);
             context.Response.StatusCode = StatusCodes.Status404NotFound;
             return Task.CompletedTask;
         });

@@ -25,6 +25,29 @@ public partial class BoundaryTests(Services services)
         return await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
     }
 
+    /// <summary>What's between containers isn't there for anyone else, signed in or not. Refused on the front before who's asking or any part comes into it.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Addresses_between_containers_arent_there_for_anyone_else(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        static List<string> Inside(IEndpointRouteBuilder app) =>
+            [.. app.DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().Select(e => "/" + e.RoutePattern.RawText?.TrimStart('/')).Where(p => p.StartsWith("/_", StringComparison.Ordinal)).Distinct().Except(["/_framework/opaque-redirect"]).Order(StringComparer.Ordinal)];
+        // All there are, but for one Blazor adds for its script, which no page here has: that's refused too. Another needs a proof of its own, and a line in Pipeline.IsInside.
+        Assert.Equal(["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Front));
+        Assert.Equal(split ? ["/_about-people/alpha"] : ["/_models/ask", "/_models/show", "/_models/state"], Inside(foyer.Of("alpha")));
+
+        using var app = await foyer.ApiAsync("parent");
+        foreach (var who in new[] { foyer.NewBrowser(), await foyer.SignInAsync("alex"), app })
+        {
+            foreach (var path in new[] { "/_models/ask", "/_models/state", "/_models/show", "/_about-people/alpha", "/_about-people/beta", "/_ABOUT-people/alpha", "/%5Fabout-people/alpha", "/_framework/opaque-redirect", "/_parts/card", "/_assets/alpha.css", "/_anything", "/_" })
+            {
+                Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.PostAsJsonAsync(path, new { What = 1 }, Ct)).StatusCode));
+                // Only posted to, so another way of asking for the front's own doors is a page there isn't, and signing in comes first.
+                if (!path.StartsWith("/_models/", StringComparison.Ordinal)) Assert.Equal((path, HttpStatusCode.NotFound), (path, (await who.GetAsync(path, Ct)).StatusCode));
+            }
+        }
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Without_signing_in_only_public_things_answer(bool split)
     {
@@ -508,6 +531,48 @@ public partial class BoundaryTests(Services services)
         }));
         Assert.Single(answers, HttpStatusCode.Redirect);
         Assert.Equal(7, answers.Count(a => a == HttpStatusCode.NoContent));
+    }
+
+    /// <summary>Sent again while the first is still being looked at, it once heard "done" of one that was then refused, and the phone forgot it.</summary>
+    [Fact]
+    public async Task A_change_sent_many_times_at_once_and_refused_is_never_called_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        var id = Guid.NewGuid().ToString();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ =>
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "refuse")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            using var answer = await alex.SendAsync(post, Ct);
+            return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
+        }));
+        Assert.All(answers, a => Assert.Contains("error=", a));
+    }
+
+    /// <summary>Somebody goes to another page while their phone is sending: wherever the server had got to, the next one has to be done or refused, and not be called done.</summary>
+    [Fact]
+    public async Task A_change_broken_off_on_its_way_isnt_called_done()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        var token = TokenField().Match(await alex.GetStringAsync("/alpha/notes", Ct)).Groups[1].Value;
+        async Task<string> SendAsync(string id, CancellationToken ct)
+        {
+            using var post = new HttpRequestMessage(HttpMethod.Post, "/alpha/notes/add") { Content = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("text", "refuse")]) };
+            post.Headers.Add("X-Foyer-Change", id);
+            using var answer = await alex.SendAsync(post, ct);
+            return answer.Headers.Location?.ToString() ?? answer.StatusCode.ToString();
+        }
+
+        for (var i = 0; i < 150; i++)
+        {
+            var id = Guid.NewGuid().ToString();
+            using var gone = new CancellationTokenSource(TimeSpan.FromMilliseconds(1 + i % 30 * 0.5));
+            try { await SendAsync(id, gone.Token); } catch (OperationCanceledException) { }
+            Assert.Contains("error=", await SendAsync(id, Ct));
+        }
     }
 
     /// <summary>Refused by its form, it comes back with why. If that answer is lost, sending it again has to say why again.</summary>

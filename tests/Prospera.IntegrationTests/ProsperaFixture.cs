@@ -251,7 +251,7 @@ public sealed class SetClock(string now) : TimeProvider
 /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
 public sealed class ProsperaFactory(string connectionString, string issuer, DateOnly? today = null, bool assistants = false, SetClock? now = null) : WebApplicationFactory<Program>
 {
-    /// <summary>The message of the failure <c>/_test/fail</c> throws: it must never reach a page or a log.</summary>
+    /// <summary>The message of the failure <c>/test/fail</c> throws: it must never reach a page or a log.</summary>
     public const string FailureSecret = "kaboom-internal-detail";
 
     /// <summary>Everything the server logged, as formatted text with any exception.</summary>
@@ -349,7 +349,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     }
 
     /// <summary>
-    /// Adds <c>/_test/fail</c>, which throws, to the end of the pipeline (after the app's endpoints, so it only runs for
+    /// Adds <c>/test/fail</c>, which throws, to the end of the pipeline (after the app's endpoints, so it only runs for
     /// a request no endpoint takes): the stand-in for any page or form post that fails.
     /// </summary>
     private sealed class FailingRouteFilter : IStartupFilter
@@ -358,7 +358,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         {
             next(app);
             app.Use((HttpContext context, RequestDelegate rest) =>
-                context.Request.Path == "/_test/fail" ? throw new InvalidOperationException(FailureSecret) : rest(context));
+                context.Request.Path == "/test/fail" ? throw new InvalidOperationException(FailureSecret) : rest(context));
         };
     }
 }

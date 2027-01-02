@@ -1,0 +1,21 @@
+@* Two were being made one, and a part didn't answer half way. Any adult who may say who's who finishes it. *@
+<section aria-labelledby="half-@Merge.Id">
+    <h2 id="half-@Merge.Id">@Merge.OtherName is only half made one with @Merge.KeepName</h2>
+    @if (OnHome)
+    {
+        <p>Something didn't answer half way through.</p>
+        <div class="btns"><a class="btn p" href="/attention">Have a look</a></div>
+    }
+    else
+    {
+        <p>@Merge.AskedBy began it, and something didn't answer half way through. Nothing is lost. Some of what was @(Merge.OtherName)'s is @(Merge.KeepName)'s already, and the rest is still where it was.</p>
+        <form method="post" action="/people/merge/approve" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@Merge.Id" /><input type="hidden" name="from" value="@From" /><div class="btns"><button class="btn p">Finish it</button></div></form>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Merge Merge { get; set; } = null!;
+    [Parameter] public bool OnHome { get; set; }
+    /// <summary>The page to go back to: "attention", or "people" for the one where two are made one.</summary>
+    [Parameter] public string From { get; set; } = "attention";
+}
