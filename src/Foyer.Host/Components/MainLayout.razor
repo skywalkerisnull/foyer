@@ -98,7 +98,7 @@
             }
             </div>
         </header>
-        @if (here.Info.Tabs.Count > 1)
+        @if (here.Info.Tabs.Count > 1 && !Foyer.Host.ClosingHome.ClosedGate.IsClosed(Context))
         {
             <nav class="tabs" aria-label="@here.Info.Name" style="@TabColours">
                 @{

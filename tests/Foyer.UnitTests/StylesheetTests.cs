@@ -130,4 +130,15 @@ public class StylesheetTests
             else if (!name.StartsWith('@')) foreach (var s in Regex.Split(name, @",(?![^(]*\))")) yield return s.Trim();
         }
     }
+
+    /// <summary>One that isn't there is drawn as nothing, and nobody is told.</summary>
+    [Fact]
+    public void Every_picture_a_page_names_is_there()
+    {
+        var there = Regex.Matches(File.ReadAllText(Path.Combine(Root, "src", "Foyer.Host", "Components", "IconSprite.razor")), "<symbol id=\"i-([a-z-]+)\"").Select(m => m.Groups[1].Value).ToHashSet();
+        var named = Directory.EnumerateFiles(Path.Combine(Root, "src", "Foyer.Host", "Components"), "*.razor", SearchOption.AllDirectories)
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), "<Icon Name=\"([a-z-]+)\"").Select(m => $"{Path.GetFileName(f)}: {m.Groups[1].Value}")).ToList();
+        Assert.True(named.Count > 50 && there.Count > 30);
+        Assert.DoesNotContain(named, n => !there.Contains(n.Split(": ")[1]));
+    }
 }

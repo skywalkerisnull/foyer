@@ -1,14 +1,15 @@
 @page "/settings/export"
+@using Foyer.Host.ClosingHome
 @using Foyer.Host.TakingHome
 @attribute [Authorize(Policy = Policies.Adult)]
-@attribute [Foyer.Host.ClosingHome.WhileClosed]
+@attribute [WhileClosed]
 @inject HomeClient Api
 @inject IZones Zones
 <PageTitle>A copy of everything</PageTitle>
 @if (said is not null)
 {
-    <div class="wrap narrow">
-        <div class="head"><a class="backto" href="/setup">Setup</a><h1>A copy of everything</h1><p class="lead">One file with every record your home keeps here, and its photos and papers. You don’t need Foyer to read it.</p></div>
+    <div class="wrap narrow setup">
+        <div class="head"><a class="backto" href="@(closed ? ClosedGate.Page : "/setup")">@(closed ? "This home is closed" : "Setup")</a><h1>A copy of everything</h1><p class="lead">One file with every record your home keeps here, and its photos and papers. You don’t need Foyer to read it.</p></div>
         @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
         @* Looks again by itself while it's being made. *@
         <section id="export" @attributes="again">
@@ -55,11 +56,13 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private GetHomeExportResponse? said;
+    private bool closed;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
     private Dictionary<string, object>? again;
 
     protected override async Task OnInitializedAsync()
     {
+        closed = ClosedGate.IsClosed(Context);
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         var now = await Api.HomeExportAsync(Context.RequestAborted);
         if (now.Export is { State: HomeExportState.Making }) again = new() { ["hx-get"] = TakingHomeEndpoints.Page, ["hx-trigger"] = "every 3s", ["hx-select"] = "#export", ["hx-target"] = "this", ["hx-swap"] = "outerHTML" };

@@ -8,11 +8,11 @@
 <PageTitle>This home is closed</PageTitle>
 @if (said is { State: ClosingState.Deleted })
 {
-    <div class="wrap narrow"><section class="empty"><h1>This home was deleted</h1><p>It was closed, and its days are up. It can’t be opened again.</p>@Out</section></div>
+    <div class="wrap narrow setup"><section class="empty"><h1>This home was deleted</h1><p>It was closed, and its days are up. It can’t be opened again.</p>@Out</section></div>
 }
 else if (said is not null)
 {
-    <div class="wrap narrow">
+    <div class="wrap narrow setup">
         <div class="head"><h1>This home is closed</h1><p class="lead">@said.ClosedBy closed it on @On(said.ClosedAt).</p></div>
         @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
         <section>

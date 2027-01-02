@@ -18,6 +18,11 @@ internal sealed class ClosedGate(RequestDelegate next, ClosedHomes closed)
 {
     public const string Page = "/closed", Why = "This home is closed. An adult in it can open it again in Foyer.";
 
+    private static readonly object Closed = new();
+
+    /// <summary>For the pages that work while it's closed: nothing else is there to go to.</summary>
+    public static bool IsClosed(HttpContext context) => context.Items.ContainsKey(Closed);
+
     public async Task InvokeAsync(HttpContext context)
     {
         // Whoever isn't signed in is only ever asked to, and isn't told.
@@ -48,7 +53,7 @@ internal sealed class ClosedGate(RequestDelegate next, ClosedHomes closed)
         }
 
         // The frame around a page shows none of the home's.
-        context.Items[WhoGate.Asking] = true;
+        context.Items[WhoGate.Asking] = context.Items[Closed] = true;
         var saysSo = at?.GetMetadata<SaysClosedAttribute>() is not null;
         if (anyone || saysSo || at?.GetMetadata<BeforeSayingWhoAttribute>() is not null || !said.IsDeleted && at?.GetMetadata<WhileClosedAttribute>() is not null) await next(context);
         else await WhoGate.RefuseAsync(context, Page, Why);

@@ -5,12 +5,12 @@
 <PageTitle>Close this home</PageTitle>
 @if (said is not null)
 {
-    <div class="wrap narrow">
+    <div class="wrap narrow setup">
         <div class="head"><a class="backto" href="/setup">Setup</a><h1>Close this home</h1><p class="lead">For when your family stops using Foyer. It closes for everyone at once.</p></div>
         @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
         <section>
             <h2>What happens</h2>
-            <ul class="how">
+            <ul class="how kinds">
                 <li><strong>Nothing works</strong> but signing in, taking a copy of everything, and opening it again. Reminders stop too.</li>
                 <li><strong>Every adult is told</strong>, and any of them can open it again. Then it’s all as it was.</li>
                 <li>@if (said.IsDeletedHere) { <text><strong>After @said.KeptDays days it’s deleted for good</strong>, with every record, photo and paper. Nobody can bring it back then.</text> }

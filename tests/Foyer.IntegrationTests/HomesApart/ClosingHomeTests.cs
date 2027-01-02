@@ -100,6 +100,14 @@ public sealed partial class ClosingHomeTests(Services services) : IDisposable
         var page = await alex.GetStringAsync("/closed", Ct);
         Assert.Contains("closed it on", page, StringComparison.Ordinal);
         Assert.Contains("/closed/open", page, StringComparison.Ordinal);
+
+        // Nothing's offered that would only come back here.
+        foreach (var open in (string[])[page, await alex.GetStringAsync("/settings/export", Ct)])
+        {
+            Assert.DoesNotContain("class=\"tabs\"", open, StringComparison.Ordinal);
+            Assert.DoesNotContain("href=\"/setup\"", open, StringComparison.Ordinal);
+        }
+
         Assert.DoesNotContain("href=\"/mise", page, StringComparison.Ordinal);
         Assert.DoesNotContain("/closed/open", await robin.GetStringAsync("/closed", Ct), StringComparison.Ordinal);
         Assert.Contains("/denied", (await robin.PostAsync("/closed/open", new FormUrlEncodedContent([]), Ct)).Headers.Location?.OriginalString ?? "/denied", StringComparison.Ordinal);
