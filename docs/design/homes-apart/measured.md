@@ -1,0 +1,75 @@
+# Keeping homes apart: what was measured
+
+2 January 2027, on PostgreSQL 17 in a throwaway container on a shared computer, with invented data. Local runs, one time each: good for "twice as slow", not for 10%. Nothing here is a test result.
+
+## How large tables are in tests
+
+`Foyer.MadeUp` fills one home with about 13,400 rows, 12 MB. The largest:
+
+| Table | Rows | With indexes |
+|---|---|---|
+| `prospera.transactions` | 2,622 | 1.8 MB |
+| `prospera.changed_fields` | 5,551 | 0.6 MB |
+| `prospera.changes` | 1,656 | 0.4 MB |
+| `prospera.imports` | 69 | 0.3 MB |
+| `prospera.security_prices` | 1,107 | 0.2 MB |
+
+## Made larger
+
+One home got 52,440 payments and 200,000 readings of room sensors. The others got 2,622 payments and 35 days of readings each. **Two homes, and 500, as asked:** with 500 there are 1.36 million payments, 5.2 million readings and 2.7 GB, made in just over a minute. All questions are asked as the large home.
+
+## The ten heaviest questions, and two more
+
+Found with `pg_stat_statements` while 900 pages were opened. Milliseconds, mean of 60, `jit` off.
+
+| Question | One home, no policy | Two homes | 500, home alone in an index | **500, home first in every index** |
+|---|---|---|---|---|
+| Transfers that could be a pair | 56 | 55 | 63 | **56** |
+| Payments with where they went | 21 | 25 | 40 | **30** |
+| Payments with everything of each | 19 | 11 | 30 | **9** |
+| Sums by account and month | 14 | 14 | 25 | **14** |
+| Who was paid, by a pattern of words | 10 | 13 | 18 | **18** |
+| How many transfers have no pair | 8 | 10 | 24 | **7** |
+| Payments in parts, to sort | 6 | 1 | 138 | **1** |
+| A week of meals with all of each | 3.6 | 3.4 | 4.0 | **3.5** |
+| Latest price of each holding | 3.2 | 2.2 | 30 | **2.4** |
+| Plantings with their beds | 0.7 | 0.7 | 0.8 | **0.8** |
+| Two days of a room's readings | 0.3 | 0.4 | 0.4 | 0.3 |
+| Recipes by a word | 0.3 | 0.4 | 0.5 | 0.4 |
+
+- **The policies cost little. The wrong indexes cost a lot.** "Two homes" has the home first in every index too.
+- The policy asks for the home in a sub-select, so it's worked out once for a question and not for each row. Without it, questions that read many rows took up to twice as long with two homes.
+- **`jit` on** (PostgreSQL's usual) took the first from 56 to 289 ms, with one home and no policy.
+
+## Saying the home
+
+| Each question on a connection just opened | |
+|---|---|
+| Nothing said | 0.43 ms |
+| Said in front of the question, in the same message | 0.43 ms |
+| Asked by itself | 0.64 ms |
+
+The database was on the same computer. Elsewhere, asking by itself costs a whole trip. The first round of each was slower, while things warmed up, and is left out.
+
+- Reading, bulk changes and saving work. **In front of a save it fails:** EF Core takes the first answer as the save's. So a save asks first, by itself.
+- With no home said: 0 rows. Another home: 0 rows.
+- 20,000 questions for 500 homes, 64 at a time, over 6 connections: 2.1 s, none with another home's row.
+- The setting is gone when the connection comes back from the pool.
+
+## Changing the tables
+
+With 1.36 million payments: adding the column with a fixed default, 1 ms; a unique index with the home, 0.45 s. Old and new unique index can stand side by side, and `ON CONFLICT` may name either.
+
+## Finding work
+
+`home.due` with 10,000 rows for 500 homes, nothing due, in one statement by hand: 0.47 ms and 157 bytes from the database, network included. With all of them due and 8 taking at once: 10,000 taken, each once.
+
+## Foyer today, doing nothing
+
+One home, all parts in one container, 90 seconds, nobody looking, a test build: 1,029 statements (11 a second), 0.024 of a processor, 3,400 bytes a second from the database, 470 MB, 9 connections. Opening 400 pages made 19,277 statements and 13,725 openings of a connection.
+
+## Not measured
+
+- A release build on half a processor, or a database across a network.
+- Saving with the policies under load.
+- Real records. Nobody should copy them to find out: the rehearsal in [the plan](../homes-apart.md) does it where they are.
