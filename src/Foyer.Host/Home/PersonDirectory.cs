@@ -76,6 +76,26 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
         return person;
     }
 
+    /// <summary>
+    /// The first adult of a home that runs Foyer for itself, with Foyer's own accounts: whoever has shown that the server is theirs. They're the adult of that name who's here with no sign-in, as when a
+    /// home has come from another Foyer, or else somebody new. Done twice it's the same person.
+    /// </summary>
+    internal async Task FirstAsync(SignIn signIn, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await OneAtATimeAsync(db, ct);
+        var (people, today) = (await db.People.ToListAsync(ct), Today);
+        var adults = await db.Memberships.Where(m => m.Kind == MembershipEntity.Adult && (m.EndsOn == null || m.EndsOn >= today)).Select(m => m.PersonId).ToListAsync(ct);
+        var person = people.FirstOrDefault(p => p.Subject == signIn.Subject)
+            ?? people.FirstOrDefault(p => p.Subject is null && !p.NeverSignsIn && p.NameKey == PeopleRules.NameKey(signIn.FirstName) && adults.Contains(p.Id))
+            ?? await AddAsync(signIn.FirstName, true, people, ct);
+        (person.Subject, person.SignedInAsAdult, person.UpdatedAt) = (signIn.Subject, true, clock.GetUtcNow());
+        await records.WriteAsync(person, signIn, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        parts.Forget();
+    }
+
     /// <summary>A new person, to be saved. Their name is made to differ from everyone else's.</summary>
     internal async Task<PersonEntity> AddAsync(string firstName, bool adult, IReadOnlyCollection<PersonEntity> people, CancellationToken ct)
     {

@@ -1,0 +1,25 @@
+<Sheet Title="Your new Foyer" Wide="Device.IsComputer">
+    <div class="say">
+        <h1>Welcome to your new Foyer</h1>
+        <p>First, show that this is your server. Type this there:</p>
+    </div>
+    <p class="tell plainly"><code>docker compose exec foyer foyer first-code</code></p>
+    <form method="post" action="@FirstPages.Code" class="whole">
+        <AntiforgeryToken />
+        <div class="field">
+            <label for="code">The code it shows</label>
+            <input class="box tall code" id="code" name="code" required maxlength="60" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-describedby="code-says" />
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">That code isn't right, or it's too old. Look again, or make a new one.</p>
+            }
+            <p class="n" id="code-says">It's good for 30 minutes.</p>
+        </div>
+        <div class="does low"><button class="btn big p">Next</button></div>
+    </form>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public bool Wrong { get; set; }
+}

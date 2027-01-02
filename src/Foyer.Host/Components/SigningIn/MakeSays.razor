@@ -1,0 +1,8 @@
+@* What a passkey is, wherever one is made. *@
+<h1>Now make your way in</h1>
+<p>You'll open Foyer the same way you unlock this @Device.Word: <strong>your face, finger or PIN.</strong></p>
+<p>There's no password to remember, and nothing for anyone to steal. Your @Device.Word calls it a <strong>passkey</strong>.</p>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+}

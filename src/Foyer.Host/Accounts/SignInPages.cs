@@ -16,11 +16,12 @@ internal static class SignInPages
     public static void MapSignIn(this WebApplication app)
     {
         var pages = app.MapStrict(Ask);
-        pages.MapGet(SignIn, async (string? to, string? again, string? wrong, HttpContext http, AccountSessions sessions, KnownDevices devices, CancellationToken ct) =>
+        pages.MapGet(SignIn, async (string? to, string? again, string? wrong, HttpContext http, AccountSessions sessions, KnownDevices devices, FirstPerson first, CancellationToken ct) =>
         {
             // Signed in already, in another window perhaps. Asked who they are again, they still have to say.
             if (again is null && await sessions.OfAsync(http, ct) is not null) return Results.LocalRedirect(Back(to));
             var known = await devices.OfAsync(http, ct);
+            if (known is null && await first.IsToComeAsync(ct)) return Results.LocalRedirect(FirstPages.Code);
             return StrictPages.Page<SignInPage>(new { known?.Name, Device = DeviceKind.Of(http.Request), To = Back(to), Wrong = wrong is not null });
         }).AllowAnonymous();
 

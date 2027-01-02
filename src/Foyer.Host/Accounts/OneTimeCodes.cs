@@ -21,6 +21,14 @@ public sealed class OneTimeCodes(AccountsDbContext db, TimeProvider clock)
         return code;
     }
 
+    /// <summary>Whether it's good still. Nothing is done by it: what it's for asks again, and uses it, with <see cref="TakeAsync"/>.</summary>
+    public async Task<bool> IsGoodAsync(string purpose, string? typed, CancellationToken ct)
+    {
+        if (TypedCode.Read(typed) is not { } code) return false;
+        var (hash, now) = (Hashes.Of(purpose, code), clock.GetUtcNow());
+        return await db.OneTimeCodes.AnyAsync(c => c.Hash == hash && c.Purpose == purpose && c.UsedAt == null && c.EndsAt > now, ct);
+    }
+
     /// <summary>Whether it was good. It isn't any more: of two who type it at once, one is let in. In the caller's transaction, if there is one, so that what it's for and its use are one.</summary>
     public async Task<bool> TakeAsync(string purpose, string? typed, CancellationToken ct)
     {

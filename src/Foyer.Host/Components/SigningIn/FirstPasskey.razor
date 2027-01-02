@@ -1,0 +1,19 @@
+@* Two steps, until recovery codes make the third (docs/design/accounts.md, step 4), when "Use a password instead" comes here too. *@
+<Sheet Title="Your way in" Wide="Device.IsComputer">
+    <div class="say">
+        <p class="stage">Step 2 of 2</p>
+        <MakeSays Device="Device" />
+    </div>
+    <div class="does low">
+        @if (Wrong)
+        {
+            <p class="wrong" role="alert">That didn't work. Please try again. If it still doesn't, <a href="@FirstPages.Code">start again with a new code</a>.</p>
+        }
+        <WithPasskey Does="create" Action="@FirstPages.Passkey" Ask="@FirstPages.Ask"><button class="btn big p"><Icon Name="key" /><span>Make my passkey</span></button></WithPasskey>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public bool Wrong { get; set; }
+}

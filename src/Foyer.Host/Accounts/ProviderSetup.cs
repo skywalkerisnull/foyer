@@ -40,6 +40,7 @@ internal static class ProviderSetup
         var at = AccountsSetup.PublicAddress(configuration);
         services.AddScoped<AccountSessions>();
         services.AddScoped<KnownDevices>();
+        services.AddScoped<FirstPerson>();
         services.AddSingleton<SigningKeys>();
         services.AddSingleton<Tidying>();
         // Its own lines name clients and addresses for every question (IDN-051).
@@ -154,6 +155,7 @@ internal static class ProviderSetup
     public static void MapProvider(this WebApplication app)
     {
         app.MapSignIn();
+        app.MapFirst();
         app.MapGet(Authorize, AuthorizeAsync).AllowAnonymous();
         // No form of a page: whoever asks proves which program it is.
         app.MapPost(Token, TokenAsync).AllowAnonymous().DisableAntiforgery();

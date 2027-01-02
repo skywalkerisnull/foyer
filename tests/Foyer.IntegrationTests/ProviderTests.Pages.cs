@@ -195,4 +195,146 @@ public sealed partial class ProviderTests
 
         Assert.All(codes, c => Assert.Equal(HttpStatusCode.OK, c));
     }
+
+    private static Task<string> CodeAsync(Arrangement foyer, TimeSpan? lasts = null) => InAsync(foyer, s => s.GetRequiredService<OneTimeCodes>().MakeAsync(OneTimeCodes.First, lasts ?? OneTimeCodes.FirstLasts, Ct));
+
+    /// <summary>As far as the page where the passkey is made.</summary>
+    private static async Task<(Browser Browser, string Token)> AlmostFirstAsync(Arrangement foyer, string code, string name)
+    {
+        var browser = new Browser(foyer);
+        browser.Http.DefaultRequestHeaders.UserAgent.ParseAdd(OnAPhone);
+        var page = await browser.GoAsync("/");
+        Assert.Equal((FirstPages.Code, HttpStatusCode.OK), (page.Path, page.Status));
+        Assert.Equal(FirstPages.Name, (await PostAsync(browser, FirstPages.Code, TokenIn(page.Body), ("code", code))).To);
+        page = await browser.GoAsync(FirstPages.Name);
+        Assert.Equal(FirstPages.Passkey, (await PostAsync(browser, FirstPages.Name, TokenIn(page.Body), ("name", name))).To);
+        page = await browser.GoAsync(FirstPages.Passkey);
+        Assert.Contains("Make my passkey", page.Body, StringComparison.Ordinal);
+        return (browser, TokenIn(page.Body));
+    }
+
+    private static async Task<(string? To, MadeUpAuthenticator Phone)> MakeFirstAsync(Browser browser, string token)
+    {
+        var (phone, asked) = (new MadeUpAuthenticator("foyer.home.example"), await PostAsync(browser, FirstPages.Ask, token));
+        Assert.Equal(HttpStatusCode.OK, asked.Status);
+        return ((await PostAsync(browser, FirstPages.Passkey, token, ("answer", phone.Make(asked.Body, Public)))).To, phone);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_new_home_begins_with_the_servers_code_and_no_other_provider(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
+        var code = await CodeAsync(foyer);
+        // As it's typed on a phone.
+        var (browser, token) = await AlmostFirstAsync(foyer, code.ToUpperInvariant().Replace('-', ' '), " Zoë ");
+        // Nothing is saved until the passkey is there.
+        Assert.Equal((0L, 0L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
+        var (to, phone) = await MakeFirstAsync(browser, token);
+        Assert.Equal("/", to);
+        foreach (var page in new[] { "/", "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal((page, HttpStatusCode.OK), (await browser.GoAsync(page)) is var (p, s, _) ? (p, s) : default);
+        Assert.Equal("1 1 true", await KindsAsync(foyer, "Zoë"));
+        Assert.Equal("Zoë zoe iPhone false", await AskAsync<string>(foyer.Database, "SELECT a.name || ' ' || a.username || ' ' || p.name || ' ' || s.unconfirmed FROM accounts.accounts a JOIN accounts.passkeys p ON p.account_id = a.id JOIN home.sign_ins s ON s.subject = a.subject AND s.issuer = 'https://foyer.home.example/'"));
+        // The passkey opens it the next time, and nothing is left of the first pages.
+        await PostAsync(browser, "/signout", TokenIn((await browser.GoAsync("/people")).Body));
+        Assert.Equal("/", (await SignInAsync(browser, phone, "/")).Path);
+        var late = new Browser(foyer);
+        foreach (var page in new[] { FirstPages.Code, FirstPages.Name, FirstPages.Passkey }) Assert.Equal(SignInPages.SignIn, (await late.GoAsync(page)).Path);
+        token = TokenIn((await late.GoAsync(SignInPages.SignIn)).Body);
+        foreach (var page in new[] { FirstPages.Code, FirstPages.Name, FirstPages.Ask, FirstPages.Passkey }) Assert.Equal((page, SignInPages.SignIn), (page, (await PostAsync(late, page, token, ("code", code), ("name", "Sam"), ("answer", "{}"))).To));
+        Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"));
+    }
+
+    /// <summary>Two who each got as far as the last page, with a code each had when it was good.</summary>
+    [Fact]
+    public async Task Theres_one_first_person_however_many_get_to_the_last_page()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var code = await CodeAsync(foyer);
+        var all = new List<(Browser Browser, string Token)>();
+        foreach (var name in new[] { "Alex", "Sam", "Jo", "Robin" }) all.Add(await AlmostFirstAsync(foyer, code, name));
+        var done = await Task.WhenAll(all.Select(a => MakeFirstAsync(a.Browser, a.Token)));
+        Assert.Equal(1, done.Count(d => d.To == "/"));
+        Assert.Equal((1L, 1L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
+    }
+
+    [Fact]
+    public async Task The_first_code_is_asked_about_again_when_its_used()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var browser = new Browser(foyer);
+        var token = TokenIn((await browser.GoAsync("/")).Body);
+        foreach (var wrong in new[] { "", "0000-0000-0000-0000", "x" }) Assert.Equal("/welcome?wrong=1", (await PostAsync(browser, FirstPages.Code, token, ("code", wrong))).To);
+        // Nobody gets further by going there.
+        foreach (var page in new[] { FirstPages.Name, FirstPages.Passkey }) Assert.Equal(FirstPages.Code, (await browser.GoAsync(page)).Path);
+
+        // A newer one made at the server while they were typing a name. The one before is good for nothing.
+        var (first, its) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Alex");
+        var second = await CodeAsync(foyer);
+        Assert.Equal("/welcome/passkey?wrong=1", (await MakeFirstAsync(first, its)).To);
+        // Somebody has an account by now, by some other way.
+        var (late, lates) = await AlmostFirstAsync(foyer, second, "Alex");
+        var asked = (await PostAsync(late, FirstPages.Ask, lates)).Body;
+        await AddAsync(foyer, "Sam", MembershipEntity.Adult);
+        Assert.Equal(SignInPages.SignIn, (await PostAsync(late, FirstPages.Passkey, lates, ("answer", new MadeUpAuthenticator("foyer.home.example").Make(asked, Public)))).To);
+        Assert.Equal("Sam", await AskAsync<string>(foyer.Database, "SELECT string_agg(name, ',') FROM accounts.accounts"));
+        Assert.Equal("Sam", await AskAsync<string>(foyer.Database, "SELECT string_agg(name, ',') FROM home.people"));
+    }
+
+    /// <summary>A passkey that isn't good uses nothing up, and a failure half way leaves nobody twice.</summary>
+    [Fact]
+    public async Task What_goes_wrong_at_the_end_can_be_done_again()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Alex");
+        var asked = (await PostAsync(browser, FirstPages.Ask, token)).Body;
+        Assert.Equal("/welcome/passkey?wrong=1", (await PostAsync(browser, FirstPages.Passkey, token, ("answer", new MadeUpAuthenticator("foyer.home.example").Make(asked, "https://evil.example")))).To);
+        // The home can't be written to.
+        await RunAsync(foyer.Database, "ALTER TABLE home.memberships RENAME TO away");
+        asked = (await PostAsync(browser, FirstPages.Ask, token)).Body;
+        Assert.Equal(HttpStatusCode.InternalServerError, (await PostAsync(browser, FirstPages.Passkey, token, ("answer", new MadeUpAuthenticator("foyer.home.example").Make(asked, Public)))).Status);
+        Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"));
+        await RunAsync(foyer.Database, "ALTER TABLE home.away RENAME TO memberships");
+        // And the accounts can't be, once the home has been: the person is there, and is the same one the next time.
+        await RunAsync(foyer.Database, """
+            CREATE FUNCTION accounts.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''not now''; END';
+            CREATE CONSTRAINT TRIGGER no AFTER INSERT ON accounts.accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounts.no();
+            """);
+        asked = (await PostAsync(browser, FirstPages.Ask, token)).Body;
+        Assert.Equal(HttpStatusCode.InternalServerError, (await PostAsync(browser, FirstPages.Passkey, token, ("answer", new MadeUpAuthenticator("foyer.home.example").Make(asked, Public)))).Status);
+        Assert.Equal((0L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
+        await RunAsync(foyer.Database, "DROP TRIGGER no ON accounts.accounts");
+        Assert.Equal("/", (await MakeFirstAsync(browser, token)).To);
+        Assert.Equal("1 1 true", await KindsAsync(foyer, "Alex"));
+        Assert.Equal((1L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
+    }
+
+    /// <summary>A home whose people came from somewhere else. The first one in is who they were there, if they were an adult, and nobody else's place is taken.</summary>
+    [Theory]
+    [InlineData("alex", 1, 2)]
+    [InlineData("Robin", 1, 3)]
+    [InlineData("Jo", 1, 3)]
+    public async Task The_first_person_may_be_here_already(string name, int kind, int people)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await RunAsync(foyer.Database, """
+            INSERT INTO home.people (id, name, name_key, role, colour, never_signs_in, created_at, updated_at) VALUES
+              ('00000000-0000-0000-0000-00000000000a', 'Alex', 'alex', 1, 1, false, now(), now()), ('00000000-0000-0000-0000-00000000000b', 'Robin', 'robin', 2, 2, false, now(), now());
+            INSERT INTO home.memberships (household_id, person_id, kind, created_at, updated_at) SELECT h.id, p.id, p.role, now(), now() FROM home.households h, home.people p;
+            """);
+        var (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), name);
+        Assert.Equal("/", (await MakeFirstAsync(browser, token)).To);
+        Assert.Equal("/people/new", (await browser.GoAsync("/people/new")).Path);
+        Assert.Equal((long)people, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people"));
+        Assert.Equal((short)kind, await AskAsync<short>(foyer.Database, "SELECT m.kind FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL"));
+        Assert.Equal(2L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.name IN ('Alex', 'Robin') AND p.role = CASE p.name WHEN 'Alex' THEN 1 ELSE 2 END"));
+    }
+
+    [Fact]
+    public async Task The_first_pages_let_nothing_in()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        var (browser, _) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Al<b>ex\"");
+        foreach (var path in new[] { FirstPages.Code, FirstPages.Code + "?wrong=1", FirstPages.Name, FirstPages.Name + "?wrong=1", FirstPages.Passkey, FirstPages.Passkey + "?wrong=1" }) await StrictAsync(browser, path, FirstPages.Ask);
+        Assert.DoesNotContain("<b>", (await browser.GoAsync(FirstPages.Name)).Body, StringComparison.Ordinal);
+    }
 }

@@ -1,0 +1,25 @@
+<Sheet Title="Your name" Wide="Device.IsComputer">
+    <div class="say">
+        <p class="stage">Step 1 of 2</p>
+        <h1>What should Foyer call you?</h1>
+        <p>Everyone at home sees this.</p>
+    </div>
+    <form method="post" action="@FirstPages.Name" class="whole">
+        <AntiforgeryToken />
+        <div class="field">
+            <label for="name">Your first name</label>
+            <input class="box tall" id="name" name="name" value="@Name" required maxlength="@Foyer.Host.Home.PeopleRules.NameMax" autocomplete="given-name" />
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">Type a name, of @Foyer.Host.Home.PeopleRules.NameMax letters at most.</p>
+            }
+        </div>
+        <div class="does low"><button class="btn big p">Next</button></div>
+    </form>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public bool Wrong { get; set; }
+}

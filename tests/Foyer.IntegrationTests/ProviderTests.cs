@@ -628,8 +628,8 @@ public sealed partial class ProviderTests(Services services)
     {
         await using var before = await Arrangement.StartAsync(services, split);
         await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
-        Assert.Equal(["GET /connect/authorize", "GET /sign-in", "GET /sign-in/other", "POST /connect/token",
-            "POST /sign-in", "POST /sign-in/forget", "POST /sign-in/passkey", "POST /signout"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
+        Assert.Equal(["GET /connect/authorize", "GET /sign-in", "GET /sign-in/other", "GET /welcome", "GET /welcome/name", "GET /welcome/passkey", "POST /connect/token",
+            "POST /sign-in", "POST /sign-in/forget", "POST /sign-in/passkey", "POST /signout", "POST /welcome", "POST /welcome/name", "POST /welcome/passkey", "POST /welcome/passkey/ask"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
         Assert.Empty(AccountsWhereverTests.Open(before.Front).Except(AccountsWhereverTests.Open(foyer.Front)));
         if (split) Assert.Equal(AccountsWhereverTests.Open(before.Of("alpha")), AccountsWhereverTests.Open(foyer.Of("alpha")));
         // OpenIddict answers by itself, and not as an endpoint. So whatever it could answer is asked too.
