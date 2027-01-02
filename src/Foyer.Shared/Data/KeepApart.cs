@@ -30,13 +30,22 @@ public static class KeepApart
         n.contype = 'f' AND n.conrelid = o.conrelid AND n.confrelid = o.confrelid AND n.conkey[1] = (SELECT attnum FROM pg_attribute WHERE attrelid = o.conrelid AND attname = 'household_id') AND n.conkey[2:] = o.conkey AND n.confkey[2:] = o.confkey
         """;
 
-    /// <summary>Whether a column "a" of a table "c" is somebody's id, which no two homes have the same: a uuid, a number the database counts, or what points at one. One that's written out in the table isn't.</summary>
+    /// <summary>
+    /// Whether a column "a" of a table "c" is somebody's id, which no two homes have the same: a number the database counts, a uuid that's its table's whole primary key, or what points at either. One that's held to a value
+    /// that's written out, by a check or a default, isn't, and nor is what points at one. Nor is any other uuid: a phone, a file or another part may have brought it, and two homes may be brought the same.
+    /// </summary>
     private const string IsId = """
-        ((a.atttypid = 'uuid'::regtype OR a.attidentity <> ''
-            OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = ANY (f.confkey) WHERE f.contype = 'f' AND f.conrelid = c.oid AND a.attnum = ANY (f.conkey) AND fa.attidentity <> ''))
-          AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident(a.attname) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident(a.attname) || '\M'))
-          AND NOT EXISTS (SELECT 1 FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'))
+        EXISTS (SELECT 1 FROM (
+            SELECT c.oid, a.attnum, a.attname WHERE a.attidentity <> '' OR (a.atttypid = 'uuid'::regtype AND EXISTS (SELECT 1 FROM pg_index o WHERE o.indrelid = c.oid AND o.indisprimary AND o.indnkeyatts = 1 AND o.indkey[0] = a.attnum))
+            UNION ALL SELECT fa.attrelid, fa.attnum, fa.attname FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = f.confkey[array_position(f.conkey, a.attnum)]
+              WHERE f.contype = 'f' AND f.conrelid = c.oid AND (fa.atttypid = 'uuid'::regtype OR fa.attidentity <> '')) whose(t, n, name)
+          WHERE NOT EXISTS (SELECT 1 FROM (VALUES (c.oid, a.attnum, a.attname), (whose.t, whose.n, whose.name)) v(t, n, name) WHERE
+            EXISTS (SELECT 1 FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = v.t AND v.n = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident(v.name) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident(v.name) || '\M'))
+            OR EXISTS (SELECT 1 FROM pg_attrdef d WHERE d.adrelid = v.t AND d.adnum = v.n AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)')))
         """;
+
+    /// <summary>Whether an index that begins with "a" finds few enough rows by that alone: any uuid will do, wherever it's from.</summary>
+    private const string FindsRows = $"(a.attnotnull AND (a.atttypid = 'uuid'::regtype OR a.attidentity <> '' OR {IsId}))";
 
     /// <summary>Whether a unique index "i" of "c" keeps homes apart by an id that's in it.</summary>
     internal const string HasId = $"""
@@ -47,17 +56,47 @@ public static class KeepApart
     private static string Of(string index) => $"substring(pg_get_indexdef({index}) FROM ' USING .*$')";
     private static string WithHome(string of) => $"regexp_replace({of}, '^( USING \\w+ \\()', '\\1household_id, ')";
 
-    private static string Do(string schema, string[] tables, string work)
+    /// <summary>What a migration keeps others from, for its tables: everything, writing, or nothing.</summary>
+    private enum Takes
+    {
+        /// <summary>The tables, and those with the home that point at them or are pointed at.</summary>
+        All,
+        Writing,
+        Nothing,
+    }
+
+    /// <summary>
+    /// All the tables at once, or none of them and again a moment later. Taken one by one, it would hold some and wait for the rest, while a save holds one of the rest and waits for one of these: PostgreSQL ends one of the
+    /// two, and what somebody saved may be what's lost. It never waits while it holds one, so that can't be. Ten seconds, as a command is given fifteen: then it gives up, and nothing has changed.
+    /// </summary>
+    private static string Taking(Takes takes) => takes is Takes.Nothing ? "" : $"""
+                SELECT string_agg(DISTINCT x::regclass::text, ', ') INTO given FROM (SELECT unnest(ours) x{(takes is Takes.Writing ? "" : $" UNION SELECT unnest(ARRAY[f.conrelid, f.confrelid]) FROM pg_constraint f WHERE f.contype = 'f' AND (f.conrelid = ANY (ours) OR f.confrelid = ANY (ours))")}) t
+                    WHERE x = ANY (ours) OR {HasHome("x")};
+                until := clock_timestamp() + interval '10 seconds';
+                LOOP
+                    BEGIN
+                        EXECUTE format('LOCK TABLE %s IN {(takes is Takes.All ? "ACCESS EXCLUSIVE" : "SHARE")} MODE NOWAIT', given);
+                        EXIT;
+                    EXCEPTION WHEN lock_not_available THEN
+                        -- What was taken is let go by now.
+                        IF clock_timestamp() > until THEN RAISE; END IF;
+                    END;
+                    PERFORM pg_sleep(0.02);
+                END LOOP;
+        """;
+
+    private static string Do(string schema, string[] tables, Takes takes, string work)
     {
         foreach (var name in tables.Append(schema)) if (name.Length == 0 || name.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_')) throw new ArgumentException($"'{name}' isn't the name of a table. Say it without its schema.", nameof(tables));
         if (tables.Length == 0) throw new ArgumentException("Which tables?", nameof(tables));
         return $"""
             SET LOCAL lock_timeout = '5s';
             DO $keep$
-            DECLARE ours oid[]; r record; homes int; one uuid; given text;
+            DECLARE ours oid[]; r record; homes int; one uuid; given text; until timestamptz;
             BEGIN
                 SELECT array_agg(to_regclass(format('%I.%I', '{schema}', t))::oid) INTO ours FROM unnest('{"{"}{string.Join(',', tables)}{"}"}'::text[]) t;
                 IF array_position(ours, NULL) IS NOT NULL THEN RAISE EXCEPTION 'Not every one of these is a table of {schema}: {string.Join(", ", tables)}'; END IF;
+            {Taking(takes)}
             {work}
             END $keep$;
             SET LOCAL lock_timeout = DEFAULT;
@@ -68,7 +107,7 @@ public static class KeepApart
     /// The first migration: <c>household_id</c>, with the one home's id as its default, so that the version before, which doesn't know of it, writes rows that are right. Then each foreign key again with the home, not
     /// checked for the rows there are. Also those of other tables that point at these, where they have the home by now. A table that points at one without the home (the installation's) keeps the key it has.
     /// </summary>
-    public static void AddTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, $"""
+    public static void AddTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.All, $"""
             IF to_regclass('home.households') IS NOT NULL THEN EXECUTE 'SELECT count(*), min(id::text)::uuid FROM home.households' INTO homes, one; END IF;
             IF homes > 1 THEN RAISE EXCEPTION 'There is more than one home, so it is not known whose these rows are.'; END IF;
             -- With no home yet there are no rows either: the tables have just been made.
@@ -101,7 +140,7 @@ public static class KeepApart
         """;
 
     /// <summary>The second migration: the rows there are are checked against the new foreign keys, while others read and write.</summary>
-    public static void CheckTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, $"""
+    public static void CheckTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.Nothing, $"""
             FOR r IN SELECT o.conname, o.conrelid FROM pg_constraint o WHERE o.contype = 'f' AND NOT o.convalidated AND (o.conrelid = ANY (ours) OR o.confrelid = ANY (ours))
                 AND 'household_id' = ANY ({Columns("o.conrelid", "o.conkey")}) ORDER BY o.conrelid::regclass::text, o.conname
             LOOP
@@ -113,11 +152,11 @@ public static class KeepApart
     /// The third migration. Each unique key and index that two homes could both meet is made again with the home first. So is each other index, unless it begins with somebody's id that's always there: that finds the rows
     /// by itself. A table with no index that begins with the home gets one of the home alone. Only b-trees: what else there is, is the part's own to look at.
     /// </summary>
-    public static void IndexTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, $"""
+    public static void IndexTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.Writing, $"""
             FOR r IN SELECT ic.relname, i.indrelid, i.indisunique, i.indimmediate, {Of("i.indexrelid")} AS of
                 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_am am ON am.oid = ic.relam
                 WHERE c.oid = ANY (ours) AND am.amname = 'btree' AND NOT EXISTS (SELECT 1 FROM pg_attribute h WHERE h.attrelid = c.oid AND h.attnum = ANY (i.indkey::int2[]) AND h.attname = 'household_id')
-                  AND CASE WHEN i.indisunique THEN NOT {HasId} ELSE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[0] AND a.attnotnull AND {IsId}) END
+                  AND CASE WHEN i.indisunique THEN NOT {HasId} ELSE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[0] AND {FindsRows}) END
                   AND NOT EXISTS (SELECT 1 FROM pg_index n WHERE n.indrelid = c.oid AND n.indisunique = i.indisunique AND {Of("n.indexrelid")} = {WithHome(Of("i.indexrelid"))})
                 ORDER BY c.oid::regclass::text, ic.relname
             LOOP
@@ -135,7 +174,7 @@ public static class KeepApart
     /// For step 14, and for a table made after this step: the old foreign keys, unique keys and indexes go, each new one takes the name of its old one, as the model knows it by that, and a new row is the home's that's been
     /// said. The version from before the home can't write to these tables from then on.
     /// </summary>
-    public static void DropOldKeys(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, $"""
+    public static void DropOldKeys(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.All, $"""
             FOR r IN SELECT c AS of FROM unnest(ours) c LOOP EXECUTE format('ALTER TABLE %s ALTER COLUMN household_id SET DEFAULT {Said.Replace("'", "''", StringComparison.Ordinal)}', r.of::regclass); END LOOP;
             FOR r IN SELECT o.conname AS old, n.conname AS new, o.conrelid FROM pg_constraint o JOIN pg_constraint n ON {SameKey} WHERE o.contype = 'f' AND n.convalidated AND (o.conrelid = ANY (ours) OR o.confrelid = ANY (ours)) LOOP
                 EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', r.conrelid::regclass, r.old);
@@ -167,12 +206,12 @@ public static class KeepApart
     }
 
     /// <summary>For a migration's way back, of <see cref="AddTheHome"/>: the column, and with it every key and index that has it. Not after <see cref="DropOldKeys"/>, and not for a table that had the column before.</summary>
-    public static void TakeTheHomeAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, """
+    public static void TakeTheHomeAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.All, """
             FOR r IN SELECT c AS of FROM unnest(ours) c LOOP EXECUTE format('ALTER TABLE %s DROP COLUMN household_id CASCADE', r.of::regclass); END LOOP;
         """));
 
     /// <summary>For a migration's way back, of <see cref="IndexTheHome"/>.</summary>
-    public static void TakeIndexesAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, """
+    public static void TakeIndexesAway(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.All, """
             FOR r IN SELECT i.indexrelid::regclass AS of FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid WHERE i.indrelid = ANY (ours) AND ic.relname LIKE '%\_home' AND ic.relname NOT LIKE 'UX\_%'
                 -- A table may itself be called so.
                 AND i.indkey[0] = (SELECT attnum FROM pg_attribute WHERE attrelid = i.indrelid AND attname = 'household_id') AND NOT EXISTS (SELECT 1 FROM pg_constraint k WHERE k.conindid = i.indexrelid) LOOP EXECUTE format('DROP INDEX %s', r.of); END LOOP;

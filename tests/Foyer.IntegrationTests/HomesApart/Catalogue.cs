@@ -6,7 +6,7 @@ namespace Foyer.IntegrationTests.HomesApart;
 /// <param name="ClearsSome">Whether "set to nothing" names its columns.</param>
 public sealed record Points(string Table, string Name, string[] Columns, string At, string[] AtColumns, string Gone, bool ClearsSome);
 
-/// <param name="HasId">Whether a column of it is somebody's id (a uuid, a number the database counts, or what points at one), so that two homes can't meet there. One that's always the same is nobody's (<see cref="Fixed"/>).</param>
+/// <param name="HasId">Whether a column of it is somebody's id (a number the database counts, a uuid that's its table's whole key, or what points at either), so that two homes can't meet there. Any other uuid may be one that a phone or a file brought. One that's always the same is nobody's (<see cref="Fixed"/>).</param>
 public sealed record Unique(string Table, string Name, string[] Columns, bool IsKey, string Text, string Where, bool HasId);
 
 /// <summary>A key that's the same in every home, such as of a table with one row: a check says what it is, or it's that unless something else is said. A second home couldn't have its row.</summary>
@@ -18,10 +18,12 @@ public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string
     public const string Home = "household_id";
 
     /// <summary>For a column "a" of a table "c": what holds it to a value that's written out, be it only for some rows, one of a few, or beside something else the check says. Two ids compared with each other have none written out.</summary>
-    private const string Pinned = """
-        SELECT pg_get_constraintdef(k.oid) AS by FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident(a.attname) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident(a.attname) || '\M')
-        UNION ALL SELECT 'DEFAULT ' || pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'
+    private static string PinnedOf(string table, string name, string number) => $$"""
+        SELECT pg_get_constraintdef(k.oid) AS by FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = {{table}} AND {{number}} = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident({{name}}) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident({{name}}) || '\M')
+        UNION ALL SELECT 'DEFAULT ' || pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = {{table}} AND d.adnum = {{number}} AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'
         """;
+
+    private static readonly string Pinned = PinnedOf("c.oid", "a.attname", "a.attnum");
 
     /// <param name="schemas">As SQL has a list: <c>('home','mise')</c>.</param>
     public static async Task<Catalogue> ReadAsync(NpgsqlDataSource data, string schemas)
@@ -43,8 +45,10 @@ public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string
             SELECT n.nspname || '.' || c.relname, ic.relname, coalesce((SELECT string_agg(a.attname, ',' ORDER BY k.i) FROM unnest(i.indkey::int2[]) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.n), ''),
               i.indisprimary::text, pg_get_indexdef(i.indexrelid), coalesce(pg_get_expr(i.indpred, i.indrelid), ''),
               (i.indexprs IS NULL AND EXISTS (SELECT 1 FROM unnest(i.indkey::int2[]) k JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k
-                WHERE a.attname <> '{Home}' AND (a.attnotnull OR NOT i.indnullsnotdistinct) AND NOT EXISTS ({Pinned}) AND (a.atttypid = 'uuid'::regtype OR a.attidentity <> ''
-                  OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = ANY (f.confkey) WHERE f.contype = 'f' AND f.conrelid = c.oid AND a.attnum = ANY (f.conkey) AND fa.attidentity <> ''))))::text
+                WHERE a.attname <> '{Home}' AND (a.attnotnull OR NOT i.indnullsnotdistinct) AND NOT EXISTS ({Pinned}) AND (a.attidentity <> ''
+                  OR (a.atttypid = 'uuid'::regtype AND EXISTS (SELECT 1 FROM pg_constraint o WHERE o.contype = 'p' AND o.conrelid = c.oid AND o.conkey = ARRAY[a.attnum]))
+                  OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = f.confkey[array_position(f.conkey, a.attnum)]
+                    WHERE f.contype = 'f' AND f.conrelid = c.oid AND (fa.atttypid = 'uuid'::regtype OR fa.attidentity <> '') AND NOT EXISTS ({PinnedOf("fa.attrelid", "fa.attname", "fa.attnum")})))))::text
             FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE i.indisunique AND n.nspname IN {schemas} ORDER BY 1, 2
             """);
         // One with the home in its key may have the rest fixed: each home has its own. So may one with somebody's id beside it, as no two homes have that the same: what sort a row is of is often one of a few.
