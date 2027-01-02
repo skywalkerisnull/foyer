@@ -64,7 +64,7 @@ public sealed class PaperGrpcService(TablinumDbContext db, HomeClock clock, ISet
             Id = own, ThingId = id, WorkId = done, Kind = (short)kind, Name = name, ContentType = type!, SizeBytes = request.Content.Length, Sha256 = hash, AddedAt = clock.Now,
         };
         db.Papers.Add(paper);
-        await db.SaveChangesAsync(ct);
+        await db.SaveNewAsync("id", ct);
         // As it came, without a copy: they're big. What's read from JSON or gRPC is an array of its own, and it isn't tracked.
         var content = MemoryMarshal.TryGetArray(request.Content.Memory, out var bytes) && bytes.Array is { } whole && whole.Length == bytes.Count ? whole : request.Content.ToByteArray();
         await db.BulkInsertAsync([new PaperFileEntity { PaperId = paper.Id, Content = content }], ct);

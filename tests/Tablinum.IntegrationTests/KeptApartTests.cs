@@ -146,4 +146,29 @@ public sealed class KeptApartTests(Services services)
             Assert.Equal(1, await db.Set<BinHolidayEntity>().CountAsync(Ct));
         }
     }
+
+    /// <summary>A phone names what it adds. A name that's another home's can't be saved twice while ids are one key for all, so it's refused, with nothing of theirs.</summary>
+    [Fact]
+    public async Task An_id_that_is_another_homes_is_refused_and_says_nothing()
+    {
+        await using var foyer = await House.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        object Bin(string id, string name) => new { id, name, lid = "#d5224f", count = 1, holds = "", schedule = new { every = new { weeks = 1, known = House.In(1), day = "BIN_WEEKDAY_" + House.Today.AddDays(1).DayOfWeek.ToString().ToUpperInvariant() } } };
+        object Work(string id, string what) => new { id, what, place = "Shed", doneOn = House.In(0) };
+        var (bin, work) = (Guid.CreateVersion7().ToString(), Guid.CreateVersion7().ToString());
+        await adult.PostItAsync("bins", Bin(bin, "Theirsonly"));
+        await adult.PostItAsync("work", Work(work, "Theirsonly"));
+        await using (var db = TablesOn(foyer.Database))
+        {
+            await db.Database.ExecuteSqlAsync($"INSERT INTO home.households (id, name, created_at) VALUES ({Another}, 'Another', now())", Ct);
+            await db.Database.ExecuteSqlAsync($"UPDATE tablinum.bins SET household_id = {Another}", Ct);
+            await db.Database.ExecuteSqlAsync($"UPDATE tablinum.work SET household_id = {Another}, recorded_by = NULL", Ct);
+        }
+
+        foreach (var refused in new[] { await adult.PostItAsync("bins", Bin(bin, "Red"), 400), await adult.PostItAsync("work", Work(work, "New tap"), 400) })
+        {
+            Assert.DoesNotContain("Theirsonly", refused.ToString(), StringComparison.Ordinal);
+            Assert.Equal("That isn't an id of its own.", refused.Wrong("id"));
+        }
+    }
 }
