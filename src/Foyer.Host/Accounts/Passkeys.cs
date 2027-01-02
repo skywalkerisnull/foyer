@@ -29,7 +29,7 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
         return asked.CreationOptionsJson;
     }
 
-    /// <summary>Adds the one the browser made. False when it isn't good, was made for another account, or they have enough.</summary>
+    /// <summary>Adds the one the browser made, in the caller's transaction if there is one. False when it isn't good, was made for another account, or they have enough.</summary>
     public async Task<bool> AddAsync(HttpContext context, Account account, string answer, string? name, CancellationToken ct)
     {
         if (await TakeAsync(context, Make, ct) is not { } state) return false;
@@ -40,12 +40,12 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
             return false;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
         // One at a time, so that two at once can't be the eleventh.
         if (await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct) is null || await db.Passkeys.CountAsync(p => p.AccountId == account.Id, ct) >= Most) return false;
         made.Passkey.Name = name;
         if (!(await accounts.AddOrUpdatePasskeyAsync(account, made.Passkey)).Succeeded) return false;
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return true;
     }
 
@@ -60,7 +60,11 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
     /// <summary>Whose it is. Null when the answer isn't good, for whatever reason.</summary>
     public async Task<Account?> SignInAsync(HttpContext context, string answer, CancellationToken ct)
     {
-        if (await TakeAsync(context, In, ct) is not { } state) return null;
+        return await TakeAsync(context, In, ct) is { } state ? await AnsweredAsync(context, state, answer, ct) : null;
+    }
+
+    private async Task<Account?> AnsweredAsync(HttpContext context, string state, string answer, CancellationToken ct)
+    {
         var given = await handler.PerformAssertionAsync(new PasskeyAssertionContext { HttpContext = context, CredentialJson = answer, AssertionState = state });
         if (!given.Succeeded)
         {

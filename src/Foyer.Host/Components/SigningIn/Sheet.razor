@@ -1,0 +1,37 @@
+@* The whole of a page for signing in or for an account (Accounts/StrictPages). No script or style is written into it, and none but these is let in: its policy names them. *@
+@inject Assets Files
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>@Title</title>
+    <link rel="icon" href="@Files.Url("/_foyer/icons/favicon-32.png")" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="@Files.Url("/_foyer/icons/apple-touch-icon.png")" />
+    <meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1211" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="@Files.Url(StrictPages.ShellSheet)" />
+    <link rel="stylesheet" href="@Files.Url(StrictPages.Sheet)" />
+    <script src="@Files.Url(StrictPages.Script)" defer></script>
+</head>
+<body>
+    <IconSprite />
+    <div class="app out @(Wide ? "wide" : In ? "in" : null)">
+        <div class="brand"><img src="@Files.Url("/_foyer/icons/icon-192.png")" alt="" />Foyer</div>
+        @if (Wide)
+        {
+            <div class="wall-side" aria-hidden="true"><span class="name">Foyer</span><Door /></div>
+        }
+        <main id="main">@ChildContent</main>
+    </div>
+</body>
+</html>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    /// <summary>On a computer, with the door beside it.</summary>
+    [Parameter] public bool Wide { get; set; }
+    /// <summary>For one who's signed in: no wider than it's easy to read, and with nothing held to the foot of the page.</summary>
+    [Parameter] public bool In { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

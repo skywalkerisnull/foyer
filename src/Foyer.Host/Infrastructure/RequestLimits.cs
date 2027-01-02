@@ -185,8 +185,8 @@ internal static class RequestLimitsPipeline
         {
             if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
             else if (!RequestLimits.MaySignIn(context)) await RefuseAsync(context, wait);
-            // Where those the provider won't let in are sent. To sign in again they'd come straight back.
-            else if (context.Request.Path == "/denied") await next(context);
+            // Where those the provider won't let in are sent, and where Foyer's own asks who they are. To sign in again they'd come straight back.
+            else if (context.Request.Path == "/denied" || context.Request.Path.StartsWithSegments(Accounts.SignInPages.SignIn)) await next(context);
             else await context.ChallengeAsync();
         });
     }

@@ -94,7 +94,7 @@ internal static class Pipeline
                 var headers = context.Response.Headers;
                 headers[Ours] = build.Value;
                 // A file somebody gave us has a tighter one, from a part here or in another container.
-                if (headers.ContentSecurityPolicy != GivenFile.Policy) headers.ContentSecurityPolicy = policy;
+                if (headers.ContentSecurityPolicy != GivenFile.Policy) headers.ContentSecurityPolicy = Accounts.StrictPages.PolicyOf(context) ?? policy;
                 headers.XContentTypeOptions = "nosniff";
                 headers.XFrameOptions = "DENY";
                 headers["Referrer-Policy"] = "same-origin";

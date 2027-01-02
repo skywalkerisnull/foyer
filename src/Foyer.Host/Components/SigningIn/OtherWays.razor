@@ -1,0 +1,14 @@
+@* Only the ways there are. A password, Google and a recovery code each come here with the step that builds them (docs/design/accounts.md). *@
+<Sheet Title="Another way to sign in" Wide="Device.IsComputer">
+    <div class="say"><h1>Another way to sign in</h1></div>
+    <div class="ways">
+        <WithPasskey Does="get" Action="@SignInPages.SignIn" Ask="@SignInPages.Ask" To="@To" With="hybrid">
+            <button class="row"><Icon Name="phone" /><span><strong>My other phone or tablet</strong><small>One that already opens Foyer</small></span><Icon Name="right" /></button>
+        </WithPasskey>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public string To { get; set; } = "/";
+}

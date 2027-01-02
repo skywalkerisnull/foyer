@@ -19,8 +19,8 @@ using Npgsql;
 
 namespace Foyer.IntegrationTests;
 
-/// <summary>Foyer as the provider its own pages and API sign in to (ADR-0029), whole and split. Its sign-in page isn't there yet, so a browser is given its account's session by hand.</summary>
-public sealed class ProviderTests(Services services)
+/// <summary>Foyer as the provider its own pages and API sign in to (ADR-0029), whole and split. Here a browser is given its account's session by hand; the pages are in ProviderTests.Pages.cs.</summary>
+public sealed partial class ProviderTests(Services services)
 {
     private const string Public = "https://foyer.home.example";
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -214,7 +214,7 @@ public sealed class ProviderTests(Services services)
         using var left = await browser.Http.PostAsync("/signout", new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", form)]), Ct);
         Assert.Equal((HttpStatusCode.Redirect, "/"), (left.StatusCode, left.Headers.Location!.OriginalString));
         Assert.DoesNotContain(AccountSessions.Cookie, browser.Jar.Keys);
-        Assert.Equal("/denied", (await browser.GoAsync("/")).Path);
+        Assert.Equal("/sign-in", (await browser.GoAsync("/")).Path);
         Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions WHERE ended_at IS NULL"));
     }
 
@@ -232,7 +232,7 @@ public sealed class ProviderTests(Services services)
 
         await RunAsync(foyer.Database, "UPDATE accounts.sessions SET ended_at = now()");
         await Task.Delay(TimeSpan.FromSeconds(4.5), Ct);
-        Assert.Equal("/denied", (await browser.GoAsync("/alpha/plan")).Path);
+        Assert.Equal("/sign-in", (await browser.GoAsync("/alpha/plan")).Path);
         Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.kept_sign_ins"));
     }
 
@@ -329,7 +329,7 @@ public sealed class ProviderTests(Services services)
         await Task.Delay(TimeSpan.FromSeconds(4.5), Ct);
 
         Assert.Equal("invalid_grant", Error(await RenewAsync(foyer, before)));
-        Assert.Equal("/denied", (await browser.GoAsync("/")).Path);
+        Assert.Equal("/sign-in", (await browser.GoAsync("/")).Path);
         // A token by the new key is known at once, in each container, and then the old key isn't.
         var after = await TokensAsync(foyer, await BrowserOfAsync(foyer, alex));
         Assert.NotEqual(new JsonWebToken(Access(before)).Kid, new JsonWebToken(Access(after)).Kid);
@@ -407,11 +407,12 @@ public sealed class ProviderTests(Services services)
         {
             await Task.Delay(wrong.Item1 == "max_age" ? 1100 : 0, Ct);
             using var r = await AuthorizeAsync(foyer, browser, challenge, wrong);
-            Assert.True(Said(r, "code") is null && Said(r, "access_token") is null && (r.StatusCode == HttpStatusCode.BadRequest || r.Headers.Location!.AbsoluteUri.StartsWith(Public + "/signin-oidc?error=", StringComparison.Ordinal)), $"{wrong}: {r.StatusCode} {r.Headers.Location}");
+            Assert.True(Said(r, "code") is null && Said(r, "access_token") is null && (r.StatusCode == HttpStatusCode.BadRequest || r.Headers.Location!.OriginalString.StartsWith(Public + "/signin-oidc?error=", StringComparison.Ordinal)
+                || (wrong.Item1 is "prompt" or "max_age" && r.Headers.Location!.OriginalString is var to && to.StartsWith("/sign-in?to=%2Fconnect%2Fauthorize", StringComparison.Ordinal) && to.EndsWith("&again=1", StringComparison.Ordinal) && !to.Contains("prompt", StringComparison.Ordinal))), $"{wrong}: {r.StatusCode} {r.Headers.Location}");
         }
 
         using var stranger = await AuthorizeAsync(foyer, new Browser(foyer), challenge);
-        Assert.Equal("access_denied", Said(stranger, "error"));
+        Assert.StartsWith("/sign-in?to=%2Fconnect%2Fauthorize%3Fclient_id%3Dfoyer-web", stranger.Headers.Location!.OriginalString, StringComparison.Ordinal);
         using var quiet = await AuthorizeAsync(foyer, new Browser(foyer), challenge, ("prompt", "none"));
         Assert.Equal("login_required", Said(quiet, "error"));
 
@@ -580,7 +581,7 @@ public sealed class ProviderTests(Services services)
         Assert.Equal((HttpStatusCode.Redirect, "/"), await OutAsync(Public, "same-origin"));
         Assert.DoesNotContain(AccountSessions.Cookie, browser.Jar.Keys);
         Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.sessions WHERE ended_at IS NULL"));
-        Assert.Equal("/denied", (await browser.GoAsync("/")).Path);
+        Assert.Equal("/sign-in", (await browser.GoAsync("/")).Path);
     }
 
     [Fact]
@@ -623,11 +624,12 @@ public sealed class ProviderTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
-    public async Task Turned_on_there_are_four_new_addresses_and_signing_out_and_no_more(bool split)
+    public async Task Turned_on_only_the_named_addresses_are_new(bool split)
     {
         await using var before = await Arrangement.StartAsync(services, split);
         await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
-        Assert.Equal(["GET /connect/authorize", "POST /connect/token", "POST /signout"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
+        Assert.Equal(["GET /connect/authorize", "GET /sign-in", "GET /sign-in/other", "POST /connect/token",
+            "POST /sign-in", "POST /sign-in/forget", "POST /sign-in/passkey", "POST /signout"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
         Assert.Empty(AccountsWhereverTests.Open(before.Front).Except(AccountsWhereverTests.Open(foyer.Front)));
         if (split) Assert.Equal(AccountsWhereverTests.Open(before.Of("alpha")), AccountsWhereverTests.Open(foyer.Of("alpha")));
         // OpenIddict answers by itself, and not as an endpoint. So whatever it could answer is asked too.

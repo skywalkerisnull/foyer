@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102025332_Provider";
+    public override string LastMigrationId => "20270102035451_KnownDevices";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -98,6 +98,27 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("AccountId");
 
                 b.ToTable("authenticator_keys", "accounts");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Accounts.DeviceEntity", b =>
+            {
+                b.Property<byte[]>("Hash")
+                    .HasColumnType("bytea")
+                    .HasColumnName("hash");
+
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<DateTimeOffset>("UsedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("used_at");
+
+                b.HasKey("Hash");
+
+                b.HasIndex("AccountId");
+
+                b.ToTable("devices", "accounts");
             });
 
         modelBuilder.Entity("Foyer.Host.Accounts.OneTimeCodeEntity", b =>
@@ -579,6 +600,15 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Accounts.Account", null)
                     .WithOne()
                     .HasForeignKey("Foyer.Host.Accounts.AuthenticatorKeyEntity", "AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Accounts.DeviceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Accounts.Account", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

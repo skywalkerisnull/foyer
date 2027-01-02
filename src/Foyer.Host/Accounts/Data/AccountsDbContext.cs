@@ -17,6 +17,7 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
     public DbSet<OneTimeCodeEntity> OneTimeCodes => Set<OneTimeCodeEntity>();
     public DbSet<SpentEntity> Spent => Set<SpentEntity>();
     public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
+    public DbSet<DeviceEntity> Devices => Set<DeviceEntity>();
     public DbSet<SigningKeyEntity> SigningKeys => Set<SigningKeyEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -74,6 +75,13 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
             e.Property(s => s.Id).ValueGeneratedNever();
             e.HasIndex(s => s.AccountId);
             e.HasOne<Account>().WithMany().HasForeignKey(s => s.AccountId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<DeviceEntity>(e =>
+        {
+            e.ToTable("devices");
+            e.HasKey(d => d.Hash);
+            e.HasIndex(d => d.AccountId);
+            e.HasOne<Account>().WithMany().HasForeignKey(d => d.AccountId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<SigningKeyEntity>(e =>
         {

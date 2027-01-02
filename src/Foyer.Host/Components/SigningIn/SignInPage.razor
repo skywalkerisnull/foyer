@@ -1,0 +1,50 @@
+<Sheet Title="Sign in" Wide="Device.IsComputer">
+    @if (!Device.IsComputer)
+    {
+        <Door />
+    }
+    <div class="say">
+        @if (Name is not null)
+        {
+            <h1>Hello, @Name</h1>
+        }
+        else
+        {
+            <h1>Sign in to Foyer</h1>
+            <p>Foyer hasn't been used on this @Device.Word yet.@if (Device.IsComputer) { @(" ")<strong>Have your phone with you.</strong> }</p>
+        }
+    </div>
+    <div class="does low">
+        @if (Wrong)
+        {
+            <p class="wrong" role="alert">That didn't work. Please try again.</p>
+        }
+        <WithPasskey Does="get" Action="@SignInPages.SignIn" Ask="@SignInPages.Ask" To="@To" With="@(Name is null && Device.IsComputer ? "hybrid" : "client-device")">
+            @if (Name is not null)
+            {
+                <button class="btn big p two-lines"><span>Sign in with this @Device.Word</span><small>The way you unlock it: your face, finger or PIN</small></button>
+            }
+            else if (Device.IsComputer)
+            {
+                <button class="btn big p two-lines"><span>Sign in with my phone</span><small>You'll get a square code to point its camera at</small></button>
+            }
+            else
+            {
+                <button class="btn big p two-lines"><span>Sign in</span><small>Your @Device.Word finds your passkey, if it has one</small></button>
+            }
+        </WithPasskey>
+        <a class="plain" href="@($"{SignInPages.Other}?to={Uri.EscapeDataString(To)}")">Another way</a>
+        @if (Name is not null)
+        {
+            <form method="post" action="@SignInPages.Forget"><AntiforgeryToken /><input type="hidden" name="to" value="@To" /><button class="plain">I'm not @Name</button></form>
+        }
+    </div>
+</Sheet>
+
+@code {
+    /// <summary>Whose this browser is, when Foyer has seen it before.</summary>
+    [Parameter] public string? Name { get; set; }
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public string To { get; set; } = "/";
+    [Parameter] public bool Wrong { get; set; }
+}

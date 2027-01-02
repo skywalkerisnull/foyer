@@ -5,6 +5,7 @@ using Foyer.Host.Auth;
 using Foyer.Host.Infrastructure;
 using Microsoft.AspNetCore;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Options;
 using OpenIddict.Abstractions;
 using OpenIddict.Core;
@@ -38,6 +39,7 @@ internal static class ProviderSetup
     {
         var at = AccountsSetup.PublicAddress(configuration);
         services.AddScoped<AccountSessions>();
+        services.AddScoped<KnownDevices>();
         services.AddSingleton<SigningKeys>();
         services.AddSingleton<Tidying>();
         // Its own lines name clients and addresses for every question (IDN-051).
@@ -112,7 +114,6 @@ internal static class ProviderSetup
             if (await clients.FindByClientIdAsync(FoyerItself.ClientId, ct) is { } there) await clients.UpdateAsync(there, foyer, ct);
             else await clients.CreateAsync(foyer, ct);
         }, ct);
-        app.Logger.LogWarning("Foyer's own accounts are turned on, and this version has no page to sign in to them yet.");
     }
 
     /// <summary>Goes before who's asking is worked out, as OpenIddict answers there.</summary>
@@ -152,6 +153,7 @@ internal static class ProviderSetup
 
     public static void MapProvider(this WebApplication app)
     {
+        app.MapSignIn();
         app.MapGet(Authorize, AuthorizeAsync).AllowAnonymous();
         // No form of a page: whoever asks proves which program it is.
         app.MapPost(Token, TokenAsync).AllowAnonymous().DisableAntiforgery();
@@ -162,9 +164,15 @@ internal static class ProviderSetup
     {
         var request = http.GetOpenIddictServerRequest() ?? throw new InvalidOperationException("OpenIddict didn't see this one.");
         var found = await sessions.OfAsync(http, ct);
-        // Asked to show who they are again: that needs the page, which is still to come.
         var again = request.HasPromptValue(PromptValues.Login) || (request.MaxAge is { } most && found is { } f && clock.GetUtcNow() - f.Session.ProvedAt > TimeSpan.FromSeconds(most));
-        if (found is not { } who || again) return Refused(request.HasPromptValue(PromptValues.None) ? Errors.LoginRequired : Errors.AccessDenied);
+        if (found is not { } who || again)
+        {
+            if (request.HasPromptValue(PromptValues.None)) return Refused(Errors.LoginRequired);
+            // Back here afterwards, without having to be asked again: that they've just shown it is what the token then says.
+            var query = http.Request.Query.Where(q => q.Key != Parameters.Prompt).SelectMany(q => q.Value, (q, v) => KeyValuePair.Create(q.Key, v));
+            return Results.LocalRedirect(QueryHelpers.AddQueryString(SignInPages.SignIn, new Dictionary<string, string?> { ["to"] = Authorize + QueryString.Create(query), ["again"] = found is null ? null : "1" }));
+        }
+
         return Results.SignIn(Says(who.Session, who.Account, request.GetScopes(), clock), null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 
@@ -222,6 +230,7 @@ internal static class ProviderSetup
                 await services.GetRequiredService<IOpenIddictTokenManager>().PruneAsync(yesterday, ct);
                 await services.GetRequiredService<IOpenIddictAuthorizationManager>().PruneAsync(yesterday, ct);
                 await services.GetRequiredService<AccountSessions>().TidyAsync(ct);
+                await services.GetRequiredService<KnownDevices>().TidyAsync(ct);
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {

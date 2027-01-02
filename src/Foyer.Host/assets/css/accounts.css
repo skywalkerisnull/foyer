@@ -1,0 +1,34 @@
+/* What the pages for signing in and for an account add to foyer.css (Accounts/StrictPages). Drawn first: docs/design/accounts.md, "The pages". */
+@scope (:root){
+.app.out{grid-template:auto minmax(0,1fr)/minmax(0,1fr)}
+.app.out main{grid-area:2/1;display:flex;flex-direction:column;padding:8px 22px 28px}
+.app.out .brand{grid-area:1/1;display:flex;align-items:center;gap:10px;padding:16px 22px 6px;font-size:19px;font-weight:720}
+.brand svg,.brand img{width:34px;height:34px;border-radius:10px}
+.say{display:grid;gap:12px}.out .say{margin-top:20px}.out h1{font-size:33px;line-height:1.1;text-wrap:balance}.out .say p,.say p{font-size:18px;line-height:1.45;color:var(--soft);text-wrap:pretty}
+.say p strong{color:var(--ink);font-weight:680}
+.does{display:grid;gap:12px;margin-top:26px}.out .does.low{margin-top:auto;padding-top:24px}
+.btn.big{min-height:60px;font-size:19px;border-radius:16px;width:100%}.btn.big svg{width:26px;height:26px}
+.btn.big.two-lines{flex-direction:column;gap:1px;min-height:72px}.btn.big small{color:inherit;opacity:.82;font-size:15px;font-weight:500}
+.plain{width:100%;min-height:52px;display:flex;align-items:center;justify-content:center;font-size:17px}
+/* The door on Foyer's own icon, opened a little. */
+.door{display:block;width:min(74%,270px);margin:34px auto 0}.door~.say{text-align:center;margin-top:30px}.door .in{fill:#fff3c9}.door .knob{fill:#13211b}.door .leaf{fill:#ffd34e}.door .wall{fill:light-dark(#13211b,#2d3330)}
+.me{display:flex;align-items:center;gap:14px}.me .av{width:60px;height:60px;font-size:27px}
+.stage{font-size:16px;color:var(--soft);font-weight:640}
+.field label{font-size:17px}.box.tall{min-height:58px;font-size:20px;border-radius:14px}.box.code{font-size:25px;letter-spacing:.05em;font-variant-numeric:tabular-nums;text-align:center;font-weight:640}
+.field .n{font-size:16px;margin-top:8px}
+.ways .row{min-height:72px;border-radius:0;padding:12px 2px;border-top:1px solid var(--line)}.ways .row:first-child{border-top:0}.ways .row strong{font-size:18px}.ways .row small{font-size:16px;margin-top:1px}.ways .row>svg:first-child{width:28px;height:28px}.ways .row>svg:last-child{color:var(--soft)}
+.ways{margin-top:16px}
+.tell{display:flex;gap:12px;padding:14px 16px;border-radius:16px;background:var(--warn-wash);font-size:17px;line-height:1.4}.tell svg{margin-top:1px}
+.in-page{max-width:640px;margin:auto;display:grid;gap:16px}.in-page .say{padding:12px 6px 0}.in-page h1{font-size:30px}.in-page h1+p{margin-top:0}
+.in-page section h2+.li{border-top:0}.li small{font-size:16px}.li svg.i{width:26px;height:26px}.li .btn{min-height:44px}
+@media(min-width:800px){
+.app.out.wide{grid-template:minmax(0,1fr)/minmax(0,5fr) minmax(0,6fr)}.app.out.wide .brand{display:none}.app.out.wide .wall-side{grid-area:1/1;background:#13211b;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;position:relative;color:#eef2f0}
+.wall-side .door{width:min(62%,360px);margin:0}.wall-side .name{position:absolute;top:36px;left:40px;font-size:24px;font-weight:740}.wall-side .door .wall{fill:none}
+.app.out.wide main{grid-area:1/2;justify-content:center;padding:40px 72px}.app.out.wide main>div{width:100%;max-width:440px;margin-inline:auto}.app.out.wide main>.door{display:none}.app.out.wide h1{font-size:42px}.app.out.wide .does.low{margin-top:30px;padding-top:0}.app.out.wide .say{margin-top:0;text-align:start}.app.out.wide .plain{justify-content:flex-start}.wall-side .door{margin:0}}
+@media(max-width:799px){.wall-side{display:none}}
+.whole{display:flex;flex-direction:column;flex:1;margin-top:22px}.tell.plainly{display:block;margin-top:16px;background:var(--sunken);font-size:16px;overflow-wrap:anywhere}
+.app.out.in .in-page{width:100%;margin:0}.app.out.in .say{margin-top:0;padding-inline:0}
+/* A tablet has no door beside it, and no line or button is wider than it's easy to read. */
+.app.out:not(.wide) main{width:100%;max-width:604px;margin-inline:auto}
+form[aria-busy]{opacity:.6}
+}

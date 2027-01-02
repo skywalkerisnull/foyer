@@ -1,0 +1,27 @@
+@* A button that asks the browser for a passkey, or to make one. js/accounts.js puts what the browser answers in the form and sends it. *@
+<form method="post" action="@Action" data-passkey="@Does" data-from="@Ask" data-options="@Options" data-with="@With">
+    <AntiforgeryToken />
+    <input type="hidden" name="answer" />
+    @if (To is not null)
+    {
+        <input type="hidden" name="to" value="@To" />
+    }
+    @ChildContent
+    <p class="wrong" role="alert" data-says="stopped" hidden>That didn't go through. Press it again when you're ready.</p>
+    <p class="wrong" role="alert" data-says="has" hidden>This one has a passkey for you already.</p>
+    <p class="wrong" role="alert" data-says="cannot" hidden>This browser can't use passkeys. Open Foyer in another one.</p>
+    <noscript><p class="wrong">This needs JavaScript, which is turned off in this browser.</p></noscript>
+</form>
+
+@code {
+    /// <summary>"get" to show who they are with one, "create" to make one.</summary>
+    [Parameter, EditorRequired] public string Does { get; set; } = "";
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    /// <summary>Where the script asks what to ask the browser, when it isn't in <see cref="Options"/>.</summary>
+    [Parameter] public string? Ask { get; set; }
+    [Parameter] public string? Options { get; set; }
+    /// <summary>What the browser is to offer first: "client-device" is this one, "hybrid" another, by a square code.</summary>
+    [Parameter] public string? With { get; set; }
+    [Parameter] public string? To { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

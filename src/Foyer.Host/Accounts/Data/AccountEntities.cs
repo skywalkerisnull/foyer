@@ -85,6 +85,15 @@ public sealed class SessionEntity
     public DateTimeOffset? EndedAt { get; set; }
 }
 
+/// <summary>A browser an account has signed in on, by the hash of a word it has. <see cref="KnownDevices"/>.</summary>
+public sealed class DeviceEntity
+{
+    public required byte[] Hash { get; set; }
+    public Guid AccountId { get; set; }
+    /// <summary>When it was last signed in on.</summary>
+    public DateTimeOffset UsedAt { get; set; }
+}
+
 /// <summary>A key that signs tokens, encrypted with Foyer's keys. <see cref="KeyRules"/>.</summary>
 public sealed class SigningKeyEntity
 {
