@@ -30,6 +30,16 @@ public partial class BoundaryTests(Containers containers)
         Assert.Equal(methods.Select(m => m.FullName).Order(), routes.Select(r => r.Metadata.GetMetadata<GrpcMethodMetadata>()!.Method.FullName.Trim('/').Replace('/', '.')).Order());
     }
 
+    /// <summary>What's sent twice, as a phone does when no answer came, is made once: so whatever makes something takes an id from whoever sends it.</summary>
+    [Fact]
+    public void Whatever_makes_something_takes_an_id_for_it()
+    {
+        var makes = Services.SelectMany(s => s.Methods).Where(m => m.Name.StartsWith("Create", StringComparison.Ordinal) || m.Name is "StartSleep" or "Ask").ToList();
+        Assert.True(makes.Count >= 13);
+        Assert.All(makes, m => Assert.True(m.InputType.FindFieldByName("client_id") is not null || m.InputType.Fields.InDeclarationOrder().Any(f => f.FieldType == Google.Protobuf.Reflection.FieldType.Message && !f.IsRepeated && f.MessageType.FindFieldByName("client_id") is not null),
+            m.FullName + " takes no client_id."));
+    }
+
     [Fact]
     public async Task Only_those_who_may_open_the_part_get_an_answer()
     {

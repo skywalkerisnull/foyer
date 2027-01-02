@@ -1,9 +1,12 @@
 namespace Feeding.Models.Medications;
 
 /// <summary>The household's: its name, its usual limits and its notes. Whether a child is given it is that child's.</summary>
-public class Medicine : IRecord
+public class Medicine : IMadeOnce
 {
     public int Id { get; set; }
+
+    /// <inheritdoc cref="IMadeOnce.ClientId"/>
+    public Guid? ClientId { get; set; }
     public string Name { get; set; } = string.Empty;
 
     /// <summary>Minimum hours between doses (e.g. 4 for Panadol).</summary>
