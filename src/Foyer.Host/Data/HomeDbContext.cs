@@ -844,6 +844,12 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(k => k.PrivateKey).HasColumnName("private_key").HasMaxLength(200);
             e.Property(k => k.CreatedAt).HasColumnName("created_at");
         });
+
+        // The installation's own, and those that hold both its rows and a home's until step 10.
+        // Sign-ins are read before a home is known: their table has the home, by its default, and isn't narrowed to one here.
+        model.KeepHomesApart(this, typeof(HouseholdEntity), typeof(SignInEntity), typeof(KeptSignInEntity), typeof(VapidKeyEntity), typeof(SettingTrialEntity), typeof(FilesMarkEntity), typeof(FilesLookedAtEntity),
+            typeof(RunningPartEntity), typeof(ServerSettingValueEntity), typeof(ServerSettingChangeEntity), typeof(ServerSettingsVersionEntity), typeof(ServerMarkEntity),
+            typeof(PartEntity), typeof(SettingEntity), typeof(SettingValueEntity), typeof(SettingChangeEntity), typeof(SettingsVersionEntity));
     }
 }
 

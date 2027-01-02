@@ -103,7 +103,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         return new() { Count = await asked.GetAsync(db, current.SignIn, text, CountAsync, context.CancellationToken) };
 
         // As RuleMatcher finds it, and as ApplyRules leaves transfers out. On everyone's accounts, whoever has agreed to what: it is for the person, who sees them all here, and the rule is for all of them.
-        Task<int> CountAsync() => db.Transactions.IgnoreQueryFilters().CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken);
+        Task<int> CountAsync() => db.Transactions.IgnoreQueryFilters([ProsperaDbContext.OfSight]).CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken);
     }
 
     [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]
@@ -116,7 +116,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         var rule = new CategoryRuleEntity { Id = Guid.CreateVersion7(), Text = "", MatchText = "" };
         await ApplyAsync(rule, request.Text, request.AccountId, request.CategoryId, request.ForBudgetId, request.MoneyBack, ct);
         // After every rule there is, also those an assistant doesn't see: before one of them, it would sort somebody else's payments differently. No answer has the position.
-        rule.Position = (await db.CategoryRules.IgnoreQueryFilters().MaxAsync(r => (int?)r.Position, ct) ?? 0) + 1;
+        rule.Position = (await db.CategoryRules.IgnoreQueryFilters([ProsperaDbContext.OfSight]).MaxAsync(r => (int?)r.Position, ct) ?? 0) + 1;
         db.CategoryRules.Add(rule);
         changes.Record(RecordTypes.Rule, rule.Id, "created", FieldChange.Between([], Describe(rule, await db.BudgetNamesAsync(ct))));
         await db.SaveChangesAsync(ct);

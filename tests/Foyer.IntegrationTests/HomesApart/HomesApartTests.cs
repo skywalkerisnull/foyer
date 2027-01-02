@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Foyer.Host.Parts;
 using Foyer.Tests;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -94,6 +95,23 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("old_half would let only one home", Lacks("half"), StringComparison.Ordinal);
         Assert.Contains("half_good_id_fkey points at another home's row", Lacks("half"), StringComparison.Ordinal);
         foreach (var table in new[] { "good", "child", "named", "half", "each" }) Assert.Empty(Old(table));
+    }
+
+    /// <summary>Both layers, or neither: a table with the home in it has the filter in its context, and one with the filter has the column. Its default is a home, and never the nought that EF Core would write.</summary>
+    [Fact]
+    public async Task Every_table_with_the_home_is_shown_only_to_its_own()
+    {
+        var filtered = new List<string>();
+        foreach (var type in Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb")) && !f.Contains("Tests", StringComparison.Ordinal)).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract))
+        {
+            await using var db = (DbContext)Activator.CreateInstance(type, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!).UseNpgsql("Host=nowhere").Options)!;
+            // A part that was an application of its own doesn't name its schema.
+            var schema = type.Name switch { "MiseDbContext" => "mise", "ProsperaDbContext" => "prospera", "FeedingContext" => "feeding", _ => null };
+            filtered.AddRange(db.Model.GetEntityTypes().Where(t => t.BaseType is null && t.IsKeptApart()).Select(t => $"{t.GetSchema() ?? schema}.{t.GetTableName()}"));
+        }
+
+        Assert.Equal(found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Order(StringComparer.Ordinal), filtered.Except(Whose.NotYetTables).Order(StringComparer.Ordinal));
+        Assert.Empty(await found.AskAsync($"SELECT n.nspname || '.' || c.relname FROM pg_attrdef d JOIN pg_attribute a ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum) JOIN pg_class c ON c.oid = d.adrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE a.attname = 'household_id' AND n.nspname IN {Found.Schemas} AND pg_get_expr(d.adbin, d.adrelid) LIKE '%00000000-0000-0000-0000-000000000000%'"));
     }
 
     /// <summary>A second home needs its own of these, given as it begins: a migration runs once for all.</summary>

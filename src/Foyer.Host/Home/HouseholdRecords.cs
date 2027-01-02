@@ -22,7 +22,7 @@ public sealed class HouseholdRecords(HomeDbContext db, TimeProvider clock)
         await db.SaveChangesAsync(ct);
         if (await db.Households.CountAsync(ct) > 1) throw new InvalidOperationException("There's more than one home in this database, and Foyer can't hold a second yet.");
         var home = await TheOneAsync(ct);
-        using var _ = CurrentHome.Be(home);
+        using var here = CurrentHome.Be(home);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         foreach (var person in await db.People.AsNoTracking().ToListAsync(ct)) await WriteAsync(person, null, ct);
         await db.SaveChangesAsync(ct);

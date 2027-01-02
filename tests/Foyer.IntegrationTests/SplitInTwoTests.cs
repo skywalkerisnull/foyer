@@ -92,7 +92,7 @@ public sealed class SplitInTwoTests(Services services)
         }
 
         // A part that stops says so, and whoever is gone is nobody in both.
-        await foyer.StopOneAsync("alpha");
+        await foyer.StopOneAsync(split ? "alpha" : "foyer");
         await SameAsync(foyer.Database);
         await AskAsync(foyer.Database, $"UPDATE home.setting_values SET changed_by = NULL WHERE changed_by = '{by}'; UPDATE home.setting_changes SET changed_by = NULL WHERE changed_by = '{by}'");
         await SameAsync(foyer.Database);

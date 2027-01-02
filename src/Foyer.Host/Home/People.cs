@@ -21,6 +21,19 @@ internal sealed class People(IServiceScopeFactory scopes) : IPeople
         return bySubject.TryGetValue(signIn.Subject, out var id) ? people.Find(id) : null;
     }
 
+    public async Task<IReadOnlyDictionary<string, Guid>> WhoseAsync(IReadOnlyCollection<string> subjects, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(subjects);
+        var asked = subjects.Distinct(StringComparer.Ordinal).ToArray();
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        var whose = await db.People.Where(p => asked.Contains(p.Subject)).ToDictionaryAsync(p => p.Subject!, p => p.Id, StringComparer.Ordinal, ct);
+        // One they came by at first, where another has taken its place since. By way of the person, who is this home's.
+        var before = await (from s in db.SignIns join p in db.People on s.PersonId equals p.Id where asked.Contains(s.Subject) select new { s.Subject, p.Id }).ToListAsync(ct);
+        foreach (var s in before) whose.TryAdd(s.Subject, s.Id);
+        return whose;
+    }
+
     private async Task<(HomePeople People, IReadOnlyDictionary<string, Guid> BySubject)> ReadAsync(CancellationToken ct)
     {
         if (read is { } already) return already;

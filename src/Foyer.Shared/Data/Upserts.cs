@@ -1,15 +1,17 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
+using Npgsql;
 
 namespace Foyer;
 
 /// <summary>
 /// Adding rows that may be there already, and many at once: what EF Core has no words for. Tables, columns and conversions come from the model.
-/// They go straight to the database in the caller's transaction, if it has one, and the context doesn't track them.
+/// They go straight to the database in the caller's transaction, if it has one, and the context doesn't track them. Each is the home's that it's done for (<see cref="HomesApart"/>).
 /// </summary>
 /// <remarks>For a running total, add the row at nought with <see cref="InsertMissingAsync{T}"/>, then add to it with <c>ExecuteUpdateAsync</c>.</remarks>
 public static class Upserts
@@ -58,19 +60,28 @@ public static class Upserts
         // The database's own (a counted number, xmin, a sum) aren't given to it, unless a key was made here.
         var key = type.FindPrimaryKey()?.Properties ?? throw new NotSupportedException($"{typeof(T).Name} has no key.");
         var given = type.GetProperties().Where(p => p.GetComputedColumnSql(at) is null && !p.ValueGenerated.HasFlag(ValueGenerated.OnUpdate) && !Counted(p, all)).ToList();
+        var home = type.IsKeptApart() ? type.FindProperty(HomesApart.Property) : null;
+        var (whose, stamped) = (home is null ? (Guid?)null : CurrentHome.Id, home is not null && home.IsShadowProperty());
+        if (stamped) given.Remove(home!);
         if (given.FirstOrDefault(p => p.IsShadowProperty()) is { } shadow) throw new NotSupportedException($"{typeof(T).Name}'s {shadow.Name} isn't on the class, so it can't be read from one.");
+
+        if (home is { } said && !stamped && all.Find(r => !Equals(said.GetGetter().GetClrValue(r), whose)) is not null) throw new InvalidOperationException($"This {typeof(T).Name} is another home's, so nothing was saved.");
+        if (stamped) given.Add(home!);
 
         var ending = "";
         if (otherwise == Else.Leave) ending = " ON CONFLICT DO NOTHING";
         else if (otherwise == Else.Change)
         {
-            var same = on is null ? key : Named(type, on);
-            var changed = change is null ? given.Except(same).Except(key).ToList() : Named(type, change);
+            IReadOnlyList<IProperty> same = on is null ? key : Named(type, on);
+            var changed = (change is null ? given.Except(same).Except(key) : Named(type, change)).Where(p => p != home).ToList();
             if (changed.Count == 0) throw new InvalidOperationException("There's nothing to change: InsertMissingAsync leaves what's there.");
+            // By the key that has the home in it, once the one without has gone (step 14).
+            if (home is not null && !same.Contains(home) && !await HasOldKeyAsync(db, table.Schema, table.Name, home.GetColumnName(at)!, [.. same.Select(p => p.GetColumnName(at)!)], ct)) same = [home, .. same];
             ending = $" ON CONFLICT ({string.Join(", ", same.Select(Column))}) DO UPDATE SET {string.Join(", ", changed.Select(p => $"{Column(p)} = excluded.{Column(p)}"))}";
+            if (home is not null) ending += $" WHERE was.{Column(home)} = excluded.{Column(home)}";
         }
 
-        var start = $"INSERT INTO {sql.DelimitIdentifier(table.Name, table.Schema)} ({string.Join(", ", given.Select(Column))}) VALUES ";
+        var start = $"INSERT INTO {sql.DelimitIdentifier(table.Name, table.Schema)} AS was ({string.Join(", ", given.Select(Column))}) VALUES ";
         var written = 0;
         var chunks = all.Chunk(Math.Max(1, MostValues / given.Count)).ToList();
         // All of them or none.
@@ -86,7 +97,7 @@ public static class Upserts
                 {
                     var name = $"p{values.Count}";
                     // The column's own type and conversion, as when EF Core saves it.
-                    values.Add(given[c].GetRelationalTypeMapping().CreateParameter(made, name, given[c].GetGetter().GetClrValue(chunk[r]), given[c].IsNullable));
+                    values.Add(given[c].GetRelationalTypeMapping().CreateParameter(made, name, stamped && given[c] == home ? whose : given[c].GetGetter().GetClrValue(chunk[r]), given[c].IsNullable));
                     text.Append(c == 0 ? "@" : ", @").Append(name);
                 }
 
@@ -94,11 +105,37 @@ public static class Upserts
             }
 
             // Braces in a name would be read as a place for a value.
-            written += await db.Database.ExecuteSqlRawAsync(text.Append(ending).Replace("{", "{{").Replace("}", "}}").ToString(), values, ct);
+            var of = await db.Database.ExecuteSqlRawAsync(text.Append(ending).Replace("{", "{{").Replace("}", "}}").ToString(), values, ct);
+            if (otherwise == Else.Change && of < chunk.Length) throw new InvalidOperationException($"A {typeof(T).Name} with the same key is another home's, and was left as it is.");
+            written += of;
         }
 
         if (own is not null) await own.CommitAsync(ct);
         return written;
+    }
+
+    // Whether the key without the home is the one to go by. Not remembered while it's on its way out.
+    private static readonly ConcurrentDictionary<(string? Server, string Database, string Table, string Columns), bool> HasOldKey = new();
+
+    /// <summary>
+    /// While a table has a key with the home and the same without, it's the one without that's named: PostgreSQL looks at it first, so two who add the same row at once wait for each other there. Named the other way
+    /// round, the second would be refused.
+    /// </summary>
+    private static async Task<bool> HasOldKeyAsync(DbContext db, string? schema, string table, string home, string[] columns, CancellationToken ct)
+    {
+        var at = db.Database.GetDbConnection();
+        var key = (at.DataSource, at.Database, $"{schema}.{table}", string.Join(',', columns));
+        if (HasOldKey.TryGetValue(key, out var known)) return known;
+        // 1: there's one without. 2: it stays, as it has somebody's id in it. 4: there's one with.
+        var there = await db.Database.SqlQueryRaw<int>($"""
+            SELECT coalesce(bit_or(CASE WHEN k.names = (SELECT array_agg(x ORDER BY x) FROM unnest(@without) x) THEN CASE WHEN k.stays THEN 3 ELSE 1 END WHEN k.names = (SELECT array_agg(x ORDER BY x) FROM unnest(@with) x) THEN 4 END), 0) AS "Value"
+            FROM (SELECT (SELECT array_agg(a.attname::text ORDER BY a.attname::text) FROM pg_attribute a WHERE a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey::int2[])) AS names, {KeepApart.HasId} AS stays
+              FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid WHERE c.oid = to_regclass(coalesce(quote_ident(@schema) || '.', '') || quote_ident(@table)) AND i.indisunique AND i.indpred IS NULL AND i.indexprs IS NULL) k
+            """, new NpgsqlParameter("without", columns), new NpgsqlParameter("with", (string[])[home, .. columns]), new NpgsqlParameter("schema", NpgsqlTypes.NpgsqlDbType.Text) { Value = (object?)schema ?? DBNull.Value },
+            new NpgsqlParameter("table", table)).SingleAsync(ct);
+        var old = (there & 1) != 0;
+        if (there != 5) HasOldKey[key] = old;
+        return old;
     }
 
     // A number the database counts, left at nought.
