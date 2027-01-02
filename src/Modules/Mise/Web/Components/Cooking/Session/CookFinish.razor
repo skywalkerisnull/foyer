@@ -3,6 +3,7 @@
    re-checks both). "Finish" finishes the session whatever is ticked and goes to the Cook tab. Once the session has finished it is a read-only
    summary, which is what every other cook's screen swaps to. Another cook's change still re-fetches it, but cook-live.js
    keeps this form's ticks and note through the swap, so a declined freeze or a half-typed note is never lost. *@
+@inject ISettings Settings
 @{
     var heading = Model.FinishesEarly ? CookText.FinishNow : CookText.ReadyHeading(Model.Slot, Model.Session.CookedAhead);
     var extra = Model.Session.ExtraToFreeze;
@@ -84,10 +85,18 @@
                 <CookFreezeNow Model="Model" />
                 <p class="muted">Ask an adult to mark it cooked.</p>
             }
-            <div class="field">
-                <label class="field__label" for="note">How was it? <span class="muted">Optional</span></label>
-                <textarea class="textarea cook-finish__textarea" id="note" name="note" maxlength="500" rows="3" placeholder="Sam asked for seconds"></textarea>
-            </div>
+            @if (Settings.Get(MiseSettings.AskNextTime))
+            {
+                <div class="field">
+                    <label class="field__label" for="note">@NextTime.Ask <span class="muted">Optional</span></label>
+                    <textarea class="textarea cook-finish__textarea" id="note" name="note" maxlength="500" rows="3" placeholder="Too salty, and step 3 needed longer" aria-describedby="note-kept"></textarea>
+                    <span class="t-small muted" id="note-kept">Kept with the recipe. Everyone at home can read it.</span>
+                </div>
+                @if (NextTime.RecipesOf(Model.Session) is { Count: > 1 } recipes)
+                {
+                    <SelectField Id="note-of" Label="Which recipe is that about?" Name="noteRecipe" Options="[.. recipes.Select(r => new SelectOption(r.Id, r.Title))]" />
+                }
+            }
             @* Never needed to finish. It opens over this form, whose ticks and note stay as they are. *@
             @if (Model.CanAddPhotos) { <PhotoAdd RecipeId="@Model.Session.RecipeId" Back="@Model.BackUrl" Text="Take a photo of how it turned out" Id="photo-of-it" /> }
             <Button Size="UiSize.Lg" Block="true" id="finish">Finish</Button>

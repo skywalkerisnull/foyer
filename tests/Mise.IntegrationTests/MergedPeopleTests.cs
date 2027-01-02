@@ -34,6 +34,8 @@ public class MergedPeopleTests(MiseFixture fixture)
             new KitchenTimerEntity { Id = Guid.NewGuid(), Label = "Eggs", DurationSeconds = 600, State = 2, StartedAt = now, CreatedBy = other, CreatedAt = now, UpdatedAt = now },
             new MealEntryPartEntity { EntryId = meal, Number = 1, DoneAt = now, DoneBy = other },
             new MealVoteEntity { EntryId = meal, VoterSubject = "second", PersonId = other, CreatedAt = now },
+            new RecipeNoteEntity { Id = Guid.NewGuid(), RecipeId = Guid.NewGuid(), Text = "Less salt", PersonId = other, CreatedAt = now },
+            new RecipeChangesEntity { Id = Guid.NewGuid(), RecipeId = Guid.NewGuid(), Source = RecipeChangesEntity.FromCook, State = RecipeChangesEntity.Made, CreatedAt = now, MadeAt = now, MadeBy = other },
             // What both have: the same meal and day, and one that's only the second's.
             new CookSessionCookEntity { SessionId = cook, PersonId = keep, JoinedAt = now }, new CookSessionCookEntity { SessionId = cook, PersonId = other, JoinedAt = now }, new CookSessionCookEntity { SessionId = second, PersonId = other, JoinedAt = now },
             new MealEntryCookEntity { EntryId = meal, PersonId = keep }, new MealEntryCookEntity { EntryId = meal, PersonId = other }, new MealEntryCookEntity { EntryId = lunch, PersonId = other },

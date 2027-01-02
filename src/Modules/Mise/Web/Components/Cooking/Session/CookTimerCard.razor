@@ -29,6 +29,10 @@
                     <CookForm Action="@($"{Model.Base}/timers/start")" Back="@Model.BackUrl"><input type="hidden" name="timer" value="@timer.Id" /><Button Icon="IconName.Play" id="@Id">@(state == CookTimerState.Paused ? "Resume" : "Start")</Button></CookForm>
                     break;
             }
+            @if (state == CookTimerState.Done || (running && timer.AddedSeconds > 0))
+            {
+                <CookForm Action="@TimerUrl(timer, "more")" Back="@Model.BackUrl"><MoreTime Id="@($"{Id}-more")" Of="@name" Size="UiSize.Md" Block="false" /></CookForm>
+            }
             @if (state != CookTimerState.Done)
             {
                 <CookForm Action="@TimerUrl(timer, "reset")" Back="@Model.BackUrl"><Button Variant="ButtonVariant.Ghost" id="@($"{Id}-reset")">Reset<span class="sr-only"> the timer</span></Button></CookForm>

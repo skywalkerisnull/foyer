@@ -191,10 +191,10 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
         await OkAsync(await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["mise.cook_help"] = true } }, Ct));
         gateway.Does = (_, _) => new(Said(timer: new { label = "Rest", minutes = 5 }, note: "needed more flour"));
         var asked = Of(await OkAsync(await AskAsync(child, cook, "Is this too wet?")), "questions").Single();
-        // They may start a timer. The recipe is for those who may change recipes.
+        // They may start a timer, and leave a note as anyone may. It changes nothing in the recipe.
         var drafts = Of(asked!["answer"], "drafts");
-        Assert.Equal([true, false], drafts.Select(d => d!["mayAccept"]?.GetValue<bool>() ?? false));
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.PostAsJsonAsync($"/mise/v1/cook-help/drafts/{S(drafts[1], "id")}:answer", new { accept = true }, Ct)).StatusCode);
+        Assert.Equal([true, true], drafts.Select(d => d!["mayAccept"]?.GetValue<bool>() ?? false));
+        await OkAsync(await child.PostAsJsonAsync($"/mise/v1/cook-help/drafts/{S(drafts[1], "id")}:answer", new { accept = true }, Ct));
         Assert.Equal(HttpStatusCode.NotFound, (await parent.PostAsJsonAsync($"/mise/v1/cook-help/drafts/{S(drafts[0], "id")}:answer", new { accept = true }, Ct)).StatusCode);
     }
 
@@ -230,8 +230,9 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
 
         await OkAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-help/drafts/{S(drafts[1], "id")}:answer", new { accept = true }, Ct));
         var after = await OkAsync(await parent.GetAsync("/mise/v1/recipes/" + recipe, Ct));
-        Assert.Equal("Soft and thin.\n\nCook's note: needed 1/2 cup more flour", S(after, "description"));
-        foreach (var same in new[] { "title", "ingredients", "method", "servings" }) Assert.Equal(before[same]!.ToJsonString(), after[same]!.ToJsonString());
+        var note = Assert.Single(Of(await OkAsync(await parent.GetAsync($"/mise/v1/recipes/{recipe}/notes", Ct)), "notes"));
+        Assert.Equal(("needed 1/2 cup more flour", cook), (S(note, "text"), S(note, "cookSessionId")));
+        foreach (var same in new[] { "title", "description", "ingredients", "method", "servings" }) Assert.Equal(before[same]!.ToJsonString(), after[same]!.ToJsonString());
         var help = await HelpAsync(parent, cook);
         Assert.All(Of(Of(help, "questions")[0]!["answer"], "drafts"), d => Assert.Equal("COOK_DRAFT_STATE_DONE", S(d, "state")));
     }

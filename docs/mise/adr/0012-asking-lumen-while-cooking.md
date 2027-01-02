@@ -34,7 +34,7 @@ A photo of a kitchen says more than words do, it goes to a company, and a model 
   roast guides already hold from the Food Safety Information Council. For anything else it says to use a thermometer and gives no number.
   This is done on words, so it errs towards the thermometer, and can't be proven to catch every phrasing.
 - **D8: suggestions are Mise's own drafts.** Lumen's are calls of a part's tools within a conversation, which there isn't here. These are two things only, a timer in this cook and a note at the end of the recipe's
-  notes. Each waits to be pressed, is done once however often it's pressed, and goes through the API as the person, so a note needs the permission to change recipes.
+  notes. Each waits to be pressed, is done once however often it's pressed, and goes through the API as the person. Since ADR-0020 the note is one for next time, which anyone may leave, and the recipe stays as it is.
 - **D9: adults may use it, children when they're let** (`mise.cook_help`, on each person's page). 30 questions a day each, one at a time.
 - **D10: cooking never waits for it.** Cook mode asks whether to show the card and gives up after half a second. The sheet is beside the live region and not in it, so another cook's change can't close it.
 

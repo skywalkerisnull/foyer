@@ -1,0 +1,63 @@
+@page "/mise/recipe-changes/{Id}"
+@attribute [Authorize(Policy = MisePolicies.Recipes)]
+@inject MiseApiClient Api
+
+@* Changes to a recipe, before and after: suggested, each with a box to tick, or made, with "Put them back". Nothing is changed by looking. *@
+<PageTitle>@Heading · Mise</PageTitle>
+@if (changes is null)
+{
+    <EmptyState Title="Those changes aren't here any more" Icon="IconName.Book" IsPageTitle="true"><Actions><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">All recipes</Button></Actions></EmptyState>
+}
+else
+{
+    var recipe = NextTime.RecipeUrl(changes.RecipeId);
+    var made = changes.Changes.Where(c => c.Made).ToList();
+    <PageHeader Title="@Heading" BackHref="@recipe" BackLabel="Back to the recipe" />
+    <div class="improve">
+        @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error" id="changes-error">@(Error.Length > 300 ? Error[..300] : Error)</Alert> }
+        @if (changes.State == RecipeChangesState.Waiting)
+        {
+            <p>@changes.RecipeTitle. Tick what to change. The rest stays as it is, and you can put it all back.</p>
+            <form method="post" action="@($"{NextTime.ChangesUrl(Id)}/apply")" id="changes-form" data-changes>
+                <AntiforgeryToken />
+                <input type="hidden" name="recipe" value="@changes.RecipeId" />
+                @foreach (var change in changes.Changes) { <ChangeCard Change="change" Choose="true" /> }
+                @if (changes.Source == RecipeChangesSource.Lumen) { <p class="t-small muted">Suggested by @NextTime.To(changes.SentTo) from the notes. Check it as you would anyone's.</p> }
+                @* Of the form below, so Enter on a box never clears them. *@
+                <button type="submit" form="changes-drop" class="btn btn--ghost" id="drop-changes">Clear these suggestions</button>
+                <div class="actionbar">
+                    <Button Size="UiSize.Lg" id="change-recipe" data-changes-go="Tick what to change">Change the recipe</Button>
+                    <Button Size="UiSize.Lg" Variant="ButtonVariant.Secondary" Href="@recipe">Not now</Button>
+                </div>
+            </form>
+            <form method="post" action="@($"{NextTime.ChangesUrl(Id)}/drop")" id="changes-drop" hidden><AntiforgeryToken /><input type="hidden" name="recipe" value="@changes.RecipeId" /></form>
+        }
+        else if (changes.State == RecipeChangesState.Made)
+        {
+            <p>@changes.RecipeTitle. This is what was changed.</p>
+            @foreach (var change in made) { <ChangeCard Change="change" Names="@(("Before", "Now"))" LeftWords="That line has been edited since, so putting it back leaves it alone." /> }
+            <form method="post" action="@($"{NextTime.ChangesUrl(Id)}/putBack")" class="next-time__foot"><AntiforgeryToken /><input type="hidden" name="recipe" value="@changes.RecipeId" />
+                @if (made.Any(c => !c.Left)) { <Button Size="UiSize.Lg" Variant="ButtonVariant.Secondary" id="put-back">@(made.Count == 1 ? "Put it back" : "Put them back")</Button> }
+                <Button Size="UiSize.Lg" Href="@recipe">Back to the recipe</Button></form>
+        }
+        else
+        {
+            <p>@changes.RecipeTitle. @(made.Count == 0 ? "The recipe is as it was." : "These stayed as they were changed, as those lines had been edited since. The rest is as it was.")</p>
+            @foreach (var change in made) { <ChangeCard Change="change" Names="@(("Before", "Changed to"))" /> }
+            <p><Button Href="@recipe">Back to the recipe</Button></p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    private RecipeChanges? changes;
+    private string Heading => changes?.State switch { RecipeChangesState.Waiting => "Change the recipe?", RecipeChangesState.Made => "Changed", RecipeChangesState.PutBack => "Put back", _ => "Not found" };
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { changes = await Api.GetRecipeChangesAsync(Id); }
+        catch (ApiNotFoundException) { changes = null; }
+    }
+}

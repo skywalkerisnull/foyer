@@ -28,7 +28,8 @@ public static class WeighedMeat
         return input with { Recipe = recipe, Weighed = line };
     }
 
-    private static int? Find(Recipe recipe, IngredientPicks? picks)
+    /// <summary>Which line it is, from 0; null when nothing says.</summary>
+    internal static int? Find(Recipe recipe, IngredientPicks? picks)
     {
         var meats = IngredientPicking.Used(recipe.Ingredients, picks).Where(l => l.HasQuantity && l.Quantity * (l.Unit == "kg" ? 1000 : l.Unit == "g" ? 1 : 0) >= Least).ToList();
         var title = Telling(recipe.Title);

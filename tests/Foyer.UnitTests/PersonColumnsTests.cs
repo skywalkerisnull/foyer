@@ -33,7 +33,7 @@ public sealed partial class PersonColumnsTests
         ["merges.other_id"] = "who is gone by now, and is meant to be", ["merges.by_name"] = "as they were called then", ["merges.by_subject"] = "a sign-in", ["merges.by_issuer"] = "a sign-in's", ["merges.by_object_id"] = "a sign-in's",
         ["access_changes.by_whom"] = "as they were called then", ["access_changes.who"] = "as they were called then", ["sign_ins.linked_by"] = "as they were called then",
         ["feature_choices.subject"] = "what a part looks after: a child's is moved by HouseholdSettings.FollowAsync", ["setting_changes.subject"] = "the same", ["setting_values.subject"] = "the same",
-        ["job_ticks.about"] = "a bed, a plant or a planting", ["shopping_send_shares.entry_id"] = "a meal", ["planting_moves.from_bed_id"] = "a bed", ["planting_moves.to_bed_id"] = "a bed",
+        ["job_ticks.about"] = "a bed, a plant or a planting", ["shopping_send_shares.entry_id"] = "a meal", ["cook_sessions.note_waits_for"] = "a recipe", ["recipe_change_lines.note_id"] = "a note", ["planting_moves.from_bed_id"] = "a bed", ["planting_moves.to_bed_id"] = "a bed",
         ["beds_before_move.area_id"] = "an area", ["plantings_before_move.bed_id"] = "a bed", ["plantings_before_move.support_id"] = "a support",
         ["chore_records.who"] = "as they were called then", ["chores.booked_who"] = "a tradesperson", ["work.person_name"] = "as they were called then",
         ["bill_reminders.what"] = "a bill", ["sent_forms.id"] = "a form that was sent, once for each person", ["changes.record_id"] = "what was changed", ["feed_left_out.payment"] = "a payment", ["feed_turns.claimed_by"] = "a container", ["feed_connections.limited_by"] = "a bank's limit", ["feed_paces.limited_by"] = "a bank's limit",

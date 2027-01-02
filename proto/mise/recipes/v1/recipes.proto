@@ -4,6 +4,7 @@ package mise.recipes.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipe_notes.proto";
 import "mise/recipes/v1/recipe_photos.proto";
 
 option csharp_namespace = "Mise.Contracts.Recipes.V1";
@@ -270,6 +271,9 @@ message Recipe {
   // Saying so is what lets a pizza meal be planned with it (MealEntry.pizza). Both or neither; 0 for any other recipe.
   int32 bases = 60;
   int32 base_mm = 61;
+  // Output only, on GetRecipe and ListRecipes: the latest note for next time (RecipeNoteService), and how many there are.
+  RecipeNote latest_note = 62;
+  int32 note_count = 63;
 }
 
 // One step of a recipe's method.

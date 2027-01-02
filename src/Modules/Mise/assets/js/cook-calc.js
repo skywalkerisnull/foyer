@@ -11,7 +11,7 @@
 
   var MINUTE = 60000;
   // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
-  var ways = { clock: 12, eatAt: '18:30', earlyStepsAt: '18:00', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED', inches: false, finishAsks: 30 };
+  var ways = { clock: 12, eatAt: '18:30', earlyStepsAt: '18:00', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED', inches: false, finishAsks: 30, timerMore: 5, askNextTime: true };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',

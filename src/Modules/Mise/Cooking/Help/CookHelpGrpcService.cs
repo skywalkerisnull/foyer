@@ -16,7 +16,7 @@ namespace Mise.Server.Cooking.Help;
 /// <summary>
 /// Asking Lumen about the food while cooking (ADR-0012). Whoever asked is the only one who can read any of it, so everything is looked for with their id. The model is asked through <see cref="IModels"/> alone.
 /// </summary>
-public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessions, CookHelpStore store, CookHelpSecrets secrets, PersonDirectory people, IPeople household, MealServings servings, IModels models, MiseApiClient api,
+public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessions, CookHelpStore store, CookHelpSecrets secrets, PersonDirectory people, NamesToHide names, MealServings servings, IModels models, MiseApiClient api,
     TimeProvider clock, ISettings settings, ILogger<CookHelpGrpcService> log) : CookHelpService.CookHelpServiceBase
 {
     public const int MostText = 500;
@@ -150,7 +150,6 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
         var message = await db.CookHelpMessages.AsNoTracking().Include(m => m.Drafts).FirstOrDefaultAsync(m => m.PersonId == me.Id && m.Drafts.Any(d => d.Id == id), ct) ?? throw RpcErrors.NotFound("Suggestion");
         var draft = message.Drafts.First(d => d.Id == id);
         var session = await db.CookSessions.AsNoTracking().FirstAsync(s => s.Id == message.SessionId, ct);
-        if (request.Accept && draft.Kind == CookHelpDraftEntity.RecipeNote && !user.May(MisePolicies.Recipes)) throw RpcErrors.PermissionDenied("Ask an adult to add it to the recipe.");
 
         var now = clock.GetUtcNow();
         var to = request.Accept ? CookHelpDraftEntity.Running : CookHelpDraftEntity.PutAside;
@@ -183,9 +182,7 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
             var message = await db.CookHelpMessages.AsNoTracking().FirstAsync(m => m.Id == draft.MessageId, CancellationToken.None);
             var plan = await sessions.PlanAsync(session.Id, CancellationToken.None);
             var recipeId = CookHelpContext.DishOf(plan, plan.Steps.FirstOrDefault(s => s.Number == message.StepNumber)).Dish?.RecipeId ?? session.RecipeId.ToString();
-            if (await api.GetRecipeAsync(recipeId, CancellationToken.None) is not { } recipe) return "The recipe isn't there any more.";
-            recipe.Description = $"{recipe.Description.TrimEnd()}\n\nCook's note: {text}".TrimStart();
-            await api.UpdateRecipeAsync(recipe, CancellationToken.None);
+            await api.AddRecipeNoteAsync(recipeId, text, session.Id.ToString(), CancellationToken.None);
             return "";
         }
         catch (ApiValidationException e)
@@ -238,24 +235,7 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
         return [.. (await db.People.AsNoTracking().Where(p => eating.Contains(p.Id)).Select(p => p.Allergies).ToListAsync(ct)).SelectMany(a => a)];
     }
 
-    private async Task<ModelQuestion> QuestionAsync(Asked asked, CancellationToken ct) => new(CookHelpUse.Rules, asked.About.Text, await NamesAsync(ct), Longest) { Pictures = asked.Photo is { } photo ? [photo] : [] };
-
-    /// <summary>Everybody's names, grown-ups' too: a recipe, a timer and a question can all have one in them. Null when they can't be had, and then nothing is sent.</summary>
-    private async Task<Hidden?> NamesAsync(CancellationToken ct)
-    {
-        try
-        {
-            var ours = await db.People.AsNoTracking().Select(p => new { p.Name, p.SubjectName }).ToListAsync(ct);
-            var all = (await household.AllAsync(ct)).Everyone.Select(p => p.Name).Concat(ours.SelectMany(p => new[] { p.Name, p.SubjectName }));
-            return new("person", [.. all.Where(n => n.Trim().Length > 0).SelectMany(n => new[] { n, n.Trim().Split(' ')[0] }).Distinct(StringComparer.Ordinal)]);
-        }
-#pragma warning disable CA1031 // Whatever the reason, without the names nothing goes.
-        catch (Exception) when (!ct.IsCancellationRequested)
-#pragma warning restore CA1031
-        {
-            return null;
-        }
-    }
+    private async Task<ModelQuestion> QuestionAsync(Asked asked, CancellationToken ct) => new(CookHelpUse.Rules, asked.About.Text, await names.AllAsync(ct), Longest) { Pictures = asked.Photo is { } photo ? [photo] : [] };
 
     /// <summary>Puts it in the chat as being asked, with its photo, and counts it when it's to be sent.</summary>
     private async Task BeginAsync(CookHelpMessageEntity message, Asked asked, DateOnly? day, CancellationToken ct)

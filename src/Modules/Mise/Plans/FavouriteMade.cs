@@ -56,6 +56,10 @@ public static class FavouriteMade
             .Select(row => (row.PizzaId, Made: Now(row, recipes[row.RecipeId]))).Where(m => m.Made.Picks is not null || m.Made.Doneness != Doneness.Unspecified).ToLookup(m => m.PizzaId, m => m.Made);
     }
 
+    /// <summary>What every favourite has picked from one recipe, as it is now.</summary>
+    public static async Task<List<IngredientPicks>> PicksAsync(MiseDbContext db, Guid recipe, IReadOnlyCollection<Ingredient> lines, CancellationToken ct) =>
+        [.. (await db.PizzaMade.AsNoTracking().Where(m => m.RecipeId == recipe && m.Picks != null).ToListAsync(ct)).Select(m => IngredientPicking.Kept(lines, m.Picks!, m.PickGroups ?? [])).OfType<IngredientPicks>()];
+
     private static FavouriteRecipe Now(PizzaMadeEntity row, Source recipe)
     {
         var made = new FavouriteRecipe { RecipeId = row.RecipeId.ToString(), Doneness = row.Doneness is { } done && recipe.Done.Contains(done) ? (Doneness)done : Doneness.Unspecified };
