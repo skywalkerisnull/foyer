@@ -25,6 +25,7 @@ public class SeveralContainersJourneyTests(Containers containers, Browsers brows
         await app.GoAsync();
         await using (var db = Containers.Feeding(app.Database))
         {
+            using var home = Foyer.CurrentHome.Be(Containers.Home);
             using var whose = WhoseRecords.Of(1);
             db.FeedingEntries.Add(new() { DateTime = DateTime.UtcNow.AddMinutes(-5), IsIF = true, ClientId = Guid.NewGuid() });
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
