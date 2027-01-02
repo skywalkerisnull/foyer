@@ -4,7 +4,7 @@
 <PageTitle>Needs a look</PageTitle>
 @if (found is not null)
 {
-    <div class="wrap narrow"><div class="head"><h1>Needs a look</h1></div>@if (Error is not null) { <p class="wrong" role="alert">That didn't save. @(Error.Length > 300 ? Error[..300] : Error)</p> }<SignInsToCheck People="toCheck" /><AssistantsWaiting Asks="asks" /><AttentionList Found="found" Zone="zone" Asked="asks.Count > 0 || toCheck.Count > 0" /></div>
+    <div class="wrap narrow"><div class="head"><h1>Needs a look</h1></div>@if (Error is not null) { <p class="wrong" role="alert">That didn't save. @(Error.Length > 300 ? Error[..300] : Error)</p> }<SignInsToCheck People="toCheck" /><MergesToCheck Merges="merges" /><AssistantsWaiting Asks="asks" /><AttentionList Found="found" Zone="zone" Asked="asks.Count > 0 || toCheck.Count > 0 || merges.Count > 0" /></div>
 }
 
 @code {
@@ -14,12 +14,14 @@
 
     private IReadOnlyList<AssistantAsk> asks = [];
     private IReadOnlyList<Person> toCheck = [];
+    private IReadOnlyList<Merge> merges = [];
     [SupplyParameterFromQuery(Name = "error")] private string? Error { get; set; }
 
     protected override async Task OnInitializedAsync()
     {
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         toCheck = Context.User.IsAdult() ? SignInsToCheck.For(await Api.PeopleAsync(Context.RequestAborted)) : [];
+        merges = Context.User.IsAdult() ? await Api.MergesToAnswerAsync(Context.RequestAborted) : [];
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         found = await Api.AttentionAsync(Context.RequestAborted);
     }

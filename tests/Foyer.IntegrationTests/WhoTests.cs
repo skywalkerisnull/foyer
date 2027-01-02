@@ -181,8 +181,11 @@ public sealed partial class WhoTests(Services services)
         Assert.Equal("sam jones", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{sam}'"));
         Assert.Equal("alpha.menu:false", await SqlAsync(data, $"SELECT string_agg(what || ':' || allowed, ',') FROM home.person_access WHERE person_id = '{sam}'"));
         Assert.DoesNotContain("new here?", await alex.GetStringAsync("/attention", Ct));
+        // They were only there for the sign-in, and held nothing.
+        Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.people WHERE id = '{made}'"));
 
-        // Another really is new, and an adult says so once.
+        // Another really is new, and an adult says so once. They could have been Robin.
+        await AddAsync(alex, "Robin", 1);
         var pat = await foyer.SignInAsync("pat");
         await PostAsync(pat, "/who", "/who", ("person", ""), ("to", "/"));
         var id = await SqlAsync(data, "SELECT id FROM home.people WHERE subject = 'pat'");
@@ -409,7 +412,7 @@ public sealed partial class WhoTests(Services services)
             await RefusedAsync(foyer, (s, user) => s.GetRequiredService<SignIns>().MustSayAsync(me, user, Ct));
         }
 
-        await RefusedAsync(foyer, async (s, user) => await s.GetRequiredService<SignIns>().MoveAsync(sam, Guid.Parse(await IdAsync(data, "Robin")), was, user, Ct));
+        await RefusedAsync(foyer, async (s, user) => await s.GetRequiredService<Merging>().MoveSignInAsync(sam, Guid.Parse(await IdAsync(data, "Robin")), was, user, Ct));
         Assert.Equal("pat", await SqlAsync(data, $"SELECT subject FROM home.people WHERE id = '{sam}'"));
         Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{sam}' AND unconfirmed"));
         // Nor at the door.
