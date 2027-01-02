@@ -111,9 +111,9 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
         if (one is null) return new(null, wait);
         var account = await FoundAsync(username, ct);
         var (whose, read) = (account?.Id ?? Guid.Empty, TypedCode.Read(code) ?? "");
-        // In a recovery those it made come first, once they've been written down: they're on the paper that's in hand.
-        var newer = account?.RecoveryBegan is { } began && await db.RecoveryCodes.AnyAsync(c => c.AccountId == whose && c.MadeAt >= began, ct) ? began : DateTimeOffset.MinValue;
-        var codes = await db.RecoveryCodes.AsNoTracking().Where(c => c.AccountId == whose && c.UsedAt == null && c.MadeAt >= newer).OrderBy(c => c.Id).Take(AccountManager.RecoveryCodes).ToListAsync(ct);
+        // In a recovery the old paper is the good one until they've finished.
+        var before = account?.RecoveryBegan ?? DateTimeOffset.MaxValue;
+        var codes = await db.RecoveryCodes.AsNoTracking().Where(c => c.AccountId == whose && c.UsedAt == null && c.MadeAt < before).OrderBy(c => c.Id).Take(AccountManager.RecoveryCodes).ToListAsync(ct);
         // Ten each time, and all ten: how many are left, which it was and whether there's anybody all take the same.
         var which = await slow.DoAsync(() => Enumerable.Range(0, AccountManager.RecoveryCodes)
             .Where(n => hasher.VerifyHashedPassword(account!, n < codes.Count ? codes[n].Hash : slow.MadeUp, read) != PasswordVerificationResult.Failed && n < codes.Count).ToList(), ct);
@@ -131,8 +131,6 @@ internal sealed class ByName(AccountsDbContext db, AccountManager accounts, IPas
         {
             if (await sessions.LockAsync(account.Id, ct) is not { } held || (held.RecoveryBegan is not null && recovery.Left(held) is null) || recovery.Rests(held) is not null || await db.RecoveryCodes.Where(c => c.Id == id && c.UsedAt == null).ExecuteUpdateAsync(c => c.SetProperty(x => x.UsedAt, now), ct) != 1) return new(null, one.Wait);
             // None made before now stands until they've said what's lost (AgainPages.Lost). Another recovery that isn't finished is one of them.
-            await db.Devices.Where(d => d.AccountId == account.Id).ExecuteDeleteAsync(ct);
-            await sessions.DropCodesOfAsync(account.Id, ct);
             at = await recovery.BeginAsync(held, ct);
             await transaction.CommitAsync(ct);
         }

@@ -12,7 +12,7 @@ namespace Foyer.Host.Accounts;
 /// doesn't come along, and the old account stays as it was. That it's really them, an adult then says as of anyone who's just been linked (ADR-0014).
 /// </summary>
 internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, SignIns signIns, PlaceHere place, ClosedCookies cookies,
-    AccountSessions sessions, IConfiguration configuration, TimeProvider clock, ILogger<LetBackIn> log)
+    AccountSessions sessions, Recovery recovery, IConfiguration configuration, TimeProvider clock, ILogger<LetBackIn> log)
 {
     /// <summary>Whether it's offered at all: nowhere, until step 8 of docs/design/accounts.md is there to tell everybody of it. In code and no setting, as no home may turn it on before.</summary>
     internal sealed record Offer(bool Yes);
@@ -30,6 +30,7 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     /// <returns>Both of them, and who's asking as the home knows them; or why not.</returns>
     public async Task<((PersonEntity Me, ClaimsPrincipal As, PersonEntity Who)? Yes, string Why)> MayAsync(Account account, Guid person, CancellationToken ct, bool toCancel = false)
     {
+        if (recovery.Left(account) is not null) return (null, "Somebody is getting back in to your account with a code from paper. Finish that first.");
         var issuer = AccountsSetup.PublicAddress(configuration).AbsoluteUri;
         var me = await place.InHomeAsync(new(new ClaimsIdentity([new("sub", account.Subject), new("name", account.Name), new("iss", issuer)], "foyer", "name", null)), ct);
         var mine = await home.People.AsNoTracking().FirstOrDefaultAsync(p => p.Subject == account.Subject, ct);
@@ -132,6 +133,9 @@ internal sealed class LetBackIn(AccountsDbContext db, HomeDbContext home, Accoun
     public async Task<bool> SettleAsync(Account account, CancellationToken ct)
     {
         if (account is not { PlaceToTake: { } person, PlaceTakenFrom: { } from }) return true;
+        // Whoever let them in is being recovered, which may end their word or leave it as it was. Until that's known it's neither given nor refused.
+        if (await db.Accounts.AsNoTracking().FirstOrDefaultAsync(a => db.Accounts.Any(w => w.Id == account.Id && w.LetInBy == a.Id), ct) is { } maker && recovery.Left(maker) is not null)
+            throw new InvalidOperationException("Whoever let them in is getting back in to their own account.");
         var theirs = await TakePlaceAsync(account, person, from, ct);
         // Whoever has it is looked at last: another container may have given it to them just before this one was refused.
         if (!theirs && await home.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct) != account.Subject)

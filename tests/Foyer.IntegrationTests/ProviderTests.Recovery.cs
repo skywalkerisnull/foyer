@@ -110,7 +110,7 @@ public sealed partial class ProviderTests
         Assert.Equal(AgainPages.Again, (await RecoverAsync(fresh, " Alex", codes[3].ToUpperInvariant().Replace('-', ' '))).To);
         // Everywhere else is out, and the old password and the devices are gone. Their passkeys stay.
         Assert.Equal(SignInPages.SignIn, (await browser.GoAsync("/account")).Path);
-        Assert.Equal((9L, 0L, 0L, 1L), (await CodesLeftAsync(foyer), await AskAsync<long>(foyer.Database, "SELECT count(password_hash) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.devices"),
+        Assert.Equal((9L, 0L, 1L, 1L), (await CodesLeftAsync(foyer), await AskAsync<long>(foyer.Database, "SELECT count(password_hash) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.devices"),
             await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys")));
         // This one goes nowhere but to a new way in.
         foreach (var page in new[] { "/", "/people", "/account", AccountPages.Add, AccountPages.Username, CodesPages.Codes, AccountPages.NewPassword }) Assert.Equal((page, AgainPages.Again), (page, (await fresh.GoAsync(page)).Path));
@@ -136,14 +136,16 @@ public sealed partial class ProviderTests
         token = TokenIn(lost);
         foreach (var says in new[] { "Is anything lost?", "Alex's phone", "Used today", "aria-label=\"Remove Alex's phone\"", "name=\"others\" value=\"1\" checked" }) Assert.Contains(says, lost, StringComparison.Ordinal);
         var old = WebEncoders.Base64UrlEncode(await AskAsync<byte[]>(foyer.Database, "SELECT id FROM accounts.passkeys ORDER BY made_at LIMIT 1"));
-        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(fresh, AgainPages.Lost + "/remove", "", ("id", old))).Status);
-        Assert.Equal(AgainPages.Lost, (await PostAsync(fresh, AgainPages.Lost + "/remove", token, ("id", old))).To);
-        lost = (await fresh.GoAsync(AgainPages.Lost)).Body;
-        Assert.DoesNotContain("aria-label=\"Remove", lost, StringComparison.Ordinal);
-        // The last one stays, whatever is sent.
-        await PostAsync(fresh, AgainPages.Lost + "/remove", token, ("id", WebEncoders.Base64UrlEncode(await AskAsync<byte[]>(foyer.Database, "SELECT id FROM accounts.passkeys"))));
+        Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(fresh, AgainPages.Lost, "", ("gone", old))).Status);
+        Assert.Equal(2L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"));
+        // One has to stay. All of them ticked is none.
+        var all = Regex.Matches(lost, "name=\"gone\" value=\"([^\"]+)\"").Select(m => ("gone", m.Groups[1].Value)).ToArray();
+        Assert.Equal((2, AgainPages.Lost + "?wrong=1"), (all.Length, (await PostAsync(fresh, AgainPages.Lost, token, all)).To));
+        Assert.Contains("One way in has to stay", (await fresh.GoAsync(AgainPages.Lost + "?wrong=1")).Body, StringComparison.Ordinal);
+        Assert.Equal(2L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"));
+        // Removing one signs the others out, ticked or not.
+        Assert.Equal("/", (await PostAsync(fresh, AgainPages.Lost, token, ("gone", old))).To);
         Assert.Equal(1L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.passkeys"));
-        Assert.Equal("/", (await PostAsync(fresh, AgainPages.Lost, token, ("others", "1"))).To);
         Assert.Equal(("/people", AccountPages.Account, AccountPages.Account), ((await fresh.GoAsync("/people")).Path, (await fresh.GoAsync(AgainPages.Again)).Path, (await fresh.GoAsync(AgainPages.Lost)).Path));
         Assert.Equal(SignInPages.SignIn, (await browser.GoAsync("/account")).Path);
         foreach (var used in codes[3..5]) Assert.Equal(SignInPages.Code + "?wrong=1", (await RecoverAsync(new Browser(foyer), "alex", used)).To);
