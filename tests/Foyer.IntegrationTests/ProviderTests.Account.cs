@@ -97,7 +97,7 @@ public sealed partial class ProviderTests
         }
 
         // What signing in is asked with isn't what this is.
-        await RefusedAsync(AccountPages.Add, phone.Answer((await PostAsync(browser, SignInPages.Ask, TokenIn((await browser.GoAsync("/people")).Body))).Body, Public));
+        await RefusedAsync(AccountPages.Add, phone.Answer((await PostAsync(browser, SignInPages.Ask, TokenIn((await browser.GoAsync(SignInPages.Other)).Body))).Body, Public));
         // Given twice, with a copy of the cookie.
         var answer = await StillAsync(browser, phone, token, AccountPages.Adding);
         var cookie = browser.Jar[Passkeys.Cookie("again")];

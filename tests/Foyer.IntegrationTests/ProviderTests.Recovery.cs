@@ -132,6 +132,8 @@ public sealed partial class ProviderTests
         foreach (var page in new[] { "/", "/people", "/account", CodesPages.New }) Assert.Equal((page, AgainPages.Lost), (page, (await fresh.GoAsync(page)).Path));
         await StrictAsync(fresh, AgainPages.Lost, AccountPages.Ask);
         var lost = WebUtility.HtmlDecode((await fresh.GoAsync(AgainPages.Lost)).Body);
+        // It's another session by now, and a form from before it isn't good any more.
+        token = TokenIn(lost);
         foreach (var says in new[] { "Is anything lost?", "Alex's phone", "Used today", "aria-label=\"Remove Alex's phone\"", "name=\"others\" value=\"1\" checked" }) Assert.Contains(says, lost, StringComparison.Ordinal);
         var old = WebEncoders.Base64UrlEncode(await AskAsync<byte[]>(foyer.Database, "SELECT id FROM accounts.passkeys ORDER BY made_at LIMIT 1"));
         Assert.Equal(HttpStatusCode.BadRequest, (await PostAsync(fresh, AgainPages.Lost + "/remove", "", ("id", old))).Status);
