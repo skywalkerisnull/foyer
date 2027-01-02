@@ -24,7 +24,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
     [Fact]
     public async Task Page_by_page()
     {
-        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").WithUsername("owner").WithCommand("-c", "max_connections=300", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on", "-c", "pg_stat_statements.max=10000", "-c", "track_activity_query_size=65536").OnTestNetwork().Build();
+        await using var postgres = new PostgreSqlBuilder("postgres:17-alpine").WithUsername("owner").WithCommand("-c", "max_connections=300", "-c", "fsync=off", "-c", "shared_preload_libraries=pg_stat_statements,auto_explain", "-c", "pg_stat_statements.track_planning=on", "-c", "pg_stat_statements.max=10000", "-c", "track_activity_query_size=65536").OnTestNetwork().Build();
         await using var oidc = new ContainerBuilder("ghcr.io/navikt/mock-oauth2-server:8.1.0").WithPortBinding(8080, true).WithResourceMapping(await File.ReadAllBytesAsync(Path.Combine(Found.Root, "deploy/try/sign-in.json"), Ct), FilePath.Of("/config/sign-in.json"))
             .WithEnvironment("JSON_CONFIG_PATH", "/config/sign-in.json").WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPath("/isalive").ForPort(8080))).OnTestNetwork().Build();
         await Task.WhenAll(postgres.StartAsync(Ct), oidc.StartAsync(Ct));
@@ -47,7 +47,7 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
             return rows;
         }
 
-        await DoAsync($"CREATE EXTENSION pg_stat_statements; CREATE ROLE {Services.App} LOGIN PASSWORD 'made-up'");
+        await DoAsync($"CREATE EXTENSION pg_stat_statements; CREATE ROLE {TheApp.Name} LOGIN PASSWORD 'made-up'");
         // As it runs today: one user, whom no policy holds.
         await using var one = await Arrangement.StartOnAsync(database, services, false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds, [.. settings, .. Arrangement.AsOneUser(database)]);
         var household = new Foyer.MadeUp.Household(one.Address, new(authority));
@@ -156,6 +156,19 @@ public sealed partial class MeasureTests(Services services, ITestOutputHelper ou
             output.WriteLine($"{ways[2 + way]}, the heaviest questions:");
             foreach (var r in rows) output.WriteLine($"  {r[0]} ms, {r[1]} times: {Short(r[2])}");
         }
+
+        // How PostgreSQL goes about it, for the page that's the most slower.
+        var worst = pages.OrderByDescending(p => (Mid(ways[3], p) - Mid(ways[2], p)) / Mid(ways[2], p)).First();
+        output.WriteLine($"the worst: {worst}");
+        await DoAsync($"ALTER ROLE {TheApp.Name} SET auto_explain.log_min_duration = 20; ALTER ROLE {TheApp.Name} SET auto_explain.log_analyze = on; ALTER ROLE {TheApp.Name} SET auto_explain.log_buffers = on");
+        await using var three = await Arrangement.StartOnAsync(database, services, false, MadeUpHome.Parts, MadeUpHome.Real, Arrangement.NoRounds, settings);
+        var again = await BrowserAsync(three);
+        await OpenAsync(ways[3], again, worst, false);
+        var from = DateTime.UtcNow;
+        await OpenAsync(ways[3], again, worst, false);
+        await Task.Delay(2000, Ct);
+        var (_, log) = await postgres.GetLogsAsync(from, default, false, Ct);
+        output.WriteLine(log[..Math.Min(log.Length, 60000)]);
 
         Assert.Fail("Measured; see the output.");
     }
