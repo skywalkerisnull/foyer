@@ -34,7 +34,11 @@ public sealed class PartsStore : IParts
 
     /// <param name="Said">By sign-in, what an adult has said of that person.</param>
     /// <param name="Zones">By sign-in, the time zone their device was last in.</param>
-    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones)
+    /// <param name="SignIns">The sign-ins people have.</param>
+    /// <param name="Unconfirmed">Those of them nobody has confirmed (ADR-0014).</param>
+    /// <param name="AdultWithout">There's an adult without a sign-in, who may have one.</param>
+    /// <param name="ChildWithout">The same of a child.</param>
+    private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, IReadOnlySet<string> Unconfirmed, bool AdultWithout, bool ChildWithout)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
     }
@@ -64,6 +68,16 @@ public sealed class PartsStore : IParts
     /// <summary>The name of the time zone a person's browser last was in, or null when it hasn't said.</summary>
     public async Task<string?> ZoneAsync(string subject, CancellationToken ct) => (await KnownAsync(ct)).Zones.GetValueOrDefault(subject);
 
+    /// <summary>Whether a sign-in is known, as of a moment ago.</summary>
+    internal async Task<SignInAnswer> WhoseAsync(SignIn signIn, CancellationToken ct)
+    {
+        var known = await KnownAsync(ct);
+        return SignInRules.Whose(signIn, known.SignIns, signIn.IsAdult ? known.AdultWithout : known.ChildWithout).Answer;
+    }
+
+    /// <summary>Whether they have only their own word for who they are, as of a moment ago.</summary>
+    internal async Task<bool> IsUnconfirmedAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn && (await KnownAsync(ct)).Unconfirmed.Contains(signIn.Subject);
+
     /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
     public void Forget() => kept.Forget();
 
@@ -80,24 +94,33 @@ public sealed class PartsStore : IParts
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {
         var now = clock.GetUtcNow();
-        // All three in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are.
+        // All of it in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are, whose each sign-in is, and who has none.
         var rows = await db.Parts.Where(p => p.IsInstalled).Select(p => new
             {
                 // How long ago, by the database's clock: containers' own may differ.
-                Kind = 1, Of = (string?)p.Id, What = (string?)p.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)p.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - p.SeenAt),
+                Kind = 1, Of = (string?)p.Id, What = (string?)p.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)p.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - p.SeenAt), Person = (Guid?)null, ObjectId = (string?)null,
             })
             .Concat(db.PersonAccess.Join(db.People.Where(p => p.Subject != null), a => a.PersonId, p => p.Id, (a, p) => new
             {
-                Kind = 2, Of = p.Subject, What = (string?)a.What, Yes = a.Allowed, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null,
+                Kind = 2, Of = p.Subject, What = (string?)a.What, Yes = a.Allowed, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null,
             }))
             .Concat(db.People.Where(p => p.Subject != null && p.DeviceZone != null).Select(p => new
             {
-                Kind = 3, Of = p.Subject, What = p.DeviceZone, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null,
+                Kind = 3, Of = p.Subject, What = p.DeviceZone, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)null, ObjectId = (string?)null,
+            }))
+            .Concat(db.People.Where(p => p.Subject != null).GroupJoin(db.SignIns, p => new { Person = p.Id, p.Subject }, s => new { Person = s.PersonId, Subject = (string?)s.Subject }, (p, s) => new { p, s }).SelectMany(x => x.s.DefaultIfEmpty(), (x, s) => new
+            {
+                Kind = 4, Of = x.p.Subject, What = s!.Issuer, Yes = (bool?)s.Unconfirmed ?? false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)x.p.Id, s.ObjectId,
+            }))
+            .Concat(db.People.Where(p => p.Subject == null && !p.NeverSignsIn).Select(p => new
+            {
+                Kind = 5, Of = (string?)null, What = (string?)null, Yes = p.SignedInAsAdult ?? p.Role == MembershipEntity.Adult, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null, Person = (Guid?)p.Id, ObjectId = (string?)null,
             }))
             .ToListAsync(ct);
         var parts = rows.Where(r => r.Kind == 1).ToDictionary(r => r.Of!, r => new PartStatus(r.Of!, r.Yes, r.AdultsOnly, now - r.Ago, r.Features!.ToHashSet(), r.What!, r.LetInOnly, modules.Known.Any(m => m.NoChildren && m.Id == r.Of)));
         var said = rows.Where(r => r.Kind == 2).GroupBy(r => r.Of!, StringComparer.Ordinal).ToDictionary(of => of.Key, of => of.ToDictionary(r => r.What!, r => r.Yes, StringComparer.Ordinal), StringComparer.Ordinal);
-        return new Known(parts, said, rows.Where(r => r.Kind == 3).ToDictionary(r => r.Of!, r => r.What!, StringComparer.Ordinal));
+        return new Known(parts, said, rows.Where(r => r.Kind == 3).ToDictionary(r => r.Of!, r => r.What!, StringComparer.Ordinal),
+            [.. rows.Where(r => r.Kind == 4).Select(r => new KnownSignIn(r.Person!.Value, r.Of!, r.What, r.ObjectId))], rows.Where(r => r.Kind == 4 && r.Yes).Select(r => r.Of!).ToHashSet(StringComparer.Ordinal), rows.Any(r => r.Kind == 5 && r.Yes), rows.Any(r => r.Kind == 5 && !r.Yes));
     });
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>
@@ -155,8 +178,9 @@ public sealed class PartsStore : IParts
             if (before != now) await db.BulkInsertAsync([new SettingChangeEntity { Setting = SettingChanges.OfPart + id, Level = (short)From.Household, ValueBefore = before, Value = now, ChangedBy = by, At = at }], ct);
             if (letIn && !was.LetInOnly)
             {
-                // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who has never signed in doesn't count.
-                var keep = await db.People.Where(p => p.Subject != null && p.SignedInAsAdult == true).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(ct);
+                // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who has never signed in doesn't count,
+                // nor is one kept in who only says who they are (ADR-0014).
+                var keep = await db.People.Where(p => p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed)).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(ct);
                 await db.InsertAllMissingAsync(keep.Select(p => new PersonAccessEntity { PersonId = p, What = id, Allowed = true, UpdatedAt = at }), ct);
                 await db.PersonAccess.Where(a => a.What == id && a.Allowed && db.People.Any(p => p.Id == a.PersonId && p.SignedInAsAdult == null)).ExecuteDeleteAsync(ct);
             }

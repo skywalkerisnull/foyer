@@ -42,7 +42,8 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await using var scope = foyer.Front.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var now = DateTimeOffset.UtcNow;
-        var people = Family.People.Select((name, i) => new PersonEntity { Id = Guid.CreateVersion7(), Name = name, NameKey = name.ToLowerInvariant(), Role = 1, Colour = (short)(i + 1), CreatedAt = now }).ToList();
+        // They've signed in before: nobody is known by their name.
+        var people = Family.People.Select((name, i) => new PersonEntity { Id = Guid.CreateVersion7(), Name = name, NameKey = name.ToLowerInvariant(), Role = 1, Colour = (short)(i + 1), CreatedAt = now, Subject = name.ToLowerInvariant() }).ToList();
         db.People.AddRange(people);
         await db.SaveChangesAsync(Ct);
         // Connected, and waiting to be connected again: nothing is ever asked of Microsoft.
@@ -93,9 +94,11 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "settings/apps");
         var beta = page.Locator("#on-beta");
         await Expect(beta).ToBeCheckedAsync();
-        await page.RunAndWaitForResponseAsync(() => beta.ClickAsync(), r => r.Request.Method == "POST" && r.Url.EndsWith("/settings/part", StringComparison.Ordinal));
-        await Expect(page.Locator("#on-beta")).Not.ToBeCheckedAsync();
-        await page.ReloadAsync();
+        // With an app fewer the page loads itself again once it's saved (foyer.js); another reload from here would meet that one half way.
+        var again = new TaskCompletionSource();
+        page.Load += (_, _) => again.TrySetResult();
+        await beta.ClickAsync();
+        await again.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         await Expect(page.Locator("#on-beta")).Not.ToBeCheckedAsync();
 
         await page.GotoAsync(foyer.Address + "people/new");

@@ -122,6 +122,20 @@ public sealed class ServersOwnTests
         Assert.Empty(ServersOwn.Named(Given(("Foyer:RunBy", named ?? "")), RunsFoyer.Key));
     }
 
+    /// <summary>A name can be changed, or handed to somebody else. The id is theirs for good, and the name works as before.</summary>
+    [Fact]
+    public void Someone_may_be_named_by_their_lasting_id()
+    {
+        const string id = "6f0c1a52-0000-4000-8000-0000000000a1";
+        ClaimsPrincipal With(string name, string oid, string role = Roles.Adult) => new(new ClaimsIdentity([new("preferred_username", name), new("sub", "s"), new("oid", oid), new(Roles.ClaimType, role)], "test"));
+        var byId = Given(("Home:FirstIn", id.ToUpperInvariant()));
+        Assert.True(ServersOwn.Names(byId, "Home:FirstIn", With("alex@home.example", id)));
+        Assert.True(ServersOwn.Names(byId, "Home:FirstIn", With("renamed@home.example", id)));
+        Assert.False(ServersOwn.Names(byId, "Home:FirstIn", With("alex@home.example", "6f0c1a52-0000-4000-8000-0000000000b1")));
+        Assert.False(ServersOwn.Names(byId, "Home:FirstIn", With("alex@home.example", id, Roles.Child)));
+        Assert.True(ServersOwn.Names(Given(("Home:FirstIn", "alex@home.example")), "Home:FirstIn", With("alex@home.example", id)));
+    }
+
     [Fact]
     public async Task Only_those_named_run_it_and_only_themselves()
     {

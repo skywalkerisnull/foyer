@@ -1,5 +1,7 @@
 # Foyer on a home server: every part in one container. PostgreSQL runs already, as `postgres` on the external network `shared`.
 # What differs from home to home, and every secret, comes from .env beside this file: copy example.env and fill it in. Never commit it.
+# The first time people's sign-ins are deployed: docs/adr/0014, "Before and after it's deployed". Nobody may be in home.people twice; then try a connected assistant.
+# Before setting FOYER_TAG to an older version: docs/adr/0014, "Going back a version". Not while a sign-in waits for an adult, nor once a baby is in home.people.
 name: foyer
 
 services:
@@ -44,7 +46,8 @@ services:
       Auth__Scopes__0: ${FOYER_AUTH_SCOPE:?set FOYER_AUTH_SCOPE}
       # Assistants (docs/adr/0006): none can connect until this is set and one is listed in assistants.env.
       Auth__AssistantScope: ${FOYER_ASSISTANT_SCOPE:-}
-      # Who may be first into a part that opens only to those let in, by the names they sign in with, commas between.
+      # Who may be first into a part that opens only to those let in, by the names they sign in with, commas between. Better their object ids in
+      # Entra, which are theirs for good: a name can be changed or given to somebody else.
       Home__FirstIn: ${FOYER_FIRST_IN:-}
       # Who runs Foyer itself, written the same way. Empty, nobody does, and the server's own limits and timings stay as they are (docs/adr/0019).
       Foyer__RunBy: ${FOYER_RUN_BY:-}

@@ -1,0 +1,189 @@
+using System.Security.Claims;
+using Foyer.Host.Data;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Microsoft.EntityFrameworkCore;
+
+namespace Foyer.Host.Home;
+
+/// <summary>
+/// Linking a sign-in to a person by somebody's say-so: their own at first, or an adult's. Whoever ends up with it starts with what anyone new
+/// has, less what an adult has closed to them, so nobody reaches more by becoming somebody else.
+/// </summary>
+internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, TimeProvider clock)
+{
+    /// <summary>Private to whoever signs in, so it goes where their sign-in goes and is never left for the next.</summary>
+    public static readonly IReadOnlyList<Type> GoWithIt =
+    [
+        typeof(ConnectionEntity), typeof(CalendarEntity), typeof(PushDeviceEntity), typeof(NotificationSentEntity),
+        typeof(AssistantGrantEntity), typeof(AssistantAskEntity), typeof(AssistantActEntity), typeof(LumenConversationEntity), typeof(LumenUseEntity),
+        typeof(ClearedAttentionEntity), typeof(NoticeEntity), typeof(HeardBackEntity), typeof(SetupOwnStepEntity),
+    ];
+
+    /// <summary>About the person, or seen to here.</summary>
+    public static readonly IReadOnlyList<Type> StayWithThePerson = [typeof(MembershipEntity), typeof(SignInEntity), typeof(PersonAccessEntity)];
+
+    /// <summary>What they chose for themselves. It goes with their sign-in as well, by way of <see cref="HouseholdSettings.FollowAsync"/>, so that every container hears of it.</summary>
+    public static readonly IReadOnlyList<Type> GoAsSettings = [typeof(SettingValueEntity), typeof(SettingChangeEntity), typeof(NotificationChoiceEntity)];
+
+    /// <summary>They say who they are: one of those it could be, or someone new.</summary>
+    public async Task<PersonEntity> ChooseAsync(SignIn signIn, Guid? chosen, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        var (answer, couldBe) = await directory.LookAsync(signIn, ct);
+        if (answer != SignInAnswer.Asks) throw RpcErrors.FailedPrecondition(answer == SignInAnswer.Refused ? "This sign-in can't be linked to anyone." : "There's nothing to choose.");
+        if (chosen is not null && couldBe.All(p => p.Id != chosen)) throw RpcErrors.Invalid("person_id", "They can't be chosen any more. Choose again.");
+        var everyone = await db.People.ToListAsync(ct);
+        var person = chosen is null ? await directory.AddAsync(signIn.FirstName, signIn.IsAdult, everyone, ct) : everyone.First(p => p.Id == chosen);
+        await db.SaveChangesAsync(ct);
+        if (chosen is not null)
+        {
+            await settings.ForgetNoticesOfAsync(db, await settings.HoldAsync(db, ct), person.Id, ct);
+            await StartAfreshAsync(person.Id, ct);
+        }
+
+        await LinkAsync(person, signIn.Subject, signIn.IsAdult, ct);
+        await records.WriteAsync(person, signIn, ct);
+        await db.SaveChangesAsync(ct);
+        // Someone new too, as they could have been one of those listed. Linked the moment they were added: that's how the two are told apart (SignInRules.IsNew).
+        var (itself, username, isNew, added) = (Fit(signIn.FirstName, PeopleRules.NameMax), Fit(signIn.Username, 320), chosen is null, person.CreatedAt);
+        await db.SignIns.Where(s => s.PersonId == person.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, true).SetProperty(x => x.LinkedBy, itself).SetProperty(x => x.Username, username)
+            .SetProperty(x => x.LinkedAt, x => isNew ? added : x.LinkedAt), ct);
+        await transaction.CommitAsync(ct);
+        parts.Forget();
+        await settings.FollowedAsync();
+        return person;
+    }
+
+    /// <summary>An adult says it's them.</summary>
+    public async Task<PersonEntity> ConfirmAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        if (!await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", id == me.Id ? "Another adult has to say it's you." : First);
+        var person = await db.People.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Person");
+        await db.SignIns.Where(s => s.PersonId == id && s.Unconfirmed).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, false).SetProperty(x => x.LinkedBy, me.Name).SetProperty(x => x.Username, (string?)null), ct);
+        await transaction.CommitAsync(ct);
+        return person;
+    }
+
+    /// <summary>
+    /// An adult gives someone's sign-in to somebody who has none, or to a new person of its own. What's private goes with it; what each of them could do beyond
+    /// what anyone new can, doesn't. What's closed to the first is closed to the second as well. Their own, to somebody here, waits for another adult to confirm.
+    /// </summary>
+    public async Task<PersonEntity> MoveAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        if (!await IsStillAsync(me, user, ct)) throw RpcErrors.Invalid("id", First);
+        var mine = await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct);
+        if (!SignInRules.MayGiveUp(fromId == me.Id, toId is not null, user.IsAdult(), mine is not null, mine is not null && SignInRules.IsNew(me.CreatedAt, mine.LinkedAt)))
+        {
+            if (!user.IsAdult()) throw RpcErrors.PermissionDenied("Only adults can move a sign-in.");
+            if (!await MaySayAsync(null, me, user, ct)) throw RpcErrors.Invalid("id", First);
+        }
+
+        // Read again: who's asking may be the one it's taken from.
+        db.ChangeTracker.Clear();
+        var everyone = await db.People.ToListAsync(ct);
+        var from = everyone.FirstOrDefault(p => p.Id == fromId) ?? throw RpcErrors.NotFound("Person");
+        if (from.Subject is not { } subject) throw RpcErrors.Invalid("id", $"{from.Name} has no sign-in.");
+        var kept = await db.SignIns.AsNoTracking().FirstOrDefaultAsync(s => s.PersonId == fromId, ct);
+        var adult = from.SignedInAsAdult ?? from.Role == MembershipEntity.Adult;
+        var called = kept is { Unconfirmed: true, LinkedBy: { Length: > 0 } itself } ? itself : from.Name;
+        // Giving up a place nobody confirmed, they're new by their own word: they could still be somebody else here.
+        var givesUp = fromId == me.Id && toId is null && kept is { Unconfirmed: true };
+        var waits = givesUp || SignInRules.WaitsForAnother(fromId == me.Id, toId is not null, letting.MayEnter(user));
+        var to = toId is null ? await directory.AddAsync(called, adult, everyone, ct)
+            : everyone.FirstOrDefault(p => p.Id == toId) ?? throw RpcErrors.Invalid("to_id", "Choose somebody in the household.");
+        if (to.Subject is not null) throw RpcErrors.Invalid("to_id", $"{to.Name} signs in already.");
+        if (to.NeverSignsIn) throw RpcErrors.Invalid("to_id", $"It says {to.Name} won't be signing in. Change that first.");
+        var version = await settings.HoldAsync(db, ct);
+        await CloseAsync(from, me, ct);
+        await db.SaveChangesAsync(ct);
+        await StartAfreshAsync(to.Id, ct);
+        await settings.ForgetNoticesOfAsync(db, version, to.Id, ct);
+        await settings.FollowAsync(db, version, fromId, to.Id, same: false, me.Id, ct);
+        await db.PersonAccess.Where(a => a.PersonId == fromId && a.Allowed).ExecuteDeleteAsync(ct);
+        await CloseToAsync(db, fromId, to.Id, ct);
+        foreach (var (type, column) in Private()) await db.GiveRowsAsync(type, column, fromId, to.Id, ct);
+        to.DeviceZone = from.DeviceZone;
+        (from.Subject, from.SignedInAsAdult, from.DeviceZone, from.UpdatedAt) = (null, null, null, clock.GetUtcNow());
+        await db.SignIns.Where(s => s.PersonId == fromId).ExecuteDeleteAsync(ct);
+        // Before the other has it: no two may have the same.
+        await db.SaveChangesAsync(ct);
+        await LinkAsync(to, subject, adult, ct);
+        db.SignIns.Add(new SignInEntity { Id = Guid.CreateVersion7(), PersonId = to.Id, Subject = subject, Issuer = kept?.Issuer, ObjectId = kept?.ObjectId, LinkedAt = givesUp ? to.CreatedAt : clock.GetUtcNow(), Unconfirmed = waits, LinkedBy = waits ? called : me.Name, Username = waits ? Fit(PeopleRules.Read(user)?.Username, 320) : null });
+        await db.SaveChangesAsync(ct);
+        foreach (var person in new[] { from, to }) await records.WriteAsync(person, null, ct);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        parts.Forget();
+        await settings.FollowedAsync();
+        return to;
+    }
+
+    /// <summary>What's closed to one is closed to the other as well.</summary>
+    internal static async Task CloseToAsync(HomeDbContext db, Guid from, Guid to, CancellationToken ct)
+    {
+        var closed = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == from && !a.Allowed).ToListAsync(ct);
+        await db.UpsertAllAsync(closed.Select(a => new PersonAccessEntity { PersonId = to, What = a.What, Allowed = false, UpdatedAt = a.UpdatedAt }), ct, change: a => a.Allowed);
+    }
+
+    private const string First = "Another adult has to say who you are first.";
+
+    /// <summary>
+    /// Refuses whoever may not say who's who, or what others may do, for themselves: an adult nobody has confirmed, and an assistant. <see cref="Policies.Adult"/> has asked already, but before their
+    /// turn came: ask this again once nobody else can change it.
+    /// </summary>
+    public async Task MustSayAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!user.IsAdult() || user.IsAssistant() || !await MaySayAsync(null, me, user, ct)) throw RpcErrors.Invalid("id", First);
+    }
+
+    /// <summary>Whether they still are who they were as they asked: their sign-in may have been moved while they waited.</summary>
+    private Task<bool> IsStillAsync(PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var subject = PeopleRules.Read(user)?.Subject;
+        return db.People.AnyAsync(p => p.Id == me.Id && p.Subject != null && p.Subject == subject, ct);
+    }
+
+    /// <summary>Whether they may say whose somebody's sign-in is (<see cref="SignInRules.MaySay"/>). Never by a place their sign-in has left.</summary>
+    /// <param name="whose">Null for another's than their own.</param>
+    public async Task<bool> MaySayAsync(Guid? whose, PersonEntity me, ClaimsPrincipal user, CancellationToken ct) =>
+        await IsStillAsync(me, user, ct) && SignInRules.MaySay(whose == me.Id, await db.SignIns.AnyAsync(s => s.PersonId == me.Id && s.Unconfirmed, ct), letting.MayEnter(user),
+            await db.People.AnyAsync(p => p.Id != me.Id && p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed), ct));
+
+    /// <summary>Puts them out of every part that opens only to those let in, by the same rules as doing it part by part.</summary>
+    private async Task CloseAsync(PersonEntity person, PersonEntity me, CancellationToken ct)
+    {
+        foreach (var part in (await db.Parts.AsNoTracking().Where(p => p.LetInOnly).OrderBy(p => p.Id).ForUpdate().ToListAsync(ct)).Select(p => p.Id))
+        {
+            if (!await db.PersonAccess.AnyAsync(a => a.PersonId == person.Id && a.What == part && a.Allowed, ct)) continue;
+            var (name, adults) = (modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? part, await letting.AdultsInAsync(part, ct));
+            if (!adults.Contains(me.Id)) throw RpcErrors.Invalid("id", $"Only an adult who's in {name} can move {person.Name}'s sign-in.");
+            if (adults is [var last] && last == person.Id) throw RpcErrors.Invalid("id", $"Someone has to stay in {name}. Let another adult in first.");
+            await letting.NoteAsync(part, person.Name, me.Name, false, clock.GetUtcNow(), ct);
+        }
+    }
+
+    private async Task LinkAsync(PersonEntity person, string subject, bool adult, CancellationToken ct)
+    {
+        (person.Subject, person.SignedInAsAdult, person.UpdatedAt) = (subject, adult, clock.GetUtcNow());
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Someone without a sign-in should have neither a yes nor anything private. This makes sure of it as they get one.</summary>
+    private async Task StartAfreshAsync(Guid person, CancellationToken ct)
+    {
+        await db.PersonAccess.Where(a => a.PersonId == person && a.Allowed).ExecuteDeleteAsync(ct);
+        await db.SignIns.Where(s => s.PersonId == person).ExecuteDeleteAsync(ct);
+        foreach (var (type, column) in Private()) await db.DeleteRowsAsync(type, column, person, ct);
+    }
+
+    private IEnumerable<(Microsoft.EntityFrameworkCore.Metadata.IEntityType Type, Microsoft.EntityFrameworkCore.Metadata.IProperty Person)> Private() =>
+        GoWithIt.Select(t => db.Model.FindEntityType(t)!).Select(t => (t, t.GetForeignKeys().Single(k => k.PrincipalEntityType.ClrType == typeof(PersonEntity)).Properties[0]));
+
+    private static string? Fit(string? said, int most) => said?.Length > most ? said[..most] : said;
+}

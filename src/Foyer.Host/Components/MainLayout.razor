@@ -10,7 +10,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-posted="@HttpMethods.IsPost(Context.Request.Method)" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{theme}:{Wording.Is24Hours}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Context.User.IsMember() ? me.DeviceZone : null)">
+    <div class="app" id="app" data-posted="@HttpMethods.IsPost(Context.Request.Method)" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{theme}:{Wording.Is24Hours}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Inside ? me.DeviceZone : null)">
         <header>
             @if (areas.Count == 1)
             {
@@ -40,7 +40,7 @@
                 @who
             }
             <div class="tools">
-            @if (Context.User.IsMember())
+            @if (Inside)
             {
             @if (Lumen.On)
             {
@@ -56,7 +56,7 @@
                 <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
                 <div class="pop r">
                     <p class="who">@me.Name</p>
-                    @if (Context.User.IsMember())
+                    @if (Inside)
                     {
                     @if (Sends is { } page)
                     {
@@ -70,7 +70,7 @@
                     <a class="row" href="/connections"><Icon Name="link" /><span>Connections</span></a>
                     <a class="row" href="/assistants"><Icon Name="list" /><span>Assistants</span></a>
                     <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
-                    @if (Context.User.IsAdult())
+                    @if (manages)
                     {
                         <a class="row" href="/setup"><Icon Name="check" /><span>Set up Foyer</span></a>
                     }
@@ -163,6 +163,7 @@
     private Tab? current;
     private Me me = null!;
     private string theme = "";
+    private bool manages;
     private MarkupString? named, above, beside;
     private IReadOnlyList<Under> under = [];
     private Under? at;
@@ -170,6 +171,8 @@
     // Home's own is ink, so what's on it is the other way round.
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
+    /// <summary>One of the household, and Foyer knows which.</summary>
+    private bool Inside => Context.User.IsMember() && !Context.Items.ContainsKey(WhoGate.Asking);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
 
     /// <summary>This page's address, where it's one that can be sent to a phone. A form that came back has its page's, but only a page that was asked for opens again.</summary>
@@ -185,6 +188,7 @@
     {
         var open = await Shell.AreasAsync();
         me = await Shell.MeAsync();
+        manages = Inside && Failed is null && await Context.ManagesAsync();
         // Changed, js/foyer.js loads the page whole: it's on <html>.
         theme = Reader.Get(HouseSettings.Theme, Whom.Asking(Context));
         var path = Failed ?? Context.Request.Path;

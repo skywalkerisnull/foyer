@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>What each person may open and do (ADR-0007). PartRules decides; this shows it and keeps what adults say.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock) : AccessService.AccessServiceBase
+internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock) : AccessService.AccessServiceBase
 {
     public override async Task<GetPersonAccessResponse> GetPersonAccess(GetPersonAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(await FindAsync(request.PersonId, context), context) };
@@ -34,9 +34,23 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
         // Before the transaction: it has one of its own.
         var me = await MeAsync(context);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await CheckLettingInAsync(person, me, adult, request.Changes, context);
+        // While nobody says who they are: a yes given to a person without a sign-in would be the next one's to have it.
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        await signIns.MustSayAsync(me, context.GetHttpContext().User, ct);
+        person = await db.People.AsNoTracking().FirstOrDefaultAsync(p => p.Id == person.Id, ct) ?? throw RpcErrors.NotFound("Person");
+        var stranger = await StrangerAsync(person, ct);
+        await CheckLettingInAsync(person, me, adult, stranger, request.Changes, context);
         foreach (var (what, allowed) in request.Changes)
         {
+            if (stranger is not null && allowed)
+            {
+                // Even back to what's usual: they'd be taking off what was closed to the one they say they are.
+                if (person.Id == me.Id) throw RpcErrors.Invalid("changes", "Another adult has to say who you are first.");
+                if (!usual[what]) throw RpcErrors.Invalid("changes", stranger);
+                await db.PersonAccess.Where(a => a.PersonId == person.Id && a.What == what).ExecuteDeleteAsync(ct);
+                continue;
+            }
+
             // Not seen signing in, what's usual for them is only a guess: what was said is kept.
             // Nor is a no to a part ever dropped: it holds if the part is opened wider.
             if (person.SignedInAsAdult is not null && usual[what] == allowed && (allowed || !all.ContainsKey(what)))
@@ -54,7 +68,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
     }
 
     /// <summary>Parts that open only to those let in, one change at a time: two adults can't both leave.</summary>
-    private async Task CheckLettingInAsync(PersonEntity person, PersonEntity me, bool adult, IDictionary<string, bool> changes, ServerCallContext context)
+    private async Task CheckLettingInAsync(PersonEntity person, PersonEntity me, bool adult, string? stranger, IDictionary<string, bool> changes, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         foreach (var id in changes.Keys.Select(w => w.Split('.')[0]).Distinct().Order(StringComparer.Ordinal))
@@ -67,9 +81,9 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
             {
                 throw RpcErrors.Invalid("changes", adults.Count == 0 ? $"Nobody is in {name} yet. The server's settings say who may let themselves in." : $"Only an adult who's in {name} can change who else is.");
             }
-            else if (opens == true && person.SignedInAsAdult is null)
+            else if (opens == true && (stranger is not null || person.SignedInAsAdult is null))
             {
-                throw RpcErrors.Invalid("changes", $"{person.Name} hasn't signed in yet. Let them in once they have.");
+                throw RpcErrors.Invalid("changes", stranger ?? $"{person.Name} hasn't signed in yet. Let them in once they have.");
             }
             else if (opens == false && adult && adults is [var last] && last == person.Id)
             {
@@ -79,6 +93,11 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
             if (opens is { } now) await letting.NoteAsync(id, person.Name, me.Name, now, clock.GetUtcNow(), ct);
         }
     }
+
+    /// <summary>Why they can be given nothing beyond what anyone new has, when they can't (ADR-0014): nobody has signed in as them, or only by their own word.</summary>
+    private async Task<string?> StrangerAsync(PersonEntity person, CancellationToken ct) =>
+        person.Subject is null ? $"{person.Name} hasn't signed in yet. Let them do more once they have."
+        : await db.SignIns.AnyAsync(s => s.PersonId == person.Id && s.Unconfirmed, ct) ? $"{person.Name} has yet to be confirmed. Say that it's them first." : null;
 
     private Task<PersonEntity> MeAsync(ServerCallContext context) =>
         people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
@@ -112,7 +131,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
             else if (person.Id != me.Id) hidden.Add(part.Id);
         }
 
-        if (person.SignedInAsAdult is null) yours.ExceptWith(all.Values.Where(p => p.LetInOnly).Select(p => p.Id));
+        if (person.SignedInAsAdult is null || await StrangerAsync(person, ct) is not null) yours.ExceptWith(all.Values.Where(p => p.LetInOnly).Select(p => p.Id));
         if (!adult) yours.ExceptWith(modules.Known.Where(m => m.NoChildren).Select(m => m.Id));
         return new PersonAccess
         {

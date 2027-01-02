@@ -23,7 +23,7 @@
         case LumenHereState.NoModel:
             <h2>There's no model to answer here</h2>
             <p>None has been chosen, or the one that was isn't there any more. An adult can choose one in Settings.</p>
-            @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="@SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models)">Settings</a></div> }
+            @if (manages) { <div class="btns"><a class="btn p" href="@SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models)">Settings</a></div> }
             break;
         default:
             <h2>Lumen can't look in @Here.Name</h2>
@@ -43,9 +43,10 @@
     /// <summary>Lumen would answer them from Home.</summary>
     [Parameter] public bool Others { get; set; }
     private PartModels? yes;
+    private bool manages;
 
     protected override async Task OnInitializedAsync()
     {
-        if (Here.State == LumenHereState.Off && Context.User.IsAdult()) yes = (await Api.ModelsAsync(Context.RequestAborted)).Parts.FirstOrDefault(p => p.Id == Here.Id);
+        if (Here.State == LumenHereState.Off && (manages = await Context.ManagesAsync())) yes = (await Api.ModelsAsync(Context.RequestAborted)).Parts.FirstOrDefault(p => p.Id == Here.Id);
     }
 }

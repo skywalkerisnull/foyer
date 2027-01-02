@@ -1,4 +1,5 @@
 using Foyer.Contracts.Home.V1;
+using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
 using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, ISettings settings, TimeProvider clock) : PartsService.PartsServiceBase
+internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, ISettings settings, TimeProvider clock) : PartsService.PartsServiceBase
 {
     public override async Task<ListPartsResponse> ListParts(ListPartsRequest request, ServerCallContext context)
     {
@@ -31,6 +32,10 @@ public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, Person
         if (info is { NoChildren: true } && request is { HasAdultsOnly: true, AdultsOnly: false }) throw RpcErrors.Invalid("who", $"{info.Name} isn't ready for children yet.");
         // Whoever closes it is known by then, and so kept in.
         var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), context.CancellationToken);
+        // Who can open it changes with it, so nobody becomes somebody else meanwhile.
+        await using var transaction = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        await PersonDirectory.OneAtATimeAsync(db, context.CancellationToken);
+        await signIns.MustSayAsync(me, context.GetHttpContext().User, context.CancellationToken);
         if (info is not null && (await parts.AllAsync(context.CancellationToken)).GetValueOrDefault(info.Id) is { LetInOnly: true } now
             && (request.HasLetInOnly && !request.LetInOnly || request.HasAdultsOnly && request.AdultsOnly != now.AdultsOnly))
         {

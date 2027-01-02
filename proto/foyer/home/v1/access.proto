@@ -22,6 +22,7 @@ service AccessService {
 
   // Changes what one person may open and do. Adults only, and for a part only those let in may open, only an adult who is in: the last of
   // them can't be put out. What isn't named stays as it is.
+  // Someone without a sign-in, or whose sign-in no adult has confirmed, can be given nothing beyond what anyone new has.
   rpc UpdatePersonAccess(UpdatePersonAccessRequest) returns (UpdatePersonAccessResponse) {
     option (google.api.http) = {
       patch: "/v1/people/{person_id}/access"
