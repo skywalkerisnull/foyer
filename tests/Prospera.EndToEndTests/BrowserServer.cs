@@ -19,8 +19,8 @@ public sealed class BrowserServer : IAsyncDisposable
     public Task StartAsync() => container.StartAsync();
 
     /// <summary>By the container's own address: a published port would let the rest of the network use the browsers.</summary>
-    public Task<IBrowser> ConnectAsync(IBrowserType browser) =>
-        browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new() { ExposeNetwork = "<loopback>" });
+    public async Task<IBrowser> ConnectAsync(IBrowserType browser) =>
+        Foyer.Tests.TracesAttribute.Keep(await browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new() { ExposeNetwork = "<loopback>" }));
 
     public ValueTask DisposeAsync() => container.DisposeAsync();
 }

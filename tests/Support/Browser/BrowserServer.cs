@@ -26,11 +26,11 @@ public sealed class BrowserServer : IAsyncDisposable
     }
 
     /// <summary>By the container's own address: a published port would let the rest of the network use the browsers.</summary>
-    public Task<IBrowser> ConnectAsync(IBrowserType browser) => browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new()
+    public async Task<IBrowser> ConnectAsync(IBrowserType browser) => TracesAttribute.Keep(await browser.ConnectAsync($"ws://{container.IpAddress}:3000/", new()
     {
         // "<-loopback>": localhost too, which browsers otherwise never ask a proxy for.
         Headers = new Dictionary<string, string> { ["x-playwright-launch-options"] = $$$"""{"proxy":{"server":"socks5://{{{way!.Address}}}","bypass":"<-loopback>"}}""" },
-    });
+    }));
 
     public async ValueTask DisposeAsync()
     {
