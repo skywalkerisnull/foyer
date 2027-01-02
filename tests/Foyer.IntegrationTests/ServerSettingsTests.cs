@@ -10,6 +10,7 @@ using Foyer.Host.Parts;
 using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 
@@ -107,7 +108,8 @@ public class ServerSettingsTests(Services services)
     [Setting("home.calendar_refresh")]
     public async Task Calendars_are_read_as_often_as_was_said()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Home:CalendarRefresh=00:06:00");
+        // Nothing runs by itself, or a round of Foyer's own would be counted with the test's.
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, s => s.RemoveAll<IDueWork>(), "--Home:CalendarRefresh=00:06:00");
         foyer.Outside.Graph.Add(("me/calendars/main=/calendarView", """{"value":[]}"""));
         foyer.Outside.Graph.Add(("me/calendars?", """{"value":[{"id":"main=","name":"Calendar","isDefaultCalendar":true,"owner":{"address":"alex@example.com"}}]}"""));
         var alex = await foyer.SignInAsync("alex");
@@ -117,7 +119,6 @@ public class ServerSettingsTests(Services services)
         async Task<bool> ReadsAsync(double minutes)
         {
             clock.By = TimeSpan.FromMinutes(minutes);
-            // The one of Foyer's own reads again only after as long.
             var before = foyer.Outside.GraphAsked.Count;
             await watch.RoundAsync(Ct);
             return foyer.Outside.GraphAsked.Count > before;
