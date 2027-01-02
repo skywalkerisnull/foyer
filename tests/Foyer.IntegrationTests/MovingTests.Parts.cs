@@ -187,7 +187,7 @@ public sealed partial class MovingTests
             """);
         string[] tables = ["pizza_made", "recipe_change_lines", "recipe_changes", "recipe_notes", "shopping_began", "shopping_got", "shopping_home", "shopping_sends", "shopping_send_shares", "shopping_starts"];
         // All the kitchen has, whatever is added to it later, but for what the move itself writes.
-        var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent')")).Split(',');
+        var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent', 'reminder_trial')")).Split(',');
         Assert.Contains("meal_entries", every);
         // The calendar goes on without a part that takes longer than a page waits, and says so: then it's asked again.
         async Task<JsonElement> CalendarAsync()

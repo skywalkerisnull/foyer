@@ -15,12 +15,13 @@ public sealed class DueLoopTests(Services services)
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     /// <summary>A piece of work that says what a test has it say.</summary>
-    private sealed class Made(string part, string name, Func<Moments, CancellationToken, Task> run, bool tidy = false, bool all = false) : IDueWork
+    private sealed class Made(string part, string name, Func<Moments, CancellationToken, Task> run, bool tidy = false, bool all = false, TimeSpan rest = default) : IDueWork
     {
         public string Part => part;
         public string Name => name;
         public bool IsTidy => tidy;
         public bool OfInstallation => all;
+        public TimeSpan Rest => rest;
         public Task RunAsync(Moments moments, CancellationToken ct) => run(moments, ct);
     }
 
@@ -220,6 +221,31 @@ public sealed class DueLoopTests(Services services)
     }
 
     /// <summary>Foyer's own work says when there's next something to do, so it needn't look until then.</summary>
+    [Fact]
+    public async Task Changed_all_the_time_its_run_once_for_all_of_it_and_what_it_said_is_due_is_still_done_then()
+    {
+        var (runs, soon) = (new ConcurrentQueue<DateTimeOffset>(), true);
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, Only(new Made("alpha", "rests", (moments, _) =>
+        {
+            runs.Enqueue(DateTimeOffset.UtcNow);
+            // The first time, there's something due within its rest.
+            if (soon) moments.LookAgainAt(moments.Now.AddSeconds(2));
+            soon = false;
+            return Task.CompletedTask;
+        }, rest: TimeSpan.FromSeconds(6))));
+        await UntilAsync(() => runs.Count >= 2, "What it said is due wasn't done.");
+        var times = runs.ToArray();
+        Assert.InRange(times[1] - times[0], TimeSpan.FromSeconds(1.9), TimeSpan.FromSeconds(5.5));
+        for (var i = 0; i < 20; i++)
+        {
+            await foyer.Of("foyer").Services.GetRequiredService<DueTimes>().TouchAsync("alpha", DateTimeOffset.UtcNow, Ct);
+            await Task.Delay(50, Ct);
+        }
+
+        await UntilAsync(() => runs.Count >= 3, "What was changed wasn't looked at.");
+        Assert.True(runs.ToArray()[2] - times[1] >= TimeSpan.FromSeconds(5.9), "It wasn't left to rest.");
+    }
+
     [Fact]
     public async Task Each_of_Foyers_own_says_when_its_next_due()
     {

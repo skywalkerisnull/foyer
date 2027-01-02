@@ -87,6 +87,10 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddSingleton<NotificationQueue>();
         services.AddScoped<Listeners>();
         services.AddScoped<NotificationScheduler>();
+        // For a week beside the worker, and sending nothing (ADR-0030).
+        services.AddSingleton<ReminderTrial>();
+        services.AddScoped<IDueWork, Reminders>();
+        services.AddScoped<IDueWork, RemindersCompared>();
         services.AddScoped<IHearsBack, KitchenTimerNews>();
         services.AddScoped<PlanActivityNotices>();
         services.AddHostedService<NotificationWorker>();

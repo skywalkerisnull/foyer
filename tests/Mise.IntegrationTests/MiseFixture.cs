@@ -185,8 +185,12 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             services.AddHttpClient<Foyer.Host.Parts.PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
             services.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
+            if (!Rounds) foreach (var round in services.Where(s => s.ImplementationType?.Name is "DueLoop" or "NotificationWorker").ToList()) services.Remove(round);
         });
     }
+
+    /// <summary>What's done without being asked for. Off where a test takes tables away under it: the two would wait on each other.</summary>
+    public bool Rounds { get; init; } = true;
 
     /// <summary>Where photos are kept.</summary>
     public string Files { get; } = Directory.CreateTempSubdirectory("mise-files-").FullName;
