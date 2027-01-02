@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using Foyer;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
@@ -110,6 +111,33 @@ public sealed class KeptApartTests(Services services)
         await migrator.MigrateAsync(Migration(db, "KeptApartIndexed"), Ct);
         Assert.Equal(shape, await AskAsync(db, Shape));
         Assert.Equal(rows, await RowsAsync(db));
+    }
+
+    /// <summary>A phone names what it adds. A name that's another home's can't be saved twice while ids are one key for all, so it's refused, at once and with nothing of theirs.</summary>
+    [Fact]
+    public async Task An_id_that_is_another_homes_is_refused_and_says_nothing()
+    {
+        await using var foyer = await Garden.StartAsync(services, split: false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        var packet = (string)(await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Okra", note = "Theirsonly" } } })).All("packets")[0]!["id"]!;
+        var chore = (string)(await api.AddAsync("/potager/v1/chores", new { kind = "CHORE_KIND_OWN", name = "Theirsonly", when = new { whenWanted = true } }))["id"]!;
+        await using (var db = Garden.TablesOn(foyer.Database))
+        {
+            await db.Database.ExecuteSqlAsync($"INSERT INTO home.households (id, name, created_at) VALUES ({Another}, 'Another', now())", Ct);
+            await db.Database.ExecuteSqlAsync($"WITH p AS (UPDATE potager.plants SET household_id = {Another} WHERE name_key = 'okra') UPDATE potager.seed_packets SET household_id = {Another}", Ct);
+            await db.Database.ExecuteSqlAsync($"UPDATE potager.chores SET household_id = {Another}", Ct);
+        }
+
+        foreach (var (path, body, field) in new (string, object, string)[]
+        {
+            ("/potager/v1/seed-packets:add", new { packets = new[] { new { id = packet, plantName = "Beans" } } }, "packets"),
+            ("/potager/v1/chores", new { id = chore, kind = "CHORE_KIND_OWN", name = "Sweep", when = new { whenWanted = true } }, "id"),
+        })
+        {
+            using var answer = await api.PostAsJsonAsync(path, body, Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            Assert.DoesNotContain("Theirsonly", await answer.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+            Assert.Equal([field], await answer.RefusedAsync());
+        }
     }
 
     /// <summary>Keys that are names or days are one for each home, once the old ones have gone (step 14). The plants to begin with are each home's own, with ids of their own; the months for each climate are the same for all.</summary>
