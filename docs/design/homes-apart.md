@@ -56,8 +56,11 @@ Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land befor
 | The sources | SQL by hand, connection opened by hand, whole table held, shared cache, queue, hub and what tells it something, outside address |
 
 - **Foreign keys and unique indexes need no list.** A table on no list has to be kept apart already: it has the home, and so has each key that two homes could meet in. That rule has a test of its own, on tables that break it one way each.
+- **A key that's the same in every home is on a list, `Whose.FixedKeys`.** A check or a default with the value written out tells. Three tables have one: `home.weather_place`, `prospera.assumptions` and `prospera.budgets`. A second home couldn't have its row, and a uuid alone looks like somebody's own id.
 - **Settings need none either:** each declares who may set it.
-- **`Whose.NotYet`** has the home's tables that aren't kept apart. Each part's share of step 6 takes its own off, and the test says when one can go. Step 10 needs it empty.
+- **A home's table goes through two lists,** and the tests say when it can go from one to the next:
+  - **`Whose.NotYet`: no home in it yet,** or not in each key and index. Each part's share of step 6 takes its own off. **Empty before step 10:** the policies need the column and the new keys, and the old ones aren't in their way.
+  - **`Whose.OldKeys`: an old key or index is still beside the new,** for the version before. Step 6 puts it there, and step 14 takes it off. **Empty before a second home may be begun,** which would be refused what the first has.
 - In the same way, lines move from "has to change" to "is fine" as steps 2, 3, 4, 7 and 8 are done.
 
 **Taken back by:** reverting. Nothing was deployed.
@@ -163,12 +166,10 @@ For each table of a home's, in this order:
 1. `household_id uuid NOT NULL`, **with the one home's id as its default.** So the version before, which doesn't know the column, still writes rows that are right. PostgreSQL notes it without writing the table again.
 2. A unique index on (home, id) where others point at it. There are 71.
 3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`. `SET NULL` names its column.
-4. Unique indexes with the home, beside the old ones. `Upserts.cs` names the new one.
+4. Unique indexes with the home, beside the old ones. The same for a key that's the same in every home (`Whose.FixedKeys`), and for what points at it. `Upserts.cs` names the new one.
 5. The home first in the others. 45 tables have no index but their primary key, so they get one of their own.
 
 **In three migrations for each part:** 1 and 2 with the keys `NOT VALID`; `VALIDATE`; 4 and 5. Each migration is one transaction, and what the first `ALTER` locks stays locked to its end, so `VALIDATE` in the same one lets nobody write. Tried with 235,000 rows: under a second for each part. The longest anyone waited was 0.24 seconds with one migration, and 0.07 with three.
-
-**Two tables have a fixed id as their key,** held there by a check: `prospera.assumptions` (one row) and `prospera.budgets` (the house's own budget). A second home couldn't have its row. The home goes into both keys and both checks, in step 14 with the other old keys. The list of step 1 takes any `uuid` for somebody's id, and so doesn't see them: it has to look at the checks too.
 
 **One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower.
 
@@ -181,7 +182,7 @@ For each table of a home's, in this order:
 | `sign_ins` (issuer, subject) and (issuer, `object_id`) | The home with each | The same |
 | `sign_ins.person_id` | **As it is** | Someone in two homes is two rows in `people`, so each still has one sign-in |
 
-The old ones stop a second home from having a Sam until step 14 drops them. In the tests of step 9 they're dropped already.
+The old ones stop a second home from having a Sam until step 14 drops them, so each table goes to `Whose.OldKeys` here. In the tests of step 9 they're dropped already.
 
 **Then who did it, by person (6b),** a pull request for each part, after its column. Many columns say who by the raw subject of a sign-in: most of Mise's "by" columns, `meal_votes.voter_subject`, the garden's notices, spray waits and frost nights. `PersonColumnsTests` lists them as "a sign-in".
 
@@ -240,7 +241,7 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
 
-**Needs:** "not yet" empty. The two-household test whole. The rehearsal.
+**Needs:** `Whose.NotYet` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 
@@ -272,7 +273,7 @@ What the inventory lists under "once two containers run the same part" goes to t
 
 ### 14. What was only for going back is taken away
 
-A release or more after step 10, a pull request for each part. Old unique indexes and primary keys go, and the default becomes the home that's been said, in place of the first home's id.
+A release or more after step 10, a pull request for each part. Old unique indexes, primary keys and foreign keys go, and the default becomes the home that's been said, in place of the first home's id. **`Whose.OldKeys` is empty then,** and has to be before a second home may be begun.
 
 **From here, no version before step 9 can run on these tables.** The release notes say so, and `rehearse-deploy.sh` refuses.
 
@@ -308,7 +309,7 @@ On a throwaway machine, with what it will have: two containers of half a process
 
 **It's done when:** nothing of one home is seen in another. Nothing is done twice. Never more than 32 connections. An hour of quiet costs less than the idle limits.
 
-Then a second home may be begun by whoever runs Foyer. **Signing up by oneself waits for the accounts' steps 14 and 15**, which include people from outside trying to break it.
+Then, with `Whose.OldKeys` empty, a second home may be begun by whoever runs Foyer. **Signing up by oneself waits for the accounts' steps 14 and 15**, which include people from outside trying to break it.
 
 ## The two-household test
 

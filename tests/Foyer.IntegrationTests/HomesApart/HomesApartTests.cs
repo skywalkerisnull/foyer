@@ -26,15 +26,25 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
     [Fact]
     public void Every_table_is_a_homes_or_the_installations()
     {
-        var apart = found.Catalogue.Tables.Except(Whose.NotYetTables).Where(t => !Whose.Installations.ContainsKey(t) && !Whose.Both.ContainsKey(t)).ToList();
+        var listed = (string[])[.. Whose.Installations.Keys, .. Whose.Both.Keys, .. Whose.NotYetTables, .. Whose.OldKeyTables];
+        var apart = found.Catalogue.Tables.Except(listed).ToList();
         var above = Whose.Installations.Keys.ToHashSet();
         // One on no list has to be kept apart already, as a new one made with the home in it is.
-        var lacking = apart.SelectMany(t => found.Catalogue.Lacks(t, above)).ToList();
+        var lacking = apart.Concat(Whose.OldKeyTables).SelectMany(t => found.Catalogue.Lacks(t, above)).ToList();
         Assert.True(lacking.Count == 0, $"Not kept apart, and not on a list (Whose.Installations with why, or Whose.NotYet):\n{string.Join('\n', lacking)}");
-        Same(found.Catalogue.Tables, [.. apart, .. Whose.Installations.Keys, .. Whose.Both.Keys, .. Whose.NotYetTables], "Installations, Both or NotYet");
+        var beside = apart.SelectMany(t => found.Catalogue.OldBeside(t, above)).ToList();
+        Assert.True(beside.Count == 0, $"Kept apart, with an old key still beside the new: on to Whose.OldKeys:\n{string.Join('\n', beside)}");
+        Same(found.Catalogue.Tables, [.. apart, .. listed], "Installations, Both, NotYet or OldKeys");
         var done = Whose.NotYetTables.Where(t => !found.Catalogue.Lacks(t, above).Any()).ToList();
-        Assert.True(done.Count == 0, $"Kept apart by now, so take it off Whose.NotYet: {string.Join(", ", done)}");
+        Assert.True(done.Count == 0, $"Has the home everywhere by now, so take it off Whose.NotYet: {string.Join(", ", done)}");
+        var gone = Whose.OldKeyTables.Where(t => !found.Catalogue.OldBeside(t, above).Any()).ToList();
+        Assert.True(gone.Count == 0, $"Its old keys are gone, so take it off Whose.OldKeys: {string.Join(", ", gone)}");
     }
+
+    /// <summary>An id is taken for somebody's, and so for one home's. One that's written into the table is every home's.</summary>
+    [Fact]
+    public void Keys_that_are_the_same_in_every_home_are_known() =>
+        Same(found.Catalogue.Fixed.Select(f => f.Table).Distinct().Where(t => !Whose.Installations.ContainsKey(t) && !Whose.Both.ContainsKey(t)), Whose.FixedKeys.Keys, nameof(Whose.FixedKeys));
 
     /// <summary>The rule itself, on tables that break it one way each: it decides who comes off the list.</summary>
     [Fact]
@@ -51,6 +61,16 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             CREATE TABLE t.points (household_id uuid NOT NULL, good_id uuid REFERENCES t.good);
             CREATE TABLE t.clears (household_id uuid NOT NULL, good_id uuid, FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE SET NULL);
             CREATE TABLE t.crossed (household_id uuid NOT NULL, other uuid NOT NULL, FOREIGN KEY (other, household_id) REFERENCES t.good (household_id, id));
+            CREATE TABLE t.one (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'));
+            CREATE TABLE t.some (household_id uuid NOT NULL, person_id uuid, id uuid PRIMARY KEY CHECK (id = COALESCE(person_id, '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01')));
+            CREATE TABLE t.given (household_id uuid NOT NULL, id uuid PRIMARY KEY DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01');
+            CREATE TABLE t.made (household_id uuid NOT NULL, other uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), CHECK (id <> '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), CHECK (id = other));
+            CREATE TABLE t.each (household_id uuid NOT NULL DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', id uuid CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), PRIMARY KEY (household_id, id));
+            CREATE TABLE t.beside (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), name text, gone bool, good_id uuid REFERENCES t.good ON DELETE CASCADE,
+              UNIQUE (household_id, id), FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE CASCADE);
+            CREATE UNIQUE INDEX old_name ON t.beside (lower(name)) WHERE NOT gone; CREATE UNIQUE INDEX new_name ON t.beside (household_id, lower(name)) WHERE NOT gone;
+            CREATE TABLE t.half (household_id uuid NOT NULL, name text, gone bool, good_id uuid REFERENCES t.good ON DELETE CASCADE, FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id));
+            CREATE UNIQUE INDEX old_half ON t.half (name); CREATE UNIQUE INDEX new_half ON t.half (household_id, name) WHERE NOT gone;
             """)) await make.ExecuteNonQueryAsync(Ct);
         var catalogue = await Catalogue.ReadAsync(data, "('t')");
         string Lacks(string table) => string.Join('|', catalogue.Lacks("t." + table, new HashSet<string> { "t.homes" }));
@@ -63,6 +83,17 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("points at another home's row", Lacks("points"), StringComparison.Ordinal);
         Assert.Contains("clear the home too", Lacks("clears"), StringComparison.Ordinal);
         Assert.Contains("points at another home's row", Lacks("crossed"), StringComparison.Ordinal);
+        foreach (var held in new[] { "one", "some", "given" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
+        foreach (var free in new[] { "made", "each" }) Assert.Equal("", Lacks(free));
+        Assert.Equal(["t.beside", "t.given", "t.one", "t.some"], catalogue.Fixed.Select(f => f.Table));
+
+        // Two stages. With the new ones beside the old a policy can do its work; what's only nearly the same doesn't count.
+        string[] Old(string table) => [.. catalogue.OldBeside("t." + table, new HashSet<string> { "t.homes" }).Order(StringComparer.Ordinal)];
+        Assert.Equal("", Lacks("beside"));
+        Assert.Equal(["t.beside.beside_good_id_fkey", "t.beside.beside_pkey", "t.beside.old_name"], Old("beside"));
+        Assert.Contains("old_half would let only one home", Lacks("half"), StringComparison.Ordinal);
+        Assert.Contains("half_good_id_fkey points at another home's row", Lacks("half"), StringComparison.Ordinal);
+        foreach (var table in new[] { "good", "child", "named", "half", "each" }) Assert.Empty(Old(table));
     }
 
     /// <summary>A second home needs its own of these, given as it begins: a migration runs once for all.</summary>
