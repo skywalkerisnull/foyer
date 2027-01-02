@@ -62,7 +62,7 @@ public static class Whose
         ["feeding"] =
         [
             "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "Events", "FeedingEntries", "FoodPlans", "FoodReactionFoods", "FoodReactions", "MealComponents", "MealLogs", "Meals",
-            "Measurements", "MedicationDoses", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy", "SolidFoodLogs", "SolidFoods",
+            "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy", "SolidFoodLogs", "SolidFoods",
         ],
         ["home"] =
         [
@@ -151,13 +151,14 @@ public static class Whose
     {
         ["Foyer.Host.Remembering.MemorySignal"] = "one connection that listens. Each notice names its home",
         ["Foyer.Host.Remembering.ValkeyLink"] = "the one connection to Valkey",
+        ["Foyer.HomesTables"] = "which of each part's tables are a home's: the same for every home",
+        ["Foyer.SaysTheHome.Listening"] = "a connection's own, for what PostgreSQL says while it asks",
         ["Foyer.HomeMemory"] = "the one cache: what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7)",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "by home: what's being worked out in this container, and which answers it has kept. The answers are in HomeMemory",
         ["Prospera.Server.Feeds.FeedRounds"] = "by home: when its time of day was last looked at, until the shared loop asks the database (step 4)",
         ["Mise.Server.Plans.WeekRule"] = "whether somebody is writing down a first day just now. The day is in HomeMemory",
         ["Prospera.Server.Mcp.AssistantTurns"] = "who's asking just now, by home and person",
         ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each names its home, and is sent in it",
         ["Feeding.Module.Api.Answers"] = "by home and conversation",
         ["Feeding.Module.Web.CameraWatchers"] = "by home and picture",
         ["Feeding.Services.SubmissionDedupService"] = "by home, in the cache's key",
@@ -317,12 +318,12 @@ public static class Whose
     public static readonly Dictionary<string, string> Sql = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "by home: when a home's records were replaced becomes a row",
+        ["Foyer.Shared/Data/HomePolicies.cs"] = "what keeps homes apart: as the owner, for every home at once. It reads no rows",
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ContainersSignal.cs"] = "the home's id and the kind of thing are what's said; listens on a connection with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "who says it, and the home's id; listens on a connection with no home",
         ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
         ["Modules/Prospera/Data/HouseholdVersion.cs"] = "the home's own version, by its id, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
@@ -336,7 +337,6 @@ public static class Whose
     {
         ["Foyer.Shared/ContainersSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
-        ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 
     /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>
@@ -393,6 +393,7 @@ public static class Whose
         ["Self"] = "the installation's",
         ["ConnectionStrings"] = "the installation's",
         ["Auth"] = "the installation's",
+        ["Policies"] = "the installation's: whether PostgreSQL itself keeps homes apart",
         ["Authentication"] = "the installation's",
         ["Authorization"] = "the installation's",
         ["DataProtection"] = "the installation's",

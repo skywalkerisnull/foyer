@@ -51,6 +51,9 @@ public sealed class OneAccountTwoHomesTests(Services services)
                 ALTER TABLE home.{t} ADD COLUMN IF NOT EXISTS household_id uuid;
                 ALTER TABLE home.{t} ALTER COLUMN household_id SET DEFAULT nullif(current_setting('foyer.household', true), '')::uuid;
                 """))}
+            -- The others have Foyer's own by now.
+            ALTER TABLE home.parts ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY home ON home.parts USING (household_id = (SELECT nullif(current_setting('foyer.household', true), '')::uuid));
             """);
         foreach (var (home, adult, zone) in new[] { (A, true, "Europe/Oslo"), (B, false, "Asia/Tokyo") })
         {
