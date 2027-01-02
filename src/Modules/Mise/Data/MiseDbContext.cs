@@ -45,6 +45,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<KitchenTimerEntity> KitchenTimers => Set<KitchenTimerEntity>();
     public DbSet<SentChangeEntity> SentChanges => Set<SentChangeEntity>();
     public DbSet<MealEntryCookEntity> MealEntryCooks => Set<MealEntryCookEntity>();
+    public DbSet<ReminderTrialEntity> ReminderTrials => Set<ReminderTrialEntity>();
     public DbSet<MealEntryPartEntity> MealEntryParts => Set<MealEntryPartEntity>();
     public DbSet<PizzaEntity> Pizzas => Set<PizzaEntity>();
     public DbSet<PizzaToppingEntity> PizzaToppings => Set<PizzaToppingEntity>();
@@ -976,6 +977,21 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(u => u.Day).HasColumnName("day");
             e.Property(u => u.Asked).HasColumnName("asked");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ReminderTrialEntity>(e =>
+        {
+            e.ToTable("reminder_trial");
+            e.HasKey(x => new { x.Subject, x.Kind, x.About, x.DueAt });
+            e.Property(x => x.Subject).HasColumnName("subject").HasMaxLength(200);
+            e.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(60);
+            e.Property(x => x.About).HasColumnName("about").HasMaxLength(200);
+            e.Property(x => x.DueAt).HasColumnName("due_at");
+            e.Property(x => x.SeenAt).HasColumnName("seen_at");
+            e.Property(x => x.OldAt).HasColumnName("old_at");
+            e.Property(x => x.NewAt).HasColumnName("new_at");
+            e.Property(x => x.Outcome).HasColumnName("outcome");
+            e.HasIndex(x => x.SeenAt);
         });
 
         model.Entity<MealEntryCookEntity>(e =>
