@@ -57,7 +57,7 @@ internal static class FileEndpoints
         }).WithMetadata(new ByChartAttribute());
     }
 
-    /// <summary>Held for a while, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
+    /// <summary>Held for a while, for whoever sent it and in the home it was sent in, so that it needn't be chosen twice. One each: the next takes its place.</summary>
     public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file, TimeSpan howLong)
     {
         var id = Guid.NewGuid().ToString("N");

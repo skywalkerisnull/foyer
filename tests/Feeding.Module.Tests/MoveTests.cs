@@ -43,10 +43,10 @@ public class MoveTests(Containers containers)
         // As today's app makes them, and with what it would have in them.
         await using (var old = new FeedingContext(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options))
         {
-            await old.Database.MigrateAsync(Ct);
-            using var whose = WhoseRecords.Of(1);
-            old.FeedingEntries.Add(new() { DateTime = DateTime.UtcNow.AddHours(-2), IsEBM = true, AmountEBM = "110" });
-            await old.SaveChangesAsync(Ct);
+            await old.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(BeforeHomes, Ct);
+            await old.Database.ExecuteSqlRawAsync("""
+                INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "AmountEBM", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (1, now() - interval '2 hours', false, true, false, '110', false, now(), false)
+                """, Ct);
             await old.Database.ExecuteSqlRawAsync("""INSERT INTO "DataProtectionKeys" ("FriendlyName", "Xml") VALUES ('k', '<key/>')""", Ct);
         }
 
@@ -56,7 +56,7 @@ public class MoveTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers, database);
         Assert.Empty(await TablesAsync(database, "public"));
         Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM feeding.\"DataProtectionKeys\""));
-        Assert.Equal(history, await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\" ORDER BY 1"));
+        Assert.Equal(history, (await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\" ORDER BY 1")).Take(history.Length));
         using var api = await app.ApiAsync();
         Assert.Equal(110, Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds).EbmMl);
         // Its ids go on from where they were.
@@ -97,6 +97,10 @@ public class MoveTests(Containers containers)
 
     private static FeedingContext Open(string database) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options);
 
+    /// <summary>Those since know where Foyer has the tables, and Foyer's own beside them: they come once these have been moved.</summary>
+    internal const string BeforeHomes = "20261231232358_BabyColour";
+    private static Task UpToHomesAsync(FeedingContext db) => db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(BeforeHomes, Ct);
+
     private const string BeforeBabies = "20261228071118_AddHowMeasuredSaid";
     private static readonly string[] Theirs = ["ChartInsights", "ChatConversations", "Events", "FeedingEntries", "FoodPlans", "FoodReactions", "MealLogs", "Measurements", "MedicationDoses", "SleepSessions", "SolidFoodLogs"];
 
@@ -107,7 +111,15 @@ public class MoveTests(Containers containers)
         await using var old = Open(database);
         await old.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(at, Ct);
         await using var data = NpgsqlDataSource.Create(database);
-        await using (var fill = data.CreateCommand("""
+        await using (var fill = data.CreateCommand(InventedRows)) await fill.ExecuteNonQueryAsync(Ct);
+        await using var keep = data.CreateCommand("""INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") SELECT k, v, '2026-06-01Z', '2026-07-01Z' FROM (VALUES ('BabyProfile', $1), ('FormulaSettings', '{"UseCustomFeedingSchedule":true,"FeedsPerDay":6,"AdjustmentPercentage":10}')) s(k, v) WHERE v IS NOT NULL""");
+        keep.Parameters.Add(new() { Value = (object?)profile ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+        await keep.ExecuteNonQueryAsync(Ct);
+        return database;
+    }
+
+    /// <summary>Two invented rows in each of Feeding's tables that hasn't any, wherever it is, and the second is deleted.</summary>
+    internal const string InventedRows = """
             DO $$
             DECLARE t record; done text[] := '{}'; names text; vals text; n int;
             BEGIN
@@ -131,12 +143,7 @@ public class MoveTests(Containers containers)
                     END LOOP;
                 END LOOP;
             END $$;
-            """)) await fill.ExecuteNonQueryAsync(Ct);
-        await using var keep = data.CreateCommand("""INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") SELECT k, v, '2026-06-01Z', '2026-07-01Z' FROM (VALUES ('BabyProfile', $1), ('FormulaSettings', '{"UseCustomFeedingSchedule":true,"FeedsPerDay":6,"AdjustmentPercentage":10}')) s(k, v) WHERE v IS NOT NULL""");
-        keep.Parameters.Add(new() { Value = (object?)profile ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
-        await keep.ExecuteNonQueryAsync(Ct);
-        return database;
-    }
+            """;
 
     private static async Task<string[]> CountsAsync(string database, string schema)
     {
@@ -170,7 +177,7 @@ public class MoveTests(Containers containers)
 
         // One that doesn't say whose it is can't be kept, and a child with records can't be taken out from under them.
         Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT table_name FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'BabyId' AND is_nullable = 'NO' AND column_default IS NULL")).Order(StringComparer.Ordinal));
-        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT DISTINCT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
         using var api = await app.ApiAsync();
         var baby = await api.GetAsync<Baby>("baby");
         Assert.Equal(("Invented", "2026-03-04", 3.4205, 51.25, BabySex.Female, "Eczema", false), (baby.Name, baby.BirthDate, baby.BirthWeightKg, baby.BirthLengthCm, baby.Sex, baby.Notes, baby.DetailsLost));
@@ -183,7 +190,7 @@ public class MoveTests(Containers containers)
     public async Task With_no_profile_theres_a_child_without_details(string? profile)
     {
         var database = await InTheOldShapeAsync(profile);
-        await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
+        await using (var db = Open(database)) await UpToHomesAsync(db);
         Assert.Equal(["||unspecified|2|0"], await ReadAsync(database, TheChild));
     }
 
@@ -194,7 +201,7 @@ public class MoveTests(Containers containers)
         var database = await InTheOldShapeAsync(profile);
         string[] made = ["AppSettings ", "MedicinesForBabies "];
         var before = (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal)));
-        await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
+        await using (var db = Open(database)) await UpToHomesAsync(db);
         Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal))));
         Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile', 'BabyProfile.lost')"""));
         Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
@@ -240,7 +247,7 @@ public class MoveTests(Containers containers)
             CREATE TRIGGER no BEFORE UPDATE ON "ChatConversations" FOR EACH ROW EXECUTE FUNCTION no();
             """);
         var before = await CountsAsync(database, "public");
-        await using (var db = Open(database)) await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(Ct));
+        await using (var db = Open(database)) await Assert.ThrowsAsync<PostgresException>(() => UpToHomesAsync(db));
         Assert.Equal(before, await CountsAsync(database, "public"));
         Assert.DoesNotContain("Babies", await TablesAsync(database, "public"));
         Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'BabyId'"));
@@ -266,7 +273,7 @@ public class MoveTests(Containers containers)
             """);
         const string Rest = """SELECT concat_ws('|', "Id", "Name", "IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "SortOrder", "CreatedAt", "UpdatedAt", "IsDeleted", "DeletedAt") FROM "Medicines" ORDER BY "Id" """;
         var (medicines, doses) = (await ReadAsync(database, Rest), await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
-        await db.Database.MigrateAsync(Ct);
+        await UpToHomesAsync(db);
         Assert.Equal(from baby in (int[])[1, 2, 3] from had in (string[])["1|true|false", "2|false|false", "3|true|true", "4|false|true"] select $"{baby}|{had}", await ReadAsync(database, HadBy));
         // None has limits or notes nobody gave, and an open page of before still saves.
         Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" WHERE num_nonnulls("IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "UpdatedAt") > 0"""));

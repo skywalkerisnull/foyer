@@ -13,7 +13,7 @@ public sealed partial class RawSqlTests
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
         ["Foyer.Shared/ContainersSignal.cs"] = "LISTEN and NOTIFY, on a connection kept open to hear them",
-        ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room the tables take is known only to PostgreSQL",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room a home's rows take is known only to PostgreSQL",
         ["Modules/Prospera/Data/HouseholdVersion.cs"] = "triggers, and which database this is",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension comes before the model that needs it",
         ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "copies whole tables, whatever they are, to a schema of their own",

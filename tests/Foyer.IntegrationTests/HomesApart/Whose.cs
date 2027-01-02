@@ -49,12 +49,6 @@ public static class Whose
     /// <summary>A home's tables with no home in them yet, or not in each key and index: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
     public static readonly Dictionary<string, string[]> NotYet = new()
     {
-        ["feeding"] =
-        [
-            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "EnvironmentReadings", "Events", "FeedingEntries", "FoodClassifications", "FoodPlans", "FoodReactionFoods", "FoodReactions",
-            "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
-            "SolidFoodLogs", "SolidFoods",
-        ],
         ["mise"] =
         [
             "absences", "coles_sends", "cook_help_drafts", "cook_help_messages", "cook_help_photos", "cook_help_uses", "cook_once", "cook_session_cooks", "cook_session_dishes", "cook_session_steps", "cook_session_ticks",
@@ -93,6 +87,12 @@ public static class Whose
     /// </summary>
     public static readonly Dictionary<string, string[]> OldKeys = new()
     {
+        ["feeding"] =
+        [
+            "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "Events", "FeedingEntries", "FoodPlans", "FoodReactionFoods", "FoodReactions",
+            "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "MedicinesForBabies", "PumpSessionSegments", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
+            "SolidFoodLogs", "SolidFoods",
+        ],
         ["home"] =
         [
             "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
@@ -125,6 +125,9 @@ public static class Whose
         ["prospera.categories"] = "the categories to begin with",
         ["prospera.household_version"] = "one row for each kind of thing that changes",
     };
+
+    /// <summary>Of those, what a home that begins later doesn't get, and why. All the others come from the part's <c>IBeginsAHome</c>, and have to be the same as the first home's were.</summary>
+    public static readonly Dictionary<string, string> BeginsWithout = new();
 
     /// <summary>Functions that triggers call.</summary>
     public static readonly Dictionary<string, string> Triggers = new()
@@ -272,7 +275,7 @@ public static class Whose
         ["Foyer.Host/Remembering/ValkeyWatch.cs"] = "the one connection to Valkey",
         ["Modules/Feeding.Core/Services/SubmissionDedupService.cs"] = "what was just sent, by the press's id: the home in the key",
         ["Modules/Feeding.Module/FeedingModule.cs"] = "registers it",
-        ["Modules/Feeding.Module/Web/FileEndpoints.cs"] = "a file between two pages: the home in the key, and in the database once there are two containers",
+        ["Modules/Feeding.Module/Web/FileEndpoints.cs"] = "a file between two pages, by home and person. In the database once there are two containers",
         ["Modules/Feeding.Module/Web/Pages/Files.razor"] = "the same",
         ["Modules/Feeding.Core/Data/FeedingContext.cs"] = "names the table of a cache from before Foyer: nothing writes it",
         ["Modules/Feeding.Core/Models/Persistence/PersistenceEntities.cs"] = "the same",
@@ -321,7 +324,7 @@ public static class Whose
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ContainersSignal.cs"] = "the home's id and the kind of thing are what's said; listens on a connection with no home",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
-        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of a table is every home's: count the home's own rows",
+        ["Modules/Feeding.Module/Api/Kept.cs"] = "the size of the home's own rows: it names the home in each table's part",
         ["Modules/Prospera/Data/HouseholdVersion.cs"] = "a version for each home, and the owner's connection for its triggers",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "the owner's connection",
         ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "makes schemas, which the app may no longer do: copies become rows with a household",
