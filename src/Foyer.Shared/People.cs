@@ -34,4 +34,10 @@ public interface IPeople
 
     /// <summary>Whoever is asking. Null for a sign-in Foyer has no person for yet.</summary>
     Task<HomePerson?> MeAsync(ClaimsPrincipal user, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whose sign-ins these are, by the subjects a part wrote down before it kept people's ids: for filling in the ids beside them as Foyer starts (step 6b of docs/design/homes-apart.md), in the home that's said.
+    /// One that's nobody's any more isn't in the answer. Who is asking now is <see cref="MeAsync"/>'s.
+    /// </summary>
+    Task<IReadOnlyDictionary<string, Guid>> WhoseAsync(IReadOnlyCollection<string> subjects, CancellationToken ct = default);
 }
