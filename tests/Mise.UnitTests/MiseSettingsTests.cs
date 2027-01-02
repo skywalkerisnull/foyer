@@ -92,6 +92,7 @@ public class MiseSettingsTests
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
     [InlineData("mise.thaw_worth", "43200")]
+    [InlineData("mise.plan_news_worth", "3600")]
     [InlineData("mise.notices_look", "30")]
     [InlineData("mise.timer_presets", "1,3,5,8,10,12,15,20")]
     [InlineData("mise.timer_starts_at", "10")]
@@ -633,7 +634,7 @@ public class MiseSettingsTests
         async Task<IReadOnlyList<TimeSpan>> PeriodsAsync(Chosen settings)
         {
             var clock = new Timers();
-            using var worker = new NotificationWorker(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), new NotificationQueue(), clock, settings, NullLogger<NotificationWorker>.Instance);
+            using var worker = new NotificationWorker(new ServiceCollection().BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), clock, settings, NullLogger<NotificationWorker>.Instance);
             await worker.StartAsync(Ct);
             await worker.StopAsync(Ct);
             return clock.Periods;

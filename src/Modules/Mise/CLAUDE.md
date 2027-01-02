@@ -181,7 +181,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **Notifications** — sent by Foyer (`INotifier`; its guide says how): Mise has `NotificationKinds.All`, which Foyer's page lists with a switch each, and
   says when one is due. `NotificationWorker` runs `NotificationScheduler` every 30 s (start-by 15 min ahead and at the time, worked back like the Cook
   tab, a freezer meal from its finishing recipe; thaw by each person's lead; cook-session and kitchen timers done; `NotificationRules.CookAlerts` heat
-  changes) and sends plan activity (suggest, vote, choose) posted to `NotificationQueue` after commit, never to whoever did it. `Listeners` turns Foyer's
+  changes). Plan activity (suggest, vote, choose) is a `plan_news` row saved with the change itself (`NotifyAsync`, before the commit); `PlanNews` (`IDueWork`) tells the others, never whoever did it, and lets go of what's over an hour old. `Listeners` turns Foyer's
   sign-ins into Mise's people. On trial beside the worker, `Reminders` (an `IDueWork`) runs the same scheduler only when something's due and tells nobody: `ReminderTrial` notes when each
   found one (`reminder_trial`) and logs what differs. So each round asks `moments.IsDue`, which notes a time still to come, and its queries fetch what's coming, not only what's due. Start-by and thaw go to a meal's cooks (`cook_person_ids`, `:cooks`, the day sheet's `CooksForm`), else everyone with it on.
   Everyone who can open Mise is told, on their list under Foyer's bell, and Foyer sends it to the phones that have it on. A kitchen timer's notice cleared on its own dismisses the timer (`KitchenTimerNews`, only if it's still

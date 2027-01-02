@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102023551_ReminderTrial";
+    public override string LastMigrationId => "20270102082610_PlanNews";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1638,6 +1638,43 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_pizza_toppings_second", "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PlanNewsEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ActorName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor_name");
+
+                b.Property<string>("ActorSubject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("actor_subject");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<short>("What")
+                    .HasColumnType("smallint")
+                    .HasColumnName("what");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EntryId");
+
+                b.ToTable("plan_news");
             });
 
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>
@@ -3629,6 +3666,15 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.SetNull);
 
                 b.Navigation("Recipe");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.PlanNewsEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany()
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Mise.Server.Data.ProductLinkEntity", b =>

@@ -28,7 +28,7 @@ public sealed partial class PersonColumnsTests
     private static readonly Dictionary<string, string> Others = new()
     {
         ["left_with"] = "the move it was left behind in", ["move_id"] = "a move", ["thing_id"] = "a thing that's asked about in a move", ["ClientId"] = "made by the phone, so that a record sent twice is one",
-        ["press"] = "one press of a button", ["reminder_trial.subject"] = "a sign-in, for as long as the trial goes on", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in",
+        ["press"] = "one press of a button", ["reminder_trial.subject"] = "a sign-in, for as long as the trial goes on", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in", ["plan_news.actor_subject"] = "a sign-in, for an hour at most",
         ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database",
         ["merges.other_id"] = "who is gone by now, and is meant to be", ["merges.by_name"] = "as they were called then", ["merges.by_subject"] = "a sign-in", ["merges.by_issuer"] = "a sign-in's", ["merges.by_object_id"] = "a sign-in's",
         ["access_changes.by_whom"] = "as they were called then", ["access_changes.who"] = "as they were called then", ["sign_ins.linked_by"] = "as they were called then",
