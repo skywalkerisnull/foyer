@@ -70,6 +70,8 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             CREATE TABLE t.given (household_id uuid NOT NULL, id uuid PRIMARY KEY DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01');
             CREATE TABLE t.made (household_id uuid NOT NULL, other uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), CHECK (id <> '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), CHECK (id = other));
             CREATE TABLE t.sorts (household_id uuid NOT NULL, kind smallint NOT NULL CHECK (kind BETWEEN 1 AND 4 OR kind = 7), about uuid NOT NULL, PRIMARY KEY (kind, about));
+            CREATE TABLE t.sorted (household_id uuid NOT NULL, kind smallint NOT NULL CHECK (kind BETWEEN 1 AND 4 OR kind = 7), good_id uuid NOT NULL, PRIMARY KEY (kind, good_id), FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id));
+            CREATE TABLE t.brought (household_id uuid NOT NULL, id uuid PRIMARY KEY, from_phone uuid UNIQUE);
             CREATE TABLE t.each (household_id uuid NOT NULL DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', id uuid CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), PRIMARY KEY (household_id, id));
             CREATE TABLE t.beside (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), name text, gone bool, good_id uuid REFERENCES t.good ON DELETE CASCADE,
               UNIQUE (household_id, id), FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE CASCADE);
@@ -88,9 +90,10 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("points at another home's row", Lacks("points"), StringComparison.Ordinal);
         Assert.Contains("clear the home too", Lacks("clears"), StringComparison.Ordinal);
         Assert.Contains("points at another home's row", Lacks("crossed"), StringComparison.Ordinal);
-        foreach (var held in new[] { "one", "some", "few", "turned", "also", "only", "single", "given" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
-        foreach (var free in new[] { "made", "sorts", "each" }) Assert.Equal("", Lacks(free));
+        foreach (var held in new[] { "one", "some", "few", "turned", "also", "only", "single", "given", "sorts", "brought" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
+        foreach (var free in new[] { "made", "sorted", "each" }) Assert.Equal("", Lacks(free));
         Assert.Equal(["t.also", "t.beside", "t.few", "t.given", "t.one", "t.some", "t.turned"], catalogue.Fixed.Select(f => f.Table));
+        // A uuid that nothing says the whereabouts of may have come with a phone or a file ("sorts", "brought"); one that points at a row is that row's ("sorted").
         // Held to one row by something that's no id at all: that's a key like any other, and found as one above.
 
         // Two stages. With the new ones beside the old a policy can do its work; what's only nearly the same doesn't count.
