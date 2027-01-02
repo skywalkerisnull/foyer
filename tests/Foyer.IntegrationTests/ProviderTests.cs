@@ -290,7 +290,11 @@ public sealed partial class ProviderTests(Services services)
             await Task.Delay(TimeSpan.FromSeconds(2.5), Ct);
         }
 
+        // The key is there before the first of them has renewed anything with it, and on a busy machine long before.
+        async Task UsedAsync() { for (var n = 0; kids.IsEmpty; n++) { Assert.True(n < 300 && wrong.IsEmpty, string.Join(", ", wrong)); await Task.Delay(100, Ct); } }
+
         await Until("SELECT count(*) = 1 FROM accounts.signing_keys");
+        await UsedAsync();
         var first = Assert.Single(kids).Key;
         // Ninety days are nearly over: the next is made and shown, and not used.
         await RunAsync(foyer.Database, "UPDATE accounts.signing_keys SET used_from = used_from - interval '89 days 1 hour'");
@@ -303,6 +307,7 @@ public sealed partial class ProviderTests(Services services)
         Assert.Equal(2, kids.Count);
         kids.Clear();
         await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        await UsedAsync();
         Assert.NotEqual(first, Assert.Single(kids).Key);
         // And two weeks after it: the old one is gone.
         await RunAsync(foyer.Database, "UPDATE accounts.signing_keys SET used_from = now() - interval '14 days 1 minute' WHERE used_from > now() - interval '1 day'");
