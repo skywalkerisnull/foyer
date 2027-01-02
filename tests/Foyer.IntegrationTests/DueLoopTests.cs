@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using Foyer.Host.Due;
+using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

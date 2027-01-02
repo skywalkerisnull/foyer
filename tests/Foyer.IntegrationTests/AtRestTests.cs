@@ -24,7 +24,11 @@ public sealed class AtRestTests(Services services)
         // Somebody to be told of things, who then goes away.
         using var alex = await foyer.SignInAsync("alex");
         (await alex.GetAsync("/", Ct)).EnsureSuccessStatusCode();
-        await Task.Delay(TimeSpan.FromSeconds(7), Ct);
+        // A minute after the last of it, however long that took. What looks often then ends the wait it was in.
+        var presence = foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.Presence>();
+        for (var i = 0; i < 300 && !presence.IsAway; i++) await Task.Delay(100, Ct);
+        Assert.True(presence.IsAway);
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
 
         string[] asked;
         using (var listening = new Asked(foyer.Database))

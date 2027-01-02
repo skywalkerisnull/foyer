@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102005743_DueTimes")]
-partial class _20270102005743_DueTimes
+[Migration("20270102013737_DueTimes")]
+partial class _20270102013737_DueTimes
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1433,6 +1433,10 @@ partial class _20270102005743_DueTimes
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("item");
+
+                b.Property<DateTimeOffset?>("PushSince")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("push_since");
 
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
