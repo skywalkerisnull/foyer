@@ -73,7 +73,11 @@ public sealed class PersonDirectory(MiseDbContext db, IPeople foyer, TimeProvide
             (theirs.Subject, theirs.SubjectName, theirs.UpdatedAt) = (signIn.Subject, shown, now);
             await db.SaveChangesAsync(ct);
             // A vote is kept by the subject it was cast under, as the version before reads it.
+            // Made one from two, they may have two votes on a meal: one stays, as a subject has one.
             var subject = signIn.Subject;
+            await db.MealVotes.Where(v => v.PersonId == theirs.Id && v.VoterSubject != subject
+                && db.MealVotes.Any(o => o.EntryId == v.EntryId && (o.VoterSubject == subject || (o.PersonId == theirs.Id && string.Compare(o.VoterSubject, v.VoterSubject) < 0))))
+                .ExecuteDeleteAsync(ct);
             await db.MealVotes.Where(v => v.PersonId == theirs.Id && v.VoterSubject != subject).ExecuteUpdateAsync(u => u.SetProperty(v => v.VoterSubject, subject), ct);
             await transaction.CommitAsync(ct);
             return theirs;

@@ -77,7 +77,7 @@ public class ByPersonTests(MiseFixture fixture)
         var nan = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people", new { name = "Nan", role = "HOUSEHOLD_ROLE_CHILD", portion = 0.5, allergies = new[] { "peanut" }, dislikes = new[] { "olives" } }, Ct)));
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(3).ToString("yyyy-MM-dd");
         await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/absences", new { personId = nan, date = day, slot = "MEAL_SLOT_LUNCH" }, Ct));
-        var option = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = day, slot = "MEAL_SLOT_DINNER", note = "Soup", kind = "MEAL_KIND_NOTE", asOption = true }, Ct)));
+        var option = Id(await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = day, slot = "MEAL_SLOT_DINNER", note = "Soup", kind = "MEAL_KIND_NOTE", status = "MEAL_ENTRY_STATUS_CANDIDATE" }, Ct)));
         await ReadAsync(await child.PostAsJsonAsync($"/mise/v1/meal-entries/{option}:vote", new { }, Ct));
 
         await using var data = NpgsqlDataSource.Create(connection);
@@ -122,7 +122,7 @@ public class ByPersonTests(MiseFixture fixture)
         Assert.True(await AboutAsync(a => a.HoldsAsync(nanHome, Ct)));
 
         // A child's sign-in gets another subject: Foyer knows them, and their vote is still theirs.
-        await RunAsync(data, $"UPDATE mise.meal_votes SET voter_subject = 'the-old-subject'; UPDATE mise.people SET subject = 'the-old-subject' WHERE id = '{kim}'");
+        await RunAsync(data, $"UPDATE mise.meal_votes SET voter_subject = 'the-old-subject'; UPDATE mise.people SET subject = 'the-old-subject' WHERE id = '{kim}'; INSERT INTO mise.meal_votes SELECT (jsonb_populate_record(v, '{{\"voter_subject\": \"one-before-that\"}}')).* FROM mise.meal_votes v");
         Assert.Equal(kim, Id(await ReadAsync(await child.PostAsJsonAsync("/mise/v1/people:claim", new { }, Ct))));
         var week = await ReadAsync(await child.GetAsync($"/mise/v1/weeks/{day}", Ct));
         var voted = week["entries"]!.AsArray().Single(e => Id(e!) == option)!;
