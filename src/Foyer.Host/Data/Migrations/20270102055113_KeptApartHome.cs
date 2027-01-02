@@ -9,7 +9,7 @@ namespace Foyer.Host.Data.Migrations;
 /// Step 6 of keeping homes apart (ADR-0028), for Foyer's own tables: the home in each, and foreign keys with it beside the old. The old go in step 14.
 /// <c>sign_ins</c> has it too, which is read before a home is known: the model doesn't say so, and a row has it from the column's default.
 /// </summary>
-public partial class _20270102034413_KeptApartHome : Migration
+public partial class _20270102055113_KeptApartHome : Migration
 {
     internal static readonly string[] Tables =
     [
