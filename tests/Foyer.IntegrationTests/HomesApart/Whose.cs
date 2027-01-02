@@ -38,7 +38,7 @@ public static class Whose
         ["home.settings"] = "from before setting_values: models chosen and agreed to are a household's, the gateway's recipient is the installation's",
     };
 
-    /// <summary>A home's tables that aren't kept apart yet: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
+    /// <summary>A home's tables with no home in them yet, or not in each key and index: step 6 takes them off, a part at a time, and step 10 needs this empty. A new table is better made with the home in it, and then needs no list.</summary>
     public static readonly Dictionary<string, string[]> NotYet = new()
     {
         ["feeding"] =
@@ -85,15 +85,22 @@ public static class Whose
         ],
     };
 
-    /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each is on <see cref="NotYet"/> as well, and comes off both together.</summary>
+    /// <summary>
+    /// A home's tables with an old key or index still beside the new one that has the home, for the version before: step 6 puts them here as it takes them off <see cref="NotYet"/>, and step 14 takes
+    /// them off. It has to be empty before a second home may be begun.
+    /// </summary>
+    public static readonly Dictionary<string, string[]> OldKeys = new();
+
+    /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each goes the way of the others, and comes off here as its old key goes (step 14).</summary>
     public static readonly Dictionary<string, string> FixedKeys = new()
     {
-        ["home.weather_place"] = "one row. Step 6, with home's tables, puts a key with the home beside it, and step 14 drops this one",
-        ["prospera.assumptions"] = "one row, held to one id by `ck_assumptions_one_row`. Step 6, with Prospera's tables, puts a key with the home beside it, and step 14 drops this one. The check may stay",
+        ["home.weather_place"] = "one row. Step 6, with home's tables, puts one with the home beside it, and step 14 drops this one",
+        ["prospera.assumptions"] = "one row, held to one id by `ck_assumptions_one_row`. Step 6, with Prospera's tables, puts one with the home beside it, and step 14 drops this one. The check may stay",
         ["prospera.budgets"] = "the house's own budget has one id, by `ck_budgets_id_says_whose`. Step 6, with Prospera's tables, puts a key with the home beside it and in what points at it, and step 14 drops this one. The check may stay",
     };
 
     public static IEnumerable<string> NotYetTables => NotYet.SelectMany(s => s.Value.Select(t => s.Key + "." + t));
+    public static IEnumerable<string> OldKeyTables => OldKeys.SelectMany(s => s.Value.Select(t => s.Key + "." + t));
 
     /// <summary>A home's tables with rows in them before anyone has signed in. Each home is given its own as it begins (step 9).</summary>
     public static readonly Dictionary<string, string> BeginsWith = new()
