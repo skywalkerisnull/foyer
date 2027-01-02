@@ -17,9 +17,9 @@ public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string
 {
     public const string Home = "household_id";
 
-    /// <summary>For a column "a" of a table "c": what holds it to a value that's written out, be it only for some rows. Two ids compared with each other have none written out.</summary>
+    /// <summary>For a column "a" of a table "c": what holds it to a value that's written out, be it only for some rows, one of a few, or beside something else the check says. Two ids compared with each other have none written out.</summary>
     private const string Pinned = """
-        SELECT pg_get_constraintdef(k.oid) AS by FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('^CHECK \(\(' || quote_ident(a.attname) || ' = .*(''|\m[0-9])')
+        SELECT pg_get_constraintdef(k.oid) AS by FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('\(' || quote_ident(a.attname) || ' = [^=]*(''|\m[0-9])|(''[^'']*''(::\w+)?|\m[0-9]+) = ' || quote_ident(a.attname) || '\M')
         UNION ALL SELECT 'DEFAULT ' || pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'
         """;
 
