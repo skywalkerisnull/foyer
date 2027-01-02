@@ -31,46 +31,35 @@ internal static class QuietHours
 
     public static bool IsNow(SettingsReader settings, Guid person, DateTimeOffset now, TimeZoneInfo zone) => settings.Get(On, person)
         && Holds(settings.Get(From, person), settings.Get(Until, person), TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
+
+    /// <summary>When to look whether they're over: as they end by that clock, and within the hour whatever it does that night.</summary>
+    public static DateTimeOffset EndsAfter(SettingsReader settings, Guid person, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var here = TimeZoneInfo.ConvertTime(now, zone);
+        var left = (settings.Get(Until, person) - TimeOnly.FromDateTime(here.DateTime)) is var wait && wait > TimeSpan.Zero ? wait : TimeSpan.FromDays(1);
+        return now + (left < TimeSpan.FromHours(1) ? left : TimeSpan.FromHours(1));
+    }
 }
 
 /// <summary>
 /// Says once to each person how much was held back, once it isn't quiet for them any more: they ended, were turned off part-way or were moved. The front's work.
 /// </summary>
-internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock, ILogger<AfterQuiet> log) : BackgroundService
+internal sealed class AfterQuiet(IServiceProvider services) : IDueWork
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync("home", "after quiet hours", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        await RunAsync(scope.ServiceProvider, clock.GetUtcNow(), stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't say what there was in quiet hours; trying again in a minute");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
-    }
+    public const string Job = "after-quiet";
+    public string Part => ModuleSet.Home;
+    public string Name => Job;
+    public Task RunAsync(Moments moments, CancellationToken ct) => RunAsync(services, moments, ct);
 
     /// <param name="Item">Null when it was only ever for their phone.</param>
     /// <param name="Part">Whose it is: its kind's, or for a page somebody sent, the one the page is in.</param>
     internal sealed record Held(string Kind, string? Item, string Part = "");
 
-    internal static async Task RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken ct)
+    internal static Task RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken ct) => RunAsync(services, new Moments(now), ct);
+
+    private static async Task RunAsync(IServiceProvider services, Moments moments, CancellationToken ct)
     {
+        var now = moments.Now;
         var (db, settings, zones) = (services.GetRequiredService<HomeDbContext>(), services.GetRequiredService<SettingsReader>(), services.GetRequiredService<IZones>());
         var people = await db.People.AsNoTracking().Where(p => p.Subject != null && db.NotificationsSent.Any(n => n.Held && n.PersonId == p.Id)).Select(p => new { p.Id, p.Subject, p.SignedInAsAdult }).ToListAsync(ct);
         if (people.Count == 0) return;
@@ -81,7 +70,12 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
         var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: ModuleSet.Home, Kind: PagesSent.Kind)).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
         foreach (var person in people)
         {
-            if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
+            if (await zones.OfAsync(person.Subject!, ct) is var zone && QuietHours.IsNow(settings, person.Id, now, zone))
+            {
+                moments.LookAgainAt(QuietHours.EndsAfter(settings, person.Id, now, zone));
+                continue;
+            }
+
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart. Whatever fails before it's sent leaves the marks.
             var marked = await db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held).OrderBy(n => n.DueAt).ThenBy(n => n.Kind).ThenBy(n => n.About).ForUpdate().ToListAsync(ct);

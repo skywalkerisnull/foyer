@@ -5,41 +5,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Notifications;
 
-/// <summary>Wakes this container's own <see cref="HeardBackReader"/>, when it was this container that had the news. Each part that runs here has one of its own to wait for.</summary>
-internal sealed class HeardBackBell(params string[] parts) : IDisposable
-{
-    public IReadOnlyList<string> Parts => parts;
-
-    private readonly Dictionary<string, SemaphoreSlim> rung = parts.ToDictionary(p => p, _ => new SemaphoreSlim(0, 1));
-
-    public void Ring()
-    {
-        foreach (var each in rung.Values)
-        {
-            try
-            {
-                each.Release();
-            }
-            catch (SemaphoreFullException)
-            {
-                // It's about to look already.
-            }
-        }
-    }
-
-    public Task WaitAsync(string part, TimeSpan most, CancellationToken ct) => rung[part].WaitAsync(most, ct);
-
-    public void Dispose()
-    {
-        foreach (var each in rung.Values) each.Dispose();
-    }
-}
-
 /// <summary>
 /// What people did with what a part told them, for the part to be told (<see cref="IHearsBack"/>, ADR-0018). Written with the press itself, so a press neither waits for a part nor fails
 /// because of one, and read by the container the part runs in.
 /// </summary>
-internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardBackBell bell, TimeProvider clock)
+internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, Due.DueTimes due, TimeProvider clock)
 {
     /// <summary>In the transaction the press is saved in. Only for a part that wants to know, and things it gave a name. Whether there was any: then <see cref="Wake"/>, once it's committed.</summary>
     public async Task<bool> AddAsync(Guid person, Did what, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
@@ -54,50 +24,31 @@ internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardB
         {
             Id = Guid.CreateVersion7(), PersonId = person, Part = k.Part, What = (short)what, Kind = kinds[(k.Part, k.Item)].FirstOrDefault(), About = k.About!, Occasion = k.Occasion ?? "", At = now, NextAt = now,
         }), ct);
+        foreach (var part in heard.Select(k => k.Part).Distinct().Order(StringComparer.Ordinal)) await due.NoLaterThanAsync(db, part, HeardBackWork.Job, now, ct);
         return true;
     }
 
-    public void Wake() => bell.Ring();
+    public void Wake() => due.Ring();
 
     /// <summary>5 seconds, then twice as long each time, up to an hour.</summary>
     internal static TimeSpan Gap(int tries) => TimeSpan.FromSeconds(Math.Min(3600, 5 * Math.Pow(2, Math.Clamp(tries - 1, 0, 20))));
 }
 
 /// <summary>
-/// Tells the parts that run here. It looks when this container had the news itself, and every few seconds for what another wrote. Each part is told by itself, so one that's slow keeps no other waiting. It isn't started where no part wants to know.
+/// Tells the parts that run here. Each part is told by itself (<see cref="HeardBackWork"/>), so one that's slow keeps no other waiting.
 /// </summary>
-internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings settings, PartsStore parts, HeardBackBell bell, TimeProvider clock, ILogger<HeardBackReader> log) : BackgroundService
+internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings settings, PartsStore parts, TimeProvider clock, ILogger<HeardBackReader> log)
 {
-    internal static readonly TimeSpan Idle = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan Again = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(bell.Parts.Select(p => ReadAsync(p, stoppingToken)));
-
-    private async Task ReadAsync(string part, CancellationToken stoppingToken)
+    /// <summary>When there's next one to tell it; null when there's none.</summary>
+    internal async Task<DateTimeOffset?> NextAtAsync(string part, CancellationToken ct)
     {
-        try
-        {
-            while (true)
-            {
-                try
-                {
-                    while (await NextAsync(part, stoppingToken))
-                    {
-                        // Until there's none.
-                    }
-                }
-                catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't look for what to tell {Part}; trying again shortly", part);
-                }
-
-                await bell.WaitAsync(part, Idle, stoppingToken);
-            }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
-            // Shutting down. What was being told is told again.
-        }
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        // Only the first about each thing can be told.
+        return await db.HeardBack.Where(h => h.Part == part && !db.HeardBack.Any(e => e.PersonId == h.PersonId && e.Part == h.Part && e.About == h.About && e.Turn < h.Turn)).MinAsync(h => (DateTimeOffset?)h.NextAt, ct);
     }
 
     /// <summary>Whether there was one for this part. It's held while the part is told, and deleted afterwards: a container that stops between the two leaves it to be told again.</summary>
@@ -152,5 +103,24 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings set
                 await hears.HeardAsync(new(news.Id, subject, (Did)news.What, news.Kind, news.About, news.Occasion, news.At), limit.Token);
             }
         });
+    }
+}
+
+/// <summary>Tells one part what people did with what it told them, until there's nothing more.</summary>
+internal sealed class HeardBackWork(string part, HeardBackReader reader) : IDueWork
+{
+    public const string Job = "heard-back";
+    public string Part => part;
+    public string Name => Job;
+
+    public async Task RunAsync(Moments moments, CancellationToken ct)
+    {
+        while (await reader.NextAsync(part, ct))
+        {
+            // Until there's none.
+        }
+
+        // One that's due and wasn't told is another's for the moment.
+        if (await reader.NextAtAsync(part, ct) is { } next) moments.LookAgainAt(next > moments.Now ? next : moments.Now + HeardBackReader.Again);
     }
 }

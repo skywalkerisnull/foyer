@@ -41,7 +41,7 @@ public sealed partial class MovingTests(Services services)
 
     private static async Task UntilAsync(Arrangement foyer, string sql, string expected)
     {
-        var worker = foyer.Front.Services.GetServices<IHostedService>().OfType<WeatherWorker>().Single();
+        var worker = foyer.Front.Services.GetRequiredService<WeatherWorker>();
         await worker.RoundAsync(Ct);
         for (var i = 0; i < 100 && await AskAsync(foyer, sql) != expected; i++) await Task.Delay(100, Ct);
         Assert.Equal(expected, await AskAsync(foyer, sql));

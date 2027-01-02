@@ -11,9 +11,9 @@ namespace Foyer.IntegrationTests;
 public sealed class AtRestTests(Services services)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
-    /// <summary>In two minutes: some 240, and a little for a job that only comes round every few minutes. It was 393 when settings were asked every 2 seconds and each part said every 5 that it runs. Brought down with each
+    /// <summary>In two minutes: some 180, and more for the jobs of the parts that only come round every few minutes. It was 393 when settings were asked every 2 seconds and each part said every 5 that it runs. Brought down with each
     /// thing that's made quieter, and never up without saying why.</summary>
-    private const int Most = 300;
+    private const int Most = 230;
 
     [Fact]
     public async Task With_nobody_there_the_database_is_left_alone()
@@ -26,20 +26,15 @@ public sealed class AtRestTests(Services services)
         (await alex.GetAsync("/", Ct)).EnsureSuccessStatusCode();
         await Task.Delay(TimeSpan.FromSeconds(7), Ct);
 
-        var asked = new ConcurrentQueue<string>();
-        var name = new Npgsql.NpgsqlConnectionStringBuilder(foyer.Database).Database;
-        using (var heard = new ActivityListener
+        string[] asked;
+        using (var listening = new Asked(foyer.Database))
         {
-            ShouldListenTo = s => s.Name == "Npgsql", Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
-            ActivityStopped = a => { if (Equals(a.GetTagItem("db.namespace") ?? a.GetTagItem("db.name"), name) && (a.GetTagItem("db.query.text") ?? a.GetTagItem("db.statement")) is string text) asked.Enqueue(text); },
-        })
-        {
-            ActivitySource.AddActivityListener(heard);
             await Task.Delay(TimeSpan.FromSeconds(12), Ct);
+            asked = [.. listening.All];
         }
 
         var most = asked.GroupBy(s => s[..Math.Min(s.Length, 200)]).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key.ReplaceLineEndings(" ")}");
-        Assert.True(asked.Count is > 0 and <= Most, $"{asked.Count} statements in two minutes with nobody there, and {Most} is the most:\n{string.Join('\n', most.Take(60))}");
+        Assert.True(asked.Length is > 0 and <= Most, $"{asked.Length} statements in two minutes with nobody there, and {Most} is the most:\n{string.Join('\n', most.Take(60))}");
     }
 
     /// <summary>What was changed while a part's container had nobody is in the first page it draws, and not only in the next.</summary>
@@ -56,7 +51,7 @@ public sealed class AtRestTests(Services services)
     }
 
     /// <summary>A clock that's faster than it should be.</summary>
-    private sealed class Fast(int times) : TimeProvider
+    internal sealed class Fast(int times) : TimeProvider
     {
         private readonly DateTimeOffset from = System.GetUtcNow();
         private readonly long began = System.GetTimestamp();
@@ -72,4 +67,24 @@ public sealed class AtRestTests(Services services)
             public ValueTask DisposeAsync() => its.DisposeAsync();
         }
     }
+}
+
+/// <summary>What's asked of one database by this process, from when it's made.</summary>
+internal sealed class Asked : IDisposable
+{
+    private readonly ActivityListener heard;
+    public ConcurrentQueue<string> All { get; } = new();
+
+    public Asked(string database)
+    {
+        var name = new Npgsql.NpgsqlConnectionStringBuilder(database).Database;
+        heard = new ActivityListener
+        {
+            ShouldListenTo = s => s.Name == "Npgsql", Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = a => { if (Equals(a.GetTagItem("db.namespace") ?? a.GetTagItem("db.name"), name) && (a.GetTagItem("db.query.text") ?? a.GetTagItem("db.statement")) is string text) All.Enqueue(text); },
+        };
+        ActivitySource.AddActivityListener(heard);
+    }
+
+    public void Dispose() => heard.Dispose();
 }

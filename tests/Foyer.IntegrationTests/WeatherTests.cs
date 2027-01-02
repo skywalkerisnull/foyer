@@ -24,7 +24,7 @@ public sealed class WeatherTests(Services services)
 
     private static Task<JsonElement> ReadAsync(HttpClient api) => api.GetFromJsonAsync<JsonElement>("/v1/weather", Ct);
 
-    private static WeatherWorker Worker(Arrangement foyer, string part = "foyer") => foyer.Of(part).Services.GetServices<IHostedService>().OfType<WeatherWorker>().Single();
+    private static WeatherWorker Worker(Arrangement foyer, string part = "foyer") => foyer.Of(part).Services.GetRequiredService<WeatherWorker>();
 
     private static async Task DoAsync(Arrangement foyer, string sql)
     {

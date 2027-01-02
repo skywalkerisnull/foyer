@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, Due.DueTimes due, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
@@ -60,8 +60,17 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
         var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
         var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, Item = key?.Item };
-        if (!(key is null ? await db.InsertMissingAsync(claim, ct) == 1 : await ClaimListedAsync(claim, key, module, kind, notice, ct))) return false;
+        if (!(key is null ? await ClaimAsync(claim, ct) : await ClaimListedAsync(claim, key, module, kind, notice, ct))) return false;
         if (push && !held) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+        return true;
+    }
+
+    private async Task<bool> ClaimAsync(NotificationSentEntity claim, CancellationToken ct)
+    {
+        if (await db.InsertMissingAsync(claim, ct) == 0) return false;
+        if (!claim.Held) return true;
+        await due.NoLaterThanAsync(db, ModuleSet.Home, AfterQuiet.Job, claim.SentAt, ct);
+        due.Ring();
         return true;
     }
 
@@ -88,7 +97,11 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
         }
 
+        // To be taken off again at its time, and told of when it's no longer quiet.
+        if (got) await due.NoLaterThanAsync(db, ModuleSet.Home, NoticesTidy.Job, claim.SentAt + kind.Listed, ct);
+        if (got && claim.Held) await due.NoLaterThanAsync(db, ModuleSet.Home, AfterQuiet.Job, claim.SentAt, ct);
         await transaction.CommitAsync(ct);
+        if (got) due.Ring();
         return got;
     }
 
@@ -191,33 +204,20 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         kind.Lead is null ? null : new(settings.Get(NotificationSettings.DaysAhead(key, kind), person), settings.Get(NotificationSettings.At(key, kind), person));
 }
 
-/// <summary>Forgets, once an hour, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
-internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
+/// <summary>Forgets, once a night, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
+internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, IZones zones) : IDueWork
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public string Part => ModuleSet.Home;
+    public string Name => "old-rows";
+    public bool IsTidy => true;
+
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await RoundAsync(stoppingToken);
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't forget old notifications; trying again next hour");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
+        await RoundAsync(ct);
+        moments.LookAgainTonight(zones.Home);
     }
 
-    internal Task RoundAsync(CancellationToken ct) => Telemetry.RoundAsync("home", "tidy notifications", async () =>
+    internal async Task RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var before = clock.GetUtcNow().AddDays(-settings.Get(ServerSettings.SentKept));
@@ -226,5 +226,5 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettin
         await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
         await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), ct);
         await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(ct);
-    });
+    }
 }
