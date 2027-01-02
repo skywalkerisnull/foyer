@@ -16,7 +16,7 @@ namespace Foyer.IntegrationTests.HomesApart;
 public sealed class ChangingPeopleTests(Services services)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid();
+    private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid(), Alex = Guid.NewGuid();
 
     private async Task<(ServiceProvider Services, NpgsqlDataSource Data)> MadeAsync()
     {
@@ -28,7 +28,8 @@ public sealed class ChangingPeopleTests(Services services)
 
         var data = NpgsqlDataSource.Create(database);
         await RunAsync(data, $"INSERT INTO home.households (id, name, created_at) VALUES ('{A}', 'A', now()), ('{B}', 'B', now())");
-        await RunAsync(data, "INSERT INTO home.parts (id, is_installed, is_on, adults_only, features, files) VALUES ('alpha', true, true, false, '{}', 'x')");
+        await RunAsync(data, $"INSERT INTO home.parts (household_id, id, is_installed, is_on, adults_only, features, files) VALUES ('{B}', 'alpha', true, true, false, '{{}}', 'x')");
+        await RunAsync(data, $"INSERT INTO home.people (household_id, id, name, name_key, role, colour, signed_in_as_adult, created_at, updated_at) VALUES ('{B}', '{Alex}', 'Alex', 'alex', 1, 1, true, now(), now())");
         var modules = new ModuleSet([new Alpha()], new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Modules"] = "foyer,alpha" }).Build());
         var two = new NpgsqlConnectionStringBuilder(database) { MaxPoolSize = 2, Timeout = 3 }.ConnectionString;
         return (new ServiceCollection().AddLogging().AddSingleton(_ => ModuleDatabase.Pool(two)).AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddSingleton(modules).AddSingleton<Assets>().AddSingleton<ISettings>(new Chosen())
@@ -42,7 +43,7 @@ public sealed class ChangingPeopleTests(Services services)
     }
 
     /// <summary>As each container has one of its own.</summary>
-    private static ChangingPeople Container(IServiceProvider of, double seconds = 30) => new(of.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChangingPeople>.Instance) { Lasts = TimeSpan.FromSeconds(seconds) };
+    private static ChangingPeople Container(IServiceProvider of, double seconds = 30, double wait = 5) => new(of.GetRequiredService<IServiceScopeFactory>(), NullLogger<ChangingPeople>.Instance) { Lasts = TimeSpan.FromSeconds(seconds), Wait = TimeSpan.FromSeconds(wait) };
 
     private static async Task<ChangingTurn> BeginAsync(ChangingPeople changing, Guid home)
     {
@@ -87,7 +88,7 @@ public sealed class ChangingPeopleTests(Services services)
             }
 
             // And who may open what.
-            Assert.True(await made.GetRequiredService<PartsStore>().SetAsync("alpha", null, true, null, Guid.NewGuid(), Ct, db => turn.StillMineAsync(db, Ct)));
+            Assert.True(await made.GetRequiredService<PartsStore>().SetAsync("alpha", null, true, null, Alex, Ct, db => turn.StillMineAsync(db, Ct)));
         }
 
         Assert.False(await other.IsTakenAsync(Ct));
@@ -148,7 +149,7 @@ public sealed class ChangingPeopleTests(Services services)
         var (there, most, done) = (0, 0, 0);
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(async () =>
         {
-            await using var turn = await BeginAsync(Container(made), A);
+            await using var turn = await BeginAsync(Container(made, wait: 60), A);
             most = Math.Max(most, Interlocked.Increment(ref there));
             await Task.Delay(20, Ct);
             Interlocked.Decrement(ref there);

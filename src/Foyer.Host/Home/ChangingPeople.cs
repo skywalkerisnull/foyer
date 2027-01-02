@@ -15,7 +15,7 @@ public sealed partial class ChangingPeople(IServiceScopeFactory scopes, ILogger<
     internal const string Busy = "Someone is changing who's who just now. Try again in a moment.";
 
     /// <summary>How long whoever asks waits before they're told to try again.</summary>
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(5);
+    internal TimeSpan Wait { get; init; } = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a turn is good for without being made longer. The database's clock counts, as containers' can differ.</summary>
     internal TimeSpan Lasts { get; init; } = TimeSpan.FromSeconds(30);
