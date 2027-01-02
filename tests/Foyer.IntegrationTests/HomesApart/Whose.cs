@@ -145,6 +145,8 @@ public static class Whose
         ["Prospera.Server.Imports.ImportGrpcService.OnePlan"] = "homes in turn",
         ["Prospera.Server.Mcp.AssistantTurns"] = "who's asking just now, by home and person",
         ["Prospera.Server.Web.SentForms"] = "what's being done just now, by home, person and form. The answers are in HomeMemory",
+        ["Mise.Server.Notifications.NotificationQueue"] = "each names its home, and is sent in it",
+        ["Mise.Server.Infrastructure.PhotoMaker.Turn"] = "homes in turn",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
         ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
         ["Feeding.Module.Api.Turns"] = "who's at something now, by home and name. Nothing is kept of one that's over",
@@ -199,10 +201,7 @@ public static class Whose
         ["Foyer.Host.Lumen.Answers"] = "household in the key: answers being written",
         ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
-        ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
-        ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
         ["Prospera.Server.Feeds.FeedWorker"] = "the shared loop",
-        ["Mise.Server.Infrastructure.PhotoMaker.Turn"] = "homes take turns: one picture at a time, for the memory it takes",
     };
 
     /// <summary>Wrong, or only looser, once two containers run the same part, whether or not there are two homes (step 13).</summary>
@@ -215,7 +214,6 @@ public static class Whose
         ["Foyer.Host.Models.ModelProof"] = "a proof is good once in each container. Good once is the database's to say, or it names the container it's for",
         ["Foyer.Host.Infrastructure.RequestLimits"] = "each container counts by itself, so a limit is as many times larger. Let be: it's against floods",
         ["Foyer.Host.Notifications.PagesSent"] = "the same",
-        ["Mise.Server.Notifications.NotificationQueue"] = "what waits in it goes with its container. It becomes work that's due, in the database",
         ["Feeding.Module.Web.CameraWatchers"] = "each container closes only what it opened. Let be",
         ["Prospera.Server.Infrastructure.HouseholdMemory"] = "each works an answer out for itself. Let be: it goes by the home's version",
     };

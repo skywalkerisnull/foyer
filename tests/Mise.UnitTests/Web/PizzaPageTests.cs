@@ -44,7 +44,7 @@ public sealed class PizzaPageTests : IAsyncLifetime
         builder.Services.AddAuthorizationBuilder().AddPolicy(MisePolicies.Plan, p => p.RequireAssertion(_ => true)).AddPolicy(MisePolicies.Recipes, p => p.RequireAssertion(_ => true));
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddSingleton<ISettings>(chosen);
-        builder.Services.AddSingleton<WeekRule>();
+        builder.Services.AddSingleton(Asking.Weeks());
         builder.Services.AddSingleton(new MiseApiClient(new HttpClient(api) { BaseAddress = new Uri("http://mise.test/") }));
         app = builder.Build();
         // As Foyer's own gate does.
