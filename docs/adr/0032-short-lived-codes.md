@@ -19,7 +19,7 @@ Three wishes, one engine:
 | Works for | Whoever has it | The first phone that keeps it, and no other |
 | May | Read | Read, and a few named actions |
 | For | A recipe | A carer's page, the only thing Feeding offers |
-| On a display | If an adult turns it on | Never |
+| On a display | If an adult turns it on | For one visit, when a parent asks, until a phone has kept it |
 | Who makes one | An adult; an assistant only with a yes each time | A signed-in adult, never an assistant |
 | At most | 30 days, or until it's stopped | 7 days |
 
@@ -32,7 +32,7 @@ the rest of Foyer, and it can't list, search or lead on to anything else.
 - The shell finds the code, then asks the part with a **pass**: a proof made with the containers' shared keys, as an assistant's is. It holds the home, the kind, the id, the methods, the name to show and the code's row id, and lasts a minute. It never leaves Foyer.
 - **The part checks it all again.** Only a method that says it takes passes accepts one, and it goes by the id in the pass, never by one in the request. For a carer that id is a record of Feeding's own: which child, from when, which medicines were ticked, whether the camera is on. So a request can't name another child or medicine,
   and the shell learns nothing of either.
-- **Never offered:** money, people, settings, connections. A test holds the whole list of kinds, with strengths and actions, so a new one is added there on purpose. Another test checks that a display's picture can only carry an open kind.
+- **Never offered:** money, people, settings, connections. A test holds the whole list of kinds, with strengths and actions, so a new one is added there on purpose. Another checks that a part can't put a handed-over code on a display: only a parent, for one visit.
 - **A test goes through every address in Foyer,** pages, API, `/mcp`, hubs and files, with a good code of each strength, its cookie and its pass, put wherever a caller could put one. All but the one thing answer as they do to a stranger.
 
 ### 3. The code can be drawn again, and isn't kept
@@ -64,7 +64,7 @@ the rest of Foyer, and it can't list, search or lead on to anything else.
 
 ### 6. When it ends
 
-At its time; or at once when it's stopped, the thing is deleted, its display is removed, or the setting is turned off.
+At its time; or at once when it's stopped, the thing is deleted, or its display is removed (a handed-over one that a phone has kept goes on). A recipe's also ends when it's turned off there.
 
 **Ended, stopped, never there and mistyped are one answer,** by one path: 404 and this page:
 
@@ -75,10 +75,21 @@ That's true of all of them, so it gives nothing away, and it helps with the one 
 
 ### 7. On a display
 
-- **Off until an adult turns it on,** for each display: "Code for tonight's recipe. Opens without signing in, until midnight". When it ends is a setting of its own: midnight to begin with, or noon the next day.
+- **Off until an adult turns it on,** for each display: "Code for tonight's recipe. Opens without signing in, until midnight". It's an option of the dinner widget, with when it ends (midnight, or noon the next day), and counts only once an adult has said yes to it for that display (ADR-0031).
 - **Turned off, the QR code is the recipe's plain address,** which asks for a sign-in. The words beside it say which: "No sign-in needed, until midnight", or "Sign in to open it".
 - One row for each display, thing and day, made when the picture is first drawn. Two displays have two codes, so removing one leaves the other's.
 - Said where it's turned on: **anyone who can see the display, or a photo of it, can open that recipe until then.**
+
+**A carer's code, for one visit:**
+
+- **Nanny night shows by itself** on a display that was ticked, from then until a phone has kept the code.
+- **The parent ticks the displays** as they make the code, and from when: now, or a time, such as when the carer is due. It's the same code as on the parent's own phone, drawn again from the row (section 3). No setting turns this on for good.
+- **The panel says nothing of the child:** the name the parent typed, and until when. Beside that box it says: "Anyone in the room can read this." It does tell a visitor that somebody is coming.
+- **Once a phone has kept it, it's no use to anyone,** whether or not the display has been drawn since. The old panel may stay up for an hour, or longer out of touch. Scanned, it says to ask for another.
+- **The parents are told at once** when a phone keeps it: "Babysitter's page is open on a phone. Not them?" One press ends it. The notice doesn't name the child (ADR-0025).
+- **The display's button shows it now.** The next fetch may be an hour off, and the page that makes the code says so.
+- **What's left is who scans first.** Somebody in the room before the carer, or with a photo of the wall, can keep the code and see and write what the carer would, until a parent acts on the notice. The button, the notice and a start time make that short, and don't rule it out. Where strangers are about, use the parent's phone.
+  Foyer says this where the display is ticked.
 
 ### 8. Opening either
 
@@ -102,7 +113,7 @@ A draft, in the shell's package:
 service CodeService {
   // Those that are out. Never the codes themselves. Adults.
   rpc ListCodes(ListCodesRequest) returns (ListCodesResponse) { option (google.api.http) = {get: "/v1/codes"}; }
-  // Makes one for a thing a part offers, with the actions allowed, and gives its address. Adults.
+  // Makes one for a thing a part offers, with the actions allowed, and gives its address. For a handed-over one: which displays show it, and from when. Adults.
   rpc CreateCode(CreateCodeRequest) returns (CreateCodeResponse) { option (google.api.http) = {post: "/v1/codes" body: "*"}; }
   // Moves its end. Adults.
   rpc UpdateCode(UpdateCodeRequest) returns (UpdateCodeResponse) { option (google.api.http) = {patch: "/v1/codes/{id}" body: "*"}; }
@@ -122,9 +133,10 @@ Assistants: list, stop one and stop all have tools. Making an open one asks its 
 ## The size on the wall
 
 - At the display's 150 pixels to the inch, a module is 7 pixels, 1.2 mm. **Tried with a library:** this address is 45 characters, and up to 62 fit version 4 at the middle level of repair (M), 33 modules. That's 231 pixels, **39 mm**. A hosted home's address (`maple.homes.example`) fits too. The plain address of a recipe is 70, so
-  version 5: 37 modules, 44 mm. The space beside dinner is for that.
+  version 5: 37 modules, 44 mm. The space beside dinner is for that. A carer's code has 9 pixels to a module: 297, or 50 mm.
 - **Four modules of white all round,** 28 pixels, the page's edge and the lines included. Black on white, whole pixels, no picture in the middle.
-- **Read from about 40 cm.** The common rule is ten times its width; the rest is the phone. So one walks up to it, which suits a recipe. From 1 m it would have to be 10 cm wide.
+- **Two codes on one picture** are at least as far apart as the bigger one is wide, and one is in a box, so a phone sees one at a time. Never more than two.
+- **Read from about 40 cm,** the carer's from 50. The common rule is ten times its width; the rest is the phone. So one walks up to it, which suits a recipe. From 1 m it would have to be 10 cm wide.
 - Drawn with a small library ([Net.Codecrete.QrCodeGenerator](https://github.com/manuelbl/QrCodeGenerator) or [QRCoder](https://github.com/Shane32/QRCoder), both MIT), as black squares by Skia.
 
 ## What was considered
@@ -143,7 +155,7 @@ Assistants: list, stop one and stop all have tools. Making an open one asks its 
 
 - The basic view (61) comes before the display's code. The handed-over half isn't needed for it, and comes with the carer's page.
 - Every method that takes a pass is one that somebody without a sign-in can reach. The pinned list is where that's looked at.
-- A picture kept on a stolen display opens one recipe until midnight, or until the display is removed.
+- A picture kept on a stolen display opens one recipe until midnight, or until the display is removed, and a carer's page if nobody has kept it yet.
 - Whoever holds the carer's unlocked phone is the carer, until the end or a stop.
 
 **We'd think again** if a third strength is wanted, or an action that takes something away. Then it's a guest, not a code.
