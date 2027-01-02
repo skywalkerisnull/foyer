@@ -1,0 +1,51 @@
+@* "Which home?", for somebody in several. Asked about one of them, for a notice or a link, it says which and nothing of what's there. *@
+<Bare Title="@title">
+    @if (Theirs.Count == 0)
+    {
+        <section class="empty">
+            <h1>There's no home here for you</h1><p>You're signed in, but nobody has added you to a home. Ask an adult there.</p>
+            <form class="btns" method="post" action="/signout"><AntiforgeryToken /><button class="btn p">Sign out</button></form>
+        </section>
+    }
+    else if (Theirs is [var only] && Asked is null)
+    {
+        @* The one that was open isn't theirs any more, and this is all that's left. *@
+        <section class="empty">
+            <h1>That home isn't open to you</h1><p>You aren't in it any more.</p>
+            <form class="btns" method="post" action="/homes/switch"><AntiforgeryToken /><input type="hidden" name="to" value="@To" /><button class="btn p" name="home" value="@only.Id">Open your home</button></form>
+        </section>
+    }
+    else if (Asked is { } one)
+    {
+        <section class="empty">
+            <h1>This is in @one.Name</h1><p>@(Theirs.FirstOrDefault(h => h.Id == Open) is { } now ? $"You're in {now.Name} now. " : null)Switch to @one.Name to see it?</p>
+            <form class="btns" method="post" action="/homes/switch">
+                <AntiforgeryToken /><input type="hidden" name="to" value="@To" />
+                <button class="btn p" name="home" value="@one.Id">Switch to @one.Name</button>
+                <a class="btn" href="/">@(Open is null ? "Choose another" : "Stay here")</a>
+            </form>
+        </section>
+    }
+    else
+    {
+        <div class="head"><h1>@title</h1></div>
+        <form method="post" action="/homes/switch">
+            <AntiforgeryToken /><input type="hidden" name="to" value="@To" />
+            @foreach (var home in Theirs)
+            {
+                <button class="row" name="home" value="@home.Id" aria-current="@(home.Id == Open ? "true" : null)"><Icon Name="home" /><span><strong>@home.Name</strong>@if (home.Id == Open) { <small>Open now</small> }</span></button>
+            }
+        </form>
+        <form method="post" action="/signout"><AntiforgeryToken /><button class="row quiet"><Icon Name="out" /><span>Sign out</span></button></form>
+    }
+</Bare>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<HomeOf> Theirs { get; set; } = [];
+    [Parameter] public Guid? Open { get; set; }
+    [Parameter] public HomeOf? Asked { get; set; }
+    [Parameter] public string To { get; set; } = "/";
+    private string title = "";
+
+    protected override void OnParametersSet() => title = Theirs.Count == 0 ? "No home here" : Theirs.Count == 1 && Asked is null ? "Your home" : Asked is not null ? $"In {Asked.Name}" : "Which home?";
+}

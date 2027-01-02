@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, AccountHomes accounts, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
@@ -146,6 +146,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         if (!configuration.GetValue("Push:Enabled", true)) return (0, 0);
         var devices = await db.PushDevices.Where(d => d.PersonId == person && d.Enabled && (d.IsAdult || !adultsOnly) && (only == null || only.Contains(d.Id))).ToListAsync(ct);
         var from = modules.Known.FirstOrDefault(m => m.Id == module);
+        if (devices.Count > 0 && await accounts.IfInSeveralAsync(person, ct) is { } home) notice = notice with { Home = new(home.Id, home.Name) };
         var (delivered, failed) = (0, 0);
         foreach (var device in devices)
         {

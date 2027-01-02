@@ -44,20 +44,28 @@ Which homes an account is in is asked of `home.homes_of`, a function in the data
 
 ## Switching
 
-`POST /homes/switch`, with the form token, `to` and the page to land on. In one transaction the old session's row is locked, a new one is written with the same provider's token and the same first day, and the old one is deleted. So switching doesn't make a session last longer, and a renewal at the same moment can't use the token twice. The browser gets a new cookie, and the note it gets as somebody signs out, so a late answer can't bring the old one back. Live pages of the old session are closed.
+`POST /homes/switch`, with the form token, `to` and the page to land on. In one transaction the old session's row is locked, a new one is written with the same provider's token and the same first day, and the old one is deleted. So switching doesn't make a session last longer, and a renewal at the same moment can't use the token twice. The browser gets a new cookie. An answer that was on its way with the old one renewed leaves it out if that session is over, so a late one can't bring it back. Live pages of the old session are closed by the container that did the switch; in another they're refused as they connect again.
 
 - With several homes, each request looks whether its session's row is there. So a copy of the old cookie is refused at once, and not at the next renewal.
 - Other browsers, assistants and the phone app keep theirs.
 
-**"Switch back to Y and save"** posts the switch and then sends the same form once more, with the id it had. Nothing was done the first time, and with the id it can't be done twice. Without a script the 409 page has the fields, and its button switches and then shows the form in Y to press again. A file that was chosen has to be chosen again, and it says so.
+**"Switch back to Y and save"** posts the switch and then sends the same form once more, with the id it had and a new form token. Nothing was done the first time, and with the id it can't be done twice. Without a script the 409 page has the fields, and its button switches and then shows the form in Y to press again. A file that was chosen has to be chosen again, and it says so.
 
 ## What the phone keeps, by home
 
 - **The first home's names stay as they are,** so nobody's phone loses anything, and the version before still finds them. Another home's have the home and the person behind the name: `foyer-pages-v1`, `foyer-pages-v1.<home>.<person>`.
 - Scripts ask `foyer.store` and `foyer.session`, which put the name right. A test refuses `localStorage` and `sessionStorage` anywhere else.
-- **The list of changes waiting is one,** each with its home, so the bar can say that some wait for another home. Each home sends its own only.
+- **Each home has its own list of changes waiting,** and sends only that one. `foyer.waiting` has how many wait in each, so the bar can say that some wait for another home, and "Switch home" asks first if some wait here.
 - The worker remembers which home was open last, and offline shows that one's pages.
-- Signing out clears all homes', as now.
+
+### What becomes of it
+
+| What happens | The home's saved pages | Its changes not sent yet, and half-written words |
+|---|---|---|
+| They switch | Stay, and show again when it's open | Wait, and go once it's open again |
+| They sign out | Every home's are deleted | "Something you did offline hasn't been sent yet. Signing out now loses it" counts every home's. If they go on, all are deleted and none is sent |
+| They're put out of the home | Deleted at the phone's next page from Foyer | Never sent, there or anywhere. Each is named once, as "Couldn't save … You aren't in the home it was for any more.", and deleted |
+| The same, with a phone that has no connection | Can be read until it has one. Foyer can't reach a phone that's off | Wait until then, and are deleted then |
 
 **A notice** carries its home's id and name if its person is in several. The worker puts the name in front if another home is open, and opening it goes to "This is in X. Switch to X?", which says no more than that.
 

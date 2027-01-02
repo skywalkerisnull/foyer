@@ -194,7 +194,7 @@
     if (!window.signalR) return;
     var latest = 0;
     var connection = new window.signalR.HubConnectionBuilder()
-      .withUrl("/mise/hubs/cook")
+      .withUrl(foyer.at("/mise/hubs/cook"))
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .build();
     connection.on("timersChanged", function (stamp) {

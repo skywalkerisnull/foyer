@@ -45,7 +45,12 @@ public sealed record NotificationLead(int DaysBefore, TimeOnly Time)
 public sealed record Notice(string Title, string Body, string Path, string Tag, string? About = null, string? Occasion = null)
 {
     public const int LongestAbout = 120;
+
+    /// <summary>The home it's from, for somebody in several, whose phone may have another open. Foyer says it as it sends; a part never does.</summary>
+    public NoticeHome? Home { get; init; }
 }
+
+public sealed record NoticeHome(Guid Id, string Name);
 
 /// <summary>Someone to tell of a kind of thing: their sign-in's subject, how long before they want it, and who they are in <see cref="IPeople"/>.</summary>
 public sealed record Listener(string Subject, NotificationLead? Lead, Guid PersonId);

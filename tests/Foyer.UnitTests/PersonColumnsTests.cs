@@ -64,7 +64,7 @@ public sealed partial class PersonColumnsTests
         {
             Assert.True(SeenTo.TryGetValue(db.GetType(), out var naming), $"{db.GetType().Name} is new: say here what in it names somebody.");
             var seen = naming(db).Select(c => c.ToString()).ToHashSet(StringComparer.Ordinal);
-            foreach (var (type, column) in db.Model.GetEntityTypes().SelectMany(t => t.GetProperties().Select(p => (t, p))).Where(c => c.p.Name != HomesApart.Property && CouldName(c.t, c.p)))
+            foreach (var (type, column) in db.Model.GetEntityTypes().SelectMany(t => t.GetProperties().Select(p => (t, p))).Where(c => c.p.Name != HomesApart.Property && c.t.GetTableName() is not null && CouldName(c.t, c.p)))
             {
                 var name = $"{type.GetTableName()}.{column.GetColumnName()}";
                 if (seen.Contains(name)) continue;

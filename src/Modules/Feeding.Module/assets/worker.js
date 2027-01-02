@@ -14,15 +14,14 @@ self.part({
 self.addEventListener('message', event => {
   if (event.data !== 'save') return;
   event.waitUntil((async () => {
-    const answer = await fetch('/feeding/offline/data', { credentials: 'same-origin' });
+    const answer = await self.asks('/feeding/offline/data');
     if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) return;
     const there = new Set((await answer.json()).saves.map(one => one.url));
-    for (const name of await caches.keys()) {
-      const cache = await caches.open(name);
-      for (const request of await cache.keys()) {
-        const { pathname, search } = new URL(request.url);
-        if (pathname.startsWith('/feeding/') && search.startsWith('?baby=') && !there.has(pathname + search)) await cache.delete(request);
-      }
+    // Of the home that's open: another's are its own.
+    const cache = await openPages();
+    for (const request of await cache.keys()) {
+      const { pathname, search } = new URL(request.url);
+      if (pathname.startsWith('/feeding/') && search.startsWith('?baby=') && !there.has(pathname + search)) await cache.delete(request);
     }
   })().catch(() => { /* no connection: they stay */ }));
 });

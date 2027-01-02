@@ -30,14 +30,18 @@ internal readonly record struct Place(short Kind, DateOnly? EndsOn)
 /// What whoever asks is in the home that's asked for (ADR-0014, step 7): an adult, a child or nobody. The lower of their membership and what their sign-in says holds, so a mistake in either can only
 /// take away. It's worked out for each request. Nothing of it is in the session's cookie, and a <see cref="Roles.ClaimType"/> that came from outside counts for nothing.
 /// </summary>
-internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, PartsStore parts, IZones zones, TimeProvider clock)
+internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, PartsStore parts, IZones zones, Homes homes, TimeProvider clock)
 {
-    /// <param name="known">Whether they're somebody here. One who isn't yet is what their sign-in says, until they've said who they are or are added.</param>
+    /// <param name="known">Whether they're somebody here.</param>
+    /// <param name="takesNew">
+    /// One who isn't anybody here yet is what their sign-in says, until they've said who they are or are added. Only where there's one home: whoever can sign in belongs in it. Where there are
+    /// several a sign-in says nothing of which, so they're nobody until somebody lets them in.
+    /// </param>
     /// <param name="place">Null when they have no membership.</param>
-    internal static string? RoleOf(TokenSays said, bool known, Place? place, DateOnly today)
+    internal static string? RoleOf(TokenSays said, bool known, bool takesNew, Place? place, DateOnly today)
     {
         if (said == TokenSays.Nobody) return null;
-        if (!known) return said switch { TokenSays.Adult => Roles.Adult, TokenSays.Child => Roles.Child, _ => null };
+        if (!known) return !takesNew ? null : said switch { TokenSays.Adult => Roles.Adult, TokenSays.Child => Roles.Child, _ => null };
         if (place is not { } there || there.IsOver(today)) return null;
         return there.Kind switch
         {
@@ -50,6 +54,13 @@ internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, Parts
 
     /// <summary>By the home's own clock.</summary>
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime);
+
+    /// <summary>What an account with this membership is in a home, by that home's own clock.</summary>
+    public string? RoleIn(Guid home, TokenSays said, Place there)
+    {
+        using var _ = CurrentHome.Be(home);
+        return RoleOf(said, known: true, takesNew: false, there, Today);
+    }
 
     /// <summary>By configuration (IDN-030). Said to be both, they're an adult.</summary>
     public TokenSays Said(ClaimsPrincipal user)
@@ -68,14 +79,14 @@ internal sealed class PlaceHere(IOptionsMonitor<FoyerAuthOptions> options, Parts
         var (bare, said) = Bare(user);
         if (said == TokenSays.Nobody || PeopleRules.Read(bare) is not { } read) return bare;
         var (known, place) = await parts.PlaceAsync(read with { IsAdult = said == TokenSays.Adult }, ct);
-        return With(bare, RoleOf(said, known, place, Today));
+        return With(bare, RoleOf(said, known, homes.OnlyOne, place, Today));
     }
 
     /// <summary>What their sign-in alone says, for the page that says something's wrong and for the way out, while nobody can say what they are here.</summary>
     public ClaimsPrincipal Unasked(ClaimsPrincipal user)
     {
         var (bare, said) = Bare(user);
-        return With(bare, RoleOf(said, known: false, null, default));
+        return With(bare, RoleOf(said, known: false, homes.OnlyOne, null, default));
     }
 
     private (ClaimsPrincipal Bare, TokenSays Said) Bare(ClaimsPrincipal user)

@@ -51,8 +51,8 @@
   var REFUSED = "mise.screen-refused";
   function refused(is) {
     try {
-      if (is === undefined) return sessionStorage.getItem(REFUSED) === "yes";
-      if (is) sessionStorage.setItem(REFUSED, "yes"); else sessionStorage.removeItem(REFUSED);
+      if (is === undefined) return foyer.session.getItem(REFUSED) === "yes";
+      if (is) foyer.session.setItem(REFUSED, "yes"); else foyer.session.removeItem(REFUSED);
     } catch (e) { /* nothing kept here: it's shown as chosen */ }
     return !!is;
   }

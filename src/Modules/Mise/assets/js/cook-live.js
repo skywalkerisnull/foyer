@@ -154,8 +154,8 @@
     // Foyer was updated under this page: the answer is drawn for styles and scripts that aren't here. What was pressed is done and the cook is kept on the server,
     // so the whole page is loaded instead. Not over something being typed, and once for each version, so never again and again.
     var now = d.xhr.getResponseHeader("X-Foyer"), meta = document.querySelector("meta[name=foyer-build]");
-    if (d.xhr.status < 400 && now && meta && meta.content && now !== meta.content && !beingTyped() && sessionStorage.getItem("mise.cook-reloaded") !== now) {
-      sessionStorage.setItem("mise.cook-reloaded", now);
+    if (d.xhr.status < 400 && now && meta && meta.content && now !== meta.content && !beingTyped() && foyer.session.getItem("mise.cook-reloaded") !== now) {
+      foyer.session.setItem("mise.cook-reloaded", now);
       d.shouldSwap = false;
       stopped = true;
       var to = d.xhr.getResponseHeader("HX-Push-Url") || d.xhr.getResponseHeader("HX-Replace-Url");
@@ -271,7 +271,7 @@
   function connect(sessionId) {
     if (!window.signalR) return;
     connection = new window.signalR.HubConnectionBuilder()
-      .withUrl("/mise/hubs/cook")
+      .withUrl(foyer.at("/mise/hubs/cook"))
       .withAutomaticReconnect([0, 2000, 5000, 10000, 30000])
       .build();
     var timersHeard = 0;

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102062409_ChangingPeople";
+    public override string LastMigrationId => "20270102070944_HomesOfAnAccount";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -889,6 +889,32 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_home_months_month", "month BETWEEN 1 AND 12");
                     });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.HomeOfAccount", b =>
+            {
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<DateOnly?>("EndsOn")
+                    .HasColumnType("date")
+                    .HasColumnName("ends_on");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("name");
+
+                b.ToTable((string)null);
             });
 
         modelBuilder.Entity("Foyer.Host.Data.HouseholdEntity", b =>

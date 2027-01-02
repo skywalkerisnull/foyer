@@ -11,6 +11,15 @@
     {
         <meta name="foyer-user" content="@whose" />
     }
+    @* Whose home this was drawn for: js/offline.js says it with all this page asks, and keeps things on this device by it. *@
+    @if (CurrentHome.IdOrNone is { } home)
+    {
+        <meta name="foyer-home" content="@Homes.NameOnDevices(home, Context.User)" />
+    }
+    @if (theirs is not null)
+    {
+        <meta name="foyer-homes" content="@string.Join(' ', theirs.Select(h => h.Id))" />
+    }
     <link rel="icon" href="@Files.Url("/_foyer/icons/favicon-32.png")" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="@Files.Url("/_foyer/icons/apple-touch-icon.png")" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -53,7 +62,9 @@
     [Inject] private BuildId Build { get; set; } = null!;
     [Inject] private ModuleSet Modules { get; set; } = null!;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Inject] private Homes Homes { get; set; } = null!;
     private IReadOnlyList<Area> areas = [];
+    private IReadOnlyList<HomeOf>? theirs;
 
-    protected override async Task OnInitializedAsync() => areas = await Shell.AreasAsync();
+    protected override async Task OnInitializedAsync() => (areas, theirs) = (await Shell.AreasAsync(), await Shell.HomesAsync());
 }

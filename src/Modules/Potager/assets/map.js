@@ -438,9 +438,9 @@
     [timer, again] = [0, false];
     const said = new FormData(its), save = $('[data-save]', its);
     said.set(save.name, save.value);
-    try { sessionStorage.setItem(LEFT, JSON.stringify({ url: its.getAttribute('action'), was: placed(its) })); } catch { /* it just isn't said */ }
+    try { foyer.session.setItem(LEFT, JSON.stringify({ url: its.getAttribute('action'), was: placed(its) })); } catch { /* it just isn't said */ }
     const url = its.getAttribute('action'), worker = navigator.serviceWorker?.controller;
-    if (worker) worker.postMessage({ move: { url, said: [...said].map(([name, value]) => [name, String(value)]) } });
+    if (worker) worker.postMessage({ move: { url, home: foyer.home, said: [...said].map(([name, value]) => [name, String(value)]) } });
     else fetch(url, { method: 'POST', body: said, keepalive: true, redirect: 'manual' }).catch(() => { });
   }
   // On the next page, whether what was sent on leaving is there. The page that sent it may never have heard.
@@ -448,7 +448,7 @@
   let asking = false;
   async function unsaved() {
     let left = null;
-    try { left = JSON.parse(sessionStorage.getItem(LEFT)); } catch { /* as if there were none */ }
+    try { left = JSON.parse(foyer.session.getItem(LEFT)); } catch { /* as if there were none */ }
     if (asking) return;
     if (!left || foyer.offline()) { back(); return; }
     asking = true;
@@ -460,7 +460,7 @@
       html = await answer.text();
       page = new DOMParser().parseFromString(html, 'text/html');
       const its = $('form[data-place]', page);
-      sessionStorage.removeItem(LEFT);
+      foyer.session.removeItem(LEFT);
       if (its && placed(its) !== left.was) foyer.say("Your last move wasn't saved.");
     } catch { /* asked again on the next page */ } finally { asking = false; back(html, page); }
   }

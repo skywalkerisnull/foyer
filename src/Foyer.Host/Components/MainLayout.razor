@@ -55,7 +55,12 @@
             <details class="menu" id="me">
                 <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
                 <div class="pop r">
-                    <p class="who">@me.Name</p>
+                    <p class="who">@me.Name@if (several?.FirstOrDefault(h => h.Id == CurrentHome.IdOrNone) is { } open) { <small>@open.Name</small> }</p>
+                    @* Only for somebody in more than one home: nobody else is told there's such a thing. *@
+                    @if (several is not null)
+                    {
+                        <a class="row" href="/homes" hx-boost="false"><Icon Name="home" /><span>Switch home</span></a>
+                    }
                     @if (Inside)
                     {
                     @if (Sends is { } page)
@@ -162,6 +167,7 @@
     private Area here = null!;
     private Tab? current;
     private Me me = null!;
+    private IReadOnlyList<HomeOf>? several;
     private string theme = "";
     private bool manages;
     private MarkupString? named, above, beside;
@@ -188,6 +194,7 @@
     {
         var open = await Shell.AreasAsync();
         me = await Shell.MeAsync();
+        several = await Shell.HomesAsync() is { Count: > 1 } theirs ? theirs : null;
         manages = Inside && Failed is null && await Context.ManagesAsync();
         // Changed, js/foyer.js loads the page whole: it's on <html>.
         theme = Reader.Get(HouseSettings.Theme, Whom.Asking(Context));

@@ -16,16 +16,33 @@ public sealed record Me(string Name, int Colour, string? DeviceZone = null);
 /// What the frame around every page needs. It reads <c>home</c> itself rather than through the API: a part running alone draws
 /// the same frame, and the API for people is in the front's container.
 /// </summary>
-public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings settings, IServiceScopeFactory scopes, IHttpContextAccessor accessor)
+internal sealed class ShellData(PartsStore parts, Homes homes, AccountHomes accounts, ModuleSet modules, ISettings settings, IServiceScopeFactory scopes, IHttpContextAccessor accessor)
 {
     public static readonly ModuleInfo HomeArea = new("home", "Home", "Everything today", "home", "var(--ink)", [new("/", "Today", "home"), new("/calendar", "Calendar", "week")], []);
 
     private Task<IReadOnlyList<Area>>? areas;
+    private Task<IReadOnlyList<HomeOf>?>? theirs;
 
     private System.Security.Claims.ClaimsPrincipal User => accessor.HttpContext!.User;
 
     /// <summary>The areas this person can open, Home first.</summary>
     public Task<IReadOnlyList<Area>> AreasAsync() => areas ??= LoadAsync();
+
+    /// <summary>The homes they're in. Null while Foyer has only one, as nothing is to be said of it, and where it couldn't be asked.</summary>
+    internal Task<IReadOnlyList<HomeOf>?> HomesAsync() => theirs ??= TheirsAsync();
+
+    private async Task<IReadOnlyList<HomeOf>?> TheirsAsync()
+    {
+        if (homes.OnlyOne || User.Identity?.IsAuthenticated != true) return null;
+        try
+        {
+            return await accounts.OfAsync(User, accessor.HttpContext!.RequestAborted);
+        }
+        catch (Exception e) when (e is NpgsqlException or InvalidOperationException { InnerException: NpgsqlException })
+        {
+            return null;
+        }
+    }
 
     public async Task<Me> MeAsync()
     {

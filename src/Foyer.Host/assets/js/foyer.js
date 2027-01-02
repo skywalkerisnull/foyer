@@ -43,11 +43,11 @@
     const { area, at, failed } = app().dataset;
     try {
       if (area !== 'home') {
-        if (failed !== undefined) localStorage.removeItem(last(area));
-        else if (within(at.split('?')[0], area)) localStorage.setItem(last(area), asked(area) ?? at);
+        if (failed !== undefined) foyer.store.removeItem(last(area));
+        else if (within(at.split('?')[0], area)) foyer.store.setItem(last(area), asked(area) ?? at);
       }
       for (const a of document.querySelectorAll('#switcher [data-to]')) {
-        const page = localStorage.getItem(last(a.dataset.to));
+        const page = foyer.store.getItem(last(a.dataset.to));
         if (a.dataset.to !== 'home' && page && within(page.split('?')[0], a.dataset.to)) a.setAttribute('href', page);
       }
     } catch { /* storage may be refused: the switcher goes to each area's first tab */ }
@@ -103,7 +103,7 @@
 
   // Where a link goes. One drawn in a picture has an object for its href, and for its target.
   const to = a => new URL(a.getAttribute('href'), location.href).href;
-  const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
+  const NOT_PAGES = /^\/(signout|signin|homes|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
   const FRESH = foyer.waits.fresh ?? 30000, AHEAD_AFTER = foyer.waits.ahead ?? 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
@@ -120,6 +120,8 @@
   const get = href => {
     const entry = { at: Date.now() };
     entry.page = fetch(href, { credentials: 'same-origin', headers: { 'HX-Request': 'true', 'HX-Boosted': 'true', 'X-Foyer-Live': '1' } }).then(async r => {
+      // Another home is open: js/offline.js says so over this page, which stays.
+      if (r.headers.has('X-Foyer-Other-Home')) throw Object.assign(new Error('another home'), { other: true });
       const build = r.headers.get('X-Foyer'), html = build && !r.headers.has('HX-Redirect') ? await r.text() : '';
       if (!html.includes('id="app"')) throw new Error('not a page of ours');
       return { html, build, href: r.redirected ? r.url : href, ok: r.ok };
@@ -194,7 +196,7 @@
       };
       if (document.startViewTransition) document.startViewTransition(swap); else swap();
       foyer.newest(got.build);
-    }, () => { if (mine === taps) location.assign(href); });
+    }, error => { if (error?.other) unlight(); else if (mine === taps) location.assign(href); });
   }, true);
   document.addEventListener('submit', event => { if (event.target instanceof HTMLFormElement && event.target.method === 'post') foyer.forgetAhead(); });
   document.addEventListener('htmx:afterRequest', event => {
@@ -325,7 +327,7 @@
     || [...document.querySelectorAll('main input[type=text], main input[type=number], main textarea')].some(el => el.value !== el.defaultValue);
   // Told which is running now. Reloads once for each, whatever happens: never a loop.
   foyer.newest = now => {
-    if (!build || !now || now === build || sessionStorage.getItem('foyer.reloaded') === now) return;
+    if (!build || !now || now === build || foyer.session.getItem('foyer.reloaded') === now) return;
     wanted = now;
     navigator.serviceWorker?.getRegistration().then(r => r?.update()).catch(() => { });
     update(false);
@@ -333,7 +335,7 @@
   const update = now => {
     if (wanted === null || foyer.offline()) return;
     if (!now && foyer.busy()) { const el = document.getElementById('update-bar'); if (el) el.hidden = false; return; }
-    sessionStorage.setItem('foyer.reloaded', wanted);
+    foyer.session.setItem('foyer.reloaded', wanted);
     foyer.updated();
     wanted = null;
     location.reload();

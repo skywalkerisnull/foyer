@@ -1,0 +1,37 @@
+@* A form was sent from a page of another home than the one that's open, by a browser without our script. Nothing was saved. What was typed is here, to be saved there after switching back. *@
+<Bare Title="@("You're in " + Now + " now")">
+    <section class="empty">
+        <h1>You're in @Now now</h1>
+        <p role="alert">@(Was is null ? "That page was from another home, so nothing was saved." : $"That page was from {Was.Name}, so nothing was saved.")</p>
+        @if (Was is not null)
+        {
+            <p>Switch back to save it there.@(Files ? " Files you chose have to be chosen again." : null)</p>
+            <form class="btns" method="post" action="/homes/switch">
+                <input type="hidden" name="__RequestVerificationToken" value="@Token" />
+                <input type="hidden" name="then" value="@Action" />
+                <input type="hidden" name="to" value="@Back" />
+                @foreach (var (name, value) in Typed)
+                {
+                    <input type="hidden" name="@(HomelessPages.Kept + name)" value="@value" />
+                }
+                <button class="btn p" name="home" value="@Was.Id">Switch back to @Was.Name</button>
+                <a class="btn" href="/">Go to @Now</a>
+            </form>
+        }
+        else
+        {
+            <div class="btns"><a class="btn p" href="/">Go to @Now</a></div>
+        }
+        <TypedWords Typed="Typed" />
+    </section>
+</Bare>
+
+@code {
+    [Parameter, EditorRequired] public string? Token { get; set; }
+    [Parameter, EditorRequired] public string Now { get; set; } = null!;
+    [Parameter] public HomeOf? Was { get; set; }
+    [Parameter] public string Action { get; set; } = "/";
+    [Parameter] public string Back { get; set; } = "/";
+    [Parameter] public bool Files { get; set; }
+    [Parameter] public IReadOnlyList<KeyValuePair<string, string>> Typed { get; set; } = [];
+}

@@ -1,0 +1,8 @@
+@* What a page that anyone may see says where no home is open. *@
+<Bare Title="@Heading"><section class="empty"><h1>@Heading</h1><p>@Words</p><div class="btns"><a class="btn p" href="/">@Go</a></div></section></Bare>
+
+@code {
+    [Parameter, EditorRequired] public string Heading { get; set; } = null!;
+    [Parameter, EditorRequired] public string Words { get; set; } = null!;
+    [Parameter] public string Go { get; set; } = "Go to Foyer";
+}

@@ -22,6 +22,7 @@
     <Using Include="Xunit" />
     <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Support/Browser/*.cs" LinkBase="Support" />
+    <Compile Include="../Foyer.IntegrationTests/HomesApart/SecondHome.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

@@ -19,6 +19,9 @@ const FILES = __FILES__;
 const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).join('');
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
+// Which home was open last in this browser (docs/design/homes-apart/switching.md): "its id, and what goes behind the names of what's kept for it". The first home's pages have PAGES itself.
+// The server says it with every page, in X-Foyer-Home.
+const OPEN = 'foyer-open';
 const SLOW = Number('__SLOW__') || 5000; // as whoever runs Foyer has it
 // As long as anything waits for what's kept when Foyer may answer anyway.
 const MOMENT = 300;
@@ -51,6 +54,39 @@ async function waitFor(lost) {
   if (!since || Date.now() - Number(await since.text()) < 86400000) throw new Error('a part is not answering');
 }
 
+let home = null; // once read: { id, tail }
+const readHome = (said) => { const [id = '', tail = ''] = (said ?? '').split(' '); return { id, tail, said: said ?? '' }; };
+// What's read is used only if nobody has said a home meanwhile: theirs is the newer.
+const homeNow = async () => {
+  if (home) return home;
+  const kept = readHome(await (await (await caches.open(OPEN)).match('/home'))?.text().catch(() => ''));
+  return home ??= kept;
+};
+async function setHome(said) {
+  if (!said || (await homeNow()).said === said) return;
+  home = readHome(said);
+  told = null;
+  const cache = await caches.open(OPEN);
+  await cache.put('/home', new Response(said));
+  if (!home.tail) await cache.put('/first', new Response(home.id));
+}
+const pagesOf = ({ tail }) => caches.open(PAGES + tail);
+const openPages = async () => pagesOf(await homeNow());
+// What this worker asks for by itself is for the home that's open, and says so. If another has been opened since, it's refused. The parts' rules ask the same way, where a page's own home is known with that.
+self.asks = async (url, options = {}, whose) => {
+  const id = whose ?? (await homeNow()).id;
+  return fetch(url, { credentials: 'same-origin', ...options, headers: { ...options.headers, ...(id ? { 'X-Foyer-Home': id } : {}) } });
+};
+// Homes somebody isn't in any more: their pages go.
+async function keepOnly(ids) {
+  const cache = await caches.open(OPEN), first = await (await cache.match('/first'))?.text(), now = await homeNow();
+  const isTheirs = (tail) => ids.some((id) => tail.startsWith(`.${id.replaceAll('-', '')}.`));
+  for (const name of await caches.keys()) {
+    if (name.startsWith(PAGES) && (name === PAGES ? first && !ids.includes(first) : !isTheirs(name.slice(PAGES.length)))) await caches.delete(name);
+  }
+  if (now.id && !ids.includes(now.id)) { home = readHome(''); await cache.delete('/home'); }
+}
+
 // Goes up at sign-out, so a page being saved just then isn't put back.
 let signedOut = 0;
 
@@ -67,13 +103,13 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name !== SHELL && name !== PAGES) await caches.delete(name);
+    for (const name of await caches.keys()) if (name !== SHELL && name !== OPEN && !name.startsWith(PAGES)) await caches.delete(name);
     // The page is asked for while this worker wakes up, which on a phone can take a while (Safari 15.4+, Chrome).
     await self.registration.navigationPreload?.enable().catch(() => { /* not supported */ });
     await self.clients.claim();
     for (const client of await self.clients.matchAll({ type: 'window' })) client.postMessage({ version: VERSION });
     // Last, so that nothing puts off taking the pages: one that opens meanwhile isn't taken.
-    const pages = await caches.open(PAGES), home = await pages.match('/');
+    const pages = await openPages(), home = await pages.match('/');
     if (home && home.headers.get('X-Stamp') !== HOME) await pages.delete('/');
   })());
 });
@@ -84,9 +120,14 @@ const ours = (path) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data?.json() ?? {}; } catch { /* not JSON: shown plainly */ }
-  const options = { body: typeof data.body === 'string' ? data.body : '', icon: ours(data.icon) ? data.icon : '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/badge.png', data: { url: ours(data.url) ? data.url : '/', key: typeof data.key === 'string' ? data.key : null } };
+  const options = { body: typeof data.body === 'string' ? data.body : '', icon: ours(data.icon) ? data.icon : '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/badge.png', data: { url: ours(data.url) ? data.url : '/', key: typeof data.key === 'string' ? data.key : null, home: typeof data.home?.id === 'string' ? data.home : null } };
   if (typeof data.tag === 'string' && data.tag) { options.tag = data.tag; options.renotify = true; }
-  event.waitUntil(self.registration.showNotification(typeof data.title === 'string' && data.title ? data.title : 'Foyer', options));
+  event.waitUntil((async () => {
+    const title = typeof data.title === 'string' && data.title ? data.title : 'Foyer', whose = options.data.home;
+    // Sent with its home only to somebody in several, and said only when it isn't the one that's open.
+    const away = whose && whose.id !== (await homeNow().catch(() => null))?.id;
+    await self.registration.showNotification(away ? `${whose.name}: ${title}` : title, options);
+  })());
 });
 
 // Tapped: to Foyer's open window, taken to the notification's page, else a new one. Foyer is told besides, so it goes from the list; with no connection the page still opens,
@@ -114,12 +155,19 @@ async function openAt(url) {
 }
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data?.url || '/', self.location.origin).href;
+  // One of another home goes to where it's asked whether to switch. The server knows which is open.
+  const whose = event.notification.data?.home?.id, to = event.notification.data?.url || '/';
+  const url = new URL(whose ? `/homes/at?home=${encodeURIComponent(whose)}&to=${encodeURIComponent(to)}` : to, self.location.origin).href;
   const key = event.notification.data?.key;
-  if (key) event.waitUntil(fetch('/attention/opened', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }).catch(() => {}));
+  if (key) event.waitUntil(self.asks('/attention/opened', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key }) }, whose).catch(() => {}));
   event.waitUntil(openAt(url));
 });
 
+self.addEventListener('message', (event) => {
+  // A page says which home it's of as it's loaded, for a worker that hasn't seen one yet. Only one that has just switched is believed over what the server said last.
+  if (event.data?.home) event.waitUntil((async () => { if (event.data.now || !(await homeNow()).id) await setHome(event.data.home); })());
+  if (event.data?.homes) event.waitUntil(keepOnly(event.data.homes));
+});
 self.addEventListener('message', (event) => { if (event.data === 'save') event.waitUntil(saveAll().then((all) => { if (!all) event.source?.postMessage({ unsaved: true }); })); });
 
 self.addEventListener('fetch', (event) => {
@@ -127,7 +175,9 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (request.method === 'POST' && url.pathname === '/signout') {
     signedOut++;
-    event.waitUntil(caches.delete(PAGES));
+    // Of every home.
+    home = readHome('');
+    event.waitUntil((async () => { for (const name of await caches.keys()) if (name === OPEN || name.startsWith(PAGES)) await caches.delete(name); })());
     return;
   }
   if (request.headers.has('X-Foyer-Live')) return;
@@ -191,7 +241,10 @@ async function data(request, key) {
     const response = await fetch(request);
     if (isOurs(response)) return response;
   } catch { /* offline */ }
-  return (await (await caches.open(PAGES)).match(key)) || Response.error();
+  // A page of another home gets nothing of this one's.
+  const now = await homeNow(), says = request.headers.get('X-Foyer-Home');
+  if (says && now.id && says !== now.id) return Response.error();
+  return (await (await pagesOf(now)).match(key)) || Response.error();
 }
 
 const first = (ask) => { for (const part of parts) { const answer = ask(part); if (answer) return answer; } return null; };
@@ -202,13 +255,15 @@ const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [
 // tried again next time; nothing waits long for it.
 let told = null;
 const tell = () => Promise.race([after(MOMENT), told ??= (async () => {
-  const cache = await caches.open(PAGES);
+  const cache = await openPages();
   await Promise.all(parts.map(async (part) => { const saved = part.told && await cache.match(part.data); if (saved) part.told(await saved.json()); }));
 })().catch(() => { told = null; })]);
 
 // One a part's data says to keep whatever happens (its "always"), as it's saved: with no stamp.
-const changing = async (key) => (await (await caches.open(PAGES)).match(key))?.headers.get('X-Stamp') === '';
+const changing = async (key) => (await (await openPages()).match(key))?.headers.get('X-Stamp') === '';
 
+// When the page that last said a home was asked for: one that was slow doesn't bring back the home that was left.
+let homeAsked = 0;
 async function page(event, url) {
   const started = Date.now(), generation = signedOut;
   // Asked for by the browser while this worker woke up, where it can (navigation preload).
@@ -221,6 +276,8 @@ async function page(event, url) {
     // A redirect (to sign in) can't be read here: the browser follows it.
     if (response.type === 'opaqueredirect') return response;
     if (!isOurs(response)) return null;
+    const whose = response.headers.get('X-Foyer-Home');
+    if (whose && started >= homeAsked) { homeAsked = started; event.waitUntil(setHome(whose)); }
     if (key === '/' && plain(url)) event.waitUntil(keepHome(response, generation));
     else if (key && plain(url)) {
       const copy = response.clone();
@@ -240,7 +297,7 @@ async function page(event, url) {
 }
 
 // The Home on the screen isn't the one to keep.
-const ask = (key) => fetch(key, { credentials: 'same-origin', headers: key === '/' ? { 'X-Foyer-Kept': '1' } : {} });
+const ask = (key) => self.asks(key, { headers: key === '/' ? { 'X-Foyer-Kept': '1' } : {} });
 async function keepHome(shown, generation) {
   if (!shown.ok || shown.redirected) return;
   const started = Date.now(), response = await ask('/').catch(() => null);
@@ -251,7 +308,7 @@ async function keepHome(shown, generation) {
 async function shell(file) {
   const saved = await caches.match(file);
   if (!saved) return Response.error();
-  return new Response((await saved.text()).replace('<html ', '<html data-offline '), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  return new Response((await saved.text()).replace('<html ', `<html data-offline data-home="${(await homeNow()).said}" `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 
 // Not a page with an error or a search on it.
@@ -264,7 +321,8 @@ async function store(key, response, generation, started, stamp) {
   if (!response.ok || response.redirected) return null;
   const body = await response.text();
   if (generation !== signedOut) return null;
-  const cache = await caches.open(PAGES), saved = await cache.match(key);
+  // In the home it's from, whichever is open by now.
+  const cache = await pagesOf(response.headers.has('X-Foyer-Home') ? readHome(response.headers.get('X-Foyer-Home')) : await homeNow()), saved = await cache.match(key);
   if (saved && Date.parse(saved.headers.get('X-Saved')) > started) return null;
   // A Home that a part was too slow for doesn't take the place of a whole one, for a day. It does if whose it is, or what they may open, isn't what it was.
   if (stamp === HOME && lacks(body) && saved?.headers.get('X-Stamp') === HOME && started - Date.parse(saved.headers.get('X-Saved')) < 86400000) {
@@ -277,7 +335,7 @@ async function store(key, response, generation, started, stamp) {
 
 // A saved page says so on <html>, which js/offline.js turns into the "You're offline" bar.
 async function load(key, also = '') {
-  const saved = await (await caches.open(PAGES)).match(key);
+  const saved = await (await openPages()).match(key);
   if (!saved || (key === '/' && saved.headers.get('X-Stamp') !== HOME)) return null;
   return new Response((await saved.text()).replace('<html ', `<html data-saved="${saved.headers.get('X-Saved')}"${also} `), { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
@@ -303,11 +361,12 @@ function saveAll() {
 
 async function saveOnce() {
   await tell();
-  const generation = signedOut, cache = await caches.open(PAGES), queue = [], keep = new Set(always(new Date()));
+  const generation = signedOut, cache = await openPages(), queue = [], keep = new Set(always(new Date()));
   const get = async (key, stamp) => {
     const started = Date.now(), response = await ask(key);
     // Asked for too much at once: what's saved stays, and it's asked for again.
-    if (!isOurs(response) || response.status === 429) throw new Error('not now');
+    // Nor is anything saved once another home is open.
+    if (!isOurs(response) || response.status === 429 || response.headers.has('X-Foyer-Other-Home')) throw new Error('not now');
     // Not there, or not theirs to open any more: one permission taken away sends its pages to /denied (and so does a sign-in that didn't finish).
     const to = new URL(response.url), denied = response.redirected && to.pathname === '/denied' && !to.searchParams.has('unfinished');
     if (denied || response.status === 403 || response.status === 404) keep.delete(key);
@@ -320,7 +379,7 @@ async function saveOnce() {
     const text = await get(part.data);
     // Its container isn't answering: leave what's saved of it. Not open to this person any more: that goes.
     if (!text) {
-      const { status } = await fetch(part.data, { credentials: 'same-origin' });
+      const { status } = await self.asks(part.data);
       if (status < 500 && status !== 429) continue;
       const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
       for (const request of await cache.keys()) { const path = new URL(request.url).pathname; if (path.startsWith(root)) keep.add(path); }

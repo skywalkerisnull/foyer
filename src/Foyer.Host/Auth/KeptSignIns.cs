@@ -7,6 +7,7 @@ using System.Text.Json;
 using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
@@ -25,9 +26,9 @@ namespace Foyer.Host.Auth;
 /// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
 /// </summary>
 internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
-    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
+    IOptions<FoyerAuthOptions> auth, PlaceHere place, Homes homes, IServiceScopeFactory scopes, LivePages live, TimeProvider clock, ILogger<KeptSignIns> log)
 {
-    private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
+    private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good", SwitchItem = "foyer.switching", RenewedItem = "foyer.renewed";
 
     /// <summary>In a browser that has just signed out: which session that was. An answer still on its way may bring that session's cookie back.</summary>
     private const string OutCookie = "foyer.out";
@@ -49,6 +50,8 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     /// <summary>As a browser is given its cookie. Without a refresh token, or with staying signed in turned off, the session ends when the sign-in's token does.</summary>
     public async Task BeginAsync(CookieSigningInContext context)
     {
+        // Its row is written already, and its times are the old session's.
+        if (context.HttpContext.Items.ContainsKey(SwitchItem)) return;
         var (session, now) = (context.Properties, clock.GetUtcNow());
         var tokens = session.GetTokens().ToList();
         var refresh = tokens.Find(t => t.Name == "refresh_token")?.Value;
@@ -57,12 +60,14 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         var latest = now + auth.Value.LongestSession;
         var tokenEnds = session.ExpiresUtc is { } ends && ends < latest ? ends : latest;
         session.ExpiresUtc = tokenEnds;
-        if (refresh is not { Length: > 0 } || Idle <= TimeSpan.Zero || context.Principal is null || place.Said(context.Principal) == TokenSays.Nobody || context.Principal.FindFirst("sub")?.Value is not { } subject) return;
+        // With several homes even one that ends with its token has a row, as switching has to end it.
+        var kept = refresh is { Length: > 0 } && Idle > TimeSpan.Zero;
+        if ((!kept && homes.OnlyOne) || context.Principal is null || place.Said(context.Principal) == TokenSays.Nobody || context.Principal.FindFirst("sub")?.Value is not { } subject) return;
         if (session.GetTokenValue("id_token") is not { } id || session.GetTokenValue("access_token") is not { } access) return;
 
         var accessEnds = DateTimeOffset.TryParse(session.GetTokenValue("expires_at"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var said) ? said : tokenEnds;
-        var (askAt, goodUntil) = Times(now, tokenEnds, accessEnds);
-        var (key, until) = (Guid.CreateVersion7(), EndsAt(now, now));
+        var (askAt, goodUntil) = kept ? Times(now, tokenEnds, accessEnds) : (tokenEnds, tokenEnds);
+        var (key, until) = (Guid.CreateVersion7(), kept ? EndsAt(now, now) : tokenEnds);
         // The session this browser had until now has no cookie to end it by any more.
         var before = context.Options.CookieManager.GetRequestCookie(context.HttpContext, context.Options.Cookie.Name!) is { } old && context.Options.TicketDataFormat.Unprotect(old)?.Properties is { } was ? IdOf(was) : Guid.Empty;
         try
@@ -70,7 +75,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
             await using var scope = scopes.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
             await db.KeptSignIns.Where(s => s.EndsAt <= now || s.Id == before).ExecuteDeleteAsync(CancellationToken.None);
-            await db.BulkInsertAsync([new KeptSignInEntity { Id = key, Subject = subject, Tokens = Close(new(refresh, id, access, accessEnds)), AskAt = askAt, GoodUntil = goodUntil, StartedAt = now, UsedAt = now, EndsAt = until }], CancellationToken.None);
+            await db.BulkInsertAsync([new KeptSignInEntity { Id = key, Subject = subject, Tokens = Close(new(kept ? refresh! : "", id, access, accessEnds)), AskAt = askAt, GoodUntil = goodUntil, StartedAt = now, UsedAt = now, EndsAt = until }], CancellationToken.None);
         }
         catch (Exception e) when (e is NpgsqlException or TimeoutException)
         {
@@ -85,8 +90,13 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
     public async Task CheckAsync(CookieValidatePrincipalContext context)
     {
         var (session, now) = (context.Properties, clock.GetUtcNow());
-        // One of the shorter kind ends by itself.
-        if (!session.Items.TryGetValue(IdItem, out var said)) return;
+        // One of the shorter kind ends by itself. Where there are several homes there's none of those but from before there were: switching couldn't end it, so they sign in again.
+        if (!session.Items.TryGetValue(IdItem, out var said))
+        {
+            if (!homes.OnlyOne) context.RejectPrincipal();
+            return;
+        }
+
         if (!Guid.TryParse(said, out var key) || !Read(session, AskItem, out var askAt) || !Read(session, GoodItem, out var goodUntil) || context.Principal?.FindFirst("sub")?.Value is not { } subject)
         {
             context.RejectPrincipal();
@@ -100,6 +110,13 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         }
 
         context.HttpContext.Items[IdItem] = key;
+        // A copy of a cookie that was switched away from is good for nothing, at once.
+        if (!homes.OnlyOne && !await IsThereAsync(key, context.HttpContext.RequestAborted))
+        {
+            context.RejectPrincipal();
+            return;
+        }
+
         // Whoever wants out is let out, whatever the provider would say, and whether or not it can.
         if (now < askAt || (HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/signout")) return;
         var answer = await OnceAsync(key, subject);
@@ -112,6 +129,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
             session.UpdateTokenValue("expires_at", tokens.AccessEnds.ToString("o", CultureInfo.InvariantCulture));
             Write(session, key, now, answer.AskAt, answer.GoodUntil, answer.EndsAt);
             context.ShouldRenew = true;
+            if (!homes.OnlyOne) NeverLate(context.HttpContext, key);
         }
         else if (answer.Ended || now >= goodUntil)
         {
@@ -119,13 +137,70 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         }
     }
 
+    /// <summary>
+    /// The same person goes to another of their homes (ADR-0028, section 1): a new session and a new cookie for it, and the old one is over. Only this browser's. It lasts as long as the old one would
+    /// have. Whether they're in that home is for whoever calls this.
+    /// </summary>
+    /// <returns>False when there was no session to go from.</returns>
+    public async Task<bool> SwitchAsync(HttpContext http, Guid home)
+    {
+        var was = await http.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        if (was is not { Succeeded: true, Principal: { } who, Properties: { } session } || IdOf(session) is var old && old == Guid.Empty) return false;
+        var key = Guid.CreateVersion7();
+        DateTimeOffset askAt, goodUntil, ends;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+            // Held, as a renewal holds it: what it was given to ask the provider with is good once, so the two can't both have it.
+            if (await db.KeptSignIns.AsNoTracking().Where(s => s.Id == old).ForUpdate().FirstOrDefaultAsync(CancellationToken.None) is not { } row) return false;
+            (askAt, goodUntil, ends) = (row.AskAt, row.GoodUntil, row.EndsAt);
+            row.Id = key;
+            await db.BulkInsertAsync([row], CancellationToken.None);
+            await db.KeptSignIns.Where(s => s.Id == old).ExecuteDeleteAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+        }
+
+        AccountHomes.Write(session, home);
+        Write(session, key, clock.GetUtcNow(), askAt, goodUntil, ends);
+        http.Items[SwitchItem] = true;
+        await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, who, session);
+        Out(http, old);
+        AccountHomes.Remember(http, home);
+        live.Close(p => p.Session == old);
+        return true;
+    }
+
+    private async Task<bool> IsThereAsync(Guid key, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<HomeDbContext>().KeptSignIns.AnyAsync(s => s.Id == key, ct);
+    }
+
+    /// <summary>
+    /// An answer that renews the session's cookie, and took so long that they've switched meanwhile, leaves the cookie out: it would put the old home's, which is over, in the new one's place.
+    /// What's asked for as an answer starts is done last in, first out, and the cookie's own is there already: this has to be asked for before it (<see cref="BeforeCookies"/>).
+    /// </summary>
+    private static void NeverLate(HttpContext http, Guid key) => http.Items[RenewedItem] = key;
+
+    /// <summary>Goes before signing in is read, where there are several homes.</summary>
+    public void BeforeCookies(HttpContext http) => http.Response.OnStarting(async () =>
+    {
+        if (!http.Items.TryGetValue(RenewedItem, out var renewed) || renewed is not Guid key || http.Items.ContainsKey(SwitchItem) || await IsThereAsync(key, CancellationToken.None)) return;
+        var cookies = http.Response.Headers.SetCookie;
+        http.Response.Headers.SetCookie = cookies.Where(c => c?.StartsWith(AuthSetup.SessionCookie, StringComparison.Ordinal) != true).ToArray();
+    });
+
+    /// <summary>For as long as a cookie that comes back would be gone by without a look at its row.</summary>
+    private void Out(HttpContext http, Guid key) =>
+        http.Response.Cookies.Append(OutCookie, key.ToString(), new CookieOptions { MaxAge = auth.Value.AskedAgainAfter + TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+
     /// <summary>Somebody signs out: this browser's cookie is good for nothing once its hour is over, whoever has a copy.</summary>
     public async Task EndAsync(CookieSigningOutContext context)
     {
         var session = (await context.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme)).Properties;
         if (session is null || IdOf(session) is var key && key == Guid.Empty) return;
-        // For as long as a cookie that comes back would be gone by without a look at its row.
-        context.Response.Cookies.Append(OutCookie, key.ToString(), new CookieOptions { MaxAge = auth.Value.AskedAgainAfter + TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+        Out(context.HttpContext, key);
         try
         {
             await using var scope = scopes.CreateAsyncScope();
@@ -229,6 +304,8 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         // Another container has asked already.
         if (now < askAt) return await IdentityAsync(kept.Id, subject, ct) is { } same ? new(false, same, kept, askAt, goodUntil, EndsAt(started, used)) : await EndedAsync();
 
+        // It was to end with its token.
+        if (kept.Refresh.Length == 0) return await EndedAsync();
         var (next, refused) = await FromProviderAsync(kept, now, ct);
         if (refused) return await EndedAsync();
         if (next is null || await IdentityAsync(next.Id, subject, ct) is not { } who) return await EndedAsync();

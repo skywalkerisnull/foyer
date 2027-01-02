@@ -1,0 +1,45 @@
+@* A page in no home: no parts, no settings and nobody's name. A frame for choosing one, and for the few words there are when there's none. *@
+@inject Assets Files
+@inject BuildId Build
+@inject Homes Several
+@inject AccountHomes Accounts
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>@Title</title>
+    @if (homes is not null)
+    {
+        @* So that js/offline.js lets go of what it kept of a home they aren't in any more. *@
+        <meta name="foyer-build" content="@Pipeline.BuildOf(Context, Build)" />
+        <meta name="foyer-user" content="@SignInKey.Of(Context.User)" />
+        <meta name="foyer-homes" content="@string.Join(' ', homes.Select(h => h.Id))" />
+        <script src="@Files.Url("/_foyer/js/offline.js")" defer></script>
+    }
+    <link rel="icon" href="@Files.Url("/_foyer/icons/favicon-32.png")" sizes="32x32" type="image/png" />
+    <meta name="theme-color" content="#f3f5f4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f1211" media="(prefers-color-scheme: dark)" />
+    <link rel="stylesheet" href="@Files.Url("/_foyer/css/foyer.css")" />
+</head>
+<body>
+    @if (homes is not null)
+    {
+        <div class="bars"><div id="sync-bar" class="notice" hidden></div></div>
+    }
+    <IconSprite />
+    <main id="main" class="wrap narrow bare">@ChildContent</main>
+</body>
+</html>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = null!;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<HomeOf>? homes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Several.OnlyOne && Context.User.Identity?.IsAuthenticated == true) homes = await Accounts.OfAsync(Context.User, Context.RequestAborted);
+    }
+}

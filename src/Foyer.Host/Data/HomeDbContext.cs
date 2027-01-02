@@ -10,6 +10,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
 
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<HouseholdEntity> Households => Set<HouseholdEntity>();
+    /// <summary>The homes an account has a membership of, over or not. The one question across homes: it's a function in the database, whose owner no policy holds for (ADR-0028, section 3).</summary>
+    public IQueryable<HomeOfAccount> HomesOf(string? issuer, string subject, string? objectId) => FromExpression(() => HomesOf(issuer, subject, objectId));
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
     public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
@@ -123,6 +125,16 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     {
         model.HasDefaultSchema(Schema);
         model.HasDbFunction(() => Md5("")).HasName("md5").IsBuiltIn();
+        model.Entity<HomeOfAccount>(h =>
+        {
+            h.HasNoKey().ToTable((string?)null);
+            h.Property(x => x.Id).HasColumnName("id");
+            h.Property(x => x.Name).HasColumnName("name");
+            h.Property(x => x.CreatedAt).HasColumnName("created_at");
+            h.Property(x => x.Kind).HasColumnName("kind");
+            h.Property(x => x.EndsOn).HasColumnName("ends_on");
+        });
+        model.HasDbFunction(() => HomesOf(null, "", null)).HasName("homes_of").HasSchema(Schema);
         model.Entity<PersonEntity>(e =>
         {
             e.ToTable("people", t => t.HasCheckConstraint("ck_people_role", "role IN (1, 2)"));
@@ -996,6 +1008,16 @@ public sealed class SignInEntity
     public string? LinkedBy { get; set; }
     /// <summary>What they type to sign in, for the adults to judge by. Kept only while <see cref="Unconfirmed"/>.</summary>
     public string? Username { get; set; }
+}
+
+/// <summary>A home an account has a membership of, as <see cref="HomeDbContext.HomesOf"/> answers it. No table.</summary>
+public sealed class HomeOfAccount
+{
+    public Guid Id { get; set; }
+    public required string Name { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public short Kind { get; set; }
+    public DateOnly? EndsOn { get; set; }
 }
 
 /// <summary>What an adult has said of one person. Without a row, the part's own starting point holds.</summary>

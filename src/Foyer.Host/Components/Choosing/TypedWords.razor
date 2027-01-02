@@ -1,0 +1,15 @@
+@* What somebody wrote, to read or copy. Only words: ids, ticks and numbers say nothing by themselves, and a form's names for things aren't people's. *@
+@if (words.Count > 0)
+{
+    <details class="typed" open><summary>What you typed</summary>
+        @foreach (var said in words) { <p>@said</p> }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<KeyValuePair<string, string>> Typed { get; set; } = [];
+    private List<string> words = [];
+
+    protected override void OnParametersSet() =>
+        words = [.. Typed.Select(t => t.Value.Trim()).Where(v => v.Any(char.IsLetter) && !Guid.TryParse(v, out _) && v is not ("true" or "false" or "on") && !v.StartsWith('/')).Distinct()];
+}

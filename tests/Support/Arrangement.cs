@@ -156,12 +156,15 @@ public sealed class Arrangement : IAsyncDisposable
     /// <summary>An API client. Its role comes from the scope asked for: "parent" or "child".</summary>
     public Task<HttpClient> ApiAsync(string scope) => TokenAsync(scope, "tests");
 
-    private async Task<HttpClient> TokenAsync(string scope, string client)
+    /// <summary>The same, with a token that names a home.</summary>
+    public Task<HttpClient> ApiInAsync(string home) => TokenAsync("parent", "tests", home);
+
+    private async Task<HttpClient> TokenAsync(string scope, string client, string? home = null)
     {
         using var http = new HttpClient();
         var answer = await http.PostAsync(services.Issuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            ["grant_type"] = "client_credentials", ["client_id"] = client, ["client_secret"] = "unused", ["scope"] = "openid " + scope,
+            ["grant_type"] = "client_credentials", ["client_id"] = client, ["client_secret"] = "unused", ["scope"] = "openid " + scope, ["home"] = home ?? "",
         }));
         using var json = JsonDocument.Parse(await answer.Content.ReadAsStringAsync());
         return new HttpClient { BaseAddress = Address, DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", json.RootElement.GetProperty("access_token").GetString()) } };
@@ -182,6 +185,10 @@ public sealed class Arrangement : IAsyncDisposable
     internal sealed class Cookies() : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
     {
         private readonly Dictionary<string, string> jar = [];
+
+        /// <summary>As somebody who copies them would have them.</summary>
+        internal IReadOnlyDictionary<string, string> All { get { lock (jar) return new Dictionary<string, string>(jar); } }
+        internal void Take(IReadOnlyDictionary<string, string> copied) { lock (jar) foreach (var (name, value) in copied) jar[name] = value; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {

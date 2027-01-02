@@ -24,7 +24,7 @@ public interface IPushTransport
 /// </summary>
 internal sealed class WebPushTransport(HttpClient http, VapidKeys vapid, ILogger<WebPushTransport> log) : IPushTransport
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>A part's logo, or Foyer's. Drawn by <c>scripts/part-logos.py</c>.</summary>
     internal static string Logo(ModuleInfo? from) => $"{Assets.ShellPath}/icons/{(from is null ? "icon-192" : $"part-{from.Id}")}.png";
@@ -40,7 +40,7 @@ internal sealed class WebPushTransport(HttpClient http, VapidKeys vapid, ILogger
         var subscription = new PushSubscription { Endpoint = device.Endpoint };
         subscription.SetKey(PushEncryptionKeyName.P256DH, device.P256dh);
         subscription.SetKey(PushEncryptionKeyName.Auth, device.Auth);
-        var message = new PushMessage(JsonSerializer.Serialize(new { Title = Title(device.Endpoint, notice.Title, from), notice.Body, Url = notice.Path, notice.Tag, Key = key, Icon = Logo(from) }, Json))
+        var message = new PushMessage(JsonSerializer.Serialize(new { Title = Title(device.Endpoint, notice.Title, from), notice.Body, Url = notice.Path, notice.Tag, Key = key, Icon = Logo(from), notice.Home }, Json))
         {
             TimeToLive = (int)Math.Clamp(timeToLive.TotalSeconds, 0, 2419200),
             Urgency = urgent ? PushMessageUrgency.High : PushMessageUrgency.Normal,

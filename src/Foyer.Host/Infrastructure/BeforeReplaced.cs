@@ -14,7 +14,7 @@ internal sealed class BeforeReplaced(RequestDelegate next, Parts.ModuleSet modul
     /// <summary>When the phone kept the change, by its own clock: milliseconds since 1970. A page from before phones said so sends none.</summary>
     public const string Header = "X-Foyer-Made";
     /// <summary>On whatever js/offline.js sends by itself, and nothing a person has just pressed.</summary>
-    private const string Live = "X-Foyer-Live";
+    public const string Live = "X-Foyer-Live";
     private const string Says = "Replaced ";
 
     public async Task InvokeAsync(HttpContext context)

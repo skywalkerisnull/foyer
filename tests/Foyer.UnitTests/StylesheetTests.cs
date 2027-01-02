@@ -10,8 +10,8 @@ public class StylesheetTests
 {
     // What a part may count on, and the shell round every page.
     private const string Kit = """
-        above app av bar bars beside bin bins bins-line box btn btns chk clear col dinner dots draft empty field fig goes gone grow head hero htmx-request i ib js lead li link look
-        menu more n narrow note notice part pick pop quick row said searchbox sh skip sprite stands-in sw sw2 tab tabs themes tile tools two unseen way-back who words wrap wrong
+        above app av bar bare bars beside bin bins bins-line box btn btns chk clear col dinner dots draft empty field fig goes gone grow head hero htmx-request i ib js lead li link look
+        menu more n narrow note notice part pick pop quick row said searchbox sh skip sprite stands-in sw sw2 tab tabs themes tile tools two typed unseen way-back who words wrap wrong
         """;
 
     // Foyer's own from before this was watched, which no part has another use for. Nothing joins these: a new one goes under its page's class.

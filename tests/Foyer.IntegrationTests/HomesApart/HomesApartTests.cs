@@ -116,7 +116,7 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             // A part that was an application of its own doesn't name its schema.
             var schema = type.Name switch { "MiseDbContext" => "mise", "ProsperaDbContext" => "prospera", "FeedingContext" => "feeding", _ => null };
             string Named(Microsoft.EntityFrameworkCore.Metadata.IEntityType t) => $"{t.GetSchema() ?? schema}.{t.GetTableName()}";
-            var (part, types) = ((PartDbContext)db, db.Model.GetEntityTypes().Where(t => t.BaseType is null && !t.IsOwned()).ToList());
+            var (part, types) = ((PartDbContext)db, db.Model.GetEntityTypes().Where(t => t.BaseType is null && !t.IsOwned() && t.GetTableName() is not null).ToList());
             mapped.AddRange(types.Select(Named));
             filtered.AddRange(types.Where(t => t.IsKeptApart()).Select(Named));
             above.AddRange(types.Where(t => part.Installations.ContainsKey(t.ClrType)).Select(Named));

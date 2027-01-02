@@ -31,7 +31,7 @@
 | 12 | Limits | Yes, with 13 |
 | 13 | Several containers | Yes, with 12 |
 | 14 | What was only for going back is taken away | Yes |
-| 15 | The home in the sign-in, and switching | |
+| 15 | The home in the sign-in, and switching. **Built, but for what's the accounts': [how](homes-apart/switching.md)** | |
 | 16 | Export, closing, deleting, putting one back | |
 | 17 | The rehearsal of a shared Foyer, and then a second home may be begun | |
 
@@ -406,13 +406,13 @@ A release or more after step 10, a pull request for each part. Old unique indexe
 
 ### 15. The home in the sign-in, and switching
 
-[ADR-0028, section 1](../adr/0028-homes-kept-apart.md) says what holds. **The sessions, cookies, tokens, the choice of home and the switch itself are the accounts'** ([step 13](accounts.md)). This step is how a request gets its home from them, and what the browser keeps. In three pull requests:
+[ADR-0028, section 1](../adr/0028-homes-kept-apart.md) says what holds. **The sessions, cookies, tokens, the choice of home and the switch itself are the accounts'** ([step 13](accounts.md)). This step is how a request gets its home from them, and what the browser keeps. [How each way in does it](homes-apart/switching.md) is the last word where it differs from here. In three parts:
 
-**15a. At the front.** `HomeGate` takes the home from the claim `home`, and `PlaceGate` the membership in it. Signed in with no home chosen, only what's on the accounts' short list opens. Everything else with none is refused.
+**15a. At the front.** `HomeGate` takes the home from the sign-in (a token's claim `home`, a session's ticket), and `PlaceGate` the membership in it. Signed in with no home chosen, only what's on the accounts' short list opens. Everything else with none is refused.
 
 **15b. The page's home.**
 
-- `App.razor` writes the home a page is drawn for, once. One script says it, as a header, with every htmx request and fetch, and as a field in every form. A form sent without JavaScript has the field beside the token against forged ones, which every form has already.
+- `App.razor` writes the home a page is drawn for, once. One script says it, as a header, with every htmx request and fetch, and with every form a script sends. A form sent without JavaScript has it inside the token against forged ones, which every form has already.
 - Live connections say it as they connect. A change in the queue has it from when it was made.
 - **One middleware compares it,** after `HomeGate` and before anything is read or done. It's never given to `CurrentHome`.
 - How it knows that a page of ours is asking: anything posted; what has htmx's or our own script's header; a live connection; and a fetch, by `Sec-Fetch-Mode` and `Sec-Fetch-Site`. From one of those, no home is refused like a wrong one. What's left is a visit: `Sec-Fetch-Mode: navigate`, or a browser that says nothing of it, asking for a whole page.

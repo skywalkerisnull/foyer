@@ -1,3 +1,4 @@
+using Foyer.Host.Home;
 using System.Security.Claims;
 using Foyer.Host.Auth;
 using Foyer.Host.Data;
@@ -11,7 +12,7 @@ public class PlaceHereTests
 
     private static ClaimsPrincipal User(params (string Type, string Value)[] claims) => new(new ClaimsIdentity(claims.Select(c => new Claim(c.Type, c.Value)), "test"));
 
-    private static PlaceHere Here(FoyerAuthOptions? options = null) => new(new StaticOptions(options ?? new FoyerAuthOptions()), null!, null!, TimeProvider.System);
+    private static PlaceHere Here(FoyerAuthOptions? options = null) => new(new StaticOptions(options ?? new FoyerAuthOptions()), null!, null!, new Homes(), TimeProvider.System);
 
     private static string[] RolesOf(ClaimsPrincipal user) => [.. user.FindAll(Roles.ClaimType).Select(c => c.Value)];
 
@@ -31,12 +32,12 @@ public class PlaceHereTests
     public void The_lower_of_the_membership_and_the_sign_in_holds(short kind, string said, string? role)
     {
         var says = Enum.Parse<TokenSays>(said);
-        Assert.Equal(role, PlaceHere.RoleOf(says, true, new(kind, null), Today));
+        Assert.Equal(role, PlaceHere.RoleOf(says, true, true, new(kind, null), Today));
         // The last day is still theirs, and the next isn't.
-        Assert.Equal(role, PlaceHere.RoleOf(says, true, new(kind, Today), Today));
-        Assert.Null(PlaceHere.RoleOf(says, true, new(kind, Today.AddDays(-1)), Today));
+        Assert.Equal(role, PlaceHere.RoleOf(says, true, true, new(kind, Today), Today));
+        Assert.Null(PlaceHere.RoleOf(says, true, true, new(kind, Today.AddDays(-1)), Today));
         // Somebody here with no membership isn't in.
-        Assert.Null(PlaceHere.RoleOf(says, true, null, Today));
+        Assert.Null(PlaceHere.RoleOf(says, true, true, null, Today));
     }
 
     [Theory]
@@ -45,7 +46,16 @@ public class PlaceHereTests
     [InlineData("Nobody", null)]
     [InlineData("LeftToTheHome", null)]
     public void Who_isnt_anybody_here_yet_is_what_the_provider_says_and_an_account_of_foyers_own_is_nobody(string said, string? role) =>
-        Assert.Equal(role, PlaceHere.RoleOf(Enum.Parse<TokenSays>(said), false, null, Today));
+        Assert.Equal(role, PlaceHere.RoleOf(Enum.Parse<TokenSays>(said), false, takesNew: true, null, Today));
+
+    /// <summary>Where there are several homes a sign-in says nothing of which. Until somebody is let into one, they are nobody in it, whatever role their token has.</summary>
+    [Theory]
+    [InlineData("Adult")]
+    [InlineData("Child")]
+    [InlineData("Nobody")]
+    [InlineData("LeftToTheHome")]
+    public void Where_there_are_several_homes_who_isnt_anybody_in_one_is_nobody_there(string said) =>
+        Assert.Null(PlaceHere.RoleOf(Enum.Parse<TokenSays>(said), false, takesNew: false, null, Today));
 
     [Fact]
     public void The_provider_says_it_in_its_own_words_by_configuration()

@@ -390,7 +390,7 @@ internal static class HomeEndpoints
             http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
-        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());
+        }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute(), new AnyHomeAttribute());
 
         // The number on the bell: what the page behind it lists. The page doesn't wait for it.
         app.MapGet("/attention/count", async (HomeClient api, HttpContext http, CancellationToken ct) =>
@@ -431,6 +431,8 @@ internal static class HomeEndpoints
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
         app.MapGet("/sw.js", async (Assets assets, ISettings settings, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
         {
+            // It's made of what a home has on. Where there are several and nobody is signed in there's none to be for.
+            if (CurrentHome.IdOrNone is null) return Results.NotFound();
             var all = await store.AllAsync(ct);
             http.Response.Headers.CacheControl = "no-cache";
             string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/lumen.js", "js/foyer.js", "js/notifications.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
@@ -447,8 +449,8 @@ internal static class HomeEndpoints
         app.MapGet("/manifest.webmanifest", async (Assets assets, ModuleSet modules, PartsStore store, CancellationToken ct) =>
         {
             // The browser asks without saying who for. A part that's off has none; one closed to whoever presses it answers as its address does, and
-            // one only for those let in isn't mentioned.
-            var all = await store.AllAsync(ct);
+            // one only for those let in isn't mentioned. Where there are several homes it isn't known which, and there are none.
+            var all = CurrentHome.IdOrNone is null ? new Dictionary<string, PartStatus>() : await store.AllAsync(ct);
             object[] shortcuts = [.. modules.Known.Where(m => all.TryGetValue(m.Id, out var p) && p.On && !p.LetInOnly).SelectMany(m => m.Shortcuts ?? []).Select(s => new { name = s.Name, url = s.Path })];
             return Results.Json(new
         {

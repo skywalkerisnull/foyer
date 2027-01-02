@@ -491,12 +491,12 @@
   document.addEventListener('click', () => {
     if (!LISTS.test(location.pathname)) return;
     const place = { path: location.pathname, range: range(), top: window.feedingScrolls()?.scrollTop ?? 0, find: document.querySelector('.fd.finds > .sift input')?.value ?? '' };
-    try { sessionStorage.setItem('feeding-place', JSON.stringify(place)); } catch { /* Then it begins at the top. */ }
+    try { foyer.session.setItem('feeding-place', JSON.stringify(place)); } catch { /* Then it begins at the top. */ }
   }, true);
   const back = () => {
     if (!LISTS.test(location.pathname) || !new URLSearchParams(location.search).has('done') || document.querySelector('#main [data-land]')) return;
     let was = null;
-    try { was = JSON.parse(sessionStorage.getItem('feeding-place')); } catch { /* As above. */ }
+    try { was = JSON.parse(foyer.session.getItem('feeding-place')); } catch { /* As above. */ }
     if (was?.path !== location.pathname || was.range !== range()) return;
     // After the shell has gone to the top.
     requestAnimationFrame(() => {

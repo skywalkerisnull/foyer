@@ -38,6 +38,7 @@ public static class FoyerApp
         services.AddForwardedHeaders(builder.Configuration);
         services.AddSessionKeys(builder.Configuration);
         services.AddFoyerAuth(builder.Configuration, modules.Known.SelectMany(m => m.Permissions ?? []));
+        services.AddSingleton<Microsoft.AspNetCore.Antiforgery.IAntiforgeryAdditionalDataProvider, HomeInForms>();
         services.AddAntiforgery(o => { o.Cookie.Name = PartsGateway.FormCookie; o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest; });
 
         services.AddSingleton<Assets>();
@@ -208,6 +209,9 @@ public static class FoyerApp
         app.UseMiddleware<PlaceGate>();
         // Counted first: what the next refuses costs something too.
         if (modules.IsFront) app.UseRequestLimits();
+        // A page left open from another home is told so, before anything is read, done or refused for another reason.
+        app.UseMiddleware<SamePage>();
+        app.UseMiddleware<NoPlaceHere>();
         // Times as whoever is asking has them, in every container.
         app.Use(async (context, next) =>
         {
@@ -259,6 +263,7 @@ public static class FoyerApp
             app.MapGrpcService<ModelsGrpcService>();
             app.MapModelsDoor();
             app.MapHomeEndpoints();
+            app.MapHomes();
             app.MapSetupEndpoints();
             Moving.MovingEndpoints.MapMovingEndpoints(app);
             app.MapNotificationEndpoints();

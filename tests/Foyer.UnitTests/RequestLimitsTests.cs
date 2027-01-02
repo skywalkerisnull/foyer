@@ -261,6 +261,6 @@ public sealed class RequestLimitsTests : IDisposable
         // And one sent with a tap is kept too, but only when it's what was turned away: the page after it says "GET", and by then it's done.
         Assert.Contains("xhr?.status === 429 && xhr.getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'POST'", offline);
         Assert.Contains("getResponseHeader('" + RequestLimitsPipeline.Refused + "') === 'GET'", new Assets(modules).Read("js/foyer.js"));
-        Assert.Matches(new Regex(@"status === 429\) throw"), new Assets(modules).Read("js/sw.js"));
+        Assert.Matches(new Regex(@"status === 429[^;\n]*\) throw"), new Assets(modules).Read("js/sw.js"));
     }
 }

@@ -130,7 +130,7 @@
   const listen = async () => {
     if (!root() && !row() || !window.signalR) return;
     if (!hub) {
-      hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
+      hub = new signalR.HubConnectionBuilder().withUrl(foyer.at('/feeding/hubs/live')).configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
       hub.on('changed', version => { latest = version; refresh(); lastFeed(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });

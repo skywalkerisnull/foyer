@@ -52,7 +52,7 @@
     const plain = to.href, path = to.pathname;
     to.searchParams.set('baby', baby);
     try {
-      const its = await caches.match(`${path}?baby=${baby}`), any = its ? '' : await (await caches.match(path))?.text() ?? '';
+      const pages = await foyer.pages(), its = await pages.match(`${path}?baby=${baby}`), any = its ? '' : await (await pages.match(path))?.text() ?? '';
       if (!its && any && new RegExp(`name="baby" value="${Number(baby)}"|data-baby="${Number(baby)}"`).test(any)) { location.assign(plain); return; }
     } catch { /* said to be offline, by its own address */ }
     location.assign(to);
@@ -138,16 +138,16 @@
   const SENT = 'feeding.doses';
   const late = async () => {
     const queued = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'dose' || foyer.field(change, 'vitamin_d') === 'true').map(change => foyer.field(change, 'client_id'));
-    const ids = [...new Set([...JSON.parse(sessionStorage.getItem(SENT) ?? '[]'), ...queued])];
+    const ids = [...new Set([...JSON.parse(foyer.session.getItem(SENT) ?? '[]'), ...queued])];
     if (ids.length === 0) return;
-    sessionStorage.setItem(SENT, JSON.stringify(ids));
+    foyer.session.setItem(SENT, JSON.stringify(ids));
     const gone = ids.filter(id => !queued.includes(id));
     if (gone.length === 0 || foyer.offline()) return;
     try {
       const answer = await fetch(`/feeding/doses/late?${gone.map(id => `id=${id}`).join('&')}`, { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
       if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) return;
       const said = [...new DOMParser().parseFromString(await answer.text(), 'text/html').querySelectorAll('p')].map(p => p.textContent);
-      const read = () => sessionStorage.setItem(SENT, JSON.stringify(JSON.parse(sessionStorage.getItem(SENT) ?? '[]').filter(id => !gone.includes(id))));
+      const read = () => foyer.session.setItem(SENT, JSON.stringify(JSON.parse(foyer.session.getItem(SENT) ?? '[]').filter(id => !gone.includes(id))));
       document.getElementById('late-doses')?.remove();
       if (said.length === 0) { read(); return; }
       const box = Object.assign(document.createElement('div'), { id: 'late-doses', className: 'fd late' });
@@ -260,11 +260,11 @@
   const named = () => {
     const says = document.querySelector('#main [data-children]'), its = document.querySelector('#main > .wrap.fd, #main > .fd-strip .wrap.fd');
     if (!foyer.saved || !foyer.offline()) {
-      if (says) localStorage.setItem(CHILDREN, says.dataset.children);
-      else if (its?.matches('[data-baby]')) localStorage.removeItem(CHILDREN);
+      if (says) foyer.store.setItem(CHILDREN, says.dataset.children);
+      else if (its?.matches('[data-baby]')) foyer.store.removeItem(CHILDREN);
       return;
     }
-    const known = JSON.parse(localStorage.getItem(CHILDREN) ?? 'null'), baby = its?.dataset.baby ?? its?.querySelector('form [name=baby]')?.value;
+    const known = JSON.parse(foyer.store.getItem(CHILDREN) ?? 'null'), baby = its?.dataset.baby ?? its?.querySelector('form [name=baby]')?.value;
     if (says || !known || !baby) return;
     const name = known[baby], p = Object.assign(document.createElement('p'), { className: name ? 'lead' : 'wrong', textContent: name ?? "This was kept before there was more than one child, and can't say whose it is. Open it again when there's a connection." });
     if (!name) { its.replaceChildren(p); return; }

@@ -26,8 +26,113 @@
   const kinds = [], takers = [], senders = [], pages = [], kept = new Set();
   let offline = saved !== undefined || standIn, sending = false, stuck = false;
 
-  const list = name => { try { return JSON.parse(localStorage.getItem(name)) ?? []; } catch { return []; } };
-  const setList = (name, value) => { try { localStorage.setItem(name, JSON.stringify(value)); return true; } catch { return false; } };
+
+  // ---- Whose home this page is of ----
+  // One browser has one home open at a time, and this page may be of another, left open since (docs/design/homes-apart/switching.md). It says its own with all it asks, and keeps what it keeps by it:
+  // the first home's under the names there always were, any other's with the home and the person behind them. Of no home, such as where one is chosen, it keeps nothing of any.
+  const [home = '', tail = ''] = (document.querySelector('meta[name=foyer-home]')?.content ?? root.dataset.home ?? '').split(' ');
+  const several = document.querySelector('meta[name=foyer-homes]'), behind = home || !several ? tail : '.none';
+  const by = what => ({
+    getItem: name => what.getItem(name + behind),
+    setItem: (name, value) => what.setItem(name + behind, value),
+    removeItem: name => what.removeItem(name + behind),
+  });
+  const store = by(localStorage), session = by(sessionStorage);
+
+  const list = name => { try { return JSON.parse(store.getItem(name)) ?? []; } catch { return []; } };
+  const setList = (name, value) => { try { store.setItem(name, JSON.stringify(value)); return true; } catch { return false; } };
+
+  const SAYS = 'X-Foyer-Home', OTHER = 'X-Foyer-Other-Home';
+  const plainFetch = window.fetch.bind(window);
+  window.fetch = async (what, options = {}) => {
+    const url = new URL(what instanceof Request ? what.url : what, location.href);
+    if (!home || url.origin !== location.origin) return plainFetch(what, options);
+    const headers = new Headers(options.headers ?? (what instanceof Request ? what.headers : undefined));
+    if (!headers.has(SAYS)) headers.set(SAYS, home);
+    const response = await plainFetch(what, { ...options, headers });
+    if (response.headers.has(OTHER)) response.clone().json().then(said => otherHome(said, (options.method ?? what.method ?? 'GET').toUpperCase() !== 'GET'), () => { });
+    return response;
+  };
+  // A live connection's address, as a WebSocket can have no header.
+  const at = url => home ? `${url}${url.includes('?') ? '&' : '?'}foyer-home=${home}` : url;
+
+  // What was sent last, to send again once its home is open.
+  let sent = null;
+  document.addEventListener('submit', event => { if (event.target.method === 'post') sent = { form: event.target, by: event.submitter, at: Date.now() }; }, true);
+
+  // Another home is open now, so what was asked from here wasn't read or done. The page stays, with all that was typed.
+  function otherHome({ now, page }, saving) {
+    const again = saving && sent?.form.isConnected && Date.now() - sent.at < 60000 ? sent : null;
+    let el = document.getElementById('other-home');
+    if (el?.dataset.saving && !again) return;
+    el?.remove();
+    el = Object.assign(document.createElement('div'), { id: 'other-home', className: 'notice', popover: 'manual' });
+    el.setAttribute('role', 'alert');
+    if (again) el.dataset.saving = '';
+    const p = Object.assign(document.createElement('p'), { textContent: `You're in ${now?.name ?? 'another home'} now. ${page ? `This page is from ${page.name}` : "This page is from a home you aren't in any more"}${again ? ', so nothing was saved.' : '.'}` });
+    const btns = Object.assign(document.createElement('div'), { className: 'btns' });
+    if (page) {
+      const back = Object.assign(document.createElement('button'), { type: 'button', className: 'btn p', textContent: `Switch back to ${page.name}${again ? ' and save' : ''}` });
+      back.addEventListener('click', async () => {
+        back.disabled = true;
+        if (!await switchTo(page.id)) { back.disabled = false; p.textContent = "That didn't work. Try again in a moment. What you typed is still here."; return; }
+        el.remove();
+        if (again) again.form.requestSubmit(again.by?.isConnected ? again.by : undefined); else location.reload();
+      });
+      btns.append(back);
+    }
+    btns.append(Object.assign(document.createElement('a'), { href: '/', className: 'btn', textContent: `Go to ${now?.name ?? 'the other home'}` }));
+    btns.lastChild.setAttribute('hx-boost', 'false');
+    el.append(p, btns);
+    // Under a sheet that's open nothing else can be pressed.
+    (document.querySelector('dialog:modal') ?? document.body).append(el);
+    el.showPopover?.();
+  }
+
+  async function switchTo(id) {
+    const token = document.querySelector('input[name=__RequestVerificationToken]')?.value;
+    try {
+      const { response } = await live('/homes/switch', { method: 'POST', body: new URLSearchParams({ __RequestVerificationToken: token ?? '', home: id }) });
+      if (response.status !== 204) return false;
+      (await navigator.serviceWorker?.getRegistration())?.active?.postMessage({ home: `${home} ${tail}`.trim(), now: true });
+      return true;
+    } catch { return false; }
+  }
+
+  document.addEventListener('htmx:beforeOnLoad', event => {
+    const xhr = event.detail.xhr;
+    if (!xhr.getResponseHeader(OTHER)) return;
+    event.preventDefault();
+    try { otherHome(JSON.parse(xhr.responseText), event.detail.requestConfig?.verb !== 'get'); } catch { /* not ours */ }
+  });
+  document.addEventListener('htmx:configRequest', event => { if (home) event.detail.headers[SAYS] = home; });
+
+  // How many wait in this home, for the others to say. Only noted for somebody in several.
+  const WAITING = 'foyer.waiting';
+  const keys = what => Array.from({ length: what.length }, (_, i) => what.key(i));
+  const elsewhere = () => several ? keys(localStorage).filter(k => k.startsWith(WAITING) && k !== WAITING + behind).reduce((n, k) => n + (Number(localStorage.getItem(k)) || 0), 0) : 0;
+
+  // Somebody who isn't in a home any more keeps nothing of it here: its saved pages go, and what waited to be sent to it is never sent. What that was is said, once.
+  function letGo() {
+    if (!several || !user) return;
+    const theirs = several.content.split(' ').filter(Boolean), FIRST = 'foyer.first';
+    try {
+      if (home && !tail) localStorage.setItem(FIRST, home);
+      const first = localStorage.getItem(FIRST), lost = [];
+      const gone = key => {
+        const [, whose, who] = /\.([0-9a-f]{32})\.([0-9a-f]{16})$/.exec(key) ?? [];
+        if (whose) return who === user && !theirs.some(id => id.replaceAll('-', '') === whose);
+        return !!first && key !== FIRST && !key.endsWith('.none') && !theirs.includes(first);
+      };
+      for (const what of [localStorage, sessionStorage]) for (const key of keys(what).filter(gone)) {
+        if (key.startsWith(OUTBOX)) lost.push(...JSON.parse(what.getItem(key)) ?? []);
+        what.removeItem(key);
+      }
+      if (first && !theirs.includes(first)) localStorage.removeItem(FIRST);
+      for (const change of lost) couldnt(change.label, "You aren't in the home it was for any more.");
+    } catch { /* storage may be refused */ }
+    navigator.serviceWorker?.getRegistration().then(r => r?.active?.postMessage({ homes: theirs }), () => { });
+  }
   const field = (change, name) => change.fields.find(f => f[0] === name)?.[1] ?? null;
   const kindOf = url => kinds.find(k => k.url.test(url));
 
@@ -99,7 +204,10 @@
     const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS), said = list(SAID);
     if (!el) return;
     const open = el.querySelector('details')?.open || changes.some(c => c.why);
-    const others = offline ? '' : senders.map(s => s.says()).join('').trim();
+    const away = elsewhere();
+    if (several && home) try { localStorage.setItem(WAITING + behind, String(changes.length + theirs())); } catch { /* it just isn't said */ }
+    const others = (offline ? '' : senders.map(s => s.says()).join('').trim())
+      + (away ? ` ${away === 1 ? '1 change waits' : `${away} changes wait`} for another home, and ${away === 1 ? 'goes' : 'go'} once you open that one.` : '');
     el.hidden = changes.length + problems.length + said.length === 0 && !others;
     el.textContent = '';
     if (others) el.append(Object.assign(document.createElement('p'), { textContent: others }));
@@ -261,7 +369,7 @@
       offline = false;
       bar();
       // What was sent isn't on the kept pages yet, however lately they were saved.
-      if (some) { sessionStorage.removeItem(SAVED_AT); save(false); }
+      if (some) { session.removeItem(SAVED_AT); save(false); }
       later();
       // A part's page may have somewhere better to go, or something to finish.
       if (!document.dispatchEvent(new CustomEvent('foyer:back', { cancelable: true }))) return;
@@ -288,7 +396,7 @@
   const SAVED_AT = 'foyer.saved', EVERY = waits.save ?? 300000, QUIET = 4000, AGAIN = 20000;
   let saving = null, pending = false, active = null;
   function save(loaded) {
-    if (loaded && Date.now() - Number(sessionStorage.getItem(SAVED_AT) ?? 0) < EVERY) return;
+    if (loaded && Date.now() - Number(session.getItem(SAVED_AT) ?? 0) < EVERY) return;
     pending = true;
     later();
   }
@@ -299,16 +407,22 @@
       const worker = navigator.serviceWorker?.controller ?? active;
       if (offline || !worker || !user) return;
       pending = false;
-      sessionStorage.setItem(SAVED_AT, Date.now());
+      session.setItem(SAVED_AT, Date.now());
       worker.postMessage('save');
     }, QUIET);
   }
   for (const name of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(name, later, { passive: true, capture: true });
 
+  // What waits stays here, and goes when this home is open again.
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('a[href="/homes"]') && list(OUTBOX).length + theirs() > 0
+      && !confirm("Something you did here hasn't been sent yet. It waits until you come back to this home. Switch anyway?")) event.preventDefault();
+  }, true);
+
   document.addEventListener('submit', event => {
-    if (event.target.getAttribute?.('action') === '/signout' && (list(OUTBOX).length > 0 || theirs() > 0)
+    if (event.target.getAttribute?.('action') === '/signout' && (list(OUTBOX).length > 0 || theirs() > 0 || elsewhere() > 0)
       && !confirm("Something you did offline hasn't been sent yet. Signing out now loses it. Sign out anyway?")) { event.preventDefault(); return; }
-    if (event.target instanceof HTMLFormElement && event.target.method === 'post') sessionStorage.removeItem(SAVED_AT);
+    if (event.target instanceof HTMLFormElement && event.target.method === 'post') session.removeItem(SAVED_AT);
     // Signing out leaves nothing behind: sw.js drops the pages, this drops the rest.
     if (event.target.getAttribute?.('action') === '/signout') localStorage.clear();
   });
@@ -318,7 +432,7 @@
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => { /* no offline, nothing else changes */ });
     navigator.serviceWorker.addEventListener('controllerchange', () => save(false));
     // A page that opened just as the first worker took over isn't its own, and hears nothing of it: it asks all the same.
-    navigator.serviceWorker.ready.then(r => { active = r.active; if (!navigator.serviceWorker.controller) save(false); });
+    navigator.serviceWorker.ready.then(r => { active = r.active; if (home) active?.postMessage({ home: `${home} ${tail}`.trim() }); if (!navigator.serviceWorker.controller) save(false); });
     navigator.serviceWorker.addEventListener('message', event => {
       if (event.data?.version) foyer.newest(event.data.version);
       // Something was lost on the way: once more in a while, not in five minutes.
@@ -353,7 +467,7 @@
   });
 
   const foyer = window.foyer = {
-    waits,
+    waits, home, store, session, at, pages: () => caches.open('foyer-pages-v1' + behind),
     user, saved, queue, live, signedIn, couldnt, field, save, wentOffline,
     offline: () => offline,
     waiting: () => list(OUTBOX),
@@ -368,6 +482,9 @@
     arrived() { kept.clear(); bar(); tell(); showChanges(); offer(); for (const ready of pages) ready(); save(true); },
     // Shown because there was too much at once, asking again straight away would only be more: the next look does.
     start() { if (!busy) reconnect(); },
-    updated() { sessionStorage.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet
+    updated() { session.removeItem(SAVED_AT); }, // the new build's pages are saved once things are quiet
   };
+  letGo();
+  // Where a home is chosen there's no js/foyer.js to begin with.
+  if (!home && several) bar();
 })();

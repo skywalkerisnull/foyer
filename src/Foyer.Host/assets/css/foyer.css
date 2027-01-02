@@ -113,6 +113,10 @@ nav.tabs:has(>:nth-child(6)) .gives-way{display:none}}
 @media(display-mode:standalone){nav.tabs{padding-bottom:max(6px,env(safe-area-inset-bottom))}}
 body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 @media(min-width:800px){.said{bottom:28px}}
+/* another home is open than this page's: over the page, and over a sheet, leaving what was typed */
+#other-home{position:fixed;inset:12px auto auto 50%;translate:-50%;margin:0;border:0;width:max-content;max-width:min(560px,calc(100% - 24px));color:inherit;box-shadow:var(--shadow);background:linear-gradient(var(--warn-wash),var(--warn-wash)),var(--surface);z-index:9}#other-home .btns{margin-top:10px}
+/* a page in no home */
+.bare{padding-top:max(24px,env(safe-area-inset-top))}.bare form+form{margin-top:12px}.typed{text-align:left;margin-top:28px}.typed summary{min-height:44px;display:flex;align-items:center}.empty .typed p{white-space:pre-line;overflow-wrap:anywhere;max-width:none;margin:8px 0 0;color:inherit}.who small{display:block}
 @media(prefers-reduced-motion:no-preference){::view-transition-group(*){animation-duration:.16s}}
 /* Notifications. */
 .access+.n{margin-top:14px}.access fieldset{border:0;padding:0;margin:0}.access fieldset+fieldset{border-top:1px solid var(--line)}.access label.li{cursor:pointer}.access .may{padding-left:50px}.access .may .li:first-of-type{border-top:1px solid var(--line)}.access fieldset:has(>label .sw2:not(:checked)) .may{display:none}

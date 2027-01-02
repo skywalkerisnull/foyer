@@ -62,12 +62,12 @@
   }
   function link(href, label, css, name) { return '<a class="btn ' + (css || 'btn--primary') + '" href="' + esc(href) + '">' + (name ? icon(name) : '') + esc(label) + '</a>'; }
   function note(text, name) { return '<div class="alert alert--info" role="status">' + icon(name || 'Info') + '<span>' + text + '</span></div>'; }
-  function cooks() { try { return JSON.parse(localStorage.getItem(COOKS)) || {}; } catch (e) { return {}; } }
+  function cooks() { try { return JSON.parse(foyer.store.getItem(COOKS)) || {}; } catch (e) { return {}; } }
   function keep() {
     if (!cook) return;
     var all = cooks();
     all[cook.id] = cook;
-    try { localStorage.setItem(COOKS, JSON.stringify(all)); } catch (e) { /* full: it still works while it's open */ }
+    try { foyer.store.setItem(COOKS, JSON.stringify(all)); } catch (e) { /* full: it still works while it's open */ }
   }
   function json(url) { return fetch(url, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); }); }
   function query(name) { return new URLSearchParams(location.search).get(name); }
@@ -670,8 +670,8 @@
     keep();
     var tail = location.pathname.split('/')[5];
     show(['steps', 'ingredients', 'timeline', 'finish'].indexOf(tail) >= 0 ? tail : 'step', Number(query('step')) || current());
-    var start = Number(sessionStorage.getItem('mise-start-timer'));
-    sessionStorage.removeItem('mise-start-timer');
+    var start = Number(foyer.session.getItem('mise-start-timer'));
+    foyer.session.removeItem('mise-start-timer');
     if (start) startTimer(start);
   }
   function set(map, key, on) { if (on) map[key] = true; else delete map[key]; }

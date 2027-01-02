@@ -37,6 +37,7 @@ internal static class AuthSetup
         var certificate = ClientAssertion.Of(o);
 
         services.AddSingleton<PlaceHere>();
+        services.AddSingleton<AccountHomes>();
         services.AddSingleton<KeptSignIns>();
 
         services.AddAuthentication(a =>
@@ -44,10 +45,7 @@ internal static class AuthSetup
                 a.DefaultScheme = Smart;
                 a.DefaultChallengeScheme = Smart;
             })
-            .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context =>
-                IsApiRequest(context.Request) || (ComeBack.IsFragment(context.Request.Path) && context.Request.Headers.Authorization.Count > 0) || (IsHubRequest(context.Request) && context.Request.Headers.Authorization.Count > 0)
-                    ? JwtBearerDefaults.AuthenticationScheme
-                    : CookieAuthenticationDefaults.AuthenticationScheme)
+            .AddPolicyScheme(Smart, "Cookie or bearer", p => p.ForwardDefaultSelector = context => SchemeOf(context.Request))
             .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
             {
                 c.Cookie.Name = SessionCookie;
@@ -95,7 +93,7 @@ internal static class AuthSetup
                 oidc.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
                 oidc.SignedOutRedirectUri = "/";
                 // Link the sign-in to its person as it arrives (Home/SignInRules).
-                oidc.Events.OnTokenValidated = context =>
+                oidc.Events.OnTokenValidated = async context =>
                 {
                     // No role means every page is refused: say which values came, never the token or who it was (IDN-051).
                     if (context.HttpContext.RequestServices.GetRequiredService<PlaceHere>().Said(context.Principal!) == TokenSays.Nobody)
@@ -105,7 +103,12 @@ internal static class AuthSetup
                                 o.RoleClaimType, string.Join(", ", context.Principal!.FindAll(o.RoleClaimType).Select(c => c.Value).Distinct(StringComparer.Ordinal)));
                     }
 
-                    return Home.PersonDirectory.ClaimOnSignInAsync(context);
+                    // Which home it opens, and nobody is found in any until it's known.
+                    var home = await context.HttpContext.RequestServices.GetRequiredService<AccountHomes>().ToOpenAsync(context.HttpContext, context.Principal!);
+                    AccountHomes.Write(context.Properties!, home);
+                    if (home is not { } its) return;
+                    using var _ = CurrentHome.Be(its);
+                    await PersonDirectory.ClaimOnSignInAsync(context);
                 };
                 if (certificate is not null)
                 {
@@ -182,8 +185,11 @@ internal static class AuthSetup
                 // An assistant learns where to sign in from its 401 (RFC 9728).
                 jwt.Events = new JwtBearerEvents
                 {
-                    OnTokenValidated = context =>
+                    OnTokenValidated = async context =>
                     {
+                        // Whether assistants may come in is the home's to say. With none to be for, it's refused before it opens anything (HomeGate).
+                        if (await context.HttpContext.RequestServices.GetRequiredService<AccountHomes>().OfTokenAsync(context.HttpContext, context.Principal!) is not { } home) return;
+                        using var _ = CurrentHome.Be(home);
                         // An assistant's: good at /mcp, and beyond it only for the call its tool was allowed (ADR-0006).
                         if (ApiScope.ClientOf(context.Principal!) is { } client && o.Assistants.Keys.FirstOrDefault(k => k.Equals(client, StringComparison.OrdinalIgnoreCase)) is { } assistant)
                         {
@@ -196,7 +202,6 @@ internal static class AuthSetup
                         else if (!ApiScope.IsMet(context.Principal!, scopes)) context.Fail("The token isn't for the API: it has none of Foyer's scopes.");
                         // Lumen's tools use the person's own token, and are held to the methods they name all the same (ADR-0011).
                         else if (context.Request.Headers.ContainsKey(AssistantCall.Header) && !context.HttpContext.RequestServices.GetRequiredService<Assistants.AssistantProof>().Covers(context.HttpContext)) context.Fail("The call isn't one its tool said it makes.");
-                        return Task.CompletedTask;
                     },
                     OnChallenge = async context =>
                     {
@@ -230,6 +235,12 @@ internal static class AuthSetup
 
         return services;
     }
+
+    /// <summary>What says who's asking: a token for the API and for programs, and a session for pages.</summary>
+    public static string SchemeOf(HttpRequest request) =>
+        IsApiRequest(request) || ((ComeBack.IsFragment(request.Path) || IsHubRequest(request)) && request.Headers.Authorization.Count > 0)
+            ? JwtBearerDefaults.AuthenticationScheme
+            : CookieAuthenticationDefaults.AuthenticationScheme;
 
     /// <summary>A part's notify-only hubs: pages connect with their session, other clients with a token.</summary>
     public static bool IsHubRequest(HttpRequest request) => IsUnderPart(request, "hubs");

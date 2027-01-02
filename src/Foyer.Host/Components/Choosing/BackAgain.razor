@@ -1,0 +1,22 @@
+@* After switching back without our script: the same form, with a new token, for them to press. It's never sent by itself. *@
+<Bare Title="@("You're in " + Home.Name + " again")">
+    <section class="empty">
+        <h1>You're in @Home.Name again</h1><p>It isn't saved yet.</p>
+        <form class="btns" method="post" action="@Action">
+            <AntiforgeryToken />
+            @foreach (var (name, value) in Typed)
+            {
+                <input type="hidden" name="@name" value="@value" />
+            }
+            <button class="btn p">Save it in @Home.Name</button><a class="btn" href="@Back">Don't save it</a>
+        </form>
+        <TypedWords Typed="Typed" />
+    </section>
+</Bare>
+
+@code {
+    [Parameter, EditorRequired] public HomeOf Home { get; set; } = null!;
+    [Parameter] public string Action { get; set; } = "/";
+    [Parameter] public string Back { get; set; } = "/";
+    [Parameter] public IReadOnlyList<KeyValuePair<string, string>> Typed { get; set; } = [];
+}

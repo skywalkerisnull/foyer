@@ -15,14 +15,23 @@ internal sealed class Homes
 
     public bool Has(Guid home) => home == One || more.ContainsKey(home);
 
+    /// <summary>Whether there's nothing to tell apart. Then nobody is asked which home, and nothing is looked up for it.</summary>
+    public bool OnlyOne => more.IsEmpty;
+
+    /// <summary>
+    /// What a phone or a browser keeps a home's things by: its id, and for any but the first what goes behind the name of each thing kept. The first home's keep the names they had when it was the only
+    /// one, so nothing that's saved is lost, and the version before finds it.
+    /// </summary>
+    public string NameOnDevices(Guid home, System.Security.Claims.ClaimsPrincipal user) => home == One ? home.ToString() : $"{home} .{home:N}.{SignInKey.Of(user)}";
+
     /// <summary>A second is refused. Before that changes, nothing may be begun in the one home as Foyer starts (StartFoyerAsync).</summary>
     public void Is(Guid home) => one = one is null || one == home ? home : throw new InvalidOperationException("There's a home here already, and Foyer can't hold a second yet.");
 
-    /// <summary>The home that what comes from outside is for. Until the sign-in says (step 15 of docs/design/homes-apart.md), that's the one there is.</summary>
-    public Guid For(HttpRequest request) => told?.Invoke(request) is { } said && Has(said) ? said : One;
+    /// <summary>The home that what comes from outside is for, where it needn't be asked: the only one. Null when there are several, and the sign-in says it.</summary>
+    public Guid? Told(HttpRequest request) => told?.Invoke(request) is { } said && Has(said) ? said : OnlyOne ? One : null;
 
     /// <summary>For tests alone, so that what keeps homes apart can be tried before Foyer may hold two: a unit test fails if anything of Foyer's own calls this.</summary>
-    /// <param name="by">Which home a request is for. Null, or one that isn't here, is the first.</param>
+    /// <param name="by">Which home a request is for. Null, or one that isn't here, leaves it to the sign-in.</param>
     internal void HoldMoreInTests(Func<HttpRequest, Guid?> by) => told = by;
 
     /// <summary>Makes a home, with the first rows of each part that runs here. Until it has them all nothing is answered for it. Refused, except in tests.</summary>

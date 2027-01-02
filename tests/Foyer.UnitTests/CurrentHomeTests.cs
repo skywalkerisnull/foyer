@@ -179,7 +179,7 @@ public sealed class CurrentHomeTests
         Assert.Equal((Ours, false), (homes.One, homes.Has(Another)));
     }
 
-    /// <summary>A home may be begun in a test that said so, and nowhere else. A request is for a home that's here, or for the first.</summary>
+    /// <summary>A home may be begun in a test that said so, and nowhere else. With one home a request is for that.</summary>
     [Fact]
     public async Task Only_a_test_can_begin_a_second()
     {
@@ -191,9 +191,12 @@ public sealed class CurrentHomeTests
         Assert.False(homes.Has(Another));
 
         homes.HoldMoreInTests(_ => Another);
-        Assert.Equal(Ours, homes.For(new DefaultHttpContext().Request));
+        Assert.Equal((true, Ours), (homes.OnlyOne, homes.Told(new DefaultHttpContext().Request)));
         await homes.BeginPartsAsync(nothing, Another, TestContext.Current.CancellationToken);
-        Assert.Equal((true, Another, Ours), (homes.Has(Another), homes.For(new DefaultHttpContext().Request), homes.One));
+        Assert.Equal((false, true, Another, Ours), (homes.OnlyOne, homes.Has(Another), homes.Told(new DefaultHttpContext().Request), homes.One));
+        // Where nobody has said, none is guessed: it's for the sign-in to say.
+        homes.HoldMoreInTests(_ => null);
+        Assert.Null(homes.Told(new DefaultHttpContext().Request));
 
         var src = Path.Combine(Root(), "src");
         Assert.Equal(["Homes.cs"], Directory.EnumerateFiles(src, "*.*", SearchOption.AllDirectories).Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".razor", StringComparison.Ordinal))
@@ -214,7 +217,7 @@ public sealed class CurrentHomeTests
         homes.Is(Ours);
         var set = new ModuleSet([new Alpha(), new Beta()], new ConfigurationBuilder().AddInMemoryCollection([new("Modules", modules)]).Build());
         Guid? got = null;
-        var gate = new HomeGate(_ => { got = CurrentHome.Id; return Task.CompletedTask; }, homes, new OwnCall(Keys, TimeProvider.System), set, Here);
+        var gate = new HomeGate(_ => { got = CurrentHome.Id; return Task.CompletedTask; }, homes, null!, null!, new OwnCall(Keys, TimeProvider.System), set, Here);
         var context = new DefaultHttpContext();
         context.Request.QueryString = new("?home=" + Another);
         foreach (var (name, value) in headers) context.Request.Headers[name] = value;

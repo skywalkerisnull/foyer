@@ -16,8 +16,8 @@
   // ---- The ticks waiting to be sent: { "list key": { week, key, checked, seen, at, user } } ----
   // seen is what the item showed, so a tick is for no more than that however late it's sent.
 
-  function read() { try { return JSON.parse(localStorage.getItem(QUEUE)) || {}; } catch (e) { return {}; } }
-  function write(queue) { try { localStorage.setItem(QUEUE, JSON.stringify(queue)); return true; } catch (e) { return false; } }
+  function read() { try { return JSON.parse(foyer.store.getItem(QUEUE)) || {}; } catch (e) { return {}; } }
+  function write(queue) { try { foyer.store.setItem(QUEUE, JSON.stringify(queue)); return true; } catch (e) { return false; } }
   function waiting() { var q = read(); return Object.keys(q).map(function (id) { return q[id]; }).filter(mine); }
   // Someone else's, made on this phone, wait for them.
   function mine(tick) { return !tick.user || tick.user === foyer.user; }
@@ -211,7 +211,7 @@
     if (/\/finish$/.test(url)) return false;
     if (step) foyer.queue(url, form.elements.reopen ? [['reopen', form.elements.reopen.value]] : [], 'Step ' + step[1], { undo: false });
     if (tick) foyer.queue(url, [['ticked', form.elements.ticked.value]], 'An ingredient ticked', { undo: false });
-    if (/\/timers\/start$/.test(url) && form.elements.step) sessionStorage.setItem('mise-start-timer', form.elements.step.value);
+    if (/\/timers\/start$/.test(url) && form.elements.step) foyer.session.setItem('mise-start-timer', form.elements.step.value);
     var on = new URL(location.href);
     if (step && form.elements.next) on.searchParams.set('step', Number(step[1]) + 1);
     location.replace(on.href);
@@ -297,9 +297,9 @@
   window.miseCooks = {
     forget: function (id) {
       try {
-        var cooks = JSON.parse(localStorage.getItem('mise-cooks')) || {};
+        var cooks = JSON.parse(foyer.store.getItem('mise-cooks')) || {};
         delete cooks[id];
-        localStorage.setItem('mise-cooks', JSON.stringify(cooks));
+        foyer.store.setItem('mise-cooks', JSON.stringify(cooks));
       } catch (e) { /* none kept */ }
     },
   };
