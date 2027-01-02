@@ -351,15 +351,15 @@ public sealed partial class ProviderTests
         var token = TokenIn((await fresh.GoAsync(InvitationPages.Invitation)).Body);
         async Task<bool> IsGoodAsync(string code) => (await PostAsync(fresh, InvitationPages.Invitation, token, ("code", code))).To == InvitationPages.Passkey;
 
-        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"{InvitationPages.LetIn}/{person}")).Body, StringComparison.Ordinal);
         var code = await InviteAsync(browser, phone, person);
         Assert.True(await IsGoodAsync(code));
-        Assert.Contains($"href=\"{InvitationPages.LetIn}/{person}/cancel\"", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+        Assert.Contains($"href=\"{InvitationPages.LetIn}/{person}/cancel\"", (await browser.GoAsync($"{InvitationPages.LetIn}/{person}")).Body, StringComparison.Ordinal);
         var page = await browser.GoAsync($"{InvitationPages.LetIn}/{person}/cancel");
         Assert.Contains("Cancel the invitation for Sam?", page.Body, StringComparison.Ordinal);
         Assert.Equal("/people/" + person, (await PostAsync(browser, $"{InvitationPages.LetIn}/{person}/cancel", TokenIn(page.Body))).To);
         Assert.False(await IsGoodAsync(code));
-        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"{InvitationPages.LetIn}/{person}")).Body, StringComparison.Ordinal);
 
         // They signed in as before after all.
         code = await InviteAsync(browser, phone, person);

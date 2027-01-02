@@ -18,7 +18,7 @@ internal static class InvitationPages
         pages.MapGet(LetIn + "/{person:guid}", async (Guid person, string? wrong, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {
             var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct);
-            return yes is { } may ? (IResult)StrictPages.Page<BeforeLettingIn>(new { Person = person, may.Who.Name, By = await AccountPages.StillAsync(http, Act.LetBackIn, wrong, ct) }) : StrictPages.Page<CantLetIn>(new { Why = why });
+            return yes is { } may ? (IResult)StrictPages.Page<BeforeLettingIn>(new { Person = person, may.Who.Name, Waiting = await letting.WaitingAsync(person, ct), By = await AccountPages.StillAsync(http, Act.LetBackIn, wrong, ct) }) : StrictPages.Page<CantLetIn>(new { Why = why });
         });
         pages.MapPost(LetIn + "/{person:guid}", async (Guid person, [FromForm(Name = Token)] string? _, HttpContext http, LetBackIn letting, IConfiguration configuration, CancellationToken ct) =>
         {

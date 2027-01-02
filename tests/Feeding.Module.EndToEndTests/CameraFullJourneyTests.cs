@@ -52,7 +52,7 @@ public class CameraFullJourneyTests(Containers containers, Browsers browsers) : 
             // Signed in as they are: WebKit keeps no secure cookie for an address that isn't.
             var context = await browser.NewContextAsync(new() { ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light });
             await context.AddCookiesAsync((await page.Context.CookiesAsync()).Where(c => app.Address.Host.EndsWith(c.Domain.TrimStart('.'), StringComparison.Ordinal))
-                .Select(c => new Cookie { Name = c.Name, Value = c.Value, Domain = c.Domain, Path = c.Path, HttpOnly = c.HttpOnly, Secure = false, SameSite = SameSiteAttribute.Lax }));
+                .Select(c => new Cookie { Name = Foyer.Tests.PlainCookies.Name(c.Name), Value = c.Value, Domain = c.Domain, Path = c.Path, HttpOnly = c.HttpOnly, Secure = false, SameSite = SameSiteAttribute.Lax }));
             page = await context.NewPageAsync();
         }
 

@@ -69,7 +69,7 @@ public sealed class FeedingApp : IAsyncDisposable
             // A page leaves a part out that takes a second, and on a busy machine the first answer can.
             "--Home:PartAnswer=5000",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new FeedingModule { LumenStarts = true }]);
+        ], [new FeedingModule { LumenStarts = true }], Foyer.Tests.PlainCookies.Add);
         // What it starts goes on for as long as it runs, and must say itself which child it's about.
         using (Feeding.Data.WhoseRecords.Nobody()) await server.StartFoyerAsync();
         return server;
