@@ -43,12 +43,22 @@ internal static class StraightThrough
     /// The transactions that may be the other side of what was zeroed out, on another account, with the account that is on. They came later, or it wouldn't have been: they are to be asked about, and
     /// until then count as what they are. One that a person gave a category has been answered.
     /// </summary>
-    public static async Task<IReadOnlyDictionary<Guid, Guid>> MayBelongToAsync(ProsperaDbContext db, IReadOnlyCollection<Guid> among, int daysApart, CancellationToken ct) =>
-        (await (from passed in db.Transactions.ThatWentStraightThrough(db)
-                from came in db.Transactions.Where(c => among.Contains(c.Id) && c.AmountCents == -passed.AmountCents && c.AccountId != passed.AccountId && c.TransferId == null && c.TransferAccountId == null && !c.IsSplit
-                    && c.CategorisedBy != CategorySource.Person && c.LinkedBy != LinkSource.Undone && c.Date >= passed.Date.AddDays(-daysApart) && c.Date <= passed.Date.AddDays(daysApart))
-                where !db.Accounts.Any(a => a.ClosedOn != null && (a.Id == came.AccountId || a.Id == passed.AccountId))
-                select new { came.Id, On = passed.AccountId }).ToListAsync(ct)).GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.Min(f => f.On));
+    public static async Task<IReadOnlyDictionary<Guid, Guid>> MayBelongToAsync(ProsperaDbContext db, IReadOnlyCollection<Guid> among, int daysApart, CancellationToken ct)
+    {
+        var came = await db.Transactions.Where(c => among.Contains(c.Id) && c.TransferId == null && c.TransferAccountId == null && !c.IsSplit && c.CategorisedBy != CategorySource.Person && c.LinkedBy != LinkSource.Undone
+                && !db.Accounts.Any(a => a.ClosedOn != null && a.Id == c.AccountId))
+            .Select(c => new { c.Id, c.AccountId, c.Date, c.AmountCents }).ToListAsync(ct);
+        if (came.Count == 0) return new Dictionary<Guid, Guid>();
+        // As values, which an index finds: see TransferCandidates.WaitingAsync.
+        var (amounts, from, to) = (came.Select(c => -c.AmountCents).Distinct().ToArray(), came.Min(c => c.Date).AddDays(-daysApart), came.Max(c => c.Date).AddDays(daysApart));
+        var passed = (await db.Transactions.ThatWentStraightThrough(db).Where(p => p.TransferAccountId == null && amounts.Contains(p.AmountCents) && p.Date >= from && p.Date <= to
+                && !db.Accounts.Any(a => a.ClosedOn != null && a.Id == p.AccountId))
+            .Select(p => new { p.AccountId, p.Date, p.AmountCents }).ToListAsync(ct)).ToLookup(p => p.AmountCents);
+        return (from c in came
+                from p in passed[-c.AmountCents]
+                where c.AccountId != p.AccountId && Math.Abs(c.Date.DayNumber - p.Date.DayNumber) <= daysApart
+                select (c.Id, On: p.AccountId)).GroupBy(f => f.Id).ToDictionary(g => g.Key, g => g.Min(f => f.On));
+    }
 }
 
 /// <summary>An amount, either way, that came into an account and left it again.</summary>
@@ -71,7 +81,7 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
             FROM (
                 SELECT account_id, amount_cents, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
                 FROM transactions
-                WHERE transfer_id IS NULL AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0 AND categorised_by IN ('None', 'Bank') AND account_id = ANY ({accounts})
+                WHERE household_id = {CurrentHome.Id} AND transfer_id IS NULL AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0 AND categorised_by IN ('None', 'Bank') AND account_id = ANY ({accounts})
                 WINDOW near AS (PARTITION BY account_id, abs(amount_cents) ORDER BY date
                     RANGE BETWEEN make_interval(days => {daysApart}) PRECEDING AND make_interval(days => {daysApart}) FOLLOWING)
             ) free

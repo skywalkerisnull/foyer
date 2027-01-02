@@ -10,6 +10,14 @@ namespace Prospera.Server.Data.Migrations;
 [CopiesFit(true, because: "it adds only to the record of clearing, which is in no copy")]
 public partial class _20261228234603_SavesOfAnotherHousehold : Migration
 {
+    /// <summary>The function this leaves, for a later migration's way back.</summary>
+    internal static string AsItWas => Function("""
+                IF TG_TABLE_NAME <> 'start_agains' AND EXISTS (SELECT 1 FROM start_agains WHERE done_at > now() AND done_at <= clock_timestamp()) THEN
+                    RAISE EXCEPTION 'This began before Prospera was cleared or put back.' USING ERRCODE = 'ZH001';
+                END IF;
+
+            """);
+
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
@@ -21,12 +29,7 @@ public partial class _20261228234603_SavesOfAnotherHousehold : Migration
             defaultValueSql: "clock_timestamp()");
         // A time still to come is from before the clock was put back, and would refuse every save until then.
         // At a transaction's first write, which is the one that waits while everything is cleared. The record of clearing itself is written by whoever clears.
-        migrationBuilder.Sql(Function("""
-                IF TG_TABLE_NAME <> 'start_agains' AND EXISTS (SELECT 1 FROM start_agains WHERE done_at > now() AND done_at <= clock_timestamp()) THEN
-                    RAISE EXCEPTION 'This began before Prospera was cleared or put back.' USING ERRCODE = 'ZH001';
-                END IF;
-
-            """));
+        migrationBuilder.Sql(AsItWas);
     }
 
     /// <inheritdoc />

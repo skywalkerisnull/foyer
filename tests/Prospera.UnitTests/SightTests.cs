@@ -18,8 +18,8 @@ public sealed class SightTests
     private static readonly string[] Hidden =
     [
         "AccountCsvMappingEntity", "AccountNumberEntity", "AccountNumberKeyEntity", "AssistantAgreementEntity", "AssistantCallEntity", "BankCategoryEntity", "BillReminderEntity", "CalendarHiddenCategoryEntity", "ChangeEntity", "ChangedFieldEntity",
-        "FeedBankEntity", "FeedConnectionEntity", "FeedIdEntity", "FeedLeftOutEntity", "FeedPaceEntity", "FeedPendingEntity", "FeedTurnEntity", "ImportAnswerEntity", "ImportEntity", "ImportFileEntity",
-        "ImportGivenIdEntity", "ImportRecognisedEntity", "LinkLotEntity", "MovementWordEntity", "ReconciliationEntity", "ReconciliationTickEntity", "RecurringDismissalEntity", "RuleCountEntity", "SentFormEntity", "ShareReportEntity",
+        "FeedBankEntity", "FeedConnectionEntity", "FeedIdEntity", "FeedLeftOutEntity", "FeedPaceEntity", "FeedPendingEntity", "FeedTurnEntity", "HomePersonRow", "HouseholdMovesEntity", "ImportAnswerEntity", "ImportEntity", "ImportFileEntity",
+        "ImportGivenIdEntity", "ImportRecognisedEntity", "KeptRowEntity", "KeptTableEntity", "LinkLotEntity", "MovementWordEntity", "ReconciliationEntity", "ReconciliationTickEntity", "RecurringDismissalEntity", "RuleCountEntity", "SentFormEntity", "ShareReportEntity",
         "ShareReportNumberEntity", "ShareReportRecognisedEntity", "StartAgainEntity",
     ];
 
@@ -67,16 +67,19 @@ public sealed class SightTests
     {
         using var db = Context(new(Alex, []));
         var types = db.Model.GetEntityTypes().Where(t => !t.IsOwned()).ToList();
-        Assert.Equal(ProsperaDbContext.Everyones.Select(t => t.Name).Order(), types.Where(t => t.GetDeclaredQueryFilters().Count == 0).Select(t => t.ClrType.Name).Order());
-        Assert.Equal(Hidden.Order(), types.Where(t => t.GetDeclaredQueryFilters().Any(f => f.Expression!.Body.ToString() == "False")).Select(t => t.ClrType.Name).Order());
+        Assert.Equal(ProsperaDbContext.Everyones.Select(t => t.Name).Order(), types.Where(t => !Filters(t).Any()).Select(t => t.ClrType.Name).Order());
+        Assert.Equal(Hidden.Order(), types.Where(t => Filters(t).Any(f => f.Expression!.Body.ToString() == "False")).Select(t => t.ClrType.Name).Order());
     }
+
+    /// <summary>What narrows it. Whose home a row is, everyone goes by.</summary>
+    private static IEnumerable<Microsoft.EntityFrameworkCore.Metadata.IQueryFilter> Filters(Microsoft.EntityFrameworkCore.Metadata.IReadOnlyEntityType type) => type.GetDeclaredQueryFilters().Where(f => f.Key == ProsperaDbContext.OfSight);
 
     [Fact]
     public void People_read_everything_as_they_did()
     {
         using var narrowed = Context(new(Alex, []));
         using var db = Context(null);
-        Assert.All(db.Model.GetEntityTypes(), t => Assert.Empty(t.GetDeclaredQueryFilters()));
+        Assert.All(db.Model.GetEntityTypes(), t => Assert.Empty(Filters(t)));
         Assert.DoesNotContain("ANY", db.Accounts.ToQueryString(), StringComparison.Ordinal);
         Assert.Contains("ANY", narrowed.Accounts.ToQueryString(), StringComparison.Ordinal);
     }
@@ -87,7 +90,7 @@ public sealed class SightTests
     {
         using var db = Context(new(Alex, []));
         var sql = typeof(SightTests).GetMethod(nameof(SqlOf), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
-        foreach (var type in db.Model.GetEntityTypes().Where(t => !t.IsOwned() && t.GetDeclaredQueryFilters().Count > 0))
+        foreach (var type in db.Model.GetEntityTypes().Where(t => !t.IsOwned() && Filters(t).Any()))
         {
             Assert.Contains("WHERE", (string)sql.MakeGenericMethod(type.ClrType).Invoke(null, [db])!, StringComparison.Ordinal);
         }

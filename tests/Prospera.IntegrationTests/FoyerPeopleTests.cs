@@ -86,6 +86,11 @@ public sealed class FoyerPeopleTests(ProsperaFixture fixture) : IClassFixture<Pr
     {
         var subject = ProsperaFixture.NewSubject();
         var client = await fixture.ApiClientAsync(ProsperaRoles.Member, subject);
+        // As if they'd opened Foyer first, which is where it gets to know them.
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var foyer = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
+        foyer.People.Add(new() { Id = Guid.NewGuid(), Name = subject, NameKey = subject, Role = 1, Subject = subject, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
+        await foyer.SaveChangesAsync(Ct);
         await client.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = subject });
         return (client, subject);
     }

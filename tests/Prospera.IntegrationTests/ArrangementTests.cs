@@ -471,7 +471,7 @@ public class ArrangementTests(Services services)
         (await api.PutAsJsonAsync("/v1/parts/prospera", new { on = false }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         await Server.StartAgain.KeptCopyCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
-        Assert.Empty(await ReadAsync(db, "SELECT nspname::text FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"));
+        Assert.Equal(["0"], await ReadAsync(db, "SELECT ((SELECT count(*) FROM prospera.kept_tables) + (SELECT count(*) FROM prospera.kept_rows))::text"));
         Assert.Equal(["1"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.accounts"));
 
         // Who is let in, and what each may do.
@@ -629,7 +629,7 @@ public class ArrangementTests(Services services)
 
     /// <summary>What there is that starting again would change.</summary>
     private static async Task<List<string>> StartedAsync(NpgsqlDataSource db) => await ReadAsync(db, """
-        SELECT to_jsonb(s)::text FROM prospera.start_agains s UNION ALL SELECT nspname::text FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'
+        SELECT to_jsonb(s)::text FROM prospera.start_agains s UNION ALL SELECT to_jsonb(k)::text FROM prospera.kept_tables k
         UNION ALL SELECT to_jsonb(p)::text FROM prospera.people p UNION ALL SELECT to_jsonb(c)::text FROM prospera.categories c ORDER BY 1
         """);
 

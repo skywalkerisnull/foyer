@@ -16,7 +16,7 @@ public sealed partial class RawSqlTests
         ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room the tables take is known only to PostgreSQL",
         ["Modules/Prospera/Data/HouseholdVersion.cs"] = "triggers, and which database this is",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension comes before the model that needs it",
-        ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "copies whole tables, whatever they are, to a schema of their own",
+        ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "copies a home's rows of every table, whatever there are, and puts them back",
         ["Modules/Prospera/Transactions/StraightThrough.cs"] = "a window over the rows takes 0.05 s for 60,000 payments; as LINQ it was over a minute",
         ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "a window over the rows takes 0.1 s for 60,000 payments; as LINQ it was 1 to 40 s",
     };

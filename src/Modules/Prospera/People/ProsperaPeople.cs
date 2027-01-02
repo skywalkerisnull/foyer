@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Prospera.Server.Data;
+using Prospera.Server.StartAgain;
 
 namespace Prospera.Server.People;
 
@@ -14,7 +15,8 @@ public sealed class ProsperaPeople(ProsperaDbContext db) : IAboutPeople
 
     public static IReadOnlyList<PersonColumn> Naming(DbContext db) => db.PersonColumns<HomePersonRow>();
 
-    public Task<bool> HoldsAsync(Guid person, CancellationToken ct) => db.People.AnyAsync(p => p.HomePersonId == person, ct);
+    /// <summary>Also while "start again" keeps a copy they're in, as it can be put back.</summary>
+    public async Task<bool> HoldsAsync(Guid person, CancellationToken ct) => await db.People.AnyAsync(p => p.HomePersonId == person, ct) || await KeptCopies.HaveAsync(db, person, ct);
 
     public Task<bool> PointsAtAsync(Guid person, CancellationToken ct) => HoldsAsync(person, ct);
 
@@ -25,6 +27,7 @@ public sealed class ProsperaPeople(ProsperaDbContext db) : IAboutPeople
     {
         if (!await MayMoveAsync(from, to, ct)) throw new InvalidOperationException("Both have money in Prospera.");
         await db.People.Where(p => p.HomePersonId == from).ExecuteUpdateAsync(s => s.SetProperty(p => p.HomePersonId, to), ct);
+        await KeptCopies.MoveAsync(db, from, to, ct);
     }
 
     /// <summary>

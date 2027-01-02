@@ -17,10 +17,10 @@ internal static class TransferCandidates
         FROM (
             SELECT id, account_id, date, amount_cents, linked_by, categorised_by, transfer_id, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
             FROM transactions t
-            WHERE (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
+            WHERE household_id = {CurrentHome.Id} AND (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
                 AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
                 AND ({!db.IsNarrowed} OR account_id = ANY ({db.Seen.Accounts.ToArray()}))
-                AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE closed_on IS NOT NULL))
+                AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE household_id = {CurrentHome.Id} AND closed_on IS NOT NULL))
             WINDOW near AS (PARTITION BY abs(amount_cents) ORDER BY date
                 RANGE BETWEEN make_interval(days => {daysApart}) PRECEDING AND make_interval(days => {daysApart}) FOLLOWING)
         ) free
@@ -35,14 +35,27 @@ internal static class TransferCandidates
     /// What has arrived for a side that is waiting for it and wasn't linked by itself, for a person to confirm. Never clear. For a
     /// side Prospera marked, also what any other account has close by: the mark may be wrong.
     /// </summary>
-    public static Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct) => (
-        from w in db.Transactions
-        join t in db.Transactions on -w.AmountCents equals t.AmountCents
-        where w.TransferId == null && w.TransferAccountId != null && w.AmountCents != 0
-            && t.AccountId != w.AccountId && t.Date >= w.Date.AddDays(-rules.WaitingDays) && t.Date <= w.Date.AddDays(rules.WaitingDays)
-            && (t.AccountId == w.TransferAccountId || (w.LinkedBy == LinkSource.Prospera && t.Date >= w.Date.AddDays(-rules.DaysApart) && t.Date <= w.Date.AddDays(rules.DaysApart)))
-            && (t.TransferId == null || db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)) && t.TransferAccountId == null && !t.IsSplit
-            && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null) && db.Accounts.Any(a => a.Id == w.AccountId && a.ClosedOn == null)
-        orderby w.Date descending, w.Id, t.Id
-        select new Suggestion(w.AmountCents < 0 ? w.Id : t.Id, w.AmountCents < 0 ? t.Id : w.Id, false, t.LinkedBy == LinkSource.Undone, t.CategorisedBy == CategorySource.Person)).ToListAsync(ct);
+    /// <remarks>
+    /// The few that wait are read first, and then what has their amounts turned round, as values. Asked for in one question, each payment's amount would be worked out and compared with every other's: 13 seconds with 31
+    /// homes in the tables.
+    /// </remarks>
+    public static async Task<List<Suggestion>> WaitingAsync(ProsperaDbContext db, TransferRules rules, CancellationToken ct)
+    {
+        var waiting = await db.Transactions.Where(w => w.TransferId == null && w.TransferAccountId != null && w.AmountCents != 0 && db.Accounts.Any(a => a.Id == w.AccountId && a.ClosedOn == null))
+            .Select(w => new { w.Id, w.AccountId, w.Date, w.AmountCents, w.TransferAccountId, ByProspera = w.LinkedBy == LinkSource.Prospera }).ToListAsync(ct);
+        if (waiting.Count == 0) return [];
+        var (amounts, from, to) = (waiting.Select(w => -w.AmountCents).Distinct().ToArray(), waiting.Min(w => w.Date).AddDays(-rules.WaitingDays), waiting.Max(w => w.Date).AddDays(rules.WaitingDays));
+        var near = (await db.Transactions.Where(t => t.TransferAccountId == null && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to && !t.IsSplit
+                && (t.TransferId == null || db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)) && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
+            .Select(t => new { t.Id, t.AccountId, t.Date, t.AmountCents, Undone = t.LinkedBy == LinkSource.Undone, Sorted = t.CategorisedBy == CategorySource.Person }).ToListAsync(ct)).ToLookup(t => t.AmountCents);
+        return
+        [
+            .. from w in waiting
+               from t in near[-w.AmountCents]
+               let apart = Math.Abs(t.Date.DayNumber - w.Date.DayNumber)
+               where t.AccountId != w.AccountId && apart <= rules.WaitingDays && (t.AccountId == w.TransferAccountId || (w.ByProspera && apart <= rules.DaysApart))
+               orderby w.Date descending, w.Id, t.Id
+               select new Suggestion(w.AmountCents < 0 ? w.Id : t.Id, w.AmountCents < 0 ? t.Id : w.Id, false, t.Undone, t.Sorted),
+        ];
+    }
 }

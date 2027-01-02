@@ -27,7 +27,9 @@ internal static class MissingSides
                     // It began on the day of the oldest transaction there was then, on whichever account.
                     && !(a.OpeningBalanceCents == 0 && db.Transactions.Any(m => m.AccountId != a.Id && m.Date == a.OpeningDate)
                         && db.Transactions.Any(o => o.AccountId == a.Id) && !db.Transactions.Any(o => o.AccountId == a.Id && o.Date <= t.Date))
-                    && (t.Date < late || a.ClosedOn != null || db.Transactions.Any(o => o.AccountId == a.Id && o.Date > t.Date.AddDays(apart)))
+                    && (t.Date < late || a.ClosedOn != null 
+                        // Its newest, which the index has at hand. "Any later than that" would work a day out for each of its payments.
+                        || db.Transactions.Where(o => o.AccountId == a.Id).Max(o => (DateOnly?)o.Date) > t.Date.AddDays(apart))
                 orderby t.Date descending, t.Id
                 select t).ToListAsync(ct);
     }
