@@ -187,13 +187,13 @@ public sealed class HouseWeatherTests(Services services)
     [Fact]
     public async Task A_gauge_that_died_silently_is_named_and_its_last_word_isnt_no_rain()
     {
-        var (foyer, alex) = await StartAsync();
+        var (foyer, alex) = await StartAsync(chosen: false);
         await using var _ = foyer;
         using var __ = alex;
         // It still says 7, as Home Assistant keeps the last thing it heard.
         foyer.Outside.HouseSays["/api/states/sensor.gauge"] = JsonSerializer.Serialize(new { entity_id = "sensor.gauge", state = "7", last_reported = DateTimeOffset.UtcNow.AddDays(-9), attributes = new { unit_of_measurement = "mm" } });
-        // The server's own round may have asked before that.
-        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        // Chosen only now, so the server's own round can't have heard it while it was well, and kept that rain.
+        await PutAsync(alex, "/v1/weather/source", Chosen());
         await FetchAsync(foyer, "trouble LIKE '%sensor.gauge%'");
         var weather = await ReadAsync(alex);
         Assert.Contains("sensor.gauge hasn't reported since", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
