@@ -19,7 +19,7 @@ internal sealed class FilesHome : IAsyncDisposable
     {
         services = new ServiceCollection().AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
             .AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddModuleDatabase<PhotosDbContext>(Part).AddScoped<IFilesInUse, Photos>()
-            .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<FilesWatch>()
+            .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<Foyer.Host.Parts.Presence>().AddSingleton<FilesWatch>()
             .AddKeyedSingleton<IFiles>(Part, (sp, _) => new PartFiles(Part, sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync)).BuildServiceProvider();
     }
 

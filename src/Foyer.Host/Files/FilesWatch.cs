@@ -1,48 +1,57 @@
 using Foyer.Host.Data;
 using Foyer.Host.Home;
+using Foyer.Host.Parts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Files;
 
 /// <summary>
-/// Looks after the files of the parts that run here (ADR-0024). Each minute: whether the store answers, for the Running Foyer page. A few times a day: what the parts' rows name is held against what's there. What's named and isn't
+/// Looks after the files of the parts that run here (ADR-0024). Every ten minutes while somebody's there: whether the store answers, for the Running Foyer page. Once a day: what the parts' rows name is held against what's there. What's named and isn't
 /// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept. Neither is done in a store that isn't this Foyer's (<see cref="StoreMark"/>).
 /// </summary>
-internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
+internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, ISettings settings, Presence presence, TimeProvider clock, ILogger<FilesWatch> log) : IDueWork
 {
-    private static readonly TimeSpan Look = TimeSpan.FromMinutes(1), Between = TimeSpan.FromHours(6);
+    private static readonly TimeSpan Look = TimeSpan.FromMinutes(10), Again = TimeSpan.FromMinutes(1), Between = TimeSpan.FromDays(1);
     private static readonly TimeSpan LookThrough = TimeSpan.FromMinutes(5);
     private readonly Dictionary<string, (string Store, string Wrong, int Missing, bool Others)> said = [];
     private readonly Dictionary<string, int> missing = [];
     private DateTimeOffset? tidied;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public const string Job = "files";
+    /// <summary>The first that has files: a container has one store for all of its parts'.</summary>
+    public string Part { get; } = PartOf(services);
+    public string Name => Job;
+    public bool OfInstallation => true;
+    /// <summary>A store with a great many may have a long list.</summary>
+    public TimeSpan Longest => TimeSpan.FromHours(1);
+
+    private static string PartOf(IServiceProvider services)
     {
-        await using (var scope = services.CreateAsyncScope())
-            if (!scope.ServiceProvider.GetServices<IFilesInUse>().Any()) return;
-        await BackgroundWork.UntilStoppedAsync(GoOnAsync(stoppingToken), stoppingToken);
+        using var scope = services.CreateScope();
+        return scope.ServiceProvider.GetServices<IFilesInUse>().Select(f => f.Part).Order(StringComparer.Ordinal).First();
     }
 
-    private async Task GoOnAsync(CancellationToken ct)
+    public async Task RunAsync(Moments moments, CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(Look, clock);
-        do
+        try
         {
-            try
+            var there = await LookAsync(ct);
+            if (there && (tidied is not { } last || clock.GetUtcNow() - last >= Between))
             {
-                if (await LookAsync(ct) && (tidied is not { } last || clock.GetUtcNow() - last >= Between))
-                {
-                    await TidyAsync(ct);
-                    tidied = clock.GetUtcNow();
-                    await LookAsync(ct);
-                }
+                await TidyAsync(ct);
+                tidied = clock.GetUtcNow();
+                there = await LookAsync(ct);
             }
-            catch (Exception e) when (!ct.IsCancellationRequested)
-            {
-                log.LogWarning("Couldn't look after the parts' files; trying again in a minute. {Why}", e is FilesAwayException ? e.Message : e.GetType().Name);
-            }
+
+            // One that isn't there is waited for, for as long as somebody may be looking.
+            if (!presence.IsAway) moments.LookAgainAt(clock.GetUtcNow() + (there ? Look : Again));
+            moments.LookAgainAt(tidied + Between);
         }
-        while (await timer.WaitForNextTickAsync(ct));
+        catch (Exception e) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning("Couldn't look after the parts' files; trying again in a minute. {Why}", e is FilesAwayException ? e.Message : e.GetType().Name);
+            moments.LookAgainAt(clock.GetUtcNow() + Again);
+        }
     }
 
     /// <summary>Whether the store answers and is ours, written down for the front when it's not as it was. True when it is.</summary>
