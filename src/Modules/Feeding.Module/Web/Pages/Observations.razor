@@ -60,8 +60,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
         kind = Offered.Any(k => k.Id == Asked) ? Asked! : "";
+        version = await Live.VersionAsync(default);
         var from = LocalTimes.StartOf(Home.Today.AddDays(-Days), Home.Zone);
         var measured = On[Switches.Measurements] ? Api.SinceAsync<ListMeasurementsResponse>("measurements", from, default) : Task.FromResult(new ListMeasurementsResponse());
         var doses = On[Switches.Medicines] ? Api.SinceAsync<ListDosesResponse>("doses", from, default) : Task.FromResult(new ListDosesResponse());

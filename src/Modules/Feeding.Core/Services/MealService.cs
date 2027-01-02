@@ -16,22 +16,16 @@ public class MealService
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<MealService> _logger;
-    private readonly SubmissionDedupService? _dedup;
 
     public MealService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
-        ILogger<MealService> logger,
-        SubmissionDedupService? dedup = null)
+        ILogger<MealService> logger)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
-        _dedup = dedup;
     }
-
-    private Task<T> WithNonceAsync<T>(string op, Guid? key, Func<Task<T>> create) where T : class =>
-        _dedup is null ? create() : _dedup.RunIdempotentAsync(op, key, create);
 
     // ── CRUD ─────────────────────────────────────────────────────────────────
 
@@ -189,9 +183,8 @@ public class MealService
         DateOnly logDate,
         MealType? mealType,
         string? notes = null,
-        DateTime? loggedAtUtc = null,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("meal-log", submissionKey, () => LogMealCoreAsync(mealId, logDate, mealType, notes, loggedAtUtc));
+        DateTime? loggedAtUtc = null) =>
+        LogMealCoreAsync(mealId, logDate, mealType, notes, loggedAtUtc);
 
     private async Task<MealLog> LogMealCoreAsync(
         int mealId,

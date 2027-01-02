@@ -60,7 +60,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(default);
         // One that ended on the first day may have begun the day before.
         sleeps = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(Home.Today.AddDays(-Days), Home.Zone), default)).Sleeps;
         shown = [.. sleeps.Where(s => Home.DayOf(s) > Home.Today.AddDays(-Days))];

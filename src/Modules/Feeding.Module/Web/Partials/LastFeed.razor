@@ -33,7 +33,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var asked = Live.Version; // Before reading: behind is only a look too many.
+        var asked = await Live.VersionAsync(default); // Before reading: behind is only a look too many.
         if (Within is not { } most)
         {
             version = asked;

@@ -1,11 +1,11 @@
 using System.Security.Claims;
 using Feeding.Contracts.V1;
 using Foyer;
+using Google.Protobuf;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Feeding.Module.Web;
 
@@ -29,15 +29,15 @@ internal static class FileEndpoints
                 return Results.LocalRedirect(await api.ToAsync($"/feeding/files?kind={Uri.EscapeDataString(kind ?? "")}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}"));
             }
         }).WithMetadata(new NoFeatureAttribute("A person's files have everything."));
-        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, IMemoryCache held, Ways ways, HttpContext http, CancellationToken ct) =>
+        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, HeldFiles held, Ways ways, HttpContext http, CancellationToken ct) =>
         {
-            var key = Key(http.User);
-            if (!held.TryGetValue(key, out (string Id, byte[] Data) file) || file.Id != form["ready"].ToString()) return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=gone") + "#file");
+            var ready = form["ready"].ToString();
+            if (await held.FindAsync(http.User, HeldFiles.File, ready, ct) is not { } file) return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=gone") + "#file");
             try
             {
-                var brought = await api.ImportAsync(file.Data, save: true, home.Zone.Id, ct);
-                held.Remove(key);
-                var told = brought.ProblemCount > 0 ? "&told=" + Tell(held, http.User, brought, ways.Get(FeedingSettings.FileHeld)) : "";
+                var brought = await api.ImportAsync(file, save: true, home.Zone.Id, ct);
+                await held.DropAsync(http.User, HeldFiles.File, ready);
+                var told = brought.ProblemCount > 0 ? "&told=" + await held.HoldAsync(http.User, HeldFiles.Told, brought.ToByteArray(), ways.Get(FeedingSettings.FileHeld)) : "";
                 return Results.LocalRedirect(await api.ToAsync($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}{told}"));
             }
             catch (ApiValidationException)
@@ -56,27 +56,6 @@ internal static class FileEndpoints
             return File(http, Csv.Of(columns, rows), Csv.ContentType, name, "csv", home, child);
         }).WithMetadata(new ByChartAttribute());
     }
-
-    /// <summary>Held for a while, for whoever sent it and in the home it was sent in, so that it needn't be chosen twice. One each: the next takes its place.</summary>
-    public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file, TimeSpan howLong)
-    {
-        var id = Guid.NewGuid().ToString("N");
-        held.Set(Key(person), (id, file), howLong);
-        return id;
-    }
-
-    /// <summary>Which rows weren't brought in, held as long, to be said on the page that follows.</summary>
-    private static string Tell(IMemoryCache held, ClaimsPrincipal person, ImportRecordsResponse brought, TimeSpan howLong)
-    {
-        var id = Guid.NewGuid().ToString("N");
-        held.Set((Key(person), "told"), (id, brought), howLong);
-        return id;
-    }
-
-    public static ImportRecordsResponse? Told(IMemoryCache held, ClaimsPrincipal person, string? id) =>
-        id is not null && held.TryGetValue((Key(person), "told"), out (string Id, ImportRecordsResponse Brought) told) && told.Id == id ? told.Brought : null;
-
-    private static object Key(ClaimsPrincipal person) => ("feeding.file", CurrentHome.Id, SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 
     /// <summary>A name as part of a file's, whatever is in it.</summary>
     public static string InAFile(string child) => child.Length == 0 ? "" : string.Join('-', new string([.. child.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries)) + "-";

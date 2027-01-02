@@ -46,7 +46,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(Context.RequestAborted);
         reactions = await Api.ReactionsAsync(Context.RequestAborted);
     }
 }

@@ -158,10 +158,8 @@ public static class FeedingSettings
     /// <summary>There's no none: it's what keeps the second tap of two off Start again.</summary>
     public static readonly Setting<string> ButtonRest = Runs(PartSettings.Moments("feeding.button_rest", "Feeding:ButtonRest", "A baby's button that changes rests for", "One that now does something else, so that a second tap isn't taken for it.", 800, 500, 800, 1000, 1500, 2000));
 
-    /// <summary>Only longer than it was, like the next: they stop one press being recorded twice, a dose among them.</summary>
+    /// <summary>Only longer than it was: it stops one press being recorded twice.</summary>
     public static readonly Setting<int> SamePress = Runs(Setting.Number("feeding.same_press", "Feeding:SamePress", "“Log now” again is the same food within", "Pressed again this soon, by anyone, it's recorded once.", 1, 1, 5)) with { Measure = "minutes", Feature = Module.Switches.Solids };
-
-    public static readonly Setting<int> SameRecord = Runs(Setting.Number("feeding.same_record", "Feeding:SameRecord", "A baby record sent twice is one for", "A phone that didn't hear back sends it again.", 5, 5, 30)) with { Measure = "minutes" };
 
     public static readonly Setting<TimeSpan> CameraStuck = Camera(Setting.Duration("feeding.camera_stuck", "Feeding:CameraStuck", "The baby's picture is asked for again after", "When it has stopped moving for this long.", TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(12)));
 
@@ -184,7 +182,7 @@ public static class FeedingSettings
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
-        TimelineLongest, FileSize, FileHeld, RoomEvery, RoomOld, RoomRefresh, SensorWait, PageRefresh, AgesRefresh, ButtonRest, SamePress, SameRecord, CameraStuck, CameraUnwatched, CameraWatching, CameraWait,
+        TimelineLongest, FileSize, FileHeld, RoomEvery, RoomOld, RoomRefresh, SensorWait, PageRefresh, AgesRefresh, ButtonRest, SamePress, CameraStuck, CameraUnwatched, CameraWatching, CameraWait,
         LumenPatterns, LumenFoods, LumenEvents, LumenCatalog, LumenPlan,
     ];
 

@@ -58,7 +58,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(Context.RequestAborted);
         lumen = await Api.LumenAsync(Context.RequestAborted);
         all = await Api.ConversationsAsync(Q ?? "", Context.RequestAborted);
     }

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102062409_ChangingPeople";
+    public override string LastMigrationId => "20270102071553_SeveralContainers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -956,6 +956,45 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("EndsAt");
 
                 b.ToTable("kept_sign_ins", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenAnsweringEntity", b =>
+            {
+                b.Property<Guid>("ConversationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("conversation_id");
+
+                b.Property<Guid>("Holder")
+                    .HasColumnType("uuid")
+                    .HasColumnName("holder");
+
+                b.Property<Guid>("HouseholdId")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.PrimitiveCollection<string[]>("LookedAt")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("looked_at");
+
+                b.Property<DateTimeOffset>("SaidAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("said_at");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("text");
+
+                b.HasKey("ConversationId");
+
+                b.ToTable("lumen_answering", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
@@ -2498,6 +2537,23 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
 
                 b.ToTable("sign_ins", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.UsedProofEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Until");
+
+                b.ToTable("used_proofs", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.VapidKeyEntity", b =>

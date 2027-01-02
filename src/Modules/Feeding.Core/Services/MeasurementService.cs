@@ -11,28 +11,16 @@ public class MeasurementService
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<MeasurementService> _logger;
 
-    private readonly SubmissionDedupService? _dedup;
 
     public MeasurementService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
-        ILogger<MeasurementService> logger,
-        SubmissionDedupService? dedup = null)
+        ILogger<MeasurementService> logger)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
-        _dedup = dedup;
     }
-
-    /// <summary>
-    /// Helper: route a create-row call through the SubmissionDedupService when
-    /// available so retries with the same key collapse onto the same row.
-    /// Falls back to the raw delegate when no dedup service was injected
-    /// (legacy callers, tests).
-    /// </summary>
-    private Task<T> WithNonceAsync<T>(string op, Guid? key, Func<Task<T>> create) where T : class =>
-        _dedup is null ? create() : _dedup.RunIdempotentAsync(op, key, create);
 
     /// <summary>
     /// Gets a properly encoded degree symbol for display
@@ -52,23 +40,20 @@ public class MeasurementService
     /// <summary>
     /// Create a new temperature measurement
     /// </summary>
-    public Task<TemperatureMeasurement> CreateTemperatureMeasurementAsync(
-        TemperatureMeasurement measurement,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("temp", submissionKey, async () =>
-        {
-            using var context = _contextFactory.CreateDbContext();
-            // Ensure UTC
-            measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
-                measurement.DateTime : measurement.DateTime.ToUniversalTime();
-            measurement.CreatedAt = DateTime.UtcNow;
+    public async Task<TemperatureMeasurement> CreateTemperatureMeasurementAsync(TemperatureMeasurement measurement)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        // Ensure UTC
+        measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
+            measurement.DateTime : measurement.DateTime.ToUniversalTime();
+        measurement.CreatedAt = DateTime.UtcNow;
 
-            context.TemperatureMeasurements.Add(measurement);
-            await context.SaveChangesAsync();
+        context.TemperatureMeasurements.Add(measurement);
+        await context.SaveChangesAsync();
 
-            await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Temperature", "Current User");
-            return measurement;
-        });
+        await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Temperature", "Current User");
+        return measurement;
+    }
 
     /// <summary>
     /// Get all temperature measurements
@@ -114,21 +99,18 @@ public class MeasurementService
     /// <summary>
     /// Create a new weight measurement
     /// </summary>
-    public Task<WeightMeasurement> CreateWeightMeasurementAsync(
-        WeightMeasurement measurement,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("weight", submissionKey, async () =>
-        {
-            using var context = _contextFactory.CreateDbContext();
-            measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
-                measurement.DateTime : measurement.DateTime.ToUniversalTime();
-            measurement.CreatedAt = DateTime.UtcNow;
+    public async Task<WeightMeasurement> CreateWeightMeasurementAsync(WeightMeasurement measurement)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
+            measurement.DateTime : measurement.DateTime.ToUniversalTime();
+        measurement.CreatedAt = DateTime.UtcNow;
 
-            context.WeightMeasurements.Add(measurement);
-            await context.SaveChangesAsync();
-            await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Weight", "Current User");
-            return measurement;
-        });
+        context.WeightMeasurements.Add(measurement);
+        await context.SaveChangesAsync();
+        await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Weight", "Current User");
+        return measurement;
+    }
 
     /// <summary>
     /// Get all weight measurements
@@ -173,21 +155,18 @@ public class MeasurementService
     /// <summary>
     /// Create a new height measurement
     /// </summary>
-    public Task<HeightMeasurement> CreateHeightMeasurementAsync(
-        HeightMeasurement measurement,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("height", submissionKey, async () =>
-        {
-            using var context = _contextFactory.CreateDbContext();
-            measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
-                measurement.DateTime : measurement.DateTime.ToUniversalTime();
-            measurement.CreatedAt = DateTime.UtcNow;
+    public async Task<HeightMeasurement> CreateHeightMeasurementAsync(HeightMeasurement measurement)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
+            measurement.DateTime : measurement.DateTime.ToUniversalTime();
+        measurement.CreatedAt = DateTime.UtcNow;
 
-            context.HeightMeasurements.Add(measurement);
-            await context.SaveChangesAsync();
-            await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Height", "Current User");
-            return measurement;
-        });
+        context.HeightMeasurements.Add(measurement);
+        await context.SaveChangesAsync();
+        await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Height", "Current User");
+        return measurement;
+    }
 
     /// <summary>
     /// Get all height measurements
@@ -232,21 +211,18 @@ public class MeasurementService
     /// <summary>
     /// Create a new head circumference measurement
     /// </summary>
-    public Task<HeadCircumferenceMeasurement> CreateHeadCircumferenceMeasurementAsync(
-        HeadCircumferenceMeasurement measurement,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("head", submissionKey, async () =>
-        {
-            using var context = _contextFactory.CreateDbContext();
-            measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
-                measurement.DateTime : measurement.DateTime.ToUniversalTime();
-            measurement.CreatedAt = DateTime.UtcNow;
+    public async Task<HeadCircumferenceMeasurement> CreateHeadCircumferenceMeasurementAsync(HeadCircumferenceMeasurement measurement)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
+            measurement.DateTime : measurement.DateTime.ToUniversalTime();
+        measurement.CreatedAt = DateTime.UtcNow;
 
-            context.HeadCircumferenceMeasurements.Add(measurement);
-            await context.SaveChangesAsync();
-            await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "HeadCircumference", "Current User");
-            return measurement;
-        });
+        context.HeadCircumferenceMeasurements.Add(measurement);
+        await context.SaveChangesAsync();
+        await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "HeadCircumference", "Current User");
+        return measurement;
+    }
 
     /// <summary>
     /// Get all head circumference measurements (newest first, mirrors GetHeightMeasurementsAsync).
@@ -315,21 +291,18 @@ public class MeasurementService
     /// <summary>
     /// Create a new growth measurement (combined weight and height)
     /// </summary>
-    public Task<GrowthMeasurement> CreateGrowthMeasurementAsync(
-        GrowthMeasurement measurement,
-        Guid? submissionKey = null) =>
-        WithNonceAsync("growth", submissionKey, async () =>
-        {
-            using var context = _contextFactory.CreateDbContext();
-            measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
-                measurement.DateTime : measurement.DateTime.ToUniversalTime();
-            measurement.CreatedAt = DateTime.UtcNow;
+    public async Task<GrowthMeasurement> CreateGrowthMeasurementAsync(GrowthMeasurement measurement)
+    {
+        using var context = _contextFactory.CreateDbContext();
+        measurement.DateTime = measurement.DateTime.Kind == DateTimeKind.Utc ?
+            measurement.DateTime : measurement.DateTime.ToUniversalTime();
+        measurement.CreatedAt = DateTime.UtcNow;
 
-            context.GrowthMeasurements.Add(measurement);
-            await context.SaveChangesAsync();
-            await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Growth", "Current User");
-            return measurement;
-        });
+        context.GrowthMeasurements.Add(measurement);
+        await context.SaveChangesAsync();
+        await _realTimeService.NotifyMeasurementAddedAsync(measurement.Id, "Growth", "Current User");
+        return measurement;
+    }
 
     /// <summary>
     /// Get all growth measurements

@@ -12,20 +12,17 @@ public class FeedingService
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<FeedingService> _logger;
     private readonly SleepSessionService _sleepSessionService;
-    private readonly SubmissionDedupService? _dedup;
 
     public FeedingService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
         ILogger<FeedingService> logger,
-        SleepSessionService sleepSessionService,
-        SubmissionDedupService? dedup = null)
+        SleepSessionService sleepSessionService)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
         _sleepSessionService = sleepSessionService;
-        _dedup = dedup;
     }
 
     public async Task<List<FeedingEntry>> GetAllEntriesAsync()
@@ -85,20 +82,7 @@ public class FeedingService
     /// </summary>
     private static readonly TimeSpan AutoEndSleepRecencyWindow = TimeSpan.FromMinutes(5);
 
-    public Task<FeedingEntry> CreateEntryAsync(FeedingEntry entry, Guid? submissionKey = null, DateTime? logged = null)
-    {
-        // Nonce dedup wraps the whole flow so a tap-twice/retry collapses
-        // onto the same FeedingEntry row without running the auto-end-sleep
-        // side-effect twice.
-        if (_dedup is not null)
-        {
-            return _dedup.RunIdempotentAsync("feed", submissionKey,
-                () => CreateEntryCoreAsync(entry, logged));
-        }
-        return CreateEntryCoreAsync(entry, logged);
-    }
-
-    private async Task<FeedingEntry> CreateEntryCoreAsync(FeedingEntry entry, DateTime? logged)
+    public async Task<FeedingEntry> CreateEntryAsync(FeedingEntry entry, DateTime? logged = null)
     {
         // Determine UTC for the recency check up-front so we can branch consistently.
         var entryUtc = entry.DateTime.Kind switch

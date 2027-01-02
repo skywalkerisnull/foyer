@@ -134,7 +134,8 @@
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
       hub.on('changed', version => { latest = version; refresh(); lastFeed(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
-      hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
+      // What was saved as its container went may never have been told of: looked at once more.
+      hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; owed = fed = true; refresh(); lastFeed(); states(); });
     }
     if (hub.state !== signalR.HubConnectionState.Disconnected) return;
     try {

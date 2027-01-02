@@ -68,7 +68,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        version = await Live.VersionAsync(Context.RequestAborted);
         if (Done == "saved") names = await AlsoFor.NamesAsync(Api, Also ?? []);
         planned = await Api.PlanAsync(Home.Today, Home.Today.AddDays(Days - 1), Context.RequestAborted);
     }

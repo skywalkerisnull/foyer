@@ -387,7 +387,7 @@ internal static class HomeEndpoints
 
         app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
         {
-            http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
+            await http.RequestServices.GetRequiredService<Lumen.Answers>().StopAllAsync(PeopleRules.Read(http.User)?.Subject);
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
         }).RequireAuthorization(anyone).WithMetadata(new BeforeSayingWhoAttribute());

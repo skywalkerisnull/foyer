@@ -13,6 +13,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
     public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
+    public DbSet<UsedProofEntity> UsedProofs => Set<UsedProofEntity>();
     public DbSet<MergeEntity> Merges => Set<MergeEntity>();
     public DbSet<MergeRequestEntity> MergeRequests => Set<MergeRequestEntity>();
     public DbSet<ChangingPeopleEntity> ChangingPeople => Set<ChangingPeopleEntity>();
@@ -33,6 +34,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public DbSet<VapidKeyEntity> VapidKeys => Set<VapidKeyEntity>();
     public DbSet<LumenConversationEntity> LumenConversations => Set<LumenConversationEntity>();
     public DbSet<LumenMessageEntity> LumenMessages => Set<LumenMessageEntity>();
+    public DbSet<LumenAnsweringEntity> LumenAnswering => Set<LumenAnsweringEntity>();
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
     public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
@@ -103,6 +105,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     {
         [typeof(HouseholdEntity)] = "the list of homes",
         [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
+        [typeof(UsedProofEntity)] = "proofs between our own containers, each good once: a random number",
         [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
         [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
         [typeof(FileEntity)] = "the file store, when it's the database: as in any other store, a file's name says whose it is",
@@ -199,6 +202,14 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(s => s.UsedAt).HasColumnName("used_at");
             e.Property(s => s.EndsAt).HasColumnName("ends_at");
             e.HasIndex(s => s.EndsAt);
+        });
+        model.Entity<UsedProofEntity>(e =>
+        {
+            e.ToTable("used_proofs");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.Until).HasColumnName("until");
+            e.HasIndex(p => p.Until);
         });
         model.Entity<ChangingPeopleEntity>(e =>
         {
@@ -538,6 +549,17 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.HasIndex(c => new { c.PersonId, c.AskedAt });
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<LumenAnsweringEntity>(e =>
+        {
+            e.ToTable("lumen_answering");
+            e.HasKey(a => a.ConversationId);
+            e.Property(a => a.ConversationId).HasColumnName("conversation_id").ValueGeneratedNever();
+            e.Property(a => a.Holder).HasColumnName("holder");
+            e.Property(a => a.Subject).HasColumnName("subject");
+            e.Property(a => a.Text).HasColumnName("text");
+            e.PrimitiveCollection(a => a.LookedAt).HasColumnName("looked_at");
+            e.Property(a => a.SaidAt).HasColumnName("said_at");
+        });
         model.Entity<LumenMessageEntity>(e =>
         {
             e.ToTable("lumen_messages");
@@ -876,6 +898,27 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(k => k.CreatedAt).HasColumnName("created_at");
         });
     }
+}
+
+/// <summary>A proof between our own containers that has been used (<see cref="Foyer.Host.Infrastructure.UsedProofs"/>).</summary>
+public sealed class UsedProofEntity
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset Until { get; set; }
+}
+
+/// <summary>An answer of Lumen's being written, for the containers that aren't writing it. It's gone once it's written (<see cref="Foyer.Host.Lumen.Answers"/>).</summary>
+public sealed class LumenAnsweringEntity
+{
+    public Guid ConversationId { get; set; }
+    /// <summary>Which one of them writes it: made up for each answer.</summary>
+    public Guid Holder { get; set; }
+    /// <summary>The sign-in that asked.</summary>
+    public string? Subject { get; set; }
+    public string Text { get; set; } = "";
+    public string[] LookedAt { get; set; } = [];
+    /// <summary>When it was last said to be going on.</summary>
+    public DateTimeOffset SaidAt { get; set; }
 }
 
 /// <summary>A change made offline that has arrived (SentChanges).</summary>

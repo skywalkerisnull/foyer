@@ -25,8 +25,19 @@ internal sealed class MemorySignal(NpgsqlDataSource data, HomeMemory memory, Par
     // Nobody waits for the others to hear.
     private void Say(Guid home, string what) => _ = SayAsync(home, what);
 
+    /// <summary>The parts here have stopped. Where another container has them too, it says at once that they're still running.</summary>
+    public Task SayStoppedAsync() => SayAsync(null, Stopped);
+
+    private const string Stopped = "parts.stopped";
+
     protected override async Task HeardAsync(Guid? home, string what)
     {
+        if (home is null && what == Stopped)
+        {
+            await parts.BeatAsync(CancellationToken.None);
+            return;
+        }
+
         if (home is not { } changed)
         {
             // Anything may have. Settings aren't thrown away for that, as what asks for them doesn't wait.

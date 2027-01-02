@@ -72,7 +72,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
     {
         var talk = await TheirsAsync(request.Id, await MeAsync(context), context.CancellationToken);
         // Before the messages: one that ends in between is then among them.
-        var live = answers.Of(talk.Id);
+        var live = await answers.OfAsync(talk.Id, context.CancellationToken);
         var messages = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk.Id).OrderBy(m => m.Id).ToListAsync(context.CancellationToken);
         var ids = messages.Select(m => m.Id).ToList();
         var drafts = (await db.LumenDrafts.AsNoTracking().Where(d => ids.Contains(d.MessageId)).OrderBy(d => d.Place).ThenBy(d => d.RunsOutAt).ToListAsync(context.CancellationToken)).ToLookup(d => d.MessageId);
@@ -118,7 +118,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         if (open.Count == 0) throw RpcErrors.FailedPrecondition(LumenSays.Off);
         // A part's records go only from that part, and to who the person was told: never by Home's model because the part has been turned off meanwhile.
         if (about is not null && (talk.Part != about.Part || to.SentTo != about.SentTo || open.All(p => p.Id != about.Part))) throw RpcErrors.FailedPrecondition(LumenSays.Older);
-        if (!answers.Take(talk.Id, me, PeopleRules.Read(user)?.Subject)) throw RpcErrors.FailedPrecondition(LumenSays.Busy);
+        if (!await answers.TakeAsync(talk.Id, me, PeopleRules.Read(user)?.Subject)) throw RpcErrors.FailedPrecondition(LumenSays.Busy);
         var started = false;
         try
         {
@@ -151,14 +151,14 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         }
         finally
         {
-            if (!started) answers.Release(talk.Id);
+            if (!started) await answers.ReleaseAsync(talk.Id);
         }
     }
 
     public override async Task<DeleteLumenConversationResponse> DeleteLumenConversation(DeleteLumenConversationRequest request, ServerCallContext context)
     {
         var talk = await TheirsAsync(request.Id, await MeAsync(context), context.CancellationToken);
-        answers.Stop(talk.Id);
+        await answers.StopAsync(talk.Id, context.CancellationToken);
         await db.LumenConversations.Where(c => c.Id == talk.Id).ExecuteDeleteAsync(context.CancellationToken);
         return new();
     }

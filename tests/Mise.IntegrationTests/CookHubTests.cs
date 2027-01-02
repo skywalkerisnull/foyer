@@ -5,6 +5,7 @@ using System.Threading.Channels;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Mise.IntegrationTests;
 
@@ -44,14 +45,15 @@ public class CookHubTests(MiseFixture fixture)
     }
 
     /// <summary>A started hub connection that writes every <c>changed</c> it hears to a channel.</summary>
-    private async Task<(HubConnection Hub, ChannelReader<(string Id, long Version)> Heard)> ConnectAsync(string role = "parent")
+    private async Task<(HubConnection Hub, ChannelReader<(string Id, long Version)> Heard)> ConnectAsync(string role = "parent", MiseFactory? at = null)
     {
         var token = await fixture.TokenForAsync(role);
+        var server = (at ?? fixture.Factory).Server;
         var hub = new HubConnectionBuilder()
-            .WithUrl(new Uri(fixture.Factory.Server.BaseAddress, "mise/hubs/cook"), o =>
+            .WithUrl(new Uri(server.BaseAddress, "mise/hubs/cook"), o =>
             {
                 o.Transports = HttpTransportType.LongPolling;
-                o.HttpMessageHandlerFactory = _ => fixture.Factory.Server.CreateHandler();
+                o.HttpMessageHandlerFactory = _ => server.CreateHandler();
                 o.AccessTokenProvider = () => Task.FromResult<string?>(token);
             })
             .Build();
@@ -89,6 +91,34 @@ public class CookHubTests(MiseFixture fixture)
         var change = await NextAsync(heard, TimeSpan.FromSeconds(5));
         Assert.NotNull(change);
         Assert.Equal((id, Version(claimed)), change.Value);
+    }
+
+    /// <summary>Two cook one meal, and their phones are open at different containers: each sees what the other does, and the kitchen's timers.</summary>
+    [Fact]
+    public async Task A_watcher_hears_what_changed_in_another_container()
+    {
+        await using var beside = new MiseFactory(fixture.Database, fixture.Issuer);
+        var (parent, session) = await StartAsync();
+        var id = Text(session, "id");
+        var (hub, heard) = await ConnectAsync("child", beside);
+        await using var _ = hub;
+        var timers = Channel.CreateUnbounded<long>();
+        hub.On<long>("timersChanged", stamp => timers.Writer.TryWrite(stamp));
+        await hub.InvokeAsync("Watch", id, Ct);
+        await hub.InvokeAsync("WatchKitchen", Ct);
+        var signal = beside.Services.GetRequiredService<Mise.Server.Cooking.CookSignal>();
+        for (var tries = 0; !signal.IsListening && tries < 100; tries++) await Task.Delay(50, Ct);
+
+        var claimed = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/cook-sessions/{id}/steps/1:claim", new { }, Ct));
+        (string, long)? last = null;
+        // As it began to listen it may have been told what it knew already.
+        for (var i = 0; i < 3 && last != (id, Version(claimed)); i++) last = await NextAsync(heard, TimeSpan.FromSeconds(5));
+        Assert.Equal((id, Version(claimed)), last);
+
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/kitchen-timers", new { label = $"Rice {Tag()}", durationSeconds = 600 }, Ct));
+        using var soon = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        soon.CancelAfter(TimeSpan.FromSeconds(5));
+        Assert.True(await timers.Reader.ReadAsync(soon.Token) > 0);
     }
 
     [Fact]

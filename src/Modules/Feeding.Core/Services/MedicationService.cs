@@ -46,22 +46,16 @@ public class MedicationService
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<MedicationService> _logger;
-    private readonly SubmissionDedupService? _dedup;
 
     public MedicationService(
         IDbContextFactory<FeedingContext> contextFactory,
         IRealTimeService realTimeService,
-        ILogger<MedicationService> logger,
-        SubmissionDedupService? dedup = null)
+        ILogger<MedicationService> logger)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
-        _dedup = dedup;
     }
-
-    private Task<T> WithNonceAsync<T>(string op, Guid? key, Func<Task<T>> create) where T : class =>
-        _dedup is null ? create() : _dedup.RunIdempotentAsync(op, key, create);
 
     // ── Medicines ────────────────────────────────────────────────────────────
 
@@ -128,30 +122,28 @@ public class MedicationService
 
     // ── Doses ────────────────────────────────────────────────────────────────
 
-    public Task<MedicationDose> LogDoseAsync(
+    public async Task<MedicationDose> LogDoseAsync(
         int medicineId,
         DateTime administeredAtUtc,
         string? notes = null,
-        Guid? submissionKey = null,
-        Guid? clientId = null) =>
-        WithNonceAsync("dose", submissionKey, async () =>
+        Guid? clientId = null)
+    {
+        using var db = _contextFactory.CreateDbContext();
+        var dose = new MedicationDose
         {
-            using var db = _contextFactory.CreateDbContext();
-            var dose = new MedicationDose
-            {
-                MedicineId = medicineId,
-                ClientId = clientId,
-                AdministeredAt = DateTime.SpecifyKind(administeredAtUtc, DateTimeKind.Utc),
-                Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
-                CreatedAt = DateTime.UtcNow
-            };
-            db.MedicationDoses.Add(dose);
-            await db.SaveChangesAsync();
-            await _realTimeService.NotifyDataChanged();
-            _logger.LogInformation("Logged dose {DoseId} for medicine {MedicineId} at {At}",
-                dose.Id, medicineId, dose.AdministeredAt);
-            return dose;
-        });
+            MedicineId = medicineId,
+            ClientId = clientId,
+            AdministeredAt = DateTime.SpecifyKind(administeredAtUtc, DateTimeKind.Utc),
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
+            CreatedAt = DateTime.UtcNow
+        };
+        db.MedicationDoses.Add(dose);
+        await db.SaveChangesAsync();
+        await _realTimeService.NotifyDataChanged();
+        _logger.LogInformation("Logged dose {DoseId} for medicine {MedicineId} at {At}",
+            dose.Id, medicineId, dose.AdministeredAt);
+        return dose;
+    }
 
     public async Task UpdateDoseAsync(int doseId, DateTime administeredAtUtc, string? notes)
     {

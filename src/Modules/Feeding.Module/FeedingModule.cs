@@ -53,7 +53,6 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddModuleDatabaseFactoryOfItsOwn<FeedingContext>(Id, Schemas);
         services.AddSingleton<IDbContextFactory<FeedingContext>, TurnContexts>();
         services.AddFeedingCore();
-        services.AddSingleton(sp => new SubmissionDedupService(sp.GetRequiredService<IMemoryCache>()) { TimeToLive = () => TimeSpan.FromMinutes(sp.GetRequiredService<Ways>().Get(FeedingSettings.SameRecord)) });
         services.AddChangeSignal();
         services.AddSingleton<IRealTimeService, ModuleChanges>();
         services.AddSignalR();
@@ -82,6 +81,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         ForAChild<BabyGrpcService>(grpc);
         ForAChild<FileGrpcService>(grpc);
         services.AddSingleton<Live>();
+        services.AddSingleton<Web.HeldFiles>();
         services.AddSingleton<LiveChanges>();
         services.AddScoped<IBeginsAHome, BeginsFeeding>();
         services.AddScoped<ZonedSession>();

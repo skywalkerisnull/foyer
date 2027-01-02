@@ -323,18 +323,18 @@ public partial class ApartTests(Containers containers)
         string theirs;
         using (CurrentHome.Be(Other))
         {
-            theirs = live.Version;
+            var before = await live.VersionAsync(Ct);
             await signal.NotifyDataChanged();
-            await UntilAsync(() => live.Version != theirs);
-            theirs = live.Version;
+            theirs = await live.VersionAsync(Ct);
+            Assert.NotEqual(before, theirs);
         }
 
         // One after the other on the same connection, so theirs would have come first.
         await signal.NotifyDataChanged();
         await UntilAsync(() => told.Count > 1);
-        Assert.Equal(live.Version, told.Last());
+        Assert.Equal(await live.VersionAsync(Ct), told.Last());
         Assert.Equal(2, told.Count);
-        using (CurrentHome.Be(Other)) Assert.Equal(theirs, live.Version);
+        using (CurrentHome.Be(Other)) Assert.Equal(theirs, await live.VersionAsync(Ct));
     }
 
     private static async Task UntilAsync(Func<bool> so)
@@ -346,22 +346,23 @@ public partial class ApartTests(Containers containers)
         }
     }
 
-    /// <summary>What's kept between two presses is the home's: the same number, or the same person, in another home gets nothing of it.</summary>
+    /// <summary>What waits between two pages is the home's: the same person in another home has none of it, and holding one there takes nothing's place here.</summary>
     [Fact]
-    public async Task What_waits_in_memory_waits_in_its_home()
+    public async Task What_waits_between_pages_waits_in_its_home()
     {
-        using var memory = new MemoryCache(new MemoryCacheOptions());
-        var (presses, id) = (new SubmissionDedupService(memory), Guid.NewGuid());
-        Task<string> PressAsync(string what) => presses.RunIdempotentAsync("dose", id, () => Task.FromResult(what));
-        Assert.Equal("ours", await PressAsync("ours"));
-        using (CurrentHome.Be(Other)) Assert.Equal("theirs", await PressAsync("theirs"));
-        Assert.Equal("ours", await PressAsync("again"));
-
+        await using var app = await FeedingApp.StartAsync(containers);
+        var held = app.Services.GetRequiredService<HeldFiles>();
         var sam = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("sub", "sam"), new("iss", "https://here")], "test"));
-        FileEndpoints.Hold(memory, sam, [1], TimeSpan.FromMinutes(1));
-        var kept = memory.Keys.Count();
-        using (CurrentHome.Be(Other)) FileEndpoints.Hold(memory, sam, [2], TimeSpan.FromMinutes(1));
-        Assert.Equal(kept + 1, memory.Keys.Count());
+        var ours = await held.HoldAsync(sam, HeldFiles.File, [1], TimeSpan.FromMinutes(1));
+        using (CurrentHome.Be(Other))
+        {
+            Assert.Null(await held.FindAsync(sam, HeldFiles.File, ours, Ct));
+            var theirs = await held.HoldAsync(sam, HeldFiles.File, [2], TimeSpan.FromMinutes(1));
+            await held.DropAsync(sam, HeldFiles.File, ours);
+            Assert.Equal([2], await held.FindAsync(sam, HeldFiles.File, theirs, Ct));
+        }
+
+        Assert.Equal([1], await held.FindAsync(sam, HeldFiles.File, ours, Ct));
     }
 
     private static IEnumerable<MethodDescriptor> Methods() => typeof(TodayReflection).Assembly.GetTypes().Where(t => t.Name.EndsWith("Reflection", StringComparison.Ordinal))

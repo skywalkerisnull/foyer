@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Security.Claims;
 using System.Text;
 using Foyer.Host.Data;
@@ -18,6 +19,8 @@ internal sealed class Answering(Guid person, string? subject)
     private Func<string, string> back = t => t;
 
     public Guid Person { get; } = person;
+    /// <summary>What says that a row in the database is this one's.</summary>
+    public Guid Holder { get; } = Guid.NewGuid();
     /// <summary>What's sent for it. None until everything that has to be hidden is known.</summary>
     public Outgoing? Going { get; set; }
     public CancellationTokenSource Stop { get; } = new();
@@ -56,30 +59,118 @@ internal sealed class Answering(Guid person, string? subject)
 /// <summary>Who asks and with what, held only while the answer is written.</summary>
 internal sealed record Asking(LumenConversationEntity Talk, long Question, Guid Person, DateOnly Day, ClaimsPrincipal User, string Token);
 
+/// <summary>How far an answer being written has got, here or in another container.</summary>
+internal sealed record SoFar(string Text, IReadOnlyList<string> LookedAt);
+
 /// <summary>
-/// Answers under way, one a conversation. They go on when whoever asked has left the page, and are only in memory: what was being answered when
-/// Foyer stopped is a question without an answer, which can be asked again.
+/// Answers under way, one a conversation. They go on when whoever asked has left the page. The container that writes one says so every second in <c>home.lumen_answering</c>, and how far it has got, so a page in any
+/// other shows it too; taking the row away stops it. What was being answered when a container stopped is a question without an answer, which can be asked again: at once when it stopped as it should, and after
+/// <see cref="Gone"/> when it died.
 /// </summary>
 internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextAccessor accessor, IHostApplicationLifetime life, ISettings settings, TimeProvider clock, ILogger<Answers> log)
 {
+    private static readonly TimeSpan Says = TimeSpan.FromSeconds(1);
+    internal static readonly TimeSpan Gone = TimeSpan.FromSeconds(20);
     private readonly ConcurrentDictionary<(Guid Home, Guid Talk), Answering> underWay = new();
 
     private static (Guid, Guid) Mine(Guid talk) => (CurrentHome.Id, talk);
 
-    public Answering? Of(Guid talk) => underWay.GetValueOrDefault(Mine(talk));
-
-    /// <summary>Takes the conversation, for <see cref="Start"/> or <see cref="Release"/>. False when it's being answered.</summary>
-    public bool Take(Guid talk, Guid person, string? subject) => underWay.TryAdd(Mine(talk), new(person, subject));
-
-    public void Release(Guid talk) => underWay.TryRemove(Mine(talk), out _);
-
-    /// <summary>The conversation has been deleted: nobody wants the answer.</summary>
-    public void Stop(Guid talk) => Of(talk)?.Stop.Cancel();
-
-    /// <summary>They've signed out: their sign-in isn't used any more, in any home, and nobody is there to read it.</summary>
-    public void StopAll(string? subject)
+    /// <summary>None when it isn't being answered anywhere.</summary>
+    public async Task<SoFar?> OfAsync(Guid talk, CancellationToken ct)
     {
-        foreach (var live in underWay.Values.Where(a => subject is not null && a.Subject == subject)) live.Stop.Cancel();
+        if (underWay.GetValueOrDefault(Mine(talk)) is { } here) return new(here.Text, here.LookedAt);
+        var since = DateTimeOffset.UtcNow - Gone;
+        return await AskAsync(db => db.LumenAnswering.AsNoTracking().Where(a => a.ConversationId == talk && a.SaidAt >= since).Select(a => new SoFar(a.Text, a.LookedAt)).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>Takes the conversation, for <see cref="Start"/> or <see cref="ReleaseAsync"/>. False when it's being answered, here or in another container.</summary>
+    public async Task<bool> TakeAsync(Guid talk, Guid person, string? subject)
+    {
+        var mine = new Answering(person, subject);
+        if (!underWay.TryAdd(Mine(talk), mine)) return false;
+        var taken = false;
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var before = now - Gone;
+            taken = await AskAsync(async db =>
+            {
+                // Not cut off with the request: written down and then not known to be, it would be nobody's for a while. Those left half way, by a container that died, go at the home's next question.
+                await db.LumenAnswering.Where(a => a.SaidAt < before).ExecuteDeleteAsync(CancellationToken.None);
+                return await db.InsertMissingAsync(new LumenAnsweringEntity { ConversationId = talk, Holder = mine.Holder, Subject = subject, SaidAt = now }, CancellationToken.None) == 1;
+            });
+            return taken;
+        }
+        finally
+        {
+            if (!taken) underWay.TryRemove(Mine(talk), out _);
+        }
+    }
+
+    public async Task ReleaseAsync(Guid talk)
+    {
+        if (!underWay.TryRemove(Mine(talk), out var mine)) return;
+        try
+        {
+            await AskAsync(db => db.LumenAnswering.Where(a => a.ConversationId == talk && a.Holder == mine.Holder).ExecuteDeleteAsync(CancellationToken.None));
+        }
+        catch (Exception e) when (e is DbException or InvalidOperationException or TimeoutException)
+        {
+            // It's taken for stopped in a little while.
+            NotSaid(log, e.GetType().Name);
+        }
+    }
+
+    /// <summary>The conversation has been deleted: nobody wants the answer. Another container that's writing it finds its row gone.</summary>
+    public async Task StopAsync(Guid talk, CancellationToken ct)
+    {
+        underWay.GetValueOrDefault(Mine(talk))?.Stop.Cancel();
+        await AskAsync(db => db.LumenAnswering.Where(a => a.ConversationId == talk).ExecuteDeleteAsync(ct));
+    }
+
+    /// <summary>They've signed out: their sign-in isn't used any more, and nobody is there to read it. In this container that's in any home, and in the others in the home they signed out from.</summary>
+    public async Task StopAllAsync(string? subject)
+    {
+        if (subject is null) return;
+        foreach (var live in underWay.Values.Where(a => a.Subject == subject)) live.Stop.Cancel();
+        if (CurrentHome.IdOrNone is null) return;
+        try
+        {
+            await AskAsync(db => db.LumenAnswering.Where(a => a.Subject == subject).ExecuteDeleteAsync(CancellationToken.None));
+        }
+        catch (Exception e) when (e is DbException or InvalidOperationException or TimeoutException)
+        {
+            // Nobody is kept from signing out.
+            NotSaid(log, e.GetType().Name);
+        }
+    }
+
+    /// <summary>Says every second that it's going on and how far it has got, until it's over. Its row gone, it's been stopped from another container.</summary>
+    private async Task SayAsync(Guid talk, Answering live, CancellationToken over)
+    {
+        while (true)
+        {
+            await Task.Delay(Says, over).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            if (over.IsCancellationRequested) return;
+            try
+            {
+                var (text, lookedAt, now) = (live.Text, live.LookedAt.ToArray(), DateTimeOffset.UtcNow);
+                if (await AskAsync(db => db.LumenAnswering.Where(a => a.ConversationId == talk && a.Holder == live.Holder)
+                    .ExecuteUpdateAsync(a => a.SetProperty(x => x.Text, text).SetProperty(x => x.LookedAt, lookedAt).SetProperty(x => x.SaidAt, now), over)) > 0) continue;
+                live.Stop.Cancel();
+                return;
+            }
+            catch (Exception e) when (e is DbException or InvalidOperationException or TimeoutException or OperationCanceledException)
+            {
+                if (!over.IsCancellationRequested) NotSaid(log, e.GetType().Name);
+            }
+        }
+    }
+
+    private async Task<T> AskAsync<T>(Func<HomeDbContext, Task<T>> ask)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        return await ask(scope.ServiceProvider.GetRequiredService<HomeDbContext>());
     }
 
     public void Start(Asking asking)
@@ -93,6 +184,8 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
     {
         using var here = CurrentHome.Be(home);
         var live = underWay[Mine(asking.Talk.Id)];
+        using var over = new CancellationTokenSource();
+        var saying = SayAsync(asking.Talk.Id, live, over.Token);
         try
         {
             using var longest = new CancellationTokenSource(settings.Get(ServerSettings.LumenAnswer), clock);
@@ -107,7 +200,9 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         }
         finally
         {
-            Release(asking.Talk.Id);
+            await over.CancelAsync();
+            await saying;
+            await ReleaseAsync(asking.Talk.Id);
         }
     }
 
@@ -158,4 +253,7 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An answer of Lumen's didn't finish: {Kind}")]
     private static partial void DidntFinish(ILogger log, string kind);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "How far an answer of Lumen's is couldn't be written down: {Kind}")]
+    private static partial void NotSaid(ILogger log, string kind);
 }

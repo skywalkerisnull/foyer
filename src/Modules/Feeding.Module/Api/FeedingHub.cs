@@ -12,5 +12,5 @@ namespace Feeding.Module.Api;
 internal sealed class FeedingHub(Live live) : Hub
 {
     /// <summary>Not a message a page can send: it's called as one connects, and tells it which version it should be showing.</summary>
-    public override Task OnConnectedAsync() => Clients.Caller.SendAsync("changed", live.Version);
+    public override async Task OnConnectedAsync() => await Clients.Caller.SendAsync("changed", await live.VersionAsync(Context.ConnectionAborted));
 }

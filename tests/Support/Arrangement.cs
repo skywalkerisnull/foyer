@@ -20,7 +20,8 @@ public sealed class Arrangement : IAsyncDisposable
     private readonly Services services;
     private readonly bool split;
     private readonly string database;
-    private readonly string keys = Directory.CreateTempSubdirectory("foyer-keys-").FullName;
+    private readonly string keys;
+    private readonly bool beside;
     private readonly string[] extra;
     private readonly Dictionary<string, int> ports = [];
     private readonly Dictionary<string, WebApplication> running = [];
@@ -49,13 +50,13 @@ public sealed class Arrangement : IAsyncDisposable
     }
 
     /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
-    public Outside Outside { get; } = new();
+    public Outside Outside { get; private init; } = new();
 
     /// <summary>The weather service, as far as Foyer can tell.</summary>
-    public WeatherSource Weather { get; } = new();
+    public WeatherSource Weather { get; private init; } = new();
 
     /// <summary>The LiteLLM gateway, as far as Lumen can tell. It's asked only with <see cref="WithLumen"/>.</summary>
-    public MockGateway Gateway { get; } = new();
+    public MockGateway Gateway { get; private init; } = new();
 
     /// <summary>The settings that say there's a gateway.</summary>
     public static readonly string[] WithLumen = ["--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:ApiKey=" + MockGateway.Key, "--Lumen:LiteLlm:DefaultModel=mock", "--Lumen:SentTo=Nobody Pty Ltd"];
@@ -64,9 +65,19 @@ public sealed class Arrangement : IAsyncDisposable
     public static readonly string[] WithGoogle = ["--Google:ClientId=made-up.apps.example", "--Google:ClientSecret=made-up-secret"];
 
     /// <summary>What would have gone to the push services.</summary>
-    public Recorded Pushes { get; } = new();
+    public Recorded Pushes { get; private init; } = new();
 
-    private Arrangement(Services services, bool split, string database, string[] parts, string[] extra) => (this.services, this.split, this.database, this.parts, this.extra) = (services, split, database, parts, extra);
+    private Arrangement(Services services, bool split, string database, string[] parts, string[] extra, string? keys = null) =>
+        (this.services, this.split, this.database, this.parts, this.extra, this.keys, beside) = (services, split, database, parts, extra, keys ?? Directory.CreateTempSubdirectory("foyer-keys-").FullName, keys is not null);
+
+    /// <summary>A second container of each, on the same database, with the same keys and the same world outside, at addresses of its own. Dispose of it first.</summary>
+    public async Task<Arrangement> BesideAsync()
+    {
+        var a = new Arrangement(services, split, database, parts, extra, keys) { catalogue = catalogue, also = also, BetaFeatures = BetaFeatures, Outside = Outside, Weather = Weather, Gateway = Gateway, Pushes = Pushes };
+        foreach (var name in (string[])["foyer", .. parts]) a.ports[name] = Ports.Free();
+        await Task.WhenAll((split ? (string[])["foyer", .. parts] : ["foyer"]).Select(a.StartOneAsync));
+        return a;
+    }
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) => StartAsync(services, split, parts, null, null, extra);
 
@@ -175,7 +186,7 @@ public sealed class Arrangement : IAsyncDisposable
             await app.DisposeAsync();
         }
 
-        Directory.Delete(keys, true);
+        if (!beside) Directory.Delete(keys, true);
     }
 
     /// <summary>Keeps every cookie and sends them all. .NET's own jar won't send a Secure one over http, as a browser does to localhost.</summary>

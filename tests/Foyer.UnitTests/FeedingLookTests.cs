@@ -124,7 +124,7 @@ public sealed class FeedingLookTests
         using var home = CurrentHome.Be(Guid.NewGuid());
         using var api = new HttpClient(new Answers(entries, today ?? new())) { BaseAddress = new("http://foyer.example/") };
         var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<ISettings>(settings ?? new Chosen()).AddSingleton<IHttpContextAccessor>(accessor)
-            .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton(new HomeMemory(1 << 20)).AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
+            .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton(new HomeMemory(1 << 20)).AddSingleton<Live, LivePagesTests.Counted>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
             .AddSingleton(s => new LumenSettings(s.GetRequiredService<IConfiguration>())).AddSingleton(s => new FeedingClient(api, s.GetRequiredService<CurrentBaby>()));
         services.AddCascadingValue(_ => (HttpContext)http);
         services.AddCascadingValue(_ => Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(http.User)));

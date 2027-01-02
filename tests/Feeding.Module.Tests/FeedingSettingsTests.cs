@@ -75,7 +75,6 @@ public class FeedingSettingsTests(Containers containers)
     [InlineData("feeding.ages_refresh", "15")]
     [InlineData("feeding.button_rest", "800")]
     [InlineData("feeding.same_press", "1")]
-    [InlineData("feeding.same_record", "5")]
     [InlineData("feeding.camera_stuck", "6")]
     [InlineData("feeding.camera_unwatched", "150")]
     [InlineData("feeding.camera_watching", "10")]
@@ -103,8 +102,8 @@ public class FeedingSettingsTests(Containers containers)
         Assert.Contains("isn't advice", FeedingSettings.FormulaStarts.Description, StringComparison.Ordinal);
         Assert.Contains("doesn't go by this", FeedingSettings.DosesListed.Description, StringComparison.Ordinal);
         // These two can only be made more careful: one keeps a cause in sight, the other keeps one dose from being two.
-        Assert.Equal((3, 5, 1), (FeedingSettings.ReactionFoods.Least, FeedingSettings.SameRecord.Least, FeedingSettings.SamePress.Least));
-        Assert.Equal((3, 5, 1), (FeedingSettings.ReactionFoods.Of(FeedingSettings.ReactionFoods.Usual), FeedingSettings.SameRecord.Of(FeedingSettings.SameRecord.Usual), FeedingSettings.SamePress.Of(FeedingSettings.SamePress.Usual)));
+        Assert.Equal((3, 1), (FeedingSettings.ReactionFoods.Least, FeedingSettings.SamePress.Least));
+        Assert.Equal((3, 1), (FeedingSettings.ReactionFoods.Of(FeedingSettings.ReactionFoods.Usual), FeedingSettings.SamePress.Of(FeedingSettings.SamePress.Usual)));
     }
 
     [Theory, Setting("feeding.nappy_logging")]
@@ -231,23 +230,6 @@ public class FeedingSettingsTests(Containers containers)
         Assert.Equal(TimeSpan.FromMinutes(30), With(new()).RoomOld);
         Assert.Equal(TimeSpan.FromMinutes(12), With(new Chosen().With(FeedingSettings.RoomEvery, 5).With(FeedingSettings.RoomOld, 12)).RoomOld);
         Assert.Equal(TimeSpan.FromMinutes(40), With(new Chosen().With(FeedingSettings.RoomEvery, 20).With(FeedingSettings.RoomOld, 12)).RoomOld);
-    }
-
-    [Fact, Setting("feeding.same_record")]
-    public async Task One_sent_again_is_the_same_for_as_long_as_was_chosen()
-    {
-        async Task<TimeSpan> KeptAsync(TimeSpan? chosen)
-        {
-            using var home = CurrentHome.Be(Guid.NewGuid());
-            var keeps = new Keeping();
-            var dedup = chosen is { } said ? new Feeding.Services.SubmissionDedupService(keeps) { TimeToLive = () => said } : new Feeding.Services.SubmissionDedupService(keeps);
-            await dedup.RunIdempotentAsync("dose", Guid.NewGuid(), () => Task.FromResult("one"));
-            return keeps.For!.Value;
-        }
-
-        Assert.Equal((TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20)), (await KeptAsync(null), await KeptAsync(TimeSpan.FromMinutes(20))));
-        await using var app = await FeedingApp.StartAsync(containers, null, "--Feeding:SameRecord=20");
-        Assert.Equal(TimeSpan.FromMinutes(20), app.Services.GetRequiredService<Feeding.Services.SubmissionDedupService>().TimeToLive());
     }
 
     [Fact, Setting("feeding.timeline_longest")]
@@ -632,10 +614,7 @@ public class FeedingSettingsTests(Containers containers)
         Assert.Contains("That file is over 1.5 MB.", await SentAsync(1572865), StringComparison.Ordinal);
         // As big as it may be, it's read, and is refused for what's in it.
         Assert.DoesNotContain("That file is over", await SentAsync(1572864), StringComparison.Ordinal);
-        var keeps = new Keeping();
-        using var home = CurrentHome.Be(Guid.NewGuid());
-        FileEndpoints.Hold(keeps, new(new System.Security.Claims.ClaimsIdentity([new("sub", "sam")], "test")), [1], ways.Get(FeedingSettings.FileHeld));
-        Assert.Equal(TimeSpan.FromMinutes(2), keeps.For);
+        Assert.Equal(TimeSpan.FromMinutes(2), ways.Get(FeedingSettings.FileHeld));
     }
 
     [Fact, Setting("feeding.room_every"), Setting("feeding.room_refresh"), Setting("feeding.sensor_wait"), Setting("feeding.camera_wait")]
@@ -696,18 +675,6 @@ public class FeedingSettingsTests(Containers containers)
         var at = page.IndexOf(from, StringComparison.Ordinal);
         Assert.True(at >= 0, $"No {from} in: {page}");
         return page[(at + from.Length)..page.IndexOf(to, at, StringComparison.Ordinal)];
-    }
-
-    /// <summary>Remembers for how long it was last asked to keep something.</summary>
-    private sealed class Keeping : IMemoryCache
-    {
-        private readonly MemoryCache cache = new(new MemoryCacheOptions());
-        private ICacheEntry? last;
-        public TimeSpan? For => last?.AbsoluteExpirationRelativeToNow;
-        public ICacheEntry CreateEntry(object key) => last = cache.CreateEntry(key);
-        public void Remove(object key) => cache.Remove(key);
-        public bool TryGetValue(object key, out object? value) => cache.TryGetValue(key, out value);
-        public void Dispose() => cache.Dispose();
     }
 
     private sealed class Hands : TimeProvider

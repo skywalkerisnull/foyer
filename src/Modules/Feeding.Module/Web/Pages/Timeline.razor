@@ -178,7 +178,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
         at = TimelineAt.Of(Context.Request.Query, Ways) with { Baby = await Api.OneOfSeveralAsync() };
         kinds = [.. Marks.Kinds.Where(k => On[Switches.Of(k.Kind)])];
         // Of those there are: all of them ticked is no filter, and one that's turned off since isn't counted.
@@ -186,6 +185,7 @@
         if (at.Kinds.Count == kinds.Count && !at.ShowsNone) at = at with { Kinds = [] };
         (first, last) = at.Shown(Home.Today);
         (said, undo) = Corrections.Done(Done);
+        version = await Live.VersionAsync(Context.RequestAborted);
         // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.
         var found = await Api.TimelineAsync(first.AddDays(-1), last.AddDays(1), Home.Zone.Id, at.Deleted, Context.RequestAborted);
         entries = [.. found.Where(e => at.Has(e.Kind))];

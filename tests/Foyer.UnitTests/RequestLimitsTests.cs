@@ -48,7 +48,7 @@ public sealed class RequestLimitsTests : IDisposable
     }
 
     private static RequestLimits Limits(ModuleSet modules, out SettingsReader settings, bool givesBack = false) =>
-        new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance, givesBack);
+        new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, new UsedHere(), TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance, givesBack);
 
     public void Dispose() => limits.Dispose();
 
@@ -145,7 +145,7 @@ public sealed class RequestLimitsTests : IDisposable
         using var home = CurrentHome.Be(Guid.NewGuid());
         var own = new OwnCall(Keys, TimeProvider.System).Word();
         Assert.Null(limits.Now(With(OwnCall.Header, own)));
-        Assert.Null(limits.Now(With(ModelProof.Header, new ModelProof(Keys, TimeProvider.System).Make("/a", []))));
+        Assert.Null(limits.Now(With(ModelProof.Header, new ModelProof(Keys, new UsedHere(), TimeProvider.System).Make("/a", []))));
         foreach (var forged in new[] { "", "yes", Flipped(own), new OwnCall(new EphemeralDataProtectionProvider(), TimeProvider.System).Word(), Keys.CreateProtector("foyer.model-question.v1").Protect("1"), new('x', 5000) }) Assert.NotNull(limits.Now(With(OwnCall.Header, forged)));
     }
 

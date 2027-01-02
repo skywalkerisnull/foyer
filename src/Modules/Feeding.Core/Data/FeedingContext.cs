@@ -75,6 +75,10 @@ public class FeedingContext : PartDbContext
     public DbSet<DataProtectionKeyRecord> DataProtectionKeys { get; set; }
     public DbSet<DistributedCacheEntry> DistributedCache { get; set; }
 
+    // Between the containers that run Feeding for the same homes.
+    public DbSet<RecordsVersion> Versions { get; set; }
+    public DbSet<HeldFile> HeldFiles { get; set; }
+
     private static void MadeOnce<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<T> entity) where T : class, IMadeOnce
     {
         entity.HasIndex(e => e.ClientId).IsUnique();
@@ -724,6 +728,21 @@ public class FeedingContext : PartDbContext
             entity.Property(e => e.ExpiresAtUtc).HasColumnType("timestamp with time zone");
             entity.Property(e => e.AbsoluteExpirationUtc).HasColumnType("timestamp with time zone");
             entity.HasIndex(e => e.ExpiresAtUtc);
+        });
+
+        modelBuilder.Entity<RecordsVersion>(entity =>
+        {
+            entity.ToTable("RecordsVersions");
+            entity.HasKey(e => e.What);
+            entity.Property(e => e.What).HasMaxLength(20);
+        });
+
+        modelBuilder.Entity<HeldFile>(entity =>
+        {
+            entity.ToTable("HeldFiles");
+            entity.HasKey(e => new { e.Person, e.What });
+            entity.Property(e => e.What).HasMaxLength(20);
+            entity.Property(e => e.Until).HasColumnType("timestamp with time zone");
         });
     }
 }

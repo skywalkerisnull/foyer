@@ -45,7 +45,7 @@ public sealed class LivePagesTests : IAsyncLifetime
         builder.WebHost.UseSetting("urls", "http://127.0.0.1:0");
         builder.Services.AddSingleton(new HomeMemory(1 << 20));
         builder.Services.AddSingleton<LivePages>().AddSingleton<ILivePages>(sp => sp.GetRequiredService<LivePages>()).Configure<HubOptions>(o => o.AddFilter<LivePages>());
-        builder.Services.AddSingleton<IChangeSignal>(others).AddSingleton<IRealTimeService, ModuleChanges>().AddSingleton<Live>().AddSingleton<LiveChanges>();
+        builder.Services.AddSingleton<IChangeSignal>(others).AddSingleton<IRealTimeService, ModuleChanges>().AddSingleton<Live, Counted>().AddSingleton<LiveChanges>();
         builder.Services.AddAuthorization(o => o.AddPolicy(Policies.Member, p => p.RequireAssertion(_ => true)));
         builder.Services.AddSignalR();
         app = builder.Build();
@@ -91,7 +91,15 @@ public sealed class LivePagesTests : IAsyncLifetime
     private string VersionOf(Guid home)
     {
         using var _ = CurrentHome.Be(home);
-        return app.Services.GetRequiredService<Live>().Version;
+        return app.Services.GetRequiredService<Live>().VersionAsync(Ct).Result;
+    }
+
+    /// <summary>As the database counts them, a home at a time.</summary>
+    internal sealed class Counted() : Live(null!, TimeProvider.System)
+    {
+        private readonly ConcurrentDictionary<Guid, int> homes = new();
+        public override Task<string> VersionAsync(CancellationToken ct) => Task.FromResult($"{homes.GetValueOrDefault(CurrentHome.Id)}");
+        internal override Task NextAsync() => Task.FromResult(homes.AddOrUpdate(CurrentHome.Id, 1, (_, n) => n + 1));
     }
 
     [Theory, InlineData(HttpTransportType.WebSockets), InlineData(HttpTransportType.LongPolling), InlineData(HttpTransportType.ServerSentEvents)]
@@ -126,13 +134,10 @@ public sealed class LivePagesTests : IAsyncLifetime
         await using var __ = a;
         var (b, atB, _) = await OpenAsync(B);
         await using var ___ = b;
-        var (firstA, firstB, notOpen) = (Next(atA), Next(atB), Guid.NewGuid());
-        var before = VersionOf(notOpen);
+        var (firstA, firstB) = (Next(atA), Next(atB));
         await others.SayAsync(null);
         var (thenA, thenB) = (Next(atA), Next(atB));
         Assert.True(long.Parse(thenA, null) > long.Parse(firstA, null) && long.Parse(thenB, null) > long.Parse(firstB, null));
-        // A page drawn before this that hasn't connected yet will find that it's behind.
-        Assert.NotEqual(before, VersionOf(notOpen));
     }
 
     /// <summary>Open in one home, and its browser goes on to another in another tab: nothing of the first reaches that browser after that.</summary>
