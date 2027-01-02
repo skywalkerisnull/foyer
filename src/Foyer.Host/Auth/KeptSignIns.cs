@@ -25,7 +25,7 @@ namespace Foyer.Host.Auth;
 /// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
 /// </summary>
 internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
-    IOptions<FoyerAuthOptions> auth, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
+    IOptions<FoyerAuthOptions> auth, PlaceHere place, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
 {
     private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
 
@@ -57,7 +57,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         var latest = now + auth.Value.LongestSession;
         var tokenEnds = session.ExpiresUtc is { } ends && ends < latest ? ends : latest;
         session.ExpiresUtc = tokenEnds;
-        if (refresh is not { Length: > 0 } || Idle <= TimeSpan.Zero || context.Principal?.IsMember() != true || context.Principal.FindFirst("sub")?.Value is not { } subject) return;
+        if (refresh is not { Length: > 0 } || Idle <= TimeSpan.Zero || context.Principal is null || place.Said(context.Principal) == TokenSays.Nobody || context.Principal.FindFirst("sub")?.Value is not { } subject) return;
         if (session.GetTokenValue("id_token") is not { } id || session.GetTokenValue("access_token") is not { } access) return;
 
         var accessEnds = DateTimeOffset.TryParse(session.GetTokenValue("expires_at"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var said) ? said : tokenEnds;
@@ -104,7 +104,7 @@ internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settin
         var answer = await OnceAsync(key, subject);
         if (answer is { Who: { } who, Tokens: { } tokens })
         {
-            // Each request has its own, as roles are added to it.
+            // Each request has its own.
             context.ReplacePrincipal(new ClaimsPrincipal(who.Clone()));
             session.UpdateTokenValue("id_token", tokens.Id);
             session.UpdateTokenValue("access_token", tokens.Access);

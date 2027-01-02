@@ -17,7 +17,11 @@ public enum SignInAnswer
 }
 
 /// <summary>A sign-in someone has. The issuer and lasting id are null until a sign-in has said them.</summary>
-public sealed record KnownSignIn(Guid PersonId, string Subject, string? Issuer, string? ObjectId);
+public sealed record KnownSignIn(Guid PersonId, string Subject, string? Issuer, string? ObjectId)
+{
+    /// <summary>Their membership, where it was asked for. Null for one who has none.</summary>
+    internal Auth.Place? Place { get; init; }
+}
 
 /// <summary>Whose a sign-in is (ADR-0014). Never by name.</summary>
 public static class SignInRules

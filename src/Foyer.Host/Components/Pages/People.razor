@@ -23,7 +23,7 @@
             {
                 <div class="li">
                     <span class="av" style="--c:var(--p@(p.Colour))" aria-hidden="true">@p.Name[..1].ToUpperInvariant()</span>
-                    <span class="grow"><strong>@p.Name</strong><small>@(p.Role == HouseholdRole.Adult ? "Adult" : "Child")@(p.IsMe ? ", you" : p.HasSignIn ? ", signs in" : "")</small></span>
+                    <span class="grow"><strong>@p.Name</strong><small>@(p.Role == HouseholdRole.Adult ? p.SignsInAsChild ? "Adult, with a child's sign-in" : "Adult" : "Child")@(p.IsMe ? ", you" : p.HasSignIn ? ", signs in" : "")</small></span>
                     @if (manages)
                     {
                         <a href="/people/@p.Id" aria-label="Edit @p.Name">Edit</a>

@@ -28,7 +28,7 @@ Decided: one Foyer and one database, kept apart by row-level security; one recor
 ### Adult or child
 
 - **The lower of the two holds**: the membership's kind and the sign-in's role. A mistake in either can only take away. The person's page says when they differ.
-- Until step 7 the sign-in decides, as today, and the membership is written beside it. The last adult can't be made a child or ended.
+- Until step 7 the sign-in decided, and the membership was written beside it. The last adult can't be made a child or ended.
 - Today the role is worked out at sign-in and seems to stay in the session's cookie *(inferred from `ClaimOnSignInAsync`)*. It must be worked out
   on each request, or a change waits for the next sign-in.
 
@@ -165,7 +165,7 @@ Each is one pull request and deploys alone.
 4. `IAboutPeople`, removing, merging, and the page that links.
 5. Mise.
 6. Prospera.
-7. The lower of the two decides; the role leaves the cookie.
+7. The lower of the two decides; the role leaves the cookie. Built as step 2c of [keeping homes apart](../design/homes-apart.md#2c-as-built).
 8. A release later, the unused columns go.
 
 - **All of it can run beside Feeding's work.** Feeding's `person_id` (the `feeding-whose` branch) merges empty, with today's child unlinked, so it waits for none of this. A child added only in Feeding isn't in `home.people`,

@@ -36,7 +36,7 @@ internal static class AuthSetup
         // A certificate, not a secret, proves who Foyer is at the code exchange. One that can't be used stops the start.
         var certificate = ClientAssertion.Of(o);
 
-        services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
+        services.AddSingleton<PlaceHere>();
         services.AddSingleton<KeptSignIns>();
 
         services.AddAuthentication(a =>
@@ -98,12 +98,11 @@ internal static class AuthSetup
                 oidc.Events.OnTokenValidated = context =>
                 {
                     // No role means every page is refused: say which values came, never the token or who it was (IDN-051).
-                    var values = context.Principal!.FindAll(o.RoleClaimType).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
-                    if (!o.RoleMap.Values.Any(granting => granting.Any(values.Contains)))
+                    if (context.HttpContext.RequestServices.GetRequiredService<PlaceHere>().Said(context.Principal!) == TokenSays.Nobody)
                     {
                         context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup))
                             .LogWarning("A sign-in has no household role: its {RoleClaimType} claim held [{Values}], and Auth:RoleMap grants a role for none of them.",
-                                o.RoleClaimType, string.Join(", ", values));
+                                o.RoleClaimType, string.Join(", ", context.Principal!.FindAll(o.RoleClaimType).Select(c => c.Value).Distinct(StringComparer.Ordinal)));
                     }
 
                     return Home.PersonDirectory.ClaimOnSignInAsync(context);

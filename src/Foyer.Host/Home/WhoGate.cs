@@ -46,7 +46,8 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
         SignInAnswer? answer = null;
         try
         {
-            answer = await WhoseAsync(signIn, directory, context.RequestAborted);
+            // What they are here couldn't be worked out a moment ago, so it was taken from their sign-in. Asked again now it might be somebody whose place here is over.
+            if (!context.Items.ContainsKey(PlaceGate.Unknown)) answer = await WhoseAsync(signIn, directory, context.RequestAborted);
         }
         catch (Exception ex) when ((anyone || before) && ex is PartsUnknownException or Npgsql.NpgsqlException or InvalidOperationException { InnerException: Npgsql.NpgsqlException })
         {

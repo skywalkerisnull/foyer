@@ -8,19 +8,22 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Home;
 
 /// <summary>Finds the person a sign-in is, by <see cref="SignInRules"/>, and keeps what's known of it up to date.</summary>
-public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, PartsStore parts, TimeProvider clock)
+public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, PartsStore parts, IZones zones, TimeProvider clock)
 {
     /// <summary>Until the transaction ends, so two first sign-ins can't take the same person or the same new name. Asked for before reading who there is.</summary>
     internal static Task OneAtATimeAsync(HomeDbContext db, CancellationToken ct) => db.TakeTurnAsync("home.people", ct);
 
+    /// <summary>By the home's own clock.</summary>
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zones.Home).DateTime);
+
     /// <summary>Whose it is, changing nothing. Asked, they choose among those who could be them, in the order the People page has them.</summary>
     public async Task<(SignInAnswer Answer, IReadOnlyList<PersonEntity> CouldBe)> LookAsync(SignIn signIn, CancellationToken ct)
     {
-        var (answer, _, people) = await WhoseAsync(signIn, db.People.AsNoTracking(), ct);
+        var (answer, _, people, over) = await WhoseAsync(signIn, db.People.AsNoTracking(), ct);
         if (answer != SignInAnswer.Asks) return (answer, []);
         // Not one of two being made one: what's theirs is half way between them. Still asked, though they may be all there was, so that an adult looks at whoever says they're new.
         var half = await db.Merges.Where(m => db.People.Any(p => p.Id == m.OtherId)).Select(m => new { m.PersonId, m.OtherId }).ToListAsync(ct);
-        return (answer, [.. people.Where(p => SignInRules.CouldBe(p, signIn.IsAdult) && !half.Exists(m => m.PersonId == p.Id || m.OtherId == p.Id)).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)]);
+        return (answer, [.. people.Where(p => SignInRules.CouldBe(p, signIn.IsAdult) && !over.Contains(p.Id) && !half.Exists(m => m.PersonId == p.Id || m.OtherId == p.Id)).OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)]);
     }
 
     /// <summary>Their person: the one they're known as, or a new one when there's nobody they could be. Someone who has yet to say who they are is refused.</summary>
@@ -37,8 +40,13 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await OneAtATimeAsync(db, ct);
-        var (answer, id, people) = await WhoseAsync(signIn, db.People, ct);
+        var (answer, id, people, _) = await WhoseAsync(signIn, db.People, ct);
         if (answer is SignInAnswer.Asks or SignInAnswer.Refused || answer == SignInAnswer.Moved && !signingIn) return null;
+        var today = Today;
+        // As it's saved now: what the request knew of it may be a moment old. Somebody whose place here is over is never given it back by asking.
+        var place = await db.Memberships.AsNoTracking().FirstOrDefaultAsync(m => m.PersonId == id, ct);
+        if (answer != SignInAnswer.New && (place is null || place.EndsOn < today)) return null;
+        var adult = signIn.IsAdult && place is null or { Kind: MembershipEntity.Adult };
         var changed = false;
         var person = answer == SignInAnswer.New ? await AddAsync(signIn.FirstName, signIn.IsAdult, people, ct) : people.First(p => p.Id == id);
         if (person.Subject != signIn.Subject)
@@ -51,10 +59,10 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             changed = true;
         }
 
-        if (person.SignedInAsAdult != signIn.IsAdult)
+        if (person.SignedInAsAdult != adult)
         {
             var before = person.SignedInAsAdult is not null;
-            person.SignedInAsAdult = signIn.IsAdult;
+            person.SignedInAsAdult = adult;
             await db.SaveChangesAsync(ct);
             // Let in as an adult, they aren't as a child, nor the other way: someone says so again.
             if (before) await db.PersonAccess.Where(a => a.PersonId == person.Id && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(ct);
@@ -81,14 +89,37 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
         return person;
     }
 
-    private async Task<(SignInAnswer Answer, Guid? Person, List<PersonEntity> People)> WhoseAsync(SignIn signIn, IQueryable<PersonEntity> from, CancellationToken ct)
+    private async Task<(SignInAnswer Answer, Guid? Person, List<PersonEntity> People, List<Guid> Over)> WhoseAsync(SignIn signIn, IQueryable<PersonEntity> from, CancellationToken ct)
     {
-        var people = await from.ToListAsync(ct);
+        var (people, today) = (await from.ToListAsync(ct), Today);
+        // Somebody who has left can't be chosen, or whoever chose them would be out as well.
+        var over = await db.Memberships.Where(m => m.EndsOn < today).Select(m => m.PersonId).ToListAsync(ct);
         var known = await db.SignIns.AsNoTracking().ToDictionaryAsync(s => s.PersonId, ct);
         // Someone the version before linked has no row of their own yet, and is known by subject alone.
         var (answer, person) = SignInRules.Whose(signIn, [.. people.Where(p => p.Subject is not null).Select(p => known.TryGetValue(p.Id, out var s) && s.Subject == p.Subject ? new KnownSignIn(p.Id, s.Subject, s.Issuer, s.ObjectId) : new KnownSignIn(p.Id, p.Subject!, null, null))],
-            people.Any(p => SignInRules.CouldBe(p, signIn.IsAdult)));
-        return (answer, person, people);
+            people.Any(p => SignInRules.CouldBe(p, signIn.IsAdult) && !over.Contains(p.Id)));
+        return (answer, person, people, over);
+    }
+
+    /// <summary>
+    /// Somebody isn't one of the household any more, by their sign-in or because their membership is over: their phones hear nothing more, and nothing of theirs is read or shown. Coming back,
+    /// someone lets them in again, as when an adult comes back a child.
+    /// </summary>
+    internal static async Task LeftAsync(IServiceProvider services, string gone)
+    {
+        var db = services.GetRequiredService<HomeDbContext>();
+        await db.PushDevices.Where(d => d.Enabled && db.People.Any(p => p.Id == d.PersonId && p.Subject == gone))
+            .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), CancellationToken.None);
+        await db.Notices.Where(n => db.People.Any(p => p.Id == n.PersonId && p.Subject == gone)).ExecuteDeleteAsync(CancellationToken.None);
+        await db.PersonAccess.Where(a => db.People.Any(p => p.Id == a.PersonId && p.Subject == gone) && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(CancellationToken.None);
+        if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
+        {
+            foreach (var service in Connections.ConnectionStore.WithCalendars) await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(service, them);
+            await db.Calendars.Where(c => c.PersonId == them).ExecuteDeleteAsync(CancellationToken.None);
+        }
+
+        // So nothing is told them from now on (Notifier.MayOpen). Last, as it's how MembershipsOver knows that it's done.
+        await db.People.Where(p => p.Subject == gone).ExecuteUpdateAsync(p => p.SetProperty(x => x.SignedInAsAdult, (bool?)null), CancellationToken.None);
     }
 
     /// <summary>A failure is logged and never stops anyone signing in: they'd only be missing their name and colour.</summary>
@@ -98,38 +129,23 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
     /// <param name="signingIn">As <see cref="FindAsync"/> has it: a session from before Foyer was registered afresh doesn't write its own subject back.</param>
     internal static async Task ClaimAsync(IServiceProvider services, System.Security.Claims.ClaimsPrincipal principal, bool signingIn, CancellationToken ct)
     {
-        // Roles are added to the session's principal later, so ask for them now.
-        var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(principal);
         try
         {
+            // What they are here is never part of the session, so ask for it.
+            var user = await services.GetRequiredService<Auth.PlaceHere>().InHomeAsync(principal, ct);
             if (!user.IsMember())
             {
-                // No longer one of the household: their phones hear nothing more, and nothing of theirs is read or shown.
-                if (PeopleRules.Read(user)?.Subject is { } gone)
-                {
-                    var db = services.GetRequiredService<HomeDbContext>();
-                    await db.PushDevices.Where(d => d.Enabled && db.People.Any(p => p.Id == d.PersonId && p.Subject == gone))
-                        .ExecuteUpdateAsync(d => d.SetProperty(x => x.Enabled, false), CancellationToken.None);
-                    // So nothing is told them from now on (Notifier.MayOpen). Coming back, someone lets them in again, as when an adult comes back a child.
-                    await db.People.Where(p => p.Subject == gone).ExecuteUpdateAsync(p => p.SetProperty(x => x.SignedInAsAdult, (bool?)null), CancellationToken.None);
-                    await db.Notices.Where(n => db.People.Any(p => p.Id == n.PersonId && p.Subject == gone)).ExecuteDeleteAsync(CancellationToken.None);
-                    await db.PersonAccess.Where(a => db.People.Any(p => p.Id == a.PersonId && p.Subject == gone) && a.Allowed && !a.What.Contains(".")).ExecuteDeleteAsync(CancellationToken.None);
-                    if (await db.People.Where(p => p.Subject == gone).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(CancellationToken.None) is { } them)
-                    {
-                        foreach (var service in Connections.ConnectionStore.WithCalendars) await services.GetRequiredService<Connections.ConnectionStore>().RemoveAsync(service, them);
-                        await db.Calendars.Where(c => c.PersonId == them).ExecuteDeleteAsync(CancellationToken.None);
-                    }
-                }
-
+                if (PeopleRules.Read(user)?.Subject is { } gone) await LeftAsync(services, gone);
                 return;
             }
 
             if (PeopleRules.Read(user) is not { } signIn) return;
             // Null for one who'll be asked who they are, on the page they're sent to next (WhoGate).
             if (await services.GetRequiredService<PersonDirectory>().FindAsync(signIn, signingIn, ct) is not { } person) return;
-            // What their phones may be told goes by the latest sign-in.
-            await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
-                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), ct);
+            // What their phones may be told goes by what they were let in as.
+            var adult = person.SignedInAsAdult == true;
+            await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != adult)
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, adult), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

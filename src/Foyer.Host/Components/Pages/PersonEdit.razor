@@ -24,7 +24,8 @@
                     {
                         <label class="pick"><input type="radio" name="Form.Role" value="@value" checked="@(Form.Role == value)" />@name</label>
                     }
-                    <p class="n">Whether they count as an adult in Foyer comes from their sign-in, not from this.</p>
+                    <p class="wrong" id="role-error">@Error("role")</p>
+                    <p class="n">@(person is { SignsInAsChild: true } ? "Their sign-in is a child's, so that's what they are here until it says otherwise too." : "Their sign-in has to say adult too: a child's stays a child's.")</p>
                 </fieldset>
                 <div class="field">
                     <label for="born">Year they were born, if you like</label>
