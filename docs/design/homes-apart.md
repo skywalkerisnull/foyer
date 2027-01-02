@@ -248,10 +248,10 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 
 - **`PartFiles` puts the home in the name,** from `CurrentHome`, and no part can say which. With no home it fails.
 - **The first home is written down,** once, in `home.server_marks` (`files.first_home`), by the first server to start with this version. Only it looks under `{part}/{name}`. It isn't worked out from which home is oldest, as deleting the first home would then hand its old files to the next.
-- **In the first release the first home's files are still written under `{part}/{name}`,** so the version before finds them. Another home's are never anywhere but in its own folder. The second release writes the first home's there too.
+- **In the first release the first home's files were still written under `{part}/{name}`,** so the version before found them. Since the second they're written in its folder, like any home's.
 - **Whichever is written, a file of that name in the other place is removed,** so there's never an older one to be read in its place, going forward or back.
 - **A name has to fit with the folder in front of it,** 43 characters longer than before. A recipe's photos are well inside.
-- **Tidying goes a home at a time,** each in its own folder. The list of homes is one long until step 9 or 15 gives a longer one (`FilesWatch.TidyAsync`).
+- **Tidying goes a home at a time,** each in its own folder. A folder of a home that isn't here is never looked in, so `files claim` removes nothing from it. The list of homes is one long until step 9 or 15 gives a longer one (`FilesWatch.TidyAsync`).
 - The only address that serves from a store is a recipe's photo. Tablinum's papers, cook help's photos and the exports are made from rows, which steps 6 and 10 keep apart.
 
 **What this needs from step 6 and after**

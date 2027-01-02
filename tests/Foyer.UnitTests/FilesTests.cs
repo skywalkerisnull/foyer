@@ -36,7 +36,7 @@ public sealed class FilesTests : IDisposable
         var files = new PartFiles("alpha", chosen, new Chosen(), _ => Task.FromResult(true), new FirstHome(CurrentHome.Id));
         Assert.True(files.AreKept);
         await files.PutAsync("photos/one.jpg", new MemoryStream([1]), "image/jpeg", Ct);
-        Assert.Equal([1], await File.ReadAllBytesAsync(Path.Combine(folder, "made/alpha/photos/one.jpg"), Ct));
+        Assert.Equal([1], await File.ReadAllBytesAsync(Path.Combine(folder, $"made/homes/{CurrentHome.Id}/alpha/photos/one.jpg"), Ct));
     }
 
     [Theory]
