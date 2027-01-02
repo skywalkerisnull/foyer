@@ -22,7 +22,8 @@ if [ -n "${FOYER_PRIVATE_WORDS:-}" ]; then
   work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
   { echo "$try"; git log --format=%B "origin/main..$commit"; } > "$work/all"
   git log -p -m -U0 --format= --no-color --no-ext-diff --no-textconv --text --no-renames "origin/main..$commit" > "$work/changes"
-  LC_ALL=C sed '/^-/d' "$work/changes" >> "$work/all"
+  # Nor are the numbers between the two @@ over each change anybody's: git counted them. What comes after is read, and a file's own line begins with + here, whatever it looks like.
+  LC_ALL=C sed -E '/^-/d; s/^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[0-9]+)? @@/@@/' "$work/changes" >> "$work/all"
   there=$(wc -l < "$work/all"); read=$(LC_ALL=C.UTF-8 grep -ac '' "$work/all" || true)
   [ "$read" = "$there" ] || { echo "Not pushed: only $read of $there lines were read for private words."; exit 1; }
   found=0; LC_ALL=C.UTF-8 grep -aniE -f <(echo "$words") "$work/all" > "$work/found" || found=$?
