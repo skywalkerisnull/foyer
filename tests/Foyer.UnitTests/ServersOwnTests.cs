@@ -105,8 +105,9 @@ public sealed class ServersOwnTests
 
     private static async Task<bool> RunsAsync(string? named, ClaimsPrincipal who)
     {
-        var services = new ServiceCollection().AddLogging();
-        services.AddFoyerAuth(Given([("Auth:Authority", "https://sign-in.example"), ("Auth:ClientId", "foyer"), ("Auth:Audience", "foyer"), .. named is null ? Array.Empty<(string, string)>() : [("Foyer:RunBy", named)]]), []);
+        var given = Given([("Auth:Authority", "https://sign-in.example"), ("Auth:ClientId", "foyer"), ("Auth:Audience", "foyer"), .. named is null ? Array.Empty<(string, string)>() : [("Foyer:RunBy", named)]]);
+        var services = new ServiceCollection().AddLogging().AddSingleton(given).AddSingleton<OwnCall>().AddHttpContextAccessor();
+        services.AddFoyerAuth(given, []);
         await using var built = services.BuildServiceProvider();
         return (await built.GetRequiredService<IAuthorizationService>().AuthorizeAsync(who, null, Policies.RunsFoyer)).Succeeded;
     }

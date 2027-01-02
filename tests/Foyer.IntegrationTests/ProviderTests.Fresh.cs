@@ -65,7 +65,7 @@ public sealed partial class ProviderTests
 
         var on = await YesItsMeAsync(browser, phone, asks.Body);
         Assert.Equal((AskingAgain.GoOn, HttpStatusCode.OK), (on.Path, on.Status));
-        Assert.Contains("It hasn&#x27;t been done yet", on.Body, StringComparison.Ordinal);
+        Assert.Contains("It hasn't been done yet", WebUtility.HtmlDecode(on.Body), StringComparison.Ordinal);
         Assert.False(await IsConfirmedAsync(foyer, person));
         Assert.DoesNotContain("__Host-foyer.form", browser.Jar.Keys);
         Assert.Equal(HttpStatusCode.Redirect, (await PostAsync(browser, "/people/sign-in/confirm", TokenIn(on.Body), ("id", person.ToString()))).Status);

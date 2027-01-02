@@ -11,6 +11,9 @@ internal sealed class Freshness(IConfiguration configuration, OwnCall own, TimeP
 {
     private readonly bool on = FoyerAuthOptions.IsOwnProvider(configuration);
 
+    /// <summary>It's asked of nobody here, whether or not there's a request to go by.</summary>
+    public bool IsOff => !on;
+
     public bool Is(HttpContext http, FreshRequirement asked)
     {
         if (!on) return true;
@@ -42,7 +45,7 @@ internal sealed class FreshHandler(Freshness freshness, IHttpContextAccessor acc
 {
     protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, FreshRequirement requirement)
     {
-        if ((context.Resource as HttpContext ?? accessor.HttpContext) is { } http && freshness.Is(http, requirement)) context.Succeed(requirement);
+        if (freshness.IsOff || ((context.Resource as HttpContext ?? accessor.HttpContext) is { } http && freshness.Is(http, requirement))) context.Succeed(requirement);
         return Task.CompletedTask;
     }
 }
