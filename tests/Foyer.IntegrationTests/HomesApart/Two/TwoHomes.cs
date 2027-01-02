@@ -164,9 +164,12 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
         var same = new HashSet<string>(StringComparer.Ordinal);
         foreach (var source in Directory.EnumerateFiles(Path.Combine(Found.Root, "src"), "*.cs", SearchOption.AllDirectories).Where(f => !f.Contains("/Migrations/", StringComparison.Ordinal) && !f.Contains("/obj/", StringComparison.Ordinal)))
             foreach (var id in Theirs.Id().Matches(await File.ReadAllTextAsync(source)).Select(m => m.Value)) same.Add(id.ToLowerInvariant());
+        // What's the installation's may say who did a thing, and that's somebody's all the same.
+        var homes = new HashSet<string>();
+        foreach (var table in rows.Tables.Where(t => rows.ColumnsOf(t).Any(c => c is { Name: "id", Type: "uuid" }))) foreach (var row in await Catalogue.AskAsync(data, $"SELECT id FROM {Rows.Quoted(table)}")) homes.Add(row[0]);
         foreach (var table in rows.Catalogue.Tables.Except(rows.Tables))
             foreach (var row in await Catalogue.AskAsync(data, $"SELECT t::text FROM {Rows.Quoted(table)} t"))
-                foreach (var id in Theirs.Id().Matches(row[0]).Select(m => m.Value)) same.Add(id.ToLowerInvariant());
+                foreach (var id in Theirs.Id().Matches(row[0]).Select(m => m.Value.ToLowerInvariant()).Where(i => !homes.Contains(i))) same.Add(id);
         // The homes' own ids are changed for each other.
         foreach (var home in await Catalogue.AskAsync(data, "SELECT id FROM home.households")) same.Remove(home[0]);
         return same;
@@ -176,12 +179,14 @@ public abstract class TwoHomes(Services services, Guard guard) : IAsyncLifetime
     private static void WithoutFilter(IServiceCollection services)
     {
         var add = typeof(EntityFrameworkServiceCollectionExtensions).GetMethods().Single(m => m.Name == nameof(EntityFrameworkServiceCollectionExtensions.ConfigureDbContext) && m.GetParameters()[1].ParameterType.GetGenericArguments().Length == 1);
-        Action<DbContextOptionsBuilder> without = o => o.AddInterceptors(new NoHomeFilter());
+        Action<DbContextOptionsBuilder> without = o => o.AddInterceptors(NoHomeFilter.One);
         foreach (var context in services.Select(s => s.ServiceType).Where(t => t.IsSubclassOf(typeof(PartDbContext)) && !t.IsAbstract).Distinct().ToList()) add.MakeGenericMethod(context).Invoke(null, [services, without, ServiceLifetime.Singleton]);
     }
 
     private sealed class NoHomeFilter : IQueryExpressionInterceptor
     {
+        // EF Core makes its own services again for each of these there is.
+        public static readonly NoHomeFilter One = new();
         private static readonly MethodInfo Ignore = typeof(EntityFrameworkQueryableExtensions).GetMethods().Single(m => m.Name == nameof(EntityFrameworkQueryableExtensions.IgnoreQueryFilters) && m.GetParameters().Length == 2);
 
         public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData) => new AtTheRoots().Visit(queryExpression);
