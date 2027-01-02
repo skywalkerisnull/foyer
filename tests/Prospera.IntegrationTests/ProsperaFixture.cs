@@ -274,6 +274,8 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
         builder.UseSetting("ConnectionStrings:foyer", connectionString);
         builder.UseSetting("Auth:Authority", issuer);
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
+        // A page leaves a part out that takes a second, and on a busy machine the first answer can.
+        builder.UseSetting("Home:PartAnswer", "5000");
         foreach (var (key, value) in AssistantDoor.Settings) builder.UseSetting(key, value);
         if (assistants)
         {

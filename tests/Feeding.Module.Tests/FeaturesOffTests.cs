@@ -364,6 +364,8 @@ public class FeaturesOffTests(Containers containers)
         Assert.Contains("/feeding/vitamin-d", look[0]!.ToJsonString(), StringComparison.Ordinal);
         using var search = await browser.SubmitAsync(await browser.PageAsync("/search"), "search", ("q", "Zoo"));
         var found = Browsing.Words(await search.Content.ReadAsStringAsync(Ct));
+        // Too slow an answer is left out, and would look like nothing found.
+        Assert.DoesNotContain("isn't available just now", found, StringComparison.Ordinal);
         Assert.Contains("Wren: Event", found, StringComparison.Ordinal);
         Assert.DoesNotContain("Jay: Event", found, StringComparison.Ordinal);
         await browser.PageAsync("/feeding/today?baby=1");
