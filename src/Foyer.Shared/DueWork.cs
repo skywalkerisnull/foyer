@@ -36,7 +36,7 @@ public sealed class Moments(DateTimeOffset now, bool isUsed = true)
     public DateTimeOffset Now => now;
     public bool IsUsed => isUsed;
 
-    /// <summary>The earliest that was asked about and is still to come.</summary>
+    /// <summary>The earliest that was asked about and is still to come. In UTC, as the database takes no other.</summary>
     public DateTimeOffset? Next { get; private set; }
 
     /// <summary>Whether it's time, and not too late. One that's still to come is when this is run next, unless something else comes before it.</summary>
@@ -60,6 +60,6 @@ public sealed class Moments(DateTimeOffset now, bool isUsed = true)
     /// <summary>For what's only known up to then, or has to be asked of somebody else again.</summary>
     public void LookAgainAt(DateTimeOffset? at)
     {
-        if (at is { } then && (Next is not { } next || then < next)) Next = then;
+        if (at is { } then && (Next is not { } next || then < next)) Next = then.ToUniversalTime();
     }
 }

@@ -23,6 +23,9 @@ public sealed class MomentsTests
         moments.LookAgainAt(null);
         moments.LookAgainAt(Now.AddMinutes(7));
         Assert.Equal(Now.AddMinutes(7), moments.Next);
+        // What a home says by its own clock is kept in UTC: the database takes no other.
+        moments.LookAgainAt(Now.AddMinutes(5).ToOffset(TimeSpan.FromHours(10)));
+        Assert.Equal((Now.AddMinutes(5), TimeSpan.Zero), (moments.Next!.Value, moments.Next.Value.Offset));
     }
 
     [Theory]

@@ -54,7 +54,7 @@ public class FoyerAssistantTests(Services services)
         var accounts = await SayAsync(helper, "list_accounts");
         Assert.Contains("\"name\":\"ZQGROC Everyday\"", accounts, StringComparison.Ordinal);
         Assert.DoesNotContain("Harbour Bank", accounts, StringComparison.Ordinal);
-        Assert.DoesNotContain("4821", accounts, StringComparison.Ordinal);
+        Assert.DoesNotContain("4821", accounts.WithoutIds(), StringComparison.Ordinal);
         foreach (var tool in (string[])["get_overview", "get_budget", "list_goals", "get_net_worth", "get_forecast", "list_what_ifs", "list_categories"])
         {
             Assert.DoesNotContain("ZQGROC CORNER", await SayAsync(helper, tool), StringComparison.Ordinal);

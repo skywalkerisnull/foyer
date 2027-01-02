@@ -8,7 +8,7 @@ namespace Foyer.Host.Due;
 /// Runs what's due (<see cref="IDueWork"/>) of the parts in this container, for every home, from one list (<c>home.due</c>, ADR-0030): one short question each time it looks, and none about what isn't due. A row is taken for two minutes,
 /// so of two containers one runs it, and one that stops in the middle is made up for. Whatever is changed while it runs has it run again (<see cref="DueEntity.Turn"/>).
 /// </summary>
-internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presence presence, TimeProvider clock, ILogger<DueLoop> log) : BackgroundService
+internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presence presence, TimeProvider clock, IHostApplicationLifetime host, ILogger<DueLoop> log) : BackgroundService
 {
     /// <summary>At once, in one container. A slow one holds up none but when all are.</summary>
     private const int Most = 4;
@@ -29,6 +29,9 @@ internal sealed class DueLoop(IServiceScopeFactory scopes, DueTimes due, Presenc
 
     private async Task WorkAsync(CancellationToken stopping)
     {
+        // A part's work may ask Foyer's own API, which has to be there first: a client that's made before then may be no good from then on.
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (host.ApplicationStarted.Register(started.SetResult)) await started.Task.WaitAsync(stopping);
         var running = new List<Task>();
         var (begun, failing) = (false, false);
         try

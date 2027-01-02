@@ -189,9 +189,20 @@ public sealed partial class MovingTests
         // All the kitchen has, whatever is added to it later, but for what the move itself writes.
         var every = (await AskAsync(foyer, "SELECT string_agg(table_name, ',' ORDER BY table_name) FROM information_schema.tables WHERE table_schema = 'mise' AND table_name NOT IN ('__EFMigrationsHistory', 'moved', 'moving_answers', 'notifications_sent', 'reminder_trial')")).Split(',');
         Assert.Contains("meal_entries", every);
+        // The calendar goes on without a part that takes longer than a page waits, and says so: then it's asked again.
+        async Task<JsonElement> CalendarAsync()
+        {
+            for (var waited = System.Diagnostics.Stopwatch.StartNew(); ; await Task.Delay(100, Ct))
+            {
+                var calendar = await SendAsync(alex, HttpMethod.Get, $"/v1/calendar?first_day={Day(1)}&last_day={Day(7)}");
+                if (calendar.GetProperty("unavailableParts").EnumerateArray().All(p => p.GetString() != "mise")) return calendar;
+                Assert.True(waited.Elapsed < TimeSpan.FromSeconds(30), "Mise still doesn't answer for the calendar.");
+            }
+        }
+
         async Task<string> KeptAsync()
         {
-            List<string> all = [(await ListAsync()).GetRawText(), (await SendAsync(alex, HttpMethod.Get, $"/v1/calendar?first_day={Day(1)}&last_day={Day(7)}")).GetProperty("entries").EnumerateArray().Where(e => Of(e, "part") == "mise").Aggregate("", (a, e) => a + e.GetRawText())];
+            List<string> all = [(await ListAsync()).GetRawText(), (await CalendarAsync()).GetProperty("entries").EnumerateArray().Where(e => Of(e, "part") == "mise").Aggregate("", (a, e) => a + e.GetRawText())];
             var ours = (await SendAsync(alex, HttpMethod.Get, Kitchen + "saved-meals")).GetProperty("savedMeals").EnumerateArray().SelectMany(m => m.GetProperty("kinds").EnumerateArray()).Single(k => Of(k, "id") == favourite);
             Assert.Equal(Of(offered, "name"), Assert.Single(ours.GetProperty("made").EnumerateArray()).GetProperty("picks").GetProperty("names").EnumerateArray().Single().GetString());
             foreach (var table in every) all.Add(await AskAsync(foyer, $"SELECT count(*) || ' ' || coalesce(string_agg(t::text, ',' ORDER BY t::text), '') FROM mise.{table} t"));
@@ -253,7 +264,10 @@ public sealed partial class MovingTests
         // The next council has another day, and a lawn there has the same name. Taken back, the old bins go on their own day.
         await PressAsync(alex, "switch", new { id, to });
         await SendAsync(alex, HttpMethod.Put, "/v1/settings/tablinum.bins_day", new { value = "Thursday" });
-        await Arrangement.SettleAsync();
+        // The house is told within a moment, but on a busy machine that has no set length: until then the old bins would go by the new day.
+        var its = foyer.Of("tablinum").Services.GetRequiredService<ISettings>();
+        for (var i = 0; i < 300 && its.Get(Tablinum.Bins.BinSettings.Day) != DayOfWeek.Thursday; i++) await Task.Delay(100, Ct);
+        Assert.Equal(DayOfWeek.Thursday, its.Get(Tablinum.Bins.BinSettings.Day));
         await AddAsync(alex, House + "bins", new { name = "Blue", lid = "#2255aa", count = 1, schedule = new { every = new { weeks = 1, day = "BIN_WEEKDAY_THURSDAY" } } });
         await AddAsync(alex, Yard + "grounds", new { kind = "GROUND_KIND_LAWN", name = "Back lawn" });
         after = await MovingAsync(alex);
