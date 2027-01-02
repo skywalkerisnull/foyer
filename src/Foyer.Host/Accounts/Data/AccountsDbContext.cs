@@ -18,6 +18,7 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
     public DbSet<SpentEntity> Spent => Set<SpentEntity>();
     public DbSet<SessionEntity> Sessions => Set<SessionEntity>();
     public DbSet<DeviceEntity> Devices => Set<DeviceEntity>();
+    public DbSet<AttemptEntity> Attempts => Set<AttemptEntity>();
     public DbSet<SigningKeyEntity> SigningKeys => Set<SigningKeyEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -68,6 +69,12 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
             e.ToTable("spent");
             e.HasKey(s => s.Hash);
             e.HasIndex(s => s.EndsAt);
+        });
+        model.Entity<AttemptEntity>(e =>
+        {
+            e.ToTable("attempts");
+            e.HasKey(a => a.Hash);
+            e.HasIndex(a => a.EndsAt);
         });
         model.Entity<SessionEntity>(e =>
         {

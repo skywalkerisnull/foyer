@@ -14,6 +14,13 @@ internal sealed class AccountManager(IUserStore<Account> store, IOptions<Identit
     /// <summary>A new account, not saved yet.</summary>
     public Account New(string name, string? username = null) => new() { Id = Guid.NewGuid(), Subject = Guid.NewGuid().ToString("N"), Name = name.Trim(), Username = username, MadeAt = clock.GetUtcNow() };
 
+    /// <summary>The app's secret, for the account as it's saved next.</summary>
+    public Task SetAppAsync(Account user, string secret, CancellationToken ct) => ((IUserAuthenticatorKeyStore<Account>)Store).SetAuthenticatorKeyAsync(user, secret, ct);
+
+    /// <summary>Whether these are the numbers their app shows now, and for the first time. However they're typed: "123 456" too.</summary>
+    public async Task<bool> IsAppsAsync(Account user, string? numbers) =>
+        numbers is { Length: < 20 } && new string([.. numbers.Where(char.IsAsciiDigit)]) is { Length: 6 } six && await VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, six);
+
     protected override string CreateTwoFactorRecoveryCode() => TypedCode.New();
 }
 
@@ -25,11 +32,13 @@ internal sealed partial class AccountRules : IUserValidator<Account>, IPasswordV
     public Task<IdentityResult> ValidateAsync(UserManager<Account> manager, Account user) => Task.FromResult(
         user.Name.Trim().Length is 0 or > NameMax ? No("Name", $"A name has 1 to {NameMax} letters.")
         // None is right for somebody who signs in with a passkey.
-        : user.Username is { } username && !Username().IsMatch(username) ? No("Username", $"A username has 2 to {UsernameMax} letters, figures, dots, dashes or underscores.")
+        : user.Username is { } username && !IsUsername(username) ? No("Username", $"A username has 2 to {UsernameMax} letters, figures, dots, dashes or underscores.")
         : IdentityResult.Success);
 
     public Task<IdentityResult> ValidateAsync(UserManager<Account> manager, Account user, string? password) =>
         Task.FromResult(password?.Length > PasswordMax ? No("Password", $"A password has {PasswordMax} characters at most.") : IdentityResult.Success);
+
+    public static bool IsUsername(string said) => Username().IsMatch(said);
 
     private static IdentityResult No(string code, string why) => IdentityResult.Failed(new IdentityError { Code = code, Description = why });
 

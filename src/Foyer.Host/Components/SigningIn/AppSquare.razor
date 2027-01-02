@@ -1,0 +1,25 @@
+<Sheet Title="Your numbers app" In="true">
+    <div class="in-page">
+        <div class="say">
+            <h1>Point your numbers app at this</h1>
+            <p>In the app, press + or Add, then hold that phone's camera over the square.</p>
+        </div>
+        <svg class="square" viewBox="0 0 @Square.Side @Square.Side" role="img" aria-label="The square for your numbers app"><rect width="@Square.Side" height="@Square.Side" fill="#fff" /><path d="@Square.Path" fill="#000" /></svg>
+        <div class="does">
+            <a class="btn big p" href="@(At + "/numbers")">It says Foyer now</a>
+            <details class="instead">
+                <summary class="plain">It can't see the square</summary>
+                <p>Press "Enter a key" in the app, or words like it. Type this, with Foyer as the name:</p>
+                <p class="tell plainly"><code>@string.Join(' ', Secret.ToLowerInvariant().Chunk(4).Select(c => new string(c)))</code></p>
+            </details>
+            <a class="plain" href="@(At + "/none")">I don't have one</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string At { get; set; } = "";
+    [Parameter, EditorRequired] public Square Square { get; set; } = null!;
+    /// <summary>The same as in the square, to type.</summary>
+    [Parameter, EditorRequired] public string Secret { get; set; } = "";
+}

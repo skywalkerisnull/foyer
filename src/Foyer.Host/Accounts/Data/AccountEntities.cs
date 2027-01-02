@@ -16,8 +16,23 @@ public sealed class Account
     public DateTimeOffset MadeAt { get; set; }
     /// <summary>They run Foyer, beside those <c>Foyer:RunBy</c> names. Given by the server's first code and its <c>foyer</c> command, and by no page. <see cref="Runners"/>.</summary>
     public bool RunsFoyer { get; set; }
+    /// <summary>They have yet to write their recovery codes down. Until they have, signing in leads to them and no further.</summary>
+    public bool NeedsCodes { get; set; }
+    /// <summary>What's known of their password.</summary>
+    public PasswordSays PasswordSays { get; set; }
     /// <summary>One more at each change, so that of two made at once the second is refused.</summary>
     public int Version { get; set; }
+}
+
+/// <summary>Whether a password is one that thieves have.</summary>
+public enum PasswordSays : short
+{
+    /// <summary>Looked up, and it isn't in a known breach.</summary>
+    Fine,
+    /// <summary>The list couldn't be reached. It's asked at their next sign-in.</summary>
+    NotLookedUp,
+    /// <summary>It is, as a later look found. They choose another before anything else.</summary>
+    Stolen,
 }
 
 /// <summary>A passkey: its public half, which opens nothing.</summary>
@@ -66,6 +81,10 @@ public sealed class OneTimeCodeEntity
     public Guid Id { get; set; }
     public required string Purpose { get; set; }
     public required byte[] Hash { get; set; }
+    /// <summary>The account of whoever made it, for what only counts while they may still give it.</summary>
+    public Guid? MadeBy { get; set; }
+    /// <summary>Whom it's about: a person at home.</summary>
+    public Guid? About { get; set; }
     public DateTimeOffset MadeAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
     public DateTimeOffset? UsedAt { get; set; }
@@ -110,5 +129,16 @@ public sealed class SigningKeyEntity
 public sealed class SpentEntity
 {
     public required byte[] Hash { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+}
+
+/// <summary>Wrong tries at a password, an app's code or a recovery code, by the hash of what they're counted for. <see cref="Attempts"/>.</summary>
+public sealed class AttemptEntity
+{
+    public required byte[] Hash { get; set; }
+    public int Wrong { get; set; }
+    /// <summary>No other is looked at before this.</summary>
+    public DateTimeOffset? Until { get; set; }
+    /// <summary>It starts again from nought.</summary>
     public DateTimeOffset EndsAt { get; set; }
 }

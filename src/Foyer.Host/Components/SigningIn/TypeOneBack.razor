@@ -1,0 +1,35 @@
+<Sheet Title="Type one back" In="true">
+    <div class="in-page">
+        <div class="say">
+            @if (IsFirst)
+            {
+                <p class="stage">Step 3 of 3</p>
+            }
+            <h1>Type number @Asked from your paper</h1>
+            <p>So we both know it can be read when you need it.</p>
+        </div>
+        <form method="post" action="@CodesPages.Check">
+            <AntiforgeryToken />
+            <div class="field">
+                <label for="code">Code number @Asked</label>
+                <input class="box tall code" id="code" name="code" required maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="code-says" />
+                @if (Wrong)
+                {
+                    <p class="wrong" role="alert">That isn't number @Asked. Look again, or see them once more.</p>
+                }
+                <p class="n" id="code-says">This doesn't use it up.</p>
+            </div>
+            <div class="does">
+                <button class="btn big p">That's it</button>
+                <a class="plain" href="@CodesPages.Codes">Show them once more</a>
+            </div>
+        </form>
+    </div>
+</Sheet>
+
+@code {
+    /// <summary>Which, from 1.</summary>
+    [Parameter, EditorRequired] public int Asked { get; set; }
+    [Parameter] public bool Wrong { get; set; }
+    [Parameter] public bool IsFirst { get; set; }
+}

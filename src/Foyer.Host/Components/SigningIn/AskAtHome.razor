@@ -1,0 +1,15 @@
+<Sheet Title="Ask somebody at home" Wide="Device.IsComputer">
+    <div class="say">
+        <h1>Ask somebody at home</h1>
+        <p>Another adult opens Foyer, goes to <strong>People</strong>, and sends you a new invitation.</p>
+        <p>You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages.</p>
+    </div>
+    <div class="does low">
+        <a class="btn big p" href="@InvitationPages.Invitation">I have my invitation</a>
+        <a class="plain" href="@SignInPages.Lost">Go back</a>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+}

@@ -57,6 +57,8 @@ document.addEventListener('submit', (event) => {
   if (form.getAttribute('aria-busy') !== 'true') begin(form);
 });
 
+document.addEventListener('click', (event) => { if (event.target.closest('[data-print]')) window.print(); });
+
 // Come back to with the browser's own button, it's as it was when it was left.
 window.addEventListener('pageshow', (event) => {
   if (event.persisted) for (const form of document.querySelectorAll('[aria-busy]')) form.removeAttribute('aria-busy');

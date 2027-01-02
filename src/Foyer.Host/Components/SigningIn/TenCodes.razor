@@ -1,0 +1,33 @@
+<Sheet Title="Your recovery codes" In="true">
+    <div class="in-page">
+        <div class="say">
+            @if (IsFirst)
+            {
+                <p class="stage">Step 3 of 3</p>
+            }
+            <h1>Ten codes to keep on paper</h1>
+            <p>If you lose your phone, <strong>one of these lets you in.</strong> Each works once.</p>
+        </div>
+        <section class="paper">
+            <p>Write this down too. Your username: <strong>@Username</strong></p>
+            <ol>
+                @foreach (var one in Codes)
+                {
+                    <li><code>@one</code></li>
+                }
+            </ol>
+        </section>
+        <p class="n">With your passport is a good place. Not on your phone: you'd lose both at once.</p>
+        <div class="does">
+            <button class="btn big p" type="button" data-print>Print them</button>
+            <a class="plain" href="@CodesPages.Check">I've written them down</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<string> Codes { get; set; } = [];
+    [Parameter, EditorRequired] public string Username { get; set; } = "";
+    /// <summary>It ends the set-up of a new Foyer.</summary>
+    [Parameter] public bool IsFirst { get; set; }
+}

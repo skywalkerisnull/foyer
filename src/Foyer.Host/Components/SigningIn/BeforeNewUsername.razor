@@ -1,0 +1,10 @@
+<StillYou By="By" Action="@(AccountPages.Username + "/save")" What="@AccountPages.Renaming(Username)" Back="Go back without changing it">
+    <ChildContent>Your username will be <strong>@Username</strong>. Write it on the paper with your recovery codes too: they need it.</ChildContent>
+    <Fields><input type="hidden" name="username" value="@Username" /></Fields>
+</StillYou>
+
+@code {
+    /// <summary>The new one.</summary>
+    [Parameter, EditorRequired] public string Username { get; set; } = "";
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
+}

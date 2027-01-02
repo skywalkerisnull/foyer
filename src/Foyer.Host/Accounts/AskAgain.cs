@@ -5,8 +5,11 @@ internal enum Act
 {
     AddWay,
     RemoveWay,
-    /// <summary>Comes with recovery codes (step 4).</summary>
     NewRecoveryCodes,
+    /// <summary>The codes on their paper are no good without it.</summary>
+    ChangeUsername,
+    /// <summary>An adult gives somebody else's place at home a new account.</summary>
+    LetBackIn,
     /// <summary>Comes with closing one (step 8).</summary>
     CloseAccount,
 }
@@ -20,7 +23,7 @@ internal static class AskAgain
     /// </summary>
     public static TimeSpan GoodFor(Act act) => act switch
     {
-        Act.AddWay or Act.RemoveWay or Act.NewRecoveryCodes or Act.CloseAccount => TimeSpan.Zero,
+        Act.AddWay or Act.RemoveWay or Act.NewRecoveryCodes or Act.ChangeUsername or Act.LetBackIn or Act.CloseAccount => TimeSpan.Zero,
         _ => throw new ArgumentOutOfRangeException(nameof(act)),
     };
 

@@ -1,0 +1,47 @@
+<Sheet Title="Wait a little" Wide="Device.IsComputer">
+    <div class="say">
+        <h1>Wait @Long, then try again</h1>
+        @switch (Waiting.Why)
+        {
+            case Waits.ForThisName:
+                <p>That's @Number(Waiting.Wrong) wrong tries. Each wrong one now makes the wait longer, in case it isn't you.@if (Waiting.Known) { @(" ")<strong>This @Device.Word still works, with no wait.</strong> }</p>
+                break;
+            case Waits.ForTheDay:
+                <p>There have been too many wrong tries for that name today, from all over. Until then a password only works on a device that has signed in with it before. A passkey or a code from your paper works as always.</p>
+                break;
+            default:
+                <p>There have been too many different names from where you are. A passkey works as always.</p>
+                break;
+        }
+    </div>
+    <div class="does low">
+        @if (Waiting is { Known: true, Why: Waits.ForThisName })
+        {
+            <WithPasskey Does="get" Action="@SignInPages.SignIn" Ask="@SignInPages.Ask" To="@To" With="client-device"><button class="btn big p two-lines"><span>Sign in with this @Device.Word</span><small>The way you unlock it: your face, finger or PIN</small></button></WithPasskey>
+        }
+        else
+        {
+            <a class="plain" href="@SignInPages.With(SignInPages.Other, To)">Another way</a>
+        }
+        <a class="plain" href="@SignInPages.Lost">I can't get in</a>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter, EditorRequired] public Waiting Waiting { get; set; } = null!;
+    [Parameter] public string To { get; set; } = "/";
+
+    private string Long => Lasts(Waiting.Lasts);
+
+    /// <summary>Never less than it is.</summary>
+    internal static string Lasts(TimeSpan lasts)
+    {
+        var minutes = Math.Max(1, (int)Math.Ceiling(lasts.TotalMinutes));
+        if (minutes < 60) return minutes == 1 ? "one minute" : $"{Number(minutes)} minutes";
+        var hours = (int)Math.Ceiling(minutes / 60.0);
+        return hours == 1 ? "an hour" : $"{Number(hours)} hours";
+    }
+
+    private static string Number(int n) => n switch { 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", 9 => "nine", 10 => "ten", _ => n.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+}

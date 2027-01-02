@@ -231,6 +231,7 @@ public sealed partial class ProviderTests
         Assert.Equal((0L, 0L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.accounts"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people")));
         var (to, phone) = await MakeFirstAsync(browser, token);
         Assert.Equal("/", to);
+        await WriteDownAsync(browser, "/");
         async Task<(string, HttpStatusCode)> At(string page) { var (p, s, _) = await browser.GoAsync(page); return (p, s); }
         foreach (var page in new[] { "/", "/people/new", "/alpha/plan", "/beta/week" }) Assert.Equal((page, HttpStatusCode.OK), await At(page));
         Assert.Equal("1 1 true", await KindsAsync(foyer, "Zoë"));
@@ -373,6 +374,7 @@ public sealed partial class ProviderTests
             """);
         var (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), name);
         Assert.Equal("/", (await MakeFirstAsync(browser, token)).To);
+        await WriteDownAsync(browser, "/");
         Assert.Equal("/people/new", (await browser.GoAsync("/people/new")).Path);
         Assert.Equal((long)people, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people"));
         Assert.Equal((short)kind, await AskAsync<short>(foyer.Database, "SELECT m.kind FROM home.people p JOIN home.memberships m ON m.person_id = p.id WHERE p.subject IS NOT NULL"));

@@ -99,7 +99,7 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
     {
         // One at a time, so that of their last two, removed at once, one stays.
         await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct);
-        return await db.Passkeys.AnyAsync(p => p.AccountId == account.Id && p.Id != id, ct) && await db.Passkeys.Where(p => p.Id == id && p.AccountId == account.Id).ExecuteDeleteAsync(ct) == 1;
+        return await db.Accounts.AnyAsync(a => a.Id == account.Id && (a.PasswordHash != null || db.Passkeys.Any(p => p.AccountId == a.Id && p.Id != id)), ct) && await db.Passkeys.Where(p => p.Id == id && p.AccountId == account.Id).ExecuteDeleteAsync(ct) == 1;
     }
 
     private ITimeLimitedDataProtector Protector(string what) => keys.CreateProtector("foyer.accounts.passkey.v1", what).ToTimeLimitedDataProtector();

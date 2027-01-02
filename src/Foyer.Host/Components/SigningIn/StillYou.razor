@@ -1,22 +1,42 @@
 @* "Is it still you?", for one thing they're about to do (Accounts/AskAgain). *@
 <Sheet Title="Is it still you?" In="true">
     <div class="in-page">
-        <div class="say"><h1>Is it still you, @Name?</h1><p>@ChildContent</p></div>
+        <div class="say"><h1>Is it still you, @By.Name?</h1><p>@ChildContent</p></div>
         <div class="does">
-            @if (Wrong)
+            @if (By.Wrong)
             {
-                <p class="wrong" role="alert">That didn't work. Please try again.</p>
+                <p class="wrong" role="alert">That didn't work. Please try again.@if (By.Password) { @(" After five wrong passwords or numbers, Foyer waits a little before the next.") }</p>
             }
-            @if (Asks)
+            @if (!By.Asks)
             {
-                <WithPasskey Does="get" Action="@Action" Ask="@AccountPages.Ask">
-                    <input type="hidden" name="what" value="@What" />
-                    <button class="btn big p two-lines"><span>Yes, it's me</span><small>Use your face, finger or PIN</small></button>
-                </WithPasskey>
+                <form method="post" action="@Action"><AntiforgeryToken />@Fields<button class="btn big p">Go on</button></form>
             }
             else
             {
-                <form method="post" action="@Action"><AntiforgeryToken /><button class="btn big p">Go on</button></form>
+                @if (By.Passkey)
+                {
+                    <WithPasskey Does="get" Action="@Action" Ask="@AccountPages.Ask">
+                        <input type="hidden" name="what" value="@What" />
+                        @Fields
+                        <button class="btn big p two-lines"><span>Yes, it's me</span><small>Use your face, finger or PIN</small></button>
+                    </WithPasskey>
+                }
+                @if (By.Password)
+                {
+                    <details class="instead" open="@(!By.Passkey)">
+                        <summary class="plain">@(By.Passkey ? "Another way" : "With your password")</summary>
+                        <form method="post" action="@Action">
+                            <AntiforgeryToken />
+                            @Fields
+                            <div class="field">
+                                <label for="password">Your password</label>
+                                <input class="box tall" id="password" name="password" type="password" required maxlength="@AccountRules.PasswordMax" autocomplete="current-password" />
+                            </div>
+                            <SixNumbers />
+                            <div class="does"><button class="btn big @(By.Passkey ? null : "p")">Yes, it's me</button></div>
+                        </form>
+                    </details>
+                }
             }
             <a class="plain" href="@AccountPages.Account">@Back</a>
         </div>
@@ -24,11 +44,12 @@
 </Sheet>
 
 @code {
-    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>Who's asked, and how they can show it.</summary>
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     [Parameter, EditorRequired] public string What { get; set; } = "";
     [Parameter, EditorRequired] public string Back { get; set; } = "";
-    [Parameter] public bool Wrong { get; set; }
-    [Parameter] public bool Asks { get; set; } = true;
+    /// <summary>What else is sent with it.</summary>
+    [Parameter] public RenderFragment? Fields { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 }

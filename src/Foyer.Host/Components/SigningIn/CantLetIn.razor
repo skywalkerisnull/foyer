@@ -1,0 +1,10 @@
+<Sheet Title="That can't be done" In="true">
+    <div class="in-page">
+        <div class="say"><h1>That can't be done</h1><p>@Why</p></div>
+        <div class="does"><a class="btn big p" href="/people">Back to People</a></div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string Why { get; set; } = "";
+}

@@ -10,6 +10,9 @@ internal sealed class AccountSessions(AccountsDbContext db, ISettings settings, 
 {
     public const string Scheme = "foyer.account", Cookie = "__Host-foyer.account";
 
+    /// <summary>Let in by a recovery code: it's for making a new way in, and opens nothing else.</summary>
+    public const string Recovered = "recovery";
+
     /// <summary>When staying signed in is turned off.</summary>
     private static readonly TimeSpan Short = TimeSpan.FromHours(12);
 
@@ -18,7 +21,7 @@ internal sealed class AccountSessions(AccountsDbContext db, ISettings settings, 
     /// <summary>They've shown who they are, with a whole method. Whatever this browser was signed in with until now ends.</summary>
     /// <param name="http">Theirs.</param>
     /// <param name="account">Who they are.</param>
-    /// <param name="methods">How they showed it, in the words of RFC 8176: "hwk", "user", "pwd", "otp".</param>
+    /// <param name="methods">How they showed it, in the words of RFC 8176: "hwk", "user", "pwd", "otp". <see cref="Recovered"/> is ours.</param>
     /// <param name="ct">Stops it.</param>
     public async Task BeginAsync(HttpContext http, Account account, string[] methods, CancellationToken ct)
     {

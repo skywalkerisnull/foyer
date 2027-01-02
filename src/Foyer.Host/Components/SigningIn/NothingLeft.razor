@@ -1,0 +1,12 @@
+<Sheet Title="None of these" Wide="Device.IsComputer">
+    <div class="say">
+        <h1>Then this account can't be opened</h1>
+        <p>Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again.</p>
+        <p><strong>You can still come home.</strong> An adult there can invite you again.</p>
+    </div>
+    <div class="does low"><a class="btn big p" href="@SignInPages.Lost">Go back</a></div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+}

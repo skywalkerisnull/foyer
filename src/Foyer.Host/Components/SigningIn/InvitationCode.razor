@@ -1,0 +1,24 @@
+<Sheet Title="Your invitation" Wide="Device.IsComputer">
+    <div class="say"><h1>Type your invitation</h1><p>It's the code that the adult at home gave you.</p></div>
+    <form method="post" action="@InvitationPages.Invitation" class="whole">
+        <AntiforgeryToken />
+        <div class="field">
+            <label for="code">The code</label>
+            <input class="box tall code" id="code" name="code" required maxlength="60" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" aria-describedby="code-says" />
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">That code isn't right, or it's over. Look again, or ask for a new one.</p>
+            }
+            <p class="n" id="code-says">It works once, and for seven days.</p>
+        </div>
+        <div class="does low">
+            <button class="btn big p">Next</button>
+            <a class="plain" href="@SignInPages.AskAtHome">Go back</a>
+        </div>
+    </form>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public bool Wrong { get; set; }
+}

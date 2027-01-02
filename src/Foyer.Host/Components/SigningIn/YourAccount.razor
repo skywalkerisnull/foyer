@@ -1,13 +1,22 @@
 <Sheet Title="Your account" In="true">
     <div class="in-page">
         <div class="say"><h1>Your account</h1></div>
+        @if (Held)
+        {
+            <p class="tell">Somebody has tried to guess your password many times today. Until tomorrow it's only taken on devices you've signed in on before. Your passkeys and codes work as always.</p>
+        }
         <section>
             <div class="sh"><h2>Your ways in</h2></div>
             @foreach (var way in Ways)
             {
                 <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span><a href="@($"{AccountPages.Passkeys}/{way.Id}")" aria-label="Change @way.Name">Change</a></div>
             }
-            @if (Ways.Count < Passkeys.Most)
+            @if (HasPassword)
+            {
+                <div class="li"><Icon Name="key" /><span class="grow"><strong>Your password</strong><small>With the numbers from your app</small></span><a href="@AccountPages.Password" aria-label="Change your password">Change</a></div>
+            }
+            <div class="li"><Icon Name="page" /><span class="grow"><strong>Recovery codes</strong><small>@(Codes == 0 ? "None left" : $"{Codes} of {AccountManager.RecoveryCodes} left")</small></span><a href="@CodesPages.New" aria-label="New recovery codes">New ones</a></div>
+            @if (Ways.Count < Passkeys.Most || !HasPassword)
             {
                 <a class="link" href="@AccountPages.Add"><Icon Name="plus" /><span class="grow"><strong>Add another way</strong></span><Icon Name="right" /></a>
             }
@@ -18,7 +27,7 @@
         </section>
         @if (Username is not null)
         {
-            <p class="n">Your username: <strong>@Username</strong></p>
+            <p class="n">Your username: <strong>@Username</strong> <a href="@AccountPages.Username" aria-label="Change your username">Change</a></p>
         }
         <div class="does"><a class="plain" href="/">Back to Foyer</a></div>
     </div>
@@ -26,5 +35,10 @@
 
 @code {
     [Parameter] public string? Username { get; set; }
+    [Parameter] public bool HasPassword { get; set; }
+    /// <summary>Wrong tries from everywhere have reached a day's worth.</summary>
+    [Parameter] public bool Held { get; set; }
+    /// <summary>How many of their recovery codes haven't been used.</summary>
+    [Parameter] public int Codes { get; set; }
     [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];
 }

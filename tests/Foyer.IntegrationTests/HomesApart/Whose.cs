@@ -344,6 +344,7 @@ public static class Whose
         ["ServiceTries.Client"] = "whoever runs Foyer, trying a service",
         ["Gateway.Client"] = "the model gateway: the installation's. Which company, and the agreement, are a home's",
         ["ModelsAtFront.Client"] = "our own front. Carries the home",
+        ["StolenPasswords.Client"] = "Pwned Passwords: five characters of a hash, and nothing of whose. The installation's",
         ["IPushTransport, WebPushTransport"] = "push services, by the installation's key",
         ["PartsGateway"] = "our own parts. Carries the home",
         ["TClient"] = "our own API, for pages and links. Carries the home",

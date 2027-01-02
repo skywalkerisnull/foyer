@@ -1,0 +1,13 @@
+<div class="field">
+    <label for="numbers">The numbers it shows now</label>
+    <input class="box tall code" id="numbers" name="numbers" required inputmode="numeric" maxlength="12" autocomplete="one-time-code" aria-describedby="numbers-says" />
+    @if (Wrong)
+    {
+        <p class="wrong" role="alert">Those aren't the numbers. Use the newest ones: each works once.</p>
+    }
+    <p class="n" id="numbers-says">If they change while you type, use the new ones.</p>
+</div>
+
+@code {
+    [Parameter] public bool Wrong { get; set; }
+}

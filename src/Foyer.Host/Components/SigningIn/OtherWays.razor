@@ -1,10 +1,13 @@
-@* Only the ways there are. A password, Google and a recovery code each come here with the step that builds them (docs/design/accounts.md). *@
+@* Only the ways there are. Google comes here with the step that builds it (docs/design/accounts.md). *@
 <Sheet Title="Another way to sign in" Wide="Device.IsComputer">
     <div class="say"><h1>Another way to sign in</h1></div>
     <div class="ways">
         <WithPasskey Does="get" Action="@SignInPages.SignIn" Ask="@SignInPages.Ask" To="@To" With="hybrid">
             <button class="row"><Icon Name="phone" /><span><strong>My other phone or tablet</strong><small>One that already opens Foyer</small></span><Icon Name="right" /></button>
         </WithPasskey>
+        <a class="row" href="@SignInPages.With(SignInPages.Password, To)"><Icon Name="key" /><span><strong>A password</strong><small>And the six numbers from your app</small></span><Icon Name="right" /></a>
+        <a class="row" href="@SignInPages.Code"><Icon Name="page" /><span><strong>A recovery code</strong><small>From the paper you kept</small></span><Icon Name="right" /></a>
+        <a class="row" href="@SignInPages.Lost"><Icon Name="people" /><span><strong>None of these work</strong></span><Icon Name="right" /></a>
     </div>
 </Sheet>
 

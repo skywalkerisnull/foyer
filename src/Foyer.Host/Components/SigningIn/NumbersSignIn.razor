@@ -1,0 +1,18 @@
+<Sheet Title="Type the six numbers" Wide="Device.IsComputer">
+    <div class="say"><h1>Type the six numbers</h1><p>Find <strong>Foyer</strong> in your numbers app.</p></div>
+    <form method="post" action="@SignInPages.Numbers" class="whole">
+        <AntiforgeryToken />
+        <input type="hidden" name="to" value="@To" />
+        <SixNumbers Wrong="Wrong" />
+        <div class="does low">
+            <button class="btn big p">Sign in</button>
+            <a class="plain" href="@SignInPages.With(SignInPages.Other, To)">Another way</a>
+        </div>
+    </form>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public string To { get; set; } = "/";
+    [Parameter] public bool Wrong { get; set; }
+}

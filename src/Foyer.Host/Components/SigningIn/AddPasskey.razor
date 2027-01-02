@@ -3,6 +3,10 @@
         <div class="say"><MakeSays Device="Device" /></div>
         <div class="does">
             <WithPasskey Does="create" Action="@AccountPages.Passkeys" Options="@Options"><button class="btn big p"><Icon Name="key" /><span>Make my passkey</span></button></WithPasskey>
+            @if (MayPassword)
+            {
+                <a class="plain" href="@AccountPages.NewPassword">Use a password instead</a>
+            }
             <a class="plain" href="@AccountPages.Account">Go back without adding one</a>
         </div>
     </div>
@@ -12,4 +16,6 @@
     [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
     /// <summary>What the browser makes it from. Given only to one who has just shown who they are.</summary>
     [Parameter, EditorRequired] public string Options { get; set; } = "";
+    /// <summary>They have none yet.</summary>
+    [Parameter] public bool MayPassword { get; set; }
 }

@@ -58,6 +58,40 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         return person;
     }
 
+    /// <summary>
+    /// Somebody who has lost every way in gets a new account of Foyer's in their place, by an adult's invitation. Nothing private goes with it, as it may not be them: that an adult says afterwards.
+    /// </summary>
+    /// <param name="id">Whose place.</param>
+    /// <param name="signIn">The new account.</param>
+    /// <param name="me">The adult who invited them.</param>
+    /// <param name="user">The same, as they are here now.</param>
+    /// <param name="ct">Stops it.</param>
+    internal async Task LetBackInAsync(Guid id, SignIn signIn, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var turn = await people.BeginAsync(ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await PersonDirectory.OneAtATimeAsync(db, ct);
+        if (id == me.Id || !await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", First);
+        db.ChangeTracker.Clear();
+        var person = await db.People.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Person");
+        // Done already, and the account wasn't saved after it.
+        if (person.Subject == signIn.Subject) return;
+        if (person.Subject is null) throw RpcErrors.Invalid("id", $"{person.Name} has no sign-in.");
+        var version = await settings.HoldAsync(db, ct);
+        await CloseAsync(person, me, "id", $"let {person.Name} back in", ct);
+        await settings.ForgetNoticesOfAsync(db, version, person.Id, ct);
+        await StartAfreshAsync(person.Id, ct);
+        await ForgetMergesAsync(ct, person.Id);
+        await LinkAsync(person, signIn.Subject, person.Role == MembershipEntity.Adult, ct);
+        await records.WriteAsync(person, signIn, ct);
+        await db.SaveChangesAsync(ct);
+        var (itself, username) = (Fit(signIn.FirstName, PeopleRules.NameMax), Fit(signIn.Username, 320));
+        await db.SignIns.Where(s => s.PersonId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Unconfirmed, true).SetProperty(x => x.LinkedBy, itself).SetProperty(x => x.Username, username), ct);
+        await transaction.CommitAsync(ct);
+        parts.Forget();
+        await settings.FollowedAsync();
+    }
+
     /// <summary>An adult says it's them.</summary>
     public async Task<PersonEntity> ConfirmAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {

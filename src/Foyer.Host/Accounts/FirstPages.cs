@@ -6,9 +6,11 @@ namespace Foyer.Host.Accounts;
 /// <summary>A new Foyer's first pages: the server's code, a name, a passkey. Public on purpose, as nobody has an account yet. Once somebody has, each only leads to the sign-in page.</summary>
 internal static class FirstPages
 {
-    public const string Code = "/welcome", Name = "/welcome/name", Passkey = "/welcome/passkey", Ask = "/welcome/passkey/ask";
+    public const string Code = "/welcome", Name = "/welcome/name", Passkey = "/welcome/passkey", Ask = "/welcome/passkey/ask", Password = "/welcome/password";
 
     private const string Token = "__RequestVerificationToken";
+
+    private static string Whose(FirstPerson.Begun begun) => "first " + begun.Id.ToString("N");
 
     public static void MapFirst(this WebApplication app)
     {
@@ -33,8 +35,17 @@ internal static class FirstPages
         {
             if (first.Of(http) is not { Name.Length: > 0 } begun) return Results.LocalRedirect(Code);
             if (answer is not { Length: > 0 and < SignInPages.MostAnswer } || await first.MakeAsync(http, begun, answer, DeviceKind.Of(http.Request).Name, ct) is not { } account) return Results.LocalRedirect(Passkey + "?wrong=1");
-            await SignInPages.BeginAsync(http, account, sessions, devices, ct);
+            await SignInPages.BeginAsync(http, account, SignInPages.ByPasskey, sessions, devices, ct);
             return Results.LocalRedirect("/");
         }).AllowAnonymous();
+
+        pages.MapPassword(Password, Passkey, (http, _) => Task.FromResult(http.RequestServices.GetRequiredService<FirstPerson>().Of(http) is { Name.Length: > 0 } begun
+            ? new PasswordPages.Chooser(Whose(begun), Usernames.From(begun.Name, _ => false), MayRename: true, MayBegin: true) : null), async (http, chosen, numbers, ct) =>
+        {
+            var (first, services) = (http.RequestServices.GetRequiredService<FirstPerson>(), http.RequestServices);
+            if (first.Of(http) is not { } begun || await first.MakeAsync(http, begun, chosen, numbers, ct) is not { } account) return null;
+            await SignInPages.BeginAsync(http, account, SignInPages.ByPassword, services.GetRequiredService<AccountSessions>(), services.GetRequiredService<KnownDevices>(), ct);
+            return "/";
+        });
     }
 }

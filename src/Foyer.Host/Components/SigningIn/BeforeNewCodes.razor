@@ -1,0 +1,5 @@
+<StillYou By="By" Action="@CodesPages.New" What="@CodesPages.Making" Back="Go back without new ones">You're about to get ten new recovery codes, so Foyer checks first. The old ones work until you've typed one of the new ones back.</StillYou>
+
+@code {
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
+}

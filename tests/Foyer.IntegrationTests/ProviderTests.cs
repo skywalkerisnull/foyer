@@ -633,8 +633,14 @@ public sealed partial class ProviderTests(Services services)
     {
         await using var before = await Arrangement.StartAsync(services, split);
         await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
-        Assert.Equal(["GET /connect/authorize", "GET /sign-in", "GET /sign-in/other", "GET /welcome", "GET /welcome/name", "GET /welcome/passkey", "POST /connect/token",
-            "POST /sign-in", "POST /sign-in/forget", "POST /sign-in/passkey", "POST /signout", "POST /welcome", "POST /welcome/name", "POST /welcome/passkey", "POST /welcome/passkey/ask"], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
+        Assert.Equal([
+            "GET /connect/authorize", "GET /sign-in", "GET /sign-in/at-home", "GET /sign-in/code", "GET /sign-in/invitation", "GET /sign-in/invitation/passkey", "GET /sign-in/invitation/password", "GET /sign-in/invitation/password/app",
+            "GET /sign-in/invitation/password/none", "GET /sign-in/invitation/password/numbers", "GET /sign-in/invitation/password/square", "GET /sign-in/lost", "GET /sign-in/nothing", "GET /sign-in/numbers", "GET /sign-in/other", "GET /sign-in/password",
+            "GET /welcome", "GET /welcome/name", "GET /welcome/passkey", "GET /welcome/password", "GET /welcome/password/app", "GET /welcome/password/none", "GET /welcome/password/numbers", "GET /welcome/password/square",
+            "POST /connect/token", "POST /sign-in", "POST /sign-in/code", "POST /sign-in/forget", "POST /sign-in/invitation", "POST /sign-in/invitation/passkey", "POST /sign-in/invitation/passkey/ask", "POST /sign-in/invitation/password",
+            "POST /sign-in/invitation/password/numbers", "POST /sign-in/numbers", "POST /sign-in/passkey", "POST /sign-in/password", "POST /signout", "POST /welcome", "POST /welcome/name", "POST /welcome/passkey",
+            "POST /welcome/passkey/ask", "POST /welcome/password", "POST /welcome/password/numbers",
+        ], AccountsWhereverTests.Open(foyer.Front).Except(AccountsWhereverTests.Open(before.Front)));
         Assert.Empty(AccountsWhereverTests.Open(before.Front).Except(AccountsWhereverTests.Open(foyer.Front)));
         if (split) Assert.Equal(AccountsWhereverTests.Open(before.Of("alpha")), AccountsWhereverTests.Open(foyer.Of("alpha")));
         // OpenIddict answers by itself, and not as an endpoint. So whatever it could answer is asked too.

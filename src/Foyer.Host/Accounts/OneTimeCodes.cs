@@ -9,24 +9,27 @@ public sealed class OneTimeCodes(AccountsDbContext db, TimeProvider clock)
     public const string First = "first";
     public static readonly TimeSpan FirstLasts = TimeSpan.FromMinutes(30);
 
-    /// <summary>A new one. Any before it for the same purpose is good for nothing from now on.</summary>
-    public async Task<string> MakeAsync(string purpose, TimeSpan lasts, CancellationToken ct)
+    /// <summary>A new one. Any before it for the same purpose, and about the same person, is good for nothing from now on.</summary>
+    public async Task<string> MakeAsync(string purpose, TimeSpan lasts, CancellationToken ct, Guid? madeBy = null, Guid? about = null)
     {
         var (code, now) = (TypedCode.New(), clock.GetUtcNow());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.TakeTurnAsync("accounts.one_time_codes", ct);
-        await db.OneTimeCodes.Where(c => c.Purpose == purpose || c.EndsAt <= now).ExecuteDeleteAsync(ct);
-        await db.BulkInsertAsync([new OneTimeCodeEntity { Id = Guid.CreateVersion7(), Purpose = purpose, Hash = Hashes.Of(purpose, code), MadeAt = now, EndsAt = now + lasts }], ct);
+        await db.OneTimeCodes.Where(c => (c.Purpose == purpose && c.About == about) || c.EndsAt <= now).ExecuteDeleteAsync(ct);
+        await db.BulkInsertAsync([new OneTimeCodeEntity { Id = Guid.CreateVersion7(), Purpose = purpose, Hash = Hashes.Of(purpose, code), MadeBy = madeBy, About = about, MadeAt = now, EndsAt = now + lasts }], ct);
         await transaction.CommitAsync(ct);
         return code;
     }
 
     /// <summary>Whether it's good still. Nothing is done by it: what it's for asks again, and uses it, with <see cref="TakeAsync"/>.</summary>
-    public async Task<bool> IsGoodAsync(string purpose, string? typed, CancellationToken ct)
+    public async Task<bool> IsGoodAsync(string purpose, string? typed, CancellationToken ct) => await FindAsync(purpose, typed, ct) is not null;
+
+    /// <summary>The same, and who made it about whom.</summary>
+    public async Task<OneTimeCodeEntity?> FindAsync(string purpose, string? typed, CancellationToken ct)
     {
-        if (TypedCode.Read(typed) is not { } code) return false;
+        if (TypedCode.Read(typed) is not { } code) return null;
         var (hash, now) = (Hashes.Of(purpose, code), clock.GetUtcNow());
-        return await db.OneTimeCodes.AnyAsync(c => c.Hash == hash && c.Purpose == purpose && c.UsedAt == null && c.EndsAt > now, ct);
+        return await db.OneTimeCodes.AsNoTracking().FirstOrDefaultAsync(c => c.Hash == hash && c.Purpose == purpose && c.UsedAt == null && c.EndsAt > now, ct);
     }
 
     /// <summary>Whether it was good. It isn't any more: of two who type it at once, one is let in. In the caller's transaction, if there is one, so that what it's for and its use are one.</summary>

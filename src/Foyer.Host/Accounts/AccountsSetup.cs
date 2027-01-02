@@ -47,6 +47,8 @@ internal static class AccountsSetup
         services.AddScoped<OnceAuthenticator>();
         services.AddScoped<IPasskeyHandler<Account>, PasskeyHandler<Account>>();
         services.AddScoped<Passkeys>();
+        services.AddScoped<ClosedCookies>().AddScoped<PaperCodes>().AddScoped<KnownDevices>().AddScoped<Attempts>().AddScoped<StolenPasswords>().AddScoped<NewPasswords>().AddScoped<ByName>().AddSingleton<SlowHashes>();
+        services.AddHttpClient(StolenPasswords.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(3), 1 << 20));
         services.Configure<IdentityPasskeyOptions>(o =>
         {
             // By name and never from the request. By itself Identity takes the addresses under it too: only this very one may use them.

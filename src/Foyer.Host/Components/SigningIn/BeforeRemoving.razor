@@ -1,10 +1,9 @@
-<StillYou Name="@Name" Action="@($"{AccountPages.Passkeys}/{Id}/remove")" What="@AccountPages.Removing(Id)" Back="Go back without removing it" Wrong="Wrong" Asks="Asks">You're about to remove <strong>@Way</strong>, so Foyer checks first. Everywhere else you're signed in is signed out too.</StillYou>
+<StillYou By="By" Action="@Action" What="@What" Back="Go back without removing it">You're about to remove <strong>@Way</strong>, so Foyer checks first. Everywhere else you're signed in is signed out too.</StillYou>
 
 @code {
-    [Parameter, EditorRequired] public string Id { get; set; } = "";
-    /// <summary>What they call the one that goes.</summary>
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string What { get; set; } = "";
+    /// <summary>What the one that goes is called.</summary>
     [Parameter, EditorRequired] public string Way { get; set; } = "";
-    [Parameter, EditorRequired] public string Name { get; set; } = "";
-    [Parameter] public bool Wrong { get; set; }
-    [Parameter] public bool Asks { get; set; } = true;
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
 }

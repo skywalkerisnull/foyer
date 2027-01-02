@@ -1,0 +1,20 @@
+<Sheet Title="Your numbers app" In="true">
+    <div class="in-page">
+        <div class="say">
+            <h1>Add Foyer to your numbers app</h1>
+            <p>An app on your phone that shows six new numbers every half minute. You may have one for your bank or work.</p>
+        </div>
+        <div class="does">
+            <a class="btn big p" href="@Link">Open my numbers app</a>
+            <a class="plain" href="@(At + "/numbers")">It says Foyer now</a>
+            <a class="plain" href="@(At + "/square")">It's on another phone</a>
+            <a class="plain" href="@(At + "/none")">I don't have one</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string At { get; set; } = "";
+    /// <summary>It opens the app.</summary>
+    [Parameter, EditorRequired] public string Link { get; set; } = "";
+}

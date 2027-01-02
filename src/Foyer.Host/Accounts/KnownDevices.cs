@@ -16,7 +16,7 @@ internal sealed class KnownDevices(AccountsDbContext db, TimeProvider clock)
     private static readonly TimeSpan Lasts = TimeSpan.FromDays(400);
     private const string Purpose = "device";
 
-    private static byte[]? HashIn(HttpContext http) => http.Request.Cookies[Cookie] is { Length: > 0 and < 100 } word ? Hashes.Of(Purpose, word) : null;
+    internal static byte[]? HashIn(HttpContext http) => http.Request.Cookies[Cookie] is { Length: > 0 and < 100 } word ? Hashes.Of(Purpose, word) : null;
 
     /// <summary>They've just signed in here. Whoever's it was before, it's theirs from now on.</summary>
     public async Task RememberAsync(HttpContext http, Account account, CancellationToken ct)

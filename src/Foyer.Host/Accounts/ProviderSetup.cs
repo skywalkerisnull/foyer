@@ -39,8 +39,7 @@ internal static class ProviderSetup
     {
         var at = AccountsSetup.PublicAddress(configuration);
         services.AddScoped<AccountSessions>();
-        services.AddScoped<KnownDevices>();
-        services.AddScoped<FirstPerson>();
+        services.AddScoped<FirstPerson>().AddScoped<LetBackIn>();
         services.AddSingleton<Runners>();
         services.AddSingleton<SigningKeys>();
         services.AddSingleton<Tidying>();
@@ -166,6 +165,7 @@ internal static class ProviderSetup
     {
         app.MapSignIn();
         app.MapFirst();
+        app.MapInvitation();
         app.MapAccount();
         app.MapGet(Authorize, AuthorizeAsync).AllowAnonymous();
         // No form of a page: whoever asks proves which program it is.
@@ -186,6 +186,7 @@ internal static class ProviderSetup
             return Results.LocalRedirect(QueryHelpers.AddQueryString(SignInPages.SignIn, new Dictionary<string, string?> { ["to"] = Authorize + QueryString.Create(query), ["again"] = found is null ? null : "1" }));
         }
 
+        if (AccountPages.Before(who.Session, who.Account) is { } first) return request.HasPromptValue(PromptValues.None) ? Refused(Errors.InteractionRequired) : Results.LocalRedirect(first);
         return Results.SignIn(Says(who.Session, who.Account, request.GetScopes(), clock), null, OpenIddictServerAspNetCoreDefaults.AuthenticationScheme);
     }
 

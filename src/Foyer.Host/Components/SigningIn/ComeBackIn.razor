@@ -1,0 +1,21 @@
+<Sheet Title="Welcome back" Wide="Device.IsComputer">
+    <div class="say">
+        <h1>Welcome back, @Name</h1>
+        <p>This makes a new account in your old place. <strong>You'll open Foyer the same way you unlock this @Device.Word:</strong> your face, finger or PIN. Your @Device.Word calls it a passkey.</p>
+    </div>
+    <div class="does low">
+        @if (Wrong)
+        {
+            <p class="wrong" role="alert">That didn't work. Please try again. If it still doesn't, ask for a new invitation.</p>
+        }
+        <WithPasskey Does="create" Action="@InvitationPages.Passkey" Ask="@InvitationPages.Ask"><button class="btn big p"><Icon Name="key" /><span>Make my passkey</span></button></WithPasskey>
+        <a class="plain" href="@InvitationPages.Password">Use a password instead</a>
+        <a class="plain" href="@InvitationPages.Invitation">I'm not @Name</a>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public bool Wrong { get; set; }
+}

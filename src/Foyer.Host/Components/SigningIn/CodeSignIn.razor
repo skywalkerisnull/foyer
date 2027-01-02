@@ -1,0 +1,28 @@
+<Sheet Title="A recovery code" Wide="Device.IsComputer">
+    <div class="say"><h1>Type one of your codes</h1><p>Any one you haven't crossed out.</p></div>
+    <form method="post" action="@SignInPages.Code" class="whole">
+        <AntiforgeryToken />
+        <div class="field">
+            <label for="username">Your username</label>
+            <input class="box tall" id="username" name="username" required maxlength="@AccountRules.UsernameMax" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="username-says" />
+            <p class="n" id="username-says">It's on the same paper.</p>
+        </div>
+        <div class="field">
+            <label for="code">Recovery code</label>
+            <input class="box tall code" id="code" name="code" required maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" />
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">That username and code don't go together, or the code has been used. Look again.</p>
+            }
+        </div>
+        <div class="does low">
+            <button class="btn big p">Let me in</button>
+            <a class="plain" href="@SignInPages.Lost">I don't have my paper</a>
+        </div>
+    </form>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter] public bool Wrong { get; set; }
+}

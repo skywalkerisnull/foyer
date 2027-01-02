@@ -1,0 +1,14 @@
+<Sheet Title="Your numbers app" In="true">
+    <div class="in-page">
+        <div class="say">
+            <h1>Get a numbers app first</h1>
+            <p>It's free. In your phone's app shop, look for <strong>authenticator</strong>: Google's and Microsoft's both work. An iPhone has one already, in Passwords.</p>
+            <p>A password alone can be guessed or given away, so Foyer never takes one without it.</p>
+        </div>
+        <div class="does"><a class="btn big p" href="@(At + "/app")">I have one now</a></div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string At { get; set; } = "";
+}

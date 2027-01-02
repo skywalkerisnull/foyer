@@ -1,7 +1,5 @@
-<StillYou Name="@Name" Action="@AccountPages.Add" What="@AccountPages.Adding" Back="Go back without adding one" Wrong="Wrong" Asks="Asks">You're about to add a way in, so Foyer checks first.</StillYou>
+<StillYou By="By" Action="@AccountPages.Add" What="@AccountPages.Adding" Back="Go back without adding one">You're about to add a way in, so Foyer checks first.</StillYou>
 
 @code {
-    [Parameter, EditorRequired] public string Name { get; set; } = "";
-    [Parameter] public bool Wrong { get; set; }
-    [Parameter] public bool Asks { get; set; } = true;
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
 }

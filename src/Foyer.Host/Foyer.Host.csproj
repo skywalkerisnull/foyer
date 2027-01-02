@@ -38,6 +38,7 @@
     <PackageReference Include="OpenIddict.EntityFrameworkCore" />
     <PackageReference Include="OpenIddict.Server.AspNetCore" />
     <PackageReference Include="OpenIddict.Server.DataProtection" />
+    <PackageReference Include="Net.Codecrete.QrCodeGenerator" />
     <!-- Mise's. Here for the notices that go with it, which the About page shows. -->
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" GeneratePathProperty="true" />
   </ItemGroup>

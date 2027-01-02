@@ -16,7 +16,7 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102051243_RunsFoyer";
+    public override string LastMigrationId => "20270102052928_Recovery";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -44,9 +44,17 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(60)")
                     .HasColumnName("name");
 
+                b.Property<bool>("NeedsCodes")
+                    .HasColumnType("boolean")
+                    .HasColumnName("needs_codes");
+
                 b.Property<string>("PasswordHash")
                     .HasColumnType("text")
                     .HasColumnName("password_hash");
+
+                b.Property<short>("PasswordSays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("password_says");
 
                 b.Property<bool>("RunsFoyer")
                     .HasColumnType("boolean")
@@ -82,6 +90,31 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("accounts", "accounts");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Accounts.AttemptEntity", b =>
+            {
+                b.Property<byte[]>("Hash")
+                    .HasColumnType("bytea")
+                    .HasColumnName("hash");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.Property<DateTimeOffset?>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.Property<int>("Wrong")
+                    .HasColumnType("integer")
+                    .HasColumnName("wrong");
+
+                b.HasKey("Hash");
+
+                b.HasIndex("EndsAt");
+
+                b.ToTable("attempts", "accounts");
             });
 
         modelBuilder.Entity("Foyer.Host.Accounts.AuthenticatorKeyEntity", b =>
@@ -131,6 +164,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<Guid?>("About")
+                    .HasColumnType("uuid")
+                    .HasColumnName("about");
+
                 b.Property<DateTimeOffset>("EndsAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("ends_at");
@@ -143,6 +180,10 @@ partial class AccountsDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("MadeAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("made_at");
+
+                b.Property<Guid?>("MadeBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("made_by");
 
                 b.Property<string>("Purpose")
                     .IsRequired()

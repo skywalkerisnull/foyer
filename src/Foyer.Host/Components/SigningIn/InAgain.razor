@@ -1,0 +1,24 @@
+<Sheet Title="You're in" In="true">
+    <div class="in-page">
+        <div class="say">
+            <h1>You're in. Cross that code out</h1>
+            <p>Everywhere else has been signed out, and your old password is gone.</p>
+            <p><strong>First, make a new way in on this @Device.Word.</strong> Then you'll get ten new codes, and the old paper can go.</p>
+        </div>
+        <div class="does">
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">That didn't work. Please try again.</p>
+            }
+            <WithPasskey Does="create" Action="@AgainPages.Again" Options="@Options"><button class="btn big p"><Icon Name="key" /><span>Make my passkey</span></button></WithPasskey>
+            <a class="plain" href="@AgainPages.Password">Use a password instead</a>
+            <a class="plain" href="@SignInPages.SignIn">I've found one I had already</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    [Parameter, EditorRequired] public string Options { get; set; } = "";
+    [Parameter] public bool Wrong { get; set; }
+}

@@ -1,0 +1,30 @@
+<Sheet Title="Your username" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Your username</h1><p>It's for signing in with a password or a recovery code. Nobody else at home sees it.</p></div>
+        <form method="post" action="@AccountPages.Username">
+            <AntiforgeryToken />
+            <div class="field">
+                <label for="username">What it should be</label>
+                <input class="box tall" id="username" name="username" value="@Username" required minlength="2" maxlength="@AccountRules.UsernameMax" autocomplete="username" autocapitalize="none" spellcheck="false" />
+                @if (Taken)
+                {
+                    <p class="wrong" role="alert">That name's taken. Try another.</p>
+                }
+                else if (Wrong)
+                {
+                    <p class="wrong" role="alert">A username has 2 to @AccountRules.UsernameMax plain letters, figures, dots, dashes or underscores.</p>
+                }
+            </div>
+            <div class="does">
+                <button class="btn big p">Next</button>
+                <a class="plain" href="@AccountPages.Account">Go back</a>
+            </div>
+        </form>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter] public string? Username { get; set; }
+    [Parameter] public bool Taken { get; set; }
+    [Parameter] public bool Wrong { get; set; }
+}

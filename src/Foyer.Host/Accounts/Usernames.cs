@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Accounts;
 
@@ -10,6 +11,14 @@ internal static class Usernames
     private static readonly HashSet<string> Foyers = new(StringComparer.OrdinalIgnoreCase) { "admin", "administrator", "support", "accounts", "account", "foyer", "root", "system", "help", "security" };
 
     public static bool IsFoyers(string username) => Foyers.Contains(username);
+
+    /// <summary>One nobody has.</summary>
+    public static async Task<string> FreeAsync(AccountsDbContext db, string name, CancellationToken ct)
+    {
+        var plain = From(name, _ => false).TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9').ToUpperInvariant();
+        var taken = (await db.Accounts.Where(a => a.UsernameKey!.StartsWith(plain)).Select(a => a.UsernameKey!).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return From(name, taken.Contains);
+    }
 
     /// <summary>Plain letters and figures: what anyone can type on any keyboard.</summary>
     /// <param name="name">What they're called.</param>

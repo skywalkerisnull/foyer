@@ -47,6 +47,7 @@ public sealed class Arrangement : IAsyncDisposable
 
     /// <summary>Home Assistant and Microsoft Graph, as far as Foyer can tell.</summary>
     public Outside Outside { get; } = new();
+    public StolenLists StolenLists { get; } = new();
 
     /// <summary>The weather service, as far as Foyer can tell.</summary>
     public WeatherSource Weather { get; } = new();
@@ -107,6 +108,7 @@ public sealed class Arrangement : IAsyncDisposable
         {
             s.AddSingleton<IPushTransport>(Pushes);
             foreach (var client in (string[])["home-assistant", "microsoft-365", "google-calendar", "web-calendars"]) s.AddHttpClient(client).ConfigurePrimaryHttpMessageHandler(() => Outside).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
+            s.AddHttpClient("pwned-passwords").ConfigurePrimaryHttpMessageHandler(() => StolenLists).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             s.AddHttpClient("weather").ConfigurePrimaryHttpMessageHandler(() => Weather).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             s.AddHttpClient("lumen-gateway").ConfigurePrimaryHttpMessageHandler(() => Gateway).SetHandlerLifetime(Timeout.InfiniteTimeSpan);
             also?.Invoke(s);
