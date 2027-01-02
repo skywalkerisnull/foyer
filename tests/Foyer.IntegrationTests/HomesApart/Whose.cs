@@ -61,11 +61,6 @@ public static class Whose
             "rental_details", "rental_flows", "rule_counts", "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms",
             "share_report_numbers", "share_report_recognised", "share_reports", "start_agains", "transaction_splits", "transactions", "week_changes",
         ],
-        ["tablinum"] =
-        [
-            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moved", "moving_answers", "paper_files", "papers",
-            "purchases", "room_checks", "rooms", "rounds_before_move", "things", "trades", "work", "work_uses",
-        ],
     };
 
     /// <summary>
@@ -97,6 +92,11 @@ public static class Whose
         [
             "areas", "beds", "beds_before_move", "chore_records", "chores", "fill_notices", "fills", "frost_nights", "grounds", "harvests", "job_ticks", "map_moves", "months_before_move", "moving_answers",
             "planting_moves", "plantings", "plantings_before_move", "plants", "seed_packets", "sow_notices", "spray_beds", "spray_grounds", "spray_plantings", "spray_products", "spray_waits", "sprays", "supports",
+        ],
+        ["tablinum"] =
+        [
+            "battery_changes", "bin_changes", "bin_holidays", "bin_turns", "bins_out", "bookings", "consumables", "job_things", "job_uses", "jobs", "moving_answers", "paper_files", "papers", "purchases", "room_checks",
+            "rooms", "rounds_before_move", "work", "work_uses",
         ],
     };
 
