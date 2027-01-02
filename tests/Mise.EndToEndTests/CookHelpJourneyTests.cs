@@ -188,7 +188,10 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         Assert.Contains("Mix in the flour", await api.GetStringAsync("/mise/v1/cook-sessions/" + id, Ct));
         // For next time, beside the recipe: the recipe itself is as it was.
         Assert.Contains("needed 1/2 cup more flour", await api.GetStringAsync($"/mise/v1/recipes/{recipe}/notes", Ct));
-        Assert.DoesNotContain("needed 1/2 cup more flour", await api.GetStringAsync("/mise/v1/recipes/" + recipe, Ct));
+        var its = System.Text.Json.Nodes.JsonNode.Parse(await api.GetStringAsync("/mise/v1/recipes/" + recipe, Ct))!.AsObject();
+        Assert.Equal("needed 1/2 cup more flour", its["latestNote"]!["text"]!.GetValue<string>());
+        its.Remove("latestNote");
+        Assert.DoesNotContain("cup more flour", its.ToJsonString());
         // The cook behind the sheet has heard of its timer, and the sheet's still there.
         await Expect(page.Locator("#cook-live")).ToContainTextAsync("Mix in the flour");
         await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();
