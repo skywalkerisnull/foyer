@@ -175,8 +175,11 @@ public sealed class HouseWeatherTests(Services services)
         var (foyer, alex) = await StartAsync();
         await using var _ = foyer;
         using var __ = alex;
-        Assert.True(foyer.Outside.HouseSays.TryRemove("/api/states/sensor.gauge", out var gone));
+        // Foyer itself fetches as soon as it's chosen, so that's let by first.
         await FetchAsync(foyer);
+        Assert.True(foyer.Outside.HouseSays.TryRemove("/api/states/sensor.gauge", out var gone));
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble <> ''");
         var weather = await ReadAsync(alex);
         Assert.Contains("sensor.gauge", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
         Assert.NotEmpty(weather.GetProperty("hours").EnumerateArray());
