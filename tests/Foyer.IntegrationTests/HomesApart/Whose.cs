@@ -16,11 +16,11 @@ public static class Whose
         ["potager.__migrations"] = "which migrations have run",
         ["tablinum.__migrations"] = "which migrations have run",
         ["home.households"] = "the list of homes. Reached through functions alone",
-        ["home.sign_ins"] = "joins an account to the person they are in each home, and is read before a home is known (ADR-0029). Gains the home, in its unique indexes too, and a policy. Across homes it's reached through functions alone",
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.due"] = "when each piece of work is next due, the homes' and the installation's own: whose, which and when, and nothing of what. The loop asks for every home at once, and opens one at a time",
         ["home.setting_trials"] = "trials of the installation's own settings",
+        ["home.files"] = "the file store, when it's the database: as in any other store, a file's name says whose it is, and only the store reads it",
         ["home.files_mark"] = "whose the file store is: this installation's",
         ["home.files_looked_at"] = "when each part's folder was last tidied: one round over the store",
         ["home.running_parts"] = "which parts are set up here, and which container runs each",
@@ -55,12 +55,6 @@ public static class Whose
             "AppSettings", "Babies", "ChartInsights", "ChatConversations", "ChatMessages", "EnvironmentReadings", "Events", "FeedingEntries", "FoodClassifications", "FoodPlans", "FoodReactionFoods", "FoodReactions",
             "MealComponents", "MealLogs", "Meals", "Measurements", "MedicationDoses", "Medicines", "MedicinesForBabies", "PumpSessionSegments", "PumpSessions", "SleepSessions", "SolidFoodClassifications", "SolidFoodHierarchy",
             "SolidFoodLogs", "SolidFoods",
-        ],
-        ["home"] =
-        [
-            "access_changes", "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "files", "heard_back",
-            "home_months", "homes", "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices",
-            "notifications_sent", "people", "person_access", "push_devices", "sent_changes", "setup_own_steps", "setup_steps", "weather_days", "weather_hours", "weather_place",
         ],
         ["mise"] =
         [
@@ -98,7 +92,15 @@ public static class Whose
     /// A home's tables with an old key or index still beside the new one that has the home, for the version before: step 6 puts them here as it takes them off <see cref="NotYet"/>, and step 14 takes
     /// them off. It has to be empty before a second home may be begun.
     /// </summary>
-    public static readonly Dictionary<string, string[]> OldKeys = new();
+    public static readonly Dictionary<string, string[]> OldKeys = new()
+    {
+        ["home"] =
+        [
+            "assistant_acts", "assistant_asks", "assistant_grants", "calendar_events", "calendars", "cleared_attention", "climate_months", "connections", "feature_choices", "heard_back", "home_months",
+            "lumen_conversations", "lumen_drafts", "lumen_messages", "lumen_use", "memberships", "merge_requests", "merges", "model_use", "moves", "moving_jobs", "notices", "notification_choices", "notifications_sent",
+            "people", "person_access", "push_devices", "setup_own_steps", "setup_steps", "sign_ins", "weather_days", "weather_hours", "weather_place",
+        ],
+    };
 
     /// <summary>A home's tables whose key is the same in every home, so that a second couldn't have its row. Each goes the way of the others, and comes off here as its old key goes (step 14).</summary>
     public static readonly Dictionary<string, string> FixedKeys = new()
@@ -146,6 +148,7 @@ public static class Whose
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
+        ["Foyer.Upserts.Known"] = "which keys each table has, with the home and without",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Calendar.CalendarWatch"] = "by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "by calendar, a random id",

@@ -98,6 +98,32 @@ Five more couldn't be asked again outside Foyer, so **nothing is known of them f
 
 **Step 6's migrations,** through EF Core: 0.2 to 1 second for each part, 325 foreign keys. The longest wait was 0.23 s for someone reading and 0.24 for someone writing; in three migrations, 0.06 and 0.07. With a table held by somebody else it gave up after five seconds, and that part was as before.
 
+## The filter beside the policies
+
+On one of GitHub's machines, `jit` off: Foyer whole, filled by `Foyer.MadeUp`, then one home with 52,087 payments and 30 more with 4,850 each. Step 6 and 14 in one go on all 246 tables. 107 pages opened in turn, 4 rounds of each after one to warm up, first one way and then the other. Not a test result.
+
+| For one round, the middle of four | Policies alone | Filter and policies |
+|---|---|---|
+| Running the questions | 37.7 s | 36.8 s |
+| Planning them | 7.1 s | 7.2 s |
+| Opening the pages | 39.9 s | 39.3 s |
+
+**The filter costs nothing that can be seen.** Between rounds of the same kind there's up to a tenth.
+
+**The policies cost one question a lot.** Most of the time above is Prospera's search for two payments that are one transfer, asked twice a round:
+
+| | One home, no policy | 31 homes, policies |
+|---|---|---|
+| Two payments that are one transfer | 457 ms | 13,200 ms |
+| Newest price of each holding | 6 ms | 79 ms |
+| Balance of each account | 11 ms | 35 ms |
+| All the rest that were among the slowest | up to 500 ms | up to 91 ms |
+
+- The first joins payments to payments on `-amount_cents` and on a day with days added. With a policy on the table, neither may be looked up in an index, as PostgreSQL has to see to the home first. So all 42,307 of the home's payments were read for each of 360 that wait. Never another home's.
+- PostgreSQL also took the home to have far fewer payments than it had, as it's ten times larger than the others.
+- The second wasn't looked into.
+- The large home's payments are the same ones twenty times, 97 days apart, so there are more alike than in a real one.
+
 ## Not measured
 
 - A release build on half a processor, or a database across a network.

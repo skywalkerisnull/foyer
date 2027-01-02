@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Prospera.Server.Data;
 
-public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
+public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : PartDbContext(options)
 {
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
@@ -70,8 +70,11 @@ public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>
-    protected override void OnModelCreating(ModelBuilder model)
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
         model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();

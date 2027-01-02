@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Mise.Server.Data;
 
-public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbContext(options)
+public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : PartDbContext(options)
 {
     /// <summary>The number of the call this is for, when it came from a phone: written with the first thing that's saved, so both are there or neither (DoneOnce).</summary>
     internal SentChangeEntity? Once { get; set; }
@@ -73,7 +73,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     /// <summary>The filter that hides what was left with a home they've moved out of.</summary>
     public const string Here = "here";
 
-    protected override void OnModelCreating(ModelBuilder model)
+    // Step 6 of keeping homes apart hasn't come to this part: see PartDbContext.
+    public override bool HasNoHomeYet(Type row) => true;
+
+    protected override void OnPartModelCreating(ModelBuilder model)
     {
         model.HasDbFunction(typeof(MiseDbContext).GetMethod(nameof(ArrayToString))!).HasName("array_to_string").IsBuiltIn();
 

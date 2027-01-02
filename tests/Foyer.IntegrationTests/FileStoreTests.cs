@@ -355,9 +355,24 @@ public sealed class DatabaseStoreTests(Services services) : FileStoreTests(servi
 {
     private readonly Services containers = services;
 
-    private protected override async Task<FileStore> NewAsync() => new DatabaseStore((await HomeAsync(containers)).GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+    private protected override Task<FileStore> NewAsync()
+    {
+        CurrentHome.Be(Theirs);
+        return MakeAsync();
+    }
 
-    internal static async Task<ServiceProvider> HomeAsync(Services services)
+    private async Task<FileStore> MakeAsync() => new DatabaseStore((await HomeAsync(containers)).GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+
+    /// <summary>A database, and the home whoever asks for it is in from then on. That's why it isn't async: what an async method says is forgotten as it ends.</summary>
+    internal static Task<ServiceProvider> HomeAsync(Services services)
+    {
+        CurrentHome.Be(Theirs);
+        return MakeAsync(services);
+    }
+
+    private static readonly Guid Theirs = Guid.Parse("0a000000-0000-7000-8000-000000000001");
+
+    private static async Task<ServiceProvider> MakeAsync(Services services)
     {
         var database = await services.NewDatabaseAsync();
         var home = new ServiceCollection().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton(TimeProvider.System).AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).BuildServiceProvider();

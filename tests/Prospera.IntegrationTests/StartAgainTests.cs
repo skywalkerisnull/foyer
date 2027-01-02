@@ -530,9 +530,9 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             {
                 await using var scope = host.Services.CreateAsyncScope();
                 // Where it looks is said with every question, so this can only be a context that was made wrongly.
-                var wrong = new DbContextOptionsBuilder<ProsperaDbContext>();
-                wrong.UseModuleDatabaseOfItsOwn(scope.ServiceProvider, "prospera", path);
-                await using var data = ActivatorUtilities.CreateInstance<ProsperaDbContext>(scope.ServiceProvider, wrong.Options);
+                var wrong = new ServiceCollection().AddSingleton(scope.ServiceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>()).AddModuleDatabaseFactoryOfItsOwn<ProsperaDbContext>("prospera", path);
+                await using var made = wrong.BuildServiceProvider();
+                await using var data = await made.GetRequiredService<IDbContextFactory<ProsperaDbContext>>().CreateDbContextAsync(Ct);
                 await using var transaction = await data.Database.BeginTransactionAsync(Ct);
                 var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => act(ActivatorUtilities.CreateInstance<KeptCopies>(scope.ServiceProvider, data)));
                 Assert.Contains("on Prospera's own tables", refused.Message, StringComparison.Ordinal);

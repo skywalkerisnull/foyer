@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Foyer.Host.Parts;
 using Foyer.Tests;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
@@ -63,8 +64,14 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
             CREATE TABLE t.crossed (household_id uuid NOT NULL, other uuid NOT NULL, FOREIGN KEY (other, household_id) REFERENCES t.good (household_id, id));
             CREATE TABLE t.one (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'));
             CREATE TABLE t.some (household_id uuid NOT NULL, person_id uuid, id uuid PRIMARY KEY CHECK (id = COALESCE(person_id, '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01')));
+            CREATE TABLE t.few (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id IN ('7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a02')));
+            CREATE TABLE t.turned (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK ('7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01' = id)); CREATE TABLE t.also (household_id uuid NOT NULL, name text, id uuid PRIMARY KEY, CHECK (name <> '' AND id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'));
+            CREATE TABLE t.only (household_id uuid NOT NULL, yes bool PRIMARY KEY DEFAULT true CHECK (yes)); CREATE TABLE t.single (household_id uuid NOT NULL, name text); CREATE UNIQUE INDEX just_one ON t.single ((true));
             CREATE TABLE t.given (household_id uuid NOT NULL, id uuid PRIMARY KEY DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01');
             CREATE TABLE t.made (household_id uuid NOT NULL, other uuid, id uuid PRIMARY KEY DEFAULT gen_random_uuid(), CHECK (id <> '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), CHECK (id = other));
+            CREATE TABLE t.sorts (household_id uuid NOT NULL, kind smallint NOT NULL CHECK (kind BETWEEN 1 AND 4 OR kind = 7), about uuid NOT NULL, PRIMARY KEY (kind, about));
+            CREATE TABLE t.sorted (household_id uuid NOT NULL, kind smallint NOT NULL CHECK (kind BETWEEN 1 AND 4 OR kind = 7), good_id uuid NOT NULL, PRIMARY KEY (kind, good_id), FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id));
+            CREATE TABLE t.brought (household_id uuid NOT NULL, id uuid PRIMARY KEY, from_phone uuid UNIQUE);
             CREATE TABLE t.each (household_id uuid NOT NULL DEFAULT '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01', id uuid CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), PRIMARY KEY (household_id, id));
             CREATE TABLE t.beside (household_id uuid NOT NULL, id uuid PRIMARY KEY CHECK (id = '7b0d5c0e-3f0a-4c53-9d0b-5f2f6c1f9a01'), name text, gone bool, good_id uuid REFERENCES t.good ON DELETE CASCADE,
               UNIQUE (household_id, id), FOREIGN KEY (household_id, good_id) REFERENCES t.good (household_id, id) ON DELETE CASCADE);
@@ -83,9 +90,11 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("points at another home's row", Lacks("points"), StringComparison.Ordinal);
         Assert.Contains("clear the home too", Lacks("clears"), StringComparison.Ordinal);
         Assert.Contains("points at another home's row", Lacks("crossed"), StringComparison.Ordinal);
-        foreach (var held in new[] { "one", "some", "given" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
-        foreach (var free in new[] { "made", "each" }) Assert.Equal("", Lacks(free));
-        Assert.Equal(["t.beside", "t.given", "t.one", "t.some"], catalogue.Fixed.Select(f => f.Table));
+        foreach (var held in new[] { "one", "some", "few", "turned", "also", "only", "single", "given", "sorts", "brought" }) Assert.Contains("only one home", Lacks(held), StringComparison.Ordinal);
+        foreach (var free in new[] { "made", "sorted", "each" }) Assert.Equal("", Lacks(free));
+        Assert.Equal(["t.also", "t.beside", "t.few", "t.given", "t.one", "t.some", "t.turned"], catalogue.Fixed.Select(f => f.Table));
+        // A uuid that nothing says the whereabouts of may have come with a phone or a file ("sorts", "brought"); one that points at a row is that row's ("sorted").
+        // Held to one row by something that's no id at all: that's a key like any other, and found as one above.
 
         // Two stages. With the new ones beside the old a policy can do its work; what's only nearly the same doesn't count.
         string[] Old(string table) => [.. catalogue.OldBeside("t." + table, new HashSet<string> { "t.homes" }).Order(StringComparer.Ordinal)];
@@ -94,6 +103,35 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.Contains("old_half would let only one home", Lacks("half"), StringComparison.Ordinal);
         Assert.Contains("half_good_id_fkey points at another home's row", Lacks("half"), StringComparison.Ordinal);
         foreach (var table in new[] { "good", "child", "named", "half", "each" }) Assert.Empty(Old(table));
+    }
+
+    /// <summary>Both layers, or neither: a table with the home in it has the filter in its context, and one with the filter has the column. Its default is a home, and never the nought that EF Core would write.</summary>
+    [Fact]
+    public async Task Every_table_with_the_home_is_shown_only_to_its_own()
+    {
+        var (filtered, above, yet, mapped) = (new List<string>(), new List<string>(), new List<string>(), new List<string>());
+        foreach (var type in Directory.GetFiles(AppContext.BaseDirectory, "*.dll").Where(f => File.Exists(Path.ChangeExtension(f, ".pdb")) && !Path.GetFileName(f).Contains("Tests", StringComparison.Ordinal)).SelectMany(f => System.Reflection.Assembly.Load(Path.GetFileNameWithoutExtension(f)).GetTypes()).Where(t => t.IsSubclassOf(typeof(DbContext)) && !t.IsAbstract))
+        {
+            await using var db = (DbContext)Activator.CreateInstance(type, ((DbContextOptionsBuilder)Activator.CreateInstance(typeof(DbContextOptionsBuilder<>).MakeGenericType(type))!).UseNpgsql("Host=nowhere").Options)!;
+            // A part that was an application of its own doesn't name its schema.
+            var schema = type.Name switch { "MiseDbContext" => "mise", "ProsperaDbContext" => "prospera", "FeedingContext" => "feeding", _ => null };
+            string Named(Microsoft.EntityFrameworkCore.Metadata.IEntityType t) => $"{t.GetSchema() ?? schema}.{t.GetTableName()}";
+            var (part, types) = ((PartDbContext)db, db.Model.GetEntityTypes().Where(t => t.BaseType is null && !t.IsOwned()).ToList());
+            mapped.AddRange(types.Select(Named));
+            filtered.AddRange(types.Where(t => t.IsKeptApart()).Select(Named));
+            above.AddRange(types.Where(t => part.Installations.ContainsKey(t.ClrType)).Select(Named));
+            yet.AddRange(types.Where(t => !part.Installations.ContainsKey(t.ClrType) && part.HasNoHomeYet(t.ClrType)).Select(Named));
+            Assert.All(part.Installations, i => { Assert.True(i.Value.Length > 9, $"Why is {i.Key.Name} the installation's?"); Assert.Contains(types, t => t.ClrType == i.Key); });
+        }
+
+        Assert.Equal(6, mapped.Select(t => t.Split('.')[0]).Distinct().Count());
+        Same(filtered, [.. found.Catalogue.WithHome.Except(Whose.Installations.Keys).Except(Whose.NotYetTables).Except(Whose.Both.Keys).Intersect(mapped)], "the contexts");
+        // What the contexts say isn't a home's, or not yet, is what the lists say. A table that only a migration or SQL by hand knows is in no context, and has no filter.
+        Same(above, [.. Whose.Installations.Keys.Where(t => !t.Contains("__", StringComparison.Ordinal))], "Installations of a context");
+        // A part may point at another's table, which is kept apart in that one's context.
+        Assert.Empty(yet.Except(Whose.NotYetTables).Except(Whose.Both.Keys).Except(filtered));
+        Assert.Empty(filtered.Intersect(Whose.NotYetTables));
+        Assert.Empty(await found.AskAsync($"SELECT n.nspname || '.' || c.relname FROM pg_attrdef d JOIN pg_attribute a ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum) JOIN pg_class c ON c.oid = d.adrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE a.attname = 'household_id' AND n.nspname IN {Found.Schemas} AND pg_get_expr(d.adbin, d.adrelid) LIKE '%00000000-0000-0000-0000-000000000000%'"));
     }
 
     /// <summary>A second home needs its own of these, given as it begins: a migration runs once for all.</summary>
