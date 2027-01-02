@@ -35,7 +35,7 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
     private static string Part(string table) => table.Split('.')[0];
     private static string Bare(string table) => table.Split('.')[1];
 
-    [Fact(Explicit = true)]
+    [Fact]
     public async Task Write()
     {
         Say("# Inventory for keeping homes apart");
@@ -54,7 +54,7 @@ public sealed partial class InventoryTests(Found found) : IClassFixture<Found>
         Outside();
         Settings();
         Everything();
-        await File.WriteAllTextAsync(Path.Combine(Found.Root, "docs/design/homes-apart/inventory.md"), page.ToString().TrimEnd('\n') + "\n", TestContext.Current.CancellationToken);
+        Directory.CreateDirectory(Path.Combine(Found.Root, "results")); await File.WriteAllTextAsync(Path.Combine(Found.Root, "results/inventory.md"), page.ToString().TrimEnd('\n') + "\n", TestContext.Current.CancellationToken);
     }
 
     private void Tables()
