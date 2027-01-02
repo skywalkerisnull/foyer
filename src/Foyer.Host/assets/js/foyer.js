@@ -411,6 +411,22 @@
 
   // A switch in Settings saves as it's changed.
   document.addEventListener('change', e => { if (e.target.closest?.('form.now')) { stay = e.target.id; e.target.form.requestSubmit(); } });
+  // One that was pressed before this was here to hear it is saved now, and the next once its answer is there: each answer draws them all again.
+  // Nothing else can have changed them: their forms say autocomplete="off", so no browser puts back what was there before.
+  const asDrawn = el => el.matches('select') ? el.selectedIndex === Math.max(0, [...el.options].findIndex(o => o.defaultSelected)) : el.checked === el.defaultChecked;
+  const early = [...document.querySelectorAll('form.now')].map(f => [...f.querySelectorAll('select, [type=checkbox]')].filter(el => !asDrawn(el)).map(el => ({ id: el.id, checked: el.checked, value: el.value }))).filter(all => all.length);
+  const saveEarly = () => {
+    if (document.querySelector('#main .wrong[role=alert], form.now [aria-invalid=true]')) early.length = 0; // refused: that's what's to be read
+    const all = early.shift(), its = all?.map(one => document.getElementById(one.id));
+    if (!its?.every(Boolean)) { early.length = 0; return; }
+    its.forEach((el, i) => { if (el.matches('select')) el.value = all[i].value; else el.checked = all[i].checked; });
+    stay = its[0].id;
+    its[0].form.requestSubmit();
+  };
+  if (early.length) {
+    document.addEventListener('DOMContentLoaded', saveEarly); // by then htmx sends it
+    document.addEventListener('foyer:page', () => { if (early.length) saveEarly(); });
+  }
 
   // ---- The calendar ----
 
