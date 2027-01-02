@@ -1,3 +1,4 @@
+using Foyer;
 using Npgsql;
 
 namespace Feeding.Services;
@@ -71,7 +72,9 @@ public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptIn
 
     private async Task ListenAsync(CancellationToken ct)
     {
-        await using var connection = await data.OpenConnectionAsync(ct);
+        // Kept for as long as Foyer runs, so it isn't one of the few that everything shares. What it hears is of any home.
+        await using var connection = data.OutsideThePool();
+        await connection.OpenAsync(ct);
         var heard = new Queue<string>();
         connection.Notification += (_, n) => heard.Enqueue(n.Payload);
         await using (var listen = new NpgsqlCommand($"LISTEN {Channel}", connection)) await listen.ExecuteNonQueryAsync(ct);

@@ -67,7 +67,7 @@ public sealed class ProsperaModule : IModule, IHasCard
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(QuietDatabase.Of(configuration), Id);
+        services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(Id);
         services.AddScoped<CurrentPerson>();
         services.AddSingleton<AskedCounts>();
         services.AddScoped<PersonClock>();

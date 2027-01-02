@@ -120,15 +120,16 @@ Nothing is saved in the wrong place or lost, and it ends when the last container
 
 ### 3. One way to the database, which says the home
 
-**Changes:** one `NpgsqlDataSource` for a container, in `Foyer.Shared`, and an interceptor for all six contexts:
+**Changes:** one `NpgsqlDataSource` for a container (`ModuleDatabase.Pool`), and `SaysTheHome`, an interceptor for all six contexts:
 
-- It puts `SET foyer.household` and the part's `search_path` in front of the first question after a connection opens. Before a save it asks by itself.
-- It does so again after a rollback, a rollback to a savepoint, or a question that failed, as PostgreSQL takes the setting back with them.
-- `jit=off`, and a pool of a set size: 20 alone, 6 shared.
+- It puts `SET foyer.household` and the part's `search_path` in front of **every** question, in the same message. Before a save it asks by itself.
+- **It remembers nothing of what a connection was told.** The plan was to say it once after a connection opens, and again after a rollback. [Tried](homes-apart/measured.md#the-trial-before-step-3), that gave one home another's rows when the home changed on an open connection, and none at all after a transaction was let go of without a word, which EF Core doesn't tell of. Saying it every time costs no more. A test keeps the old way, and shows that it fails.
+- `jit=off`, and a pool of 20. Where there are many homes, the connection string says `Maximum Pool Size=6`, after step 7.
+- Whatever the connection string says, a connection forgets its home when it goes back to the pool (`No Reset On Close` is off), and an error never quotes a row.
 
-The six places that open a connection by hand use it, or are the owner's (migrations).
+Outside the pool, each on a connection that goes when it's closed: migrations and the turn they take, as the owner, and Feeding's listening. What writes its own SQL uses `CommandOfItsOwn`.
 
-**Tests:** reading, saving one and many, bulk changes, upserts, SQL by hand, after a rollback and after an error, each on a small table with a policy. 20,000 questions for 500 homes over 6 connections, none wrong. A whole crawl with a pool of 2 and two readers, to find who holds one while opening another. Opening a connection anywhere else fails a build.
+**Tests:** reading, saving one and many, bulk changes, upserts, SQL by hand, after a rollback and after an error, each on a small table with a policy. 20,000 questions for 500 homes over 6 connections, none wrong. For 15 seconds, everything that can break off half way, for 30 homes over 4 connections. Every page that takes nothing in its address, with a pool of 2 and two readers, to find who holds one while opening another. Opening a connection anywhere else fails a build.
 
 **Taken back by:** the version before. **The riskiest step for the home there is before step 6, as every query goes through it.** It's deployed alone, and left for some days.
 
@@ -165,9 +166,13 @@ For each table of a home's, in this order:
 
 1. `household_id uuid NOT NULL`, **with the one home's id as its default.** So the version before, which doesn't know the column, still writes rows that are right. PostgreSQL notes it without writing the table again.
 2. A unique index on (home, id) where others point at it. There are 71.
-3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`, which lets others write. `SET NULL` names its column.
+3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`. `SET NULL` names its column.
 4. Unique indexes with the home, beside the old ones. The same for a key that's the same in every home (`Whose.FixedKeys`), and for what points at it. `Upserts.cs` names the new one.
-5. The home first in the others.
+5. The home first in the others. 45 tables have no index but their primary key, so they get one of their own.
+
+**In three migrations for each part:** 1 and 2 with the keys `NOT VALID`; `VALIDATE`; 4 and 5. Each migration is one transaction, and what the first `ALTER` locks stays locked to its end, so `VALIDATE` in the same one lets nobody write. Tried with 235,000 rows: under a second for each part. The longest anyone waited was 0.24 seconds with one migration, and 0.07 with three.
+
+**One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower. Prospera's search for two payments that are one transfer wasn't among them, and has to be measured too.
 
 **In `home`, who's who** is where two homes would meet first:
 
@@ -202,6 +207,7 @@ On an empty database there's no home yet when the tables are made. `home`'s firs
 - A SignalR group for each home. `ChangeSignal` says which home.
 - **`PartsStore` keeps who's who by subject alone:** what somebody may open, their time zone, and whether they're confirmed. With one account in two homes, what one home allowed would hold in the other. It's kept by home, and then by subject. It's the one to do first, as it decides who may see what.
 - **`ChangingPeople`** ("home.who") is one lock for the whole database, held while every part is asked, so a merge in one home would stop all the others for its length. Putting the home in its name isn't enough: it also keeps a connection all that time, and there are only six. It becomes a row for each home, with who has it and until when, made longer while the work goes on. Whoever finishes looks that it's still theirs, in the same transaction as the last change. The short lock on signing in (`home.people`) gets the home in its name.
+- Feeding's `Turns` hold one connection while the work opens another. There are about five names, so with `ChangingPeople` they could take all six. **So no Foyer is shared, and no pool is made 6, before this step.**
 - `TakeTurnAsync` puts the home in each name. The four whole-table locks in Prospera become turns.
 - Large work: one at a time, and homes in turn.
 
@@ -428,10 +434,14 @@ Each part has its own migrations and its own snapshot, so **two people collide o
 
 Each could change the plan, and takes a day or less:
 
-1. Saying the home in front of a question, with Foyer's own six contexts, savepoints and a retry *(in step 3)*. It was tried with one small table, and not after a rollback.
-2. One pool for all parts, each with its own extensions and `search_path` *(in step 3)*.
+1. **Done:** saying the home in front of a question, with Foyer's own six contexts. It changed step 3.
+2. **Done:** one pool for all parts. It works, with 20 connections and with 6.
 3. A wildcard certificate for a name on the Public Suffix List, at the host. Not looked into.
-4. Whether a managed PostgreSQL lets the owner make the two extensions (`btree_gist`, `pg_trgm`).
+4. **Read, not tried:** whether a managed PostgreSQL lets the owner make the two extensions. Azure's Flexible Server does, by its documentation (read in January 2027):
+   - Both are [offered](https://learn.microsoft.com/en-us/azure/postgresql/extensions/concepts-extensions-versions) for PostgreSQL 17. Whoever runs the server first names them in its setting [`azure.extensions`](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-allow-extensions): `BTREE_GIST,PG_TRGM`.
+   - Then a user who may `CREATE` in the database [can make them](https://learn.microsoft.com/en-us/azure/postgresql/extensions/how-to-create-extensions). Some say that only a member of `azure_pg_admin` can.
+   - `public` [belongs to `azure_pg_admin`](https://learn.microsoft.com/en-us/azure/postgresql/security/security-access-control), and Prospera's extension goes there. So `foyer_owner` needs `CREATE` on `public`, or an administrator makes both extensions once, by hand.
+   - The smallest server has [35 connections](https://learn.microsoft.com/en-us/azure/postgresql/configure-maintain/concepts-limits) for users, as planned for.
 
 ## Size
 

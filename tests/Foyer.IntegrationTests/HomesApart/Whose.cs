@@ -288,6 +288,7 @@ public static class Whose
     public static readonly Dictionary<string, string> Sql = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "by home: when a home's records were replaced becomes a row",
+        ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "the household goes into each name",
         ["Foyer.Shared/Data/Upserts.cs"] = "`ON CONFLICT` takes the household",
         ["Foyer.Shared/ModuleDatabase.cs"] = "the owner's connection",
@@ -300,13 +301,11 @@ public static class Whose
         ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "through the home's connection, and the policy holds",
     };
 
-    /// <summary>Files that open a connection of their own. The one way to the database takes their place (step 3).</summary>
+    /// <summary>Files that open a connection of their own, beside the one way to the database (ModuleDatabase). Nothing else may.</summary>
     public static readonly Dictionary<string, string> OpensByHand = new()
     {
-        ["Foyer.Host/Infrastructure/Pipeline.cs"] = "the pool of Foyer's own and the newer parts: becomes the one for all",
-        ["Foyer.Shared/ModuleDatabase.cs"] = "a pool for each older part goes. Migrations open as the owner",
-        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens, with no home",
-        ["Modules/Feeding.Module/FeedingModule.cs"] = "Feeding's own pool goes",
+        ["Foyer.Shared/ModuleDatabase.cs"] = "the one pool, and what's outside it: the owner's, for migrations",
+        ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "listens for as long as Foyer runs, with no home",
         ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension, as the owner",
     };
 

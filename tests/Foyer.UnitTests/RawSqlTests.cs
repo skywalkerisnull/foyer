@@ -8,6 +8,7 @@ public sealed partial class RawSqlTests
     private static readonly Dictionary<string, string> Kept = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "a schema's comment is PostgreSQL's own, and no table's",
+        ["Foyer.Shared/Data/SaysTheHome.cs"] = "says the home in front of every question",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "turns, whole tables and waits are PostgreSQL's",
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
@@ -38,6 +39,6 @@ public sealed partial class RawSqlTests
         return at.FullName;
     }
 
-    [GeneratedRegex(@"\.(SqlQuery|FromSql|ExecuteSql)\w*[(<]|\bNpgsqlCommand\b|\.CreateCommand\(\S")]
+    [GeneratedRegex(@"\.(SqlQuery|FromSql|ExecuteSql)\w*[(<]|\bNpgsqlCommand\b|\.CreateCommand\(\S|\.CommandOfItsOwn\(")]
     private static partial Regex Sql();
 }

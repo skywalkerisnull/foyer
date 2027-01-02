@@ -62,7 +62,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddModuleDatabaseOfItsOwn<MiseDbContext>(configuration, Id);
+        services.AddModuleDatabaseOfItsOwn<MiseDbContext>(Id);
         services.Configure<ColesOptions>(configuration.GetSection(ColesOptions.Section));
         services.AddSingleton<WeekRule>();
         services.AddScoped<MealPlanGrpcService>(); // for ShoppingGrpcService
