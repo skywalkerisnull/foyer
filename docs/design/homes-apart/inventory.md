@@ -12,15 +12,15 @@ What becomes of each thing is said in `tests/Foyer.IntegrationTests/HomesApart/W
 
 | Schema | Tables | Installation's | Both, to be split | A household's | Not yet kept apart | Foreign keys that take the household | Unique indexes that need it and haven't |
 |---|---|---|---|---|---|---|---|
-| feeding | 30 | 4 | 0 | 26 | 26 | 31 | 1 |
-| home | 56 | 14 | 5 | 37 | 36 | 41 | 16 |
-| mise | 62 | 1 | 0 | 61 | 61 | 78 | 18 |
-| potager | 31 | 2 | 0 | 29 | 29 | 48 | 9 |
-| prospera | 74 | 1 | 0 | 73 | 73 | 95 | 12 |
-| tablinum | 24 | 1 | 0 | 23 | 23 | 37 | 4 |
-| **All** | **277** | **23** | **5** | **249** | **248** | **330** | **60** |
+| feeding | 30 | 4 | 0 | 26 | 0 | 62 | 15 |
+| home | 56 | 14 | 5 | 37 | 0 | 79 | 17 |
+| mise | 62 | 1 | 0 | 61 | 61 | 78 | 19 |
+| potager | 31 | 3 | 0 | 28 | 0 | 104 | 10 |
+| prospera | 74 | 1 | 0 | 73 | 73 | 95 | 14 |
+| tablinum | 24 | 1 | 0 | 23 | 0 | 74 | 5 |
+| **All** | **277** | **24** | **5** | **248** | **134** | **492** | **80** |
 
-With the home in them and an old key still beside the new: none.
+With the home in them and an old key still beside the new: `feeding.AppSettings`, `feeding.Babies`, `feeding.ChartInsights`, `feeding.ChatConversations`, `feeding.ChatMessages`, `feeding.Events`, `feeding.FeedingEntries`, `feeding.FoodPlans`, `feeding.FoodReactionFoods`, `feeding.FoodReactions`, `feeding.MealComponents`, `feeding.MealLogs`, `feeding.Meals`, `feeding.Measurements`, `feeding.MedicationDoses`, `feeding.Medicines`, `feeding.MedicinesForBabies`, `feeding.PumpSessionSegments`, `feeding.SleepSessions`, `feeding.SolidFoodClassifications`, `feeding.SolidFoodHierarchy`, `feeding.SolidFoodLogs`, `feeding.SolidFoods`, `home.assistant_acts`, `home.assistant_asks`, `home.assistant_grants`, `home.calendar_events`, `home.calendars`, `home.cleared_attention`, `home.climate_months`, `home.connections`, `home.feature_choices`, `home.heard_back`, `home.home_months`, `home.lumen_conversations`, `home.lumen_drafts`, `home.lumen_messages`, `home.lumen_use`, `home.memberships`, `home.merge_requests`, `home.merges`, `home.model_use`, `home.moves`, `home.moving_jobs`, `home.notices`, `home.notification_choices`, `home.notifications_sent`, `home.people`, `home.person_access`, `home.push_devices`, `home.setup_own_steps`, `home.setup_steps`, `home.sign_ins`, `home.weather_days`, `home.weather_hours`, `home.weather_place`, `tablinum.battery_changes`, `tablinum.bin_changes`, `tablinum.bin_holidays`, `tablinum.bin_turns`, `tablinum.bins_out`, `tablinum.bookings`, `tablinum.consumables`, `tablinum.job_things`, `tablinum.job_uses`, `tablinum.jobs`, `tablinum.moving_answers`, `tablinum.paper_files`, `tablinum.papers`, `tablinum.purchases`, `tablinum.room_checks`, `tablinum.rooms`, `tablinum.rounds_before_move`, `tablinum.work`, `tablinum.work_uses`, `potager.areas`, `potager.beds`, `potager.beds_before_move`, `potager.chore_records`, `potager.chores`, `potager.fill_notices`, `potager.fills`, `potager.frost_nights`, `potager.grounds`, `potager.harvests`, `potager.job_ticks`, `potager.map_moves`, `potager.months_before_move`, `potager.moving_answers`, `potager.planting_moves`, `potager.plantings`, `potager.plantings_before_move`, `potager.plants`, `potager.seed_packets`, `potager.sow_notices`, `potager.spray_beds`, `potager.spray_grounds`, `potager.spray_plantings`, `potager.spray_products`, `potager.spray_waits`, `potager.sprays`, `potager.supports`.
 
 ### The installation's
 
@@ -47,6 +47,7 @@ With the home in them and an old key still beside the new: none.
 | mise.__EFMigrationsHistory | which migrations have run |
 | potager.__migrations | which migrations have run |
 | potager.plant_figures | the figures as each release shipped them, to tell what a home has changed. Nothing in it is a home's |
+| potager.plant_months | when each plant is sown in each climate, as each release shipped it. Only a migration writes it: a home that takes them, or has its own, has them on its `plants` |
 | prospera.__EFMigrationsHistory | which migrations have run |
 | tablinum.__migrations | which migrations have run |
 
@@ -67,7 +68,7 @@ Everything a home wrote, chose or was told, and what was worked out or fetched f
 - **feeding** (26): `AppSettings`, `Babies`, `ChartInsights`, `ChatConversations`, `ChatMessages`, `EnvironmentReadings`, `Events`, `FeedingEntries`, `FoodClassifications`, `FoodPlans`, `FoodReactionFoods`, `FoodReactions`, `MealComponents`, `MealLogs`, `Meals`, `Measurements`, `MedicationDoses`, `Medicines`, `MedicinesForBabies`, `PumpSessionSegments`, `PumpSessions`, `SleepSessions`, `SolidFoodClassifications`, `SolidFoodHierarchy`, `SolidFoodLogs`, `SolidFoods`
 - **home** (37): `access_changes`, `assistant_acts`, `assistant_asks`, `assistant_grants`, `calendar_events`, `calendars`, `cleared_attention`, `climate_months`, `connections`, `feature_choices`, `heard_back`, `home_months`, `homes`, `lumen_conversations`, `lumen_drafts`, `lumen_messages`, `lumen_use`, `memberships`, `merge_requests`, `merges`, `model_use`, `moves`, `moving_jobs`, `notices`, `notification_choices`, `notifications_sent`, `people`, `person_access`, `push_devices`, `sent_changes`, `setup_own_steps`, `setup_steps`, `sign_ins`, `taken_back`, `weather_days`, `weather_hours`, `weather_place`
 - **mise** (61): `absences`, `coles_sends`, `cook_help_drafts`, `cook_help_messages`, `cook_help_photos`, `cook_help_uses`, `cook_once`, `cook_session_cooks`, `cook_session_dishes`, `cook_session_steps`, `cook_session_ticks`, `cook_session_timers`, `cook_sessions`, `files_to_remove`, `freezer_batches`, `kitchen_timers`, `meal_entries`, `meal_entry_cooks`, `meal_entry_eaters`, `meal_entry_parts`, `meal_lines`, `meal_votes`, `moved`, `moving_answers`, `pantry_items`, `people`, `pizza_made`, `pizza_toppings`, `pizzas`, `plan_news`, `product_links`, `product_search_results`, `product_searches`, `products_not_same`, `recipe_change_lines`, `recipe_changes`, `recipe_ingredients`, `recipe_notes`, `recipe_photos`, `recipe_steps`, `recipes`, `reminder_trial`, `roast_profiles`, `roast_timings`, `saved_meal_choices`, `saved_meal_dishes`, `saved_meal_parts`, `saved_meals`, `sent_changes`, `shop_products`, `shopped_weeks`, `shopping_began`, `shopping_checks`, `shopping_got`, `shopping_home`, `shopping_send_shares`, `shopping_sends`, `shopping_starts`, `takeaway_places`, `week_change_meals`, `week_changes`
-- **potager** (29): `areas`, `beds`, `beds_before_move`, `chore_records`, `chores`, `fill_notices`, `fills`, `frost_nights`, `grounds`, `harvests`, `job_ticks`, `map_moves`, `months_before_move`, `moved`, `moving_answers`, `plant_months`, `planting_moves`, `plantings`, `plantings_before_move`, `plants`, `seed_packets`, `sow_notices`, `spray_beds`, `spray_grounds`, `spray_plantings`, `spray_products`, `spray_waits`, `sprays`, `supports`
+- **potager** (28): `areas`, `beds`, `beds_before_move`, `chore_records`, `chores`, `fill_notices`, `fills`, `frost_nights`, `grounds`, `harvests`, `job_ticks`, `map_moves`, `months_before_move`, `moved`, `moving_answers`, `planting_moves`, `plantings`, `plantings_before_move`, `plants`, `seed_packets`, `sow_notices`, `spray_beds`, `spray_grounds`, `spray_plantings`, `spray_products`, `spray_waits`, `sprays`, `supports`
 - **prospera** (73): `account_csv_mappings`, `account_number_keys`, `account_numbers`, `account_offsets`, `account_rate_steps`, `account_shares`, `account_terms`, `accounts`, `assistant_agreements`, `assistant_calls`, `assumptions`, `bank_categories`, `bill_reminders`, `budget_accounts`, `budgets`, `calendar_hidden_categories`, `categories`, `category_rules`, `changed_fields`, `changes`, `envelope_accounts`, `envelope_amounts`, `envelope_categories`, `envelope_moves`, `envelopes`, `feed_accounts`, `feed_banks`, `feed_connections`, `feed_ids`, `feed_left_out`, `feed_paces`, `feed_pending`, `feed_turns`, `goals`, `holding_entries`, `household_version`, `import_answers`, `import_files`, `import_given_ids`, `import_recognised`, `imports`, `link_lots`, `movement_words`, `owed_openings`, `pay_details`, `payment_answers`, `people`, `person_tax`, `reconciliation_ticks`, `reconciliations`, `recorded_values`, `recurring_amounts`, `recurring_dismissals`, `recurring_exceptions`, `recurring_items`, `rental_details`, `rental_flows`, `rule_counts`, `scenario_change_owners`, `scenario_changes`, `scenarios`, `securities`, `security_past_codes`, `security_prices`, `security_splits`, `sent_forms`, `share_report_numbers`, `share_report_recognised`, `share_reports`, `start_agains`, `transaction_splits`, `transactions`, `week_changes`
 - **tablinum** (23): `battery_changes`, `bin_changes`, `bin_holidays`, `bin_turns`, `bins`, `bins_out`, `bookings`, `consumables`, `job_things`, `job_uses`, `jobs`, `moved`, `moving_answers`, `paper_files`, `papers`, `purchases`, `room_checks`, `rooms`, `rounds_before_move`, `things`, `trades`, `work`, `work_uses`
 
@@ -81,8 +82,7 @@ Each home needs its own, given as it begins and not by a migration.
 | mise.roast_profiles | 14 | the guides for roasting |
 | mise.roast_timings | 32 | their times |
 | mise.shopping_began | 1 | when the list for the shop began: one row |
-| potager.plant_months | 34 | when each plant is sown and picked |
-| potager.plants | 22 | the plants to begin with |
+| potager.plants | 22 | the plants to begin with. Each home's own, as it renames them, notes on them and chooses among them. Another home's get ids of their own, as the first's are written in the migrations; `key` says which plant each is, and is how a later migration finds it |
 | prospera.budgets | 1 | the house's own budget |
 | prospera.categories | 33 | the categories to begin with |
 | prospera.household_version | 32 | one row for each kind of thing that changes |
@@ -99,91 +99,160 @@ A second home couldn't have its row until the key has the household.
 
 ## Foreign keys
 
-334 in all. 330 join two tables of a household's and take the household. They point at 72 different keys, each of which needs a unique index with the household first. 82 set their column to nothing when the other row goes, and must name that one column. 15 cross from a part into `home`.
+495 in all. 492 join two tables of a household's and take the household. They point at 108 different keys, each of which needs a unique index with the household first. 125 set their column to nothing when the other row goes, and must name that one column. 38 cross from a part into `home`.
 
-<details><summary>feeding: 31</summary>
+<details><summary>feeding: 62</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
 | ChartInsights | BabyId | Babies (Id) | restrict |
+| ChartInsights | household_id, BabyId | Babies (household_id, Id) | restrict |
 | ChatConversations | BabyId | Babies (Id) | restrict |
+| ChatConversations | household_id, BabyId | Babies (household_id, Id) | restrict |
 | ChatMessages | ConversationId | ChatConversations (Id) | cascade |
+| ChatMessages | household_id, ConversationId | ChatConversations (household_id, Id) | cascade |
 | Events | BabyId | Babies (Id) | restrict |
+| Events | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FeedingEntries | BabyId | Babies (Id) | restrict |
+| FeedingEntries | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FoodPlans | BabyId | Babies (Id) | restrict |
+| FoodPlans | household_id, BabyId | Babies (household_id, Id) | restrict |
 | FoodPlans | MealId | Meals (Id) | restrict |
+| FoodPlans | household_id, MealId | Meals (household_id, Id) | restrict |
 | FoodPlans | FoodId | SolidFoods (Id) | restrict |
+| FoodPlans | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 | FoodReactionFoods | FoodReactionId | FoodReactions (Id) | cascade |
+| FoodReactionFoods | household_id, FoodReactionId | FoodReactions (household_id, Id) | cascade |
 | FoodReactionFoods | SuspectedFoodsId | SolidFoods (Id) | cascade |
+| FoodReactionFoods | household_id, SuspectedFoodsId | SolidFoods (household_id, Id) | cascade |
 | FoodReactions | BabyId | Babies (Id) | restrict |
+| FoodReactions | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MealComponents | MealId | Meals (Id) | cascade |
+| MealComponents | household_id, MealId | Meals (household_id, Id) | cascade |
 | MealComponents | FoodId | SolidFoods (Id) | restrict |
+| MealComponents | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 | MealLogs | BabyId | Babies (Id) | restrict |
+| MealLogs | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MealLogs | MealId | Meals (Id) | restrict |
+| MealLogs | household_id, MealId | Meals (household_id, Id) | restrict |
 | Measurements | BabyId | Babies (Id) | restrict |
+| Measurements | household_id, BabyId | Babies (household_id, Id) | restrict |
 | Measurements | FeedingEntryId | FeedingEntries (Id) | **set null** |
+| Measurements | household_id, FeedingEntryId | FeedingEntries (household_id, Id) | **set null** |
 | MedicationDoses | BabyId | Babies (Id) | restrict |
+| MedicationDoses | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MedicationDoses | MedicineId | Medicines (Id) | cascade |
+| MedicationDoses | household_id, MedicineId | Medicines (household_id, Id) | cascade |
 | MedicinesForBabies | BabyId | Babies (Id) | restrict |
+| MedicinesForBabies | household_id, BabyId | Babies (household_id, Id) | restrict |
 | MedicinesForBabies | MedicineId | Medicines (Id) | cascade |
+| MedicinesForBabies | household_id, MedicineId | Medicines (household_id, Id) | cascade |
 | PumpSessionSegments | PumpSessionId | PumpSessions (Id) | cascade |
+| PumpSessionSegments | household_id, PumpSessionId | PumpSessions (household_id, Id) | cascade |
 | SleepSessions | BabyId | Babies (Id) | restrict |
+| SleepSessions | household_id, BabyId | Babies (household_id, Id) | restrict |
+| SolidFoodClassifications | household_id, ClassificationsId | FoodClassifications (household_id, Id) | cascade |
 | SolidFoodClassifications | ClassificationsId | FoodClassifications (Id) | cascade |
 | SolidFoodClassifications | FoodsId | SolidFoods (Id) | cascade |
+| SolidFoodClassifications | household_id, FoodsId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodHierarchy | ChildId | SolidFoods (Id) | cascade |
+| SolidFoodHierarchy | household_id, ChildId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodHierarchy | ParentId | SolidFoods (Id) | cascade |
+| SolidFoodHierarchy | household_id, ParentId | SolidFoods (household_id, Id) | cascade |
 | SolidFoodLogs | BabyId | Babies (Id) | restrict |
+| SolidFoodLogs | household_id, BabyId | Babies (household_id, Id) | restrict |
 | SolidFoodLogs | OfFeedId | FeedingEntries (Id) | cascade |
+| SolidFoodLogs | household_id, OfFeedId | FeedingEntries (household_id, Id) | cascade |
 | SolidFoodLogs | MealLogId | MealLogs (Id) | **set null** |
+| SolidFoodLogs | household_id, MealLogId | MealLogs (household_id, Id) | **set null** |
 | SolidFoodLogs | FoodId | SolidFoods (Id) | restrict |
+| SolidFoodLogs | household_id, FoodId | SolidFoods (household_id, Id) | restrict |
 
 </details>
 
-<details><summary>home: 41</summary>
+<details><summary>home: 79</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
 | assistant_acts | person_id | people (id) | cascade |
+| assistant_acts | household_id, person_id | people (household_id, id) | cascade |
 | assistant_asks | person_id | people (id) | cascade |
+| assistant_asks | household_id, person_id | people (household_id, id) | cascade |
 | assistant_grants | person_id | people (id) | cascade |
+| assistant_grants | household_id, person_id | people (household_id, id) | cascade |
 | calendar_events | calendar_id | calendars (id) | cascade |
+| calendar_events | household_id, calendar_id | calendars (household_id, id) | cascade |
 | calendars | person_id | people (id) | cascade |
+| calendars | household_id, person_id | people (household_id, id) | cascade |
 | cleared_attention | person_id | people (id) | cascade |
+| cleared_attention | household_id, person_id | people (household_id, id) | cascade |
 | connections | person_id | people (id) | cascade |
+| connections | household_id, person_id | people (household_id, id) | cascade |
 | feature_choices | changed_by | people (id) | **set null** |
+| feature_choices | household_id, changed_by | people (household_id, id) | **set null** |
 | heard_back | person_id | people (id) | cascade |
+| heard_back | household_id, person_id | people (household_id, id) | cascade |
 | home_months | home_id | homes (id) | cascade |
+| home_months | household_id, home_id | homes (household_id, id) | cascade |
 | lumen_conversations | person_id | people (id) | cascade |
+| lumen_conversations | household_id, person_id | people (household_id, id) | cascade |
 | lumen_drafts | message_id | lumen_messages (id) | cascade |
+| lumen_drafts | household_id, message_id | lumen_messages (household_id, id) | cascade |
 | lumen_messages | conversation_id | lumen_conversations (id) | cascade |
+| lumen_messages | household_id, conversation_id | lumen_conversations (household_id, id) | cascade |
 | lumen_use | person_id | people (id) | cascade |
+| lumen_use | household_id, person_id | people (household_id, id) | cascade |
 | memberships | person_id | people (id) | cascade |
+| memberships | household_id, person_id | people (household_id, id) | cascade |
 | merge_requests | asked_by | people (id) | cascade |
+| merge_requests | household_id, asked_by | people (household_id, id) | cascade |
 | merge_requests | keep_id | people (id) | cascade |
+| merge_requests | household_id, keep_id | people (household_id, id) | cascade |
 | merge_requests | other_id | people (id) | cascade |
+| merge_requests | household_id, other_id | people (household_id, id) | cascade |
 | merges | person_id | people (id) | cascade |
+| merges | household_id, person_id | people (household_id, id) | cascade |
 | moves | from_home | homes (id) | restrict |
+| moves | household_id, from_home | homes (household_id, id) | restrict |
 | moves | to_home | homes (id) | restrict |
+| moves | household_id, to_home | homes (household_id, id) | restrict |
 | moves | planned_by | people (id) | **set null** |
+| moves | household_id, planned_by | people (household_id, id) | **set null** |
 | moves | switched_by | people (id) | **set null** |
+| moves | household_id, switched_by | people (household_id, id) | **set null** |
 | moves | taken_back_by | people (id) | **set null** |
+| moves | household_id, taken_back_by | people (household_id, id) | **set null** |
 | moving_jobs | move_id | moves (id) | cascade |
+| moving_jobs | household_id, move_id | moves (household_id, id) | cascade |
 | moving_jobs | added_by | people (id) | **set null** |
+| moving_jobs | household_id, added_by | people (household_id, id) | **set null** |
 | moving_jobs | done_by | people (id) | **set null** |
+| moving_jobs | household_id, done_by | people (household_id, id) | **set null** |
 | moving_jobs | person_id | people (id) | **set null** |
+| moving_jobs | household_id, person_id | people (household_id, id) | **set null** |
 | notices | person_id | people (id) | cascade |
+| notices | household_id, person_id | people (household_id, id) | cascade |
 | notification_choices | person_id | people (id) | cascade |
+| notification_choices | household_id, person_id | people (household_id, id) | cascade |
 | notifications_sent | person_id | people (id) | cascade |
+| notifications_sent | household_id, person_id | people (household_id, id) | cascade |
 | person_access | person_id | people (id) | cascade |
+| person_access | household_id, person_id | people (household_id, id) | cascade |
 | push_devices | person_id | people (id) | cascade |
+| push_devices | household_id, person_id | people (household_id, id) | cascade |
 | setting_changes | changed_by | people (id) | **set null** |
 | setting_changes | person_id | people (id) | cascade |
 | setting_values | changed_by | people (id) | **set null** |
 | setting_values | person_id | people (id) | cascade |
 | settings | changed_by | people (id) | **set null** |
 | setup_own_steps | person_id | people (id) | cascade |
+| setup_own_steps | household_id, person_id | people (household_id, id) | cascade |
 | setup_steps | person_id | people (id) | **set null** |
+| setup_steps | household_id, person_id | people (household_id, id) | **set null** |
+| sign_ins | person_id | people (id) | cascade |
+| sign_ins | household_id, person_id | people (household_id, id) | cascade |
 | weather_place | set_by | people (id) | **set null** |
+| weather_place | household_id, set_by | people (household_id, id) | **set null** |
 
 </details>
 
@@ -272,58 +341,114 @@ A second home couldn't have its row until the key has the household.
 
 </details>
 
-<details><summary>potager: 48</summary>
+<details><summary>potager: 104</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
 | beds | area_id | areas (id) | restrict |
+| beds | household_id, area_id | areas (household_id, id) | restrict |
 | beds_before_move | bed_id | beds (id) | cascade |
+| beds_before_move | household_id, bed_id | beds (household_id, id) | cascade |
 | chore_records | area_id | areas (id) | cascade |
+| chore_records | household_id, area_id | areas (household_id, id) | cascade |
 | chore_records | bed_id | beds (id) | cascade |
+| chore_records | household_id, bed_id | beds (household_id, id) | cascade |
 | chore_records | chore_id | chores (id) | **set null** |
+| chore_records | household_id, chore_id | chores (household_id, id) | **set null** |
 | chore_records | ground_id | grounds (id) | cascade |
+| chore_records | household_id, ground_id | grounds (household_id, id) | cascade |
 | chore_records | person_id | **home.people** (id) | **set null** |
+| chore_records | household_id, person_id | **home.people** (household_id, id) | **set null** |
 | chore_records | recorded_by | **home.people** (id) | **set null** |
+| chore_records | household_id, recorded_by | **home.people** (household_id, id) | **set null** |
 | chore_records | spray_id | sprays (id) | cascade |
+| chore_records | household_id, spray_id | sprays (household_id, id) | cascade |
 | chores | area_id | areas (id) | cascade |
+| chores | household_id, area_id | areas (household_id, id) | cascade |
 | chores | bed_id | beds (id) | cascade |
+| chores | household_id, bed_id | beds (household_id, id) | cascade |
 | chores | ground_id | grounds (id) | cascade |
+| chores | household_id, ground_id | grounds (household_id, id) | cascade |
 | chores | person_id | **home.people** (id) | **set null** |
+| chores | household_id, person_id | **home.people** (household_id, id) | **set null** |
 | chores | spray_product_id | spray_products (id) | **set null** |
+| chores | household_id, spray_product_id | spray_products (household_id, id) | **set null** |
 | fill_notices | fill_id | fills (id) | cascade |
+| fill_notices | household_id, fill_id | fills (household_id, id) | cascade |
+| fill_notices | person_id | **home.people** (id) | cascade |
+| fill_notices | household_id, person_id | **home.people** (household_id, id) | cascade |
 | fills | bed_id | beds (id) | cascade |
+| fills | household_id, bed_id | beds (household_id, id) | cascade |
 | fills | filled_by | **home.people** (id) | **set null** |
+| fills | household_id, filled_by | **home.people** (household_id, id) | **set null** |
+| frost_nights | person_id | **home.people** (id) | cascade |
+| frost_nights | household_id, person_id | **home.people** (household_id, id) | cascade |
 | grounds | area_id | areas (id) | restrict |
+| grounds | household_id, area_id | areas (household_id, id) | restrict |
 | harvests | tree_id | beds (id) | **set null** |
+| harvests | household_id, tree_id | beds (household_id, id) | **set null** |
 | harvests | picked_by | **home.people** (id) | **set null** |
+| harvests | household_id, picked_by | **home.people** (household_id, id) | **set null** |
 | harvests | planting_id | plantings (id) | **set null** |
+| harvests | household_id, planting_id | plantings (household_id, id) | **set null** |
 | harvests | plant_id | plants (id) | restrict |
+| harvests | household_id, plant_id | plants (household_id, id) | restrict |
 | job_ticks | done_by | **home.people** (id) | **set null** |
+| job_ticks | household_id, done_by | **home.people** (household_id, id) | **set null** |
 | map_moves | area_id | areas (id) | cascade |
+| map_moves | household_id, area_id | areas (household_id, id) | cascade |
 | map_moves | bed_id | beds (id) | cascade |
+| map_moves | household_id, bed_id | beds (household_id, id) | cascade |
 | map_moves | moved_by | **home.people** (id) | cascade |
+| map_moves | household_id, moved_by | **home.people** (household_id, id) | cascade |
 | months_before_move | plant_id | plants (id) | cascade |
+| months_before_move | household_id, plant_id | plants (household_id, id) | cascade |
 | planting_moves | planting_id | plantings (id) | cascade |
+| planting_moves | household_id, planting_id | plantings (household_id, id) | cascade |
 | plantings | bed_id | beds (id) | **set null** |
+| plantings | household_id, bed_id | beds (household_id, id) | **set null** |
 | plantings | plant_id | plants (id) | restrict |
+| plantings | household_id, plant_id | plants (household_id, id) | restrict |
 | plantings | packet_id | seed_packets (id) | **set null** |
+| plantings | household_id, packet_id | seed_packets (household_id, id) | **set null** |
 | plantings | support_id | supports (id) | **set null** |
+| plantings | household_id, support_id | supports (household_id, id) | **set null** |
 | plantings_before_move | planting_id | plantings (id) | cascade |
+| plantings_before_move | household_id, planting_id | plantings (household_id, id) | cascade |
 | seed_packets | added_by | **home.people** (id) | **set null** |
+| seed_packets | household_id, added_by | **home.people** (household_id, id) | **set null** |
 | seed_packets | saved_from | plantings (id) | **set null** |
+| seed_packets | household_id, saved_from | plantings (household_id, id) | **set null** |
 | seed_packets | plant_id | plants (id) | restrict |
+| seed_packets | household_id, plant_id | plants (household_id, id) | restrict |
+| sow_notices | person_id | **home.people** (id) | cascade |
+| sow_notices | household_id, person_id | **home.people** (household_id, id) | cascade |
 | sow_notices | plant_id | plants (id) | cascade |
+| sow_notices | household_id, plant_id | plants (household_id, id) | cascade |
 | spray_beds | bed_id | beds (id) | cascade |
+| spray_beds | household_id, bed_id | beds (household_id, id) | cascade |
 | spray_beds | spray_id | sprays (id) | cascade |
+| spray_beds | household_id, spray_id | sprays (household_id, id) | cascade |
 | spray_grounds | ground_id | grounds (id) | cascade |
+| spray_grounds | household_id, ground_id | grounds (household_id, id) | cascade |
 | spray_grounds | spray_id | sprays (id) | cascade |
+| spray_grounds | household_id, spray_id | sprays (household_id, id) | cascade |
 | spray_plantings | planting_id | plantings (id) | cascade |
+| spray_plantings | household_id, planting_id | plantings (household_id, id) | cascade |
 | spray_plantings | spray_id | sprays (id) | cascade |
+| spray_plantings | household_id, spray_id | sprays (household_id, id) | cascade |
+| spray_waits | person_id | **home.people** (id) | cascade |
+| spray_waits | household_id, person_id | **home.people** (household_id, id) | cascade |
 | spray_waits | product_id | spray_products (id) | cascade |
+| spray_waits | household_id, product_id | spray_products (household_id, id) | cascade |
 | sprays | sprayed_by | **home.people** (id) | **set null** |
+| sprays | household_id, sprayed_by | **home.people** (household_id, id) | **set null** |
 | sprays | product_id | spray_products (id) | restrict |
+| sprays | household_id, product_id | spray_products (household_id, id) | restrict |
 | supports | area_id | areas (id) | restrict |
+| supports | household_id, area_id | areas (household_id, id) | restrict |
 | supports | bed_id | beds (id) | cascade |
+| supports | household_id, bed_id | beds (household_id, id) | cascade |
 
 </details>
 
@@ -429,64 +554,115 @@ A second home couldn't have its row until the key has the household.
 
 </details>
 
-<details><summary>tablinum: 37</summary>
+<details><summary>tablinum: 74</summary>
 
 | Table | Columns | Points at | When that goes |
 |---|---|---|---|
 | battery_changes | consumable_id | consumables (id) | **set null** |
+| battery_changes | household_id, consumable_id | consumables (household_id, id) | **set null** |
 | battery_changes | check_id | room_checks (id) | **set null** |
+| battery_changes | household_id, check_id | room_checks (household_id, id) | **set null** |
 | battery_changes | room_id | rooms (id) | cascade |
+| battery_changes | household_id, room_id | rooms (household_id, id) | cascade |
 | battery_changes | work_id | work (id) | cascade |
+| battery_changes | household_id, work_id | work (household_id, id) | cascade |
 | bin_changes | bin_id | bins (id) | cascade |
+| bin_changes | household_id, bin_id | bins (household_id, id) | cascade |
 | bin_turns | person_id | **home.people** (id) | cascade |
+| bin_turns | household_id, person_id | **home.people** (household_id, id) | cascade |
 | bins_out | in_by | **home.people** (id) | **set null** |
+| bins_out | household_id, in_by | **home.people** (household_id, id) | **set null** |
 | bins_out | out_by | **home.people** (id) | **set null** |
+| bins_out | household_id, out_by | **home.people** (household_id, id) | **set null** |
 | bookings | job_id | jobs (id) | cascade |
+| bookings | household_id, job_id | jobs (household_id, id) | cascade |
 | bookings | trade_id | trades (id) | **set null** |
+| bookings | household_id, trade_id | trades (household_id, id) | **set null** |
 | bookings | work_id | work (id) | **set null** |
+| bookings | household_id, work_id | work (household_id, id) | **set null** |
 | job_things | job_id | jobs (id) | cascade |
+| job_things | household_id, job_id | jobs (household_id, id) | cascade |
 | job_things | thing_id | things (id) | cascade |
+| job_things | household_id, thing_id | things (household_id, id) | cascade |
 | job_uses | consumable_id | consumables (id) | cascade |
+| job_uses | household_id, consumable_id | consumables (household_id, id) | cascade |
 | job_uses | job_id | jobs (id) | cascade |
+| job_uses | household_id, job_id | jobs (household_id, id) | cascade |
 | jobs | room_id | rooms (id) | **set null** |
+| jobs | household_id, room_id | rooms (household_id, id) | **set null** |
 | jobs | thing_id | things (id) | cascade |
+| jobs | household_id, thing_id | things (household_id, id) | cascade |
 | jobs | person_id | **home.people** (id) | **set null** |
+| jobs | household_id, person_id | **home.people** (household_id, id) | **set null** |
 | paper_files | paper_id | papers (id) | cascade |
+| paper_files | household_id, paper_id | papers (household_id, id) | cascade |
 | papers | thing_id | things (id) | cascade |
+| papers | household_id, thing_id | things (household_id, id) | cascade |
 | papers | work_id | work (id) | **set null** |
+| papers | household_id, work_id | work (household_id, id) | **set null** |
 | purchases | consumable_id | consumables (id) | cascade |
+| purchases | household_id, consumable_id | consumables (household_id, id) | cascade |
 | room_checks | job_id | jobs (id) | cascade |
+| room_checks | household_id, job_id | jobs (household_id, id) | cascade |
 | room_checks | made_job_id | jobs (id) | **set null** |
+| room_checks | household_id, made_job_id | jobs (household_id, id) | **set null** |
 | room_checks | room_id | rooms (id) | cascade |
+| room_checks | household_id, room_id | rooms (household_id, id) | cascade |
 | room_checks | work_id | work (id) | **set null** |
+| room_checks | household_id, work_id | work (household_id, id) | **set null** |
 | rooms | battery_id | consumables (id) | **set null** |
+| rooms | household_id, battery_id | consumables (household_id, id) | **set null** |
 | rooms | thing_id | things (id) | cascade |
+| rooms | household_id, thing_id | things (household_id, id) | cascade |
 | rounds_before_move | job_id | jobs (id) | cascade |
+| rounds_before_move | household_id, job_id | jobs (household_id, id) | cascade |
 | rounds_before_move | thing_id | things (id) | cascade |
+| rounds_before_move | household_id, thing_id | things (household_id, id) | cascade |
 | work | job_id | jobs (id) | **set null** |
+| work | household_id, job_id | jobs (household_id, id) | **set null** |
 | work | thing_id | things (id) | cascade |
+| work | household_id, thing_id | things (household_id, id) | cascade |
 | work | trade_id | trades (id) | **set null** |
+| work | household_id, trade_id | trades (household_id, id) | **set null** |
 | work | person_id | **home.people** (id) | **set null** |
+| work | household_id, person_id | **home.people** (household_id, id) | **set null** |
 | work | recorded_by | **home.people** (id) | **set null** |
+| work | household_id, recorded_by | **home.people** (household_id, id) | **set null** |
 | work_uses | consumable_id | consumables (id) | cascade |
+| work_uses | household_id, consumable_id | consumables (household_id, id) | cascade |
 | work_uses | work_id | work (id) | cascade |
+| work_uses | household_id, work_id | work (household_id, id) | cascade |
 
 </details>
 
 ## Unique indexes
 
-346 in all, 277 of them primary keys. 257 of a household's have somebody's id in them (a uuid, a counted number, or a column that points at one), so two homes can't meet there once every foreign key has the household.
-These 60 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 36 are primary keys.
+428 in all, 277 of them primary keys. 278 of a household's have somebody's id in them (a counted number, a uuid that's its table's whole key, or a column that points at either), so two homes can't meet there once every foreign key has the household.
+These 80 are only of what people say, a date or a fixed value, or have an id that may be missing where two missing ones count as the same. Two homes would meet there, so they take the household, and `ON CONFLICT` names it. 40 are primary keys.
 
-<details><summary>feeding: 1</summary>
+<details><summary>feeding: 15</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
 | AppSettings | IX_AppSettings_Key | ("Key") |  |
+| Babies | IX_Babies_ClientId | ("ClientId") |  |
+| ChatMessages | IX_ChatMessages_ClientId | ("ClientId") |  |
+| Events | IX_Events_ClientId | ("ClientId") |  |
+| FeedingEntries | IX_FeedingEntries_ClientId | ("ClientId") |  |
+| FoodPlans | IX_FoodPlans_ClientId | ("ClientId") |  |
+| FoodReactions | IX_FoodReactions_ClientId | ("ClientId") |  |
+| MealLogs | IX_MealLogs_ClientId | ("ClientId") |  |
+| Meals | IX_Meals_ClientId | ("ClientId") |  |
+| Measurements | IX_Measurements_ClientId | ("ClientId") |  |
+| MedicationDoses | IX_MedicationDoses_ClientId | ("ClientId") |  |
+| Medicines | IX_Medicines_ClientId | ("ClientId") |  |
+| SleepSessions | IX_SleepSessions_ClientId | ("ClientId") |  |
+| SolidFoodLogs | IX_SolidFoodLogs_ClientId | ("ClientId") |  |
+| SolidFoods | IX_SolidFoods_ClientId | ("ClientId") |  |
 
 </details>
 
-<details><summary>home: 16</summary>
+<details><summary>home: 17</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -502,18 +678,21 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 | settings | PK_settings | (id) | primary key |
 | settings_version | PK_settings_version | (id) | primary key |
 | setup_steps | PK_setup_steps | (id) | primary key |
+| sign_ins | IX_sign_ins_issuer_object_id | (issuer, object_id) where (object_id IS NOT NULL) |  |
+| sign_ins | IX_sign_ins_issuer_subject | (issuer, subject) |  |
 | weather_days | PK_weather_days | (day) | primary key |
 | weather_hours | PK_weather_hours | (at) | primary key |
 | weather_place | PK_weather_place | (id) | primary key |
 
 </details>
 
-<details><summary>mise: 18</summary>
+<details><summary>mise: 19</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
 | coles_sends | PK_coles_sends | (week_start, stockcode) | primary key |
 | files_to_remove | PK_files_to_remove | (name) | primary key |
+| moving_answers | PK_moving_answers | (move_id, thing_id) | primary key |
 | pantry_items | IX_pantry_items_key_location | (key, location) |  |
 | people | IX_people_name_key | (name_key) |  |
 | people | IX_people_subject | (subject) where (subject IS NOT NULL) |  |
@@ -533,7 +712,7 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 
 </details>
 
-<details><summary>potager: 9</summary>
+<details><summary>potager: 10</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -541,7 +720,8 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 | beds | IX_beds_name_key | (name_key) where (left_with IS NULL) |  |
 | frost_nights | PK_frost_nights | (night, subject) | primary key |
 | grounds | IX_grounds_name_key | (name_key) where (left_with IS NULL) |  |
-| plant_months | PK_plant_months | (plant_key, climate) | primary key |
+| job_ticks | PK_job_ticks | (kind, about, done_on) | primary key |
+| moving_answers | PK_moving_answers | (move_id, thing_id) | primary key |
 | plants | IX_plants_key | (key) |  |
 | plants | IX_plants_name_key | (name_key) |  |
 | spray_products | IX_spray_products_name_key | (name_key) where (NOT put_away) |  |
@@ -549,7 +729,7 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 
 </details>
 
-<details><summary>prospera: 12</summary>
+<details><summary>prospera: 14</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -561,14 +741,16 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 | feed_paces | PK_feed_paces | (limited_by) | primary key |
 | household_version | household_version_pkey | (slot) | primary key |
 | movement_words | PK_movement_words | (word) | primary key |
+| owed_openings | PK_owed_openings | (from_date, debtor_budget_id, creditor_budget_id) | primary key |
 | people | IX_people_issuer_subject | (issuer, subject) |  |
 | rule_counts | PK_rule_counts | (id) | primary key |
 | securities | IX_securities_exchange_code | (exchange, code) |  |
+| sent_forms | PK_sent_forms | (person_id, id) | primary key |
 | week_changes | PK_week_changes | (number) | primary key |
 
 </details>
 
-<details><summary>tablinum: 4</summary>
+<details><summary>tablinum: 5</summary>
 
 | Table | Index | On |  |
 |---|---|---|---|
@@ -576,12 +758,13 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 | bin_turns | PK_bin_turns | (place) | primary key |
 | bins_out | PK_bins_out | (day) | primary key |
 | consumables | IX_consumables_name_key | (name_key) |  |
+| moving_answers | PK_moving_answers | (move_id, thing_id) | primary key |
 
 </details>
 
 ## Other things in the database
 
-- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 646 indexes, and 189 are one id by itself.
+- **For speed the household goes first in the other indexes too** ([measured](measured.md)), but for a key that is one id by itself: there are 868 indexes, and 189 are one id by itself.
 - **Trigger** `prospera.household_moved`: moves rows of `household_version`, of which each home needs its own.
 - **Trigger** `home.copy_part`: copies to `running_parts` what's the installation's. All five that copy go a release after step 5.
 - **Trigger** `home.copy_setting_value`: copies to `server_setting_values`, and moves their version.
@@ -603,8 +786,8 @@ These 60 are only of what people say, a date or a fixed value, or have an id tha
 | `Foyer.Shared/Data/TurnTaking.cs` | the household goes into each name |
 | `Foyer.Shared/Data/Upserts.cs` | `ON CONFLICT` takes the household |
 | `Foyer.Shared/ModuleDatabase.cs` | the owner's connection |
-| `Modules/Feeding.Core/Services/ChangeSignal.cs` | the home's id is what's said; listens on a connection with no home |
-| `Modules/Feeding.Module/Api/Kept.cs` | the size of a table is every home's: count the home's own rows |
+| `Modules/Feeding.Core/Services/ChangeSignal.cs` | who says it, and the home's id; listens on a connection with no home |
+| `Modules/Feeding.Module/Api/Kept.cs` | the size of the home's own rows: it names the home in each table's part |
 | `Modules/Prospera/Data/HouseholdVersion.cs` | a version for each home, and the owner's connection for its triggers |
 | `Modules/Prospera/Data/ProsperaDatabase.cs` | the owner's connection |
 | `Modules/Prospera/StartAgain/KeptCopies.cs` | makes schemas, which the app may no longer do: copies become rows with a household |
@@ -641,13 +824,8 @@ Every singleton and background service of ours with something in it that can cha
 | `Feeding.Module.Api.Answers` | underWay (ConcurrentDictionary<Int32, Answering>) | by conversation, of a chat that's off for good; goes with it |
 | `Feeding.Module.Api.RoomReadings` | lost (Boolean), unaddressed (Boolean) | one sensor station for the whole installation: a home's own, or absent |
 | `Feeding.Module.Api.Turns` | here (ConcurrentDictionary<String, SemaphoreSlim>) | household in the key: a turn is named by child |
-| `Feeding.Module.Live` | version (Int64) | a version for each home |
-| `Feeding.Module.ModuleChanges` | OnDataChanged (Func<Task>) | says which home changed |
 | `Feeding.Module.Web.CameraSource` | lost (Boolean) | one camera for the whole installation: the first home's, and absent for others |
 | `Feeding.Module.Web.CameraWatchers` | watching (ConcurrentDictionary<String, ValueTuple<String, String, Int64, Boolean>>) | household in the key |
-| `Feeding.Services.ChangeSignal` | listening (Boolean), Received (Func<Task>) | the home's id goes with the notice |
-| `Feeding.Services.SleepStateSingleton` | _asleepSince (Dictionary<Int32, DateTime>), OnSleepStateChanged (EventHandler) | household in the key: by child today, from all rows |
-| `Feeding.Services.SubmissionDedupService` | _cache (IMemoryCache) | household in the key |
 | `Foyer.Host.Connections.AccessTokens` | certificate (Lazy<X509Certificate2>), kept (ConcurrentDictionary<Guid, ValueTuple<String, DateTimeOffset>>), waits (ConcurrentDictionary<Guid, ValueTuple<DateTimeOffset, Int32>>) | household in the key: outside tokens by connection |
 | `Foyer.Host.Due.DueTimes` | turn (Lock), rung (TaskCompletionSource), used (Dictionary<Guid, DateTimeOffset>) | when each home was last noted as used, by home. The bell only wakes the loop |
 | `Foyer.Host.Home.HouseholdSettings` | turn (SemaphoreSlim), people (String), choices (String), olds (String), lapsed (Boolean) | by home: who signs in by which subject, what's been chosen |
@@ -677,6 +855,11 @@ Every singleton and background service of ours with something in it that can cha
 | What | Holds | Then |
 |---|---|---|
 | `Feeding.Data.WhoseRecords.Current` | AsyncLocal<Nullable<Int32>> | the request's own |
+| `Feeding.Module.Live` | versions (ConcurrentDictionary<Guid, Int64>) | a version for each home |
+| `Feeding.Module.ModuleChanges` | OnDataChanged (Func<Task>) | raised in the home that changed |
+| `Feeding.Services.ChangeSignal` | homes (ConcurrentDictionary<Guid, Boolean>), listening (Boolean), Received (Func<Task>) | which homes were heard of here. Each notice names its home |
+| `Feeding.Services.SleepStateSingleton` | _asleepSince (Dictionary<ValueTuple<Guid, Int32>, DateTime>), OnSleepStateChanged (EventHandler) | by home and child, and read again a home at a time |
+| `Feeding.Services.SubmissionDedupService` | _cache (IMemoryCache) | the home is in the key |
 | `Foyer.AccessTokenHandler.Already` | Object | a mark on a request |
 | `Foyer.CurrentHome.Now` | AsyncLocal<Nullable<Guid>> | the request's or the job's own |
 | `Foyer.Host.About.Libraries.<Unsaid>k__BackingField` | Library | a list Foyer comes with |
@@ -687,7 +870,7 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Due.DueLoop` | mine (String[]) | which work there is in this container |
 | `Foyer.Host.Files.FilesWatch` | said (Dictionary<String, ValueTuple<String, String, Int32, Boolean>>), missing (Dictionary<String, Int32>), tidied (Nullable<DateTimeOffset>) | one round over the store; rows are asked for home by home |
 | `Foyer.Host.Files.StoreMark` | ours (Boolean), searched (Nullable<DateTimeOffset>) | whose the file store is: this installation's |
-| `Foyer.Host.Home.Homes` | one (Nullable<Guid>) | which homes are here |
+| `Foyer.Host.Home.Homes` | more (ConcurrentDictionary<Guid, Boolean>), told (Func<HttpRequest, Nullable<Guid>>), one (Nullable<Guid>) | which homes are here |
 | `Foyer.Host.Home.HouseholdFeatures` | all (FrozenDictionary<String, Setting<Boolean>>) | what the parts declare |
 | `Foyer.Host.Infrastructure.Assets` | hashes (ConcurrentDictionary<String, String>) | prints of Foyer's own files |
 | `Foyer.Host.Infrastructure.QuietFailures` | loggers (ConcurrentDictionary<String, ILogger>) | loggers, by name |
@@ -700,6 +883,7 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.Parts.Presence` | turn (Lock), here (Int32), last (Int64), woken (Task) | whether anybody at all is using this container, and nothing of who |
 | `Foyer.Host.Weather.Towns.All` | Lazy<IReadOnlyList<KnownTown>> | a list Foyer comes with |
 | `Foyer.OwnCall` | made (Made), known (Made) | the last word made and the last read, each with its home |
+| `Foyer.Upserts.Known` | ConcurrentDictionary<ValueTuple<String, String, String, String>, Keys> | which keys each table has, with the home and without |
 | `Foyer.Wording.Now` | AsyncLocal<Way> | the request's own |
 | `Mise.Server.Coles.SearchToken` | Value (String), Partner (String), Store (String) | the installation's agreement with a search |
 | `Mise.Server.Data.DoneOnceHandler.Calls` | Object | a mark on a request |
@@ -729,9 +913,9 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 
 | File | Then |
 |---|---|
-| `Modules/Feeding.Core/Services/SubmissionDedupService.cs` | what was just sent, by the press's id: the home in the key |
+| `Modules/Feeding.Core/Services/SubmissionDedupService.cs` | what was just sent, by the home, the child and the press's id |
 | `Modules/Feeding.Module/FeedingModule.cs` | registers it |
-| `Modules/Feeding.Module/Web/FileEndpoints.cs` | a file between two pages: the home in the key, and in the database once there are two containers |
+| `Modules/Feeding.Module/Web/FileEndpoints.cs` | a file between two pages, by home and person. In the database once there are two containers |
 | `Modules/Feeding.Module/Web/Pages/Files.razor` | the same |
 | `Modules/Feeding.Core/Data/FeedingContext.cs` | names the table of a cache from before Foyer: nothing writes it |
 | `Modules/Feeding.Core/Models/Persistence/PersistenceEntities.cs` | the same |
@@ -746,15 +930,15 @@ Left out: 57 static lists of words and figures that are only read, and what has 
 
 | Hub | Then |
 |---|---|
-| `FeedingHub` | a group for each home |
+| `FeedingHub` | a group for each home, joined as a page connects, by the home the connection is for |
 | `CookHub` | a cook is found in the home first, and then its group joined |
 
 ### What tells them something
 
 | File | Then |
 |---|---|
-| `Modules/Feeding.Module/Live.cs` | tells everybody: has to tell one home. And each container tells only its own pages, so it has to hear of the others' changes |
-| `Modules/Feeding.Module/Api/FeedingHub.cs` | tells only who has just come |
+| `Modules/Feeding.Module/Live.cs` | tells the group of the home it was made in. Each container tells its own pages, and hears of the others' changes by ChangeSignal |
+| `Modules/Feeding.Module/Api/FeedingHub.cs` | puts who has just come in their home's group, and tells only them |
 | `Modules/Mise/Cooking/CookSessionNotifier.cs` | a cook's group goes by a random id, the kitchen's has to be a home's |
 | `Modules/Mise/Cooking/CookHub.cs` | joins those groups |
 
