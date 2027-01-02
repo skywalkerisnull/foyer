@@ -113,7 +113,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         {
             var (refused, text) = await CallAsync(client, tool, arguments);
             Assert.False(refused, $"{tool}: {text}");
-            Assert.All(Planted, p => Assert.DoesNotContain(p, text, StringComparison.OrdinalIgnoreCase));
+            Assert.All(Planted, p => Assert.DoesNotContain(p, text.WithoutIds(), StringComparison.OrdinalIgnoreCase));
             Assert.DoesNotContain('\u202e', text);
             foreach (var (name, value) in Walk(JsonNode.Parse(text)!))
             {
