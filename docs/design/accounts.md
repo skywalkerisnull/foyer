@@ -575,6 +575,14 @@ How 4 came out:
 - **Another adult** lets somebody back in from that person's page: a code, good once and for seven days, typed at `/sign-in/invitation`. Whoever made it has to be a confirmed adult still when it's used. The new account takes the place, with what was shut to the old one still shut, and nothing it had been let into. Being marked as running Foyer doesn't follow. The accounts and the home have a connection each, so the account is saved first and says what place it has still to take (`LetBackIn.SettleAsync`). Cut short, it's put right by their next page or by the next start; refused by then, the account goes, as it was never anywhere. Then an adult is asked whether it's really them (ADR-0014).
 - **Left for step 8:** with the notices, offering to let somebody back in at all (`LetBackIn.Offer`, off in the code), the day's wait, the second adult and the 30 days; telling the account's other devices, "This wasn't me", the three days afterwards, and `foyer let-in`. The pages don't promise any of them yet.
 
+How 5 came out, for Foyer's own accounts:
+
+- **Ended is out in a second or two**, in every container, by cookie and by token. What's given under a session is good by itself for minutes, so the front writes the ended session's id into `home.ended_sessions`, which every container can read, and each asks for that list at a request and keeps it a second. A quiet Foyer asks nothing. A row goes after an hour and a half, when nothing given under it is good any more.
+- **It's said after it's saved**, as it's another connection. Cut short between the two, or with the database away, whoever was put out is out at the next renewal, in ten minutes at most.
+- **`/account/signed-in`** lists each place by what people call it ("iPhone, Safari"), this one first, with "End" beside the others and "Sign out everywhere else". Ending one makes that browser a stranger's again. It isn't asked again who they are: what a thief could do with it is undone by signing in.
+- **After a recovery** the others are out at once, and in again at once if nothing was lost.
+- **Left:** the same for a home on Entra ID, whose sessions end with the hour as before; a page that was open and waits for news goes on getting it until it's closed (`LivePages`, once that's here); and assistants in the list, with step 9.
+
 **To prove early**, as throwaway work, as each could change the plan:
 
 1. Passkeys from the home-screen app on an iPhone. *(In step 3, or sooner by hand. Easier than it was: it's all one address now.)*
