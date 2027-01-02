@@ -240,7 +240,11 @@ Every part's context is a `PartDbContext`, and nothing else compiles. It gives e
 
 **Two layers.** The filter catches ordinary questions, at once and in a part's own tests. The policies of step 10 catch the rest: SQL by hand, bulk work, a filter that was forgotten. [ADR-0028](../adr/0028-homes-kept-apart.md) has both side by side.
 
-**One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower.
+**A question that calculates on a column can't use an index through a policy.** PostgreSQL looks at the home first, and lets nothing else near the rows before it but plain comparisons. So `-a.amount = b.amount` or `b.day >= a.day + 3` between two tables is worked out for each pair of rows. It's only ever the home's own rows, so it's slow and not unsafe. Work the value out first and compare the column as it is, with an index that begins with the home.
+
+- **Prospera's search for two payments that are one transfer** (`TransferCandidates`) is like that: half a second with one home and no policies, 13 seconds with them ([measured](homes-apart/measured.md#the-filter-beside-the-policies)). **Prospera's share mends it, and it has to be mended before step 10.** Ask for the few that wait first. Then ask for the others by those amounts and a range of days, as values. The index for it leaves out payments with a transfer, and the question doesn't, so it can't be used even today: it needs one on the home, the amount and the day where `transfer_account_id IS NULL`.
+- Three more questions add days to a date, and weren't measured by themselves. Each part looks for its own.
+- Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts.
 
 **`home.files` is the installation's.** It's the file store, when that's the database, and a file's name says whose it is there as in any other store (step 8). With a home's column and a policy, one home couldn't read the store's mark, and `files copy`, which is no home's, would see nothing. So no filter or policy is on it, and a test lets only the store read it.
 
@@ -326,7 +330,7 @@ Both homes have a Sam, and one account is a person in both: an adult in A, a chi
 - **For a home with one database user, nothing changes.** It owns the tables, and the policies don't hold for it. So this deploy can't hide anyone's records.
 - From here all integration tests run as `foyer_app`. Anything that forgot its home then finds nothing, and fails.
 
-**Needs:** `Whose.NotYet` and `Whose.Both` empty. `Whose.OldKeys` needn't be. The two-household test whole. The rehearsal.
+**Needs:** `Whose.NotYet` and `Whose.Both` empty. `Whose.OldKeys` needn't be. Prospera's search for transfers mended (step 6). The two-household test whole. The rehearsal.
 
 **Tests:** for each table, as the app: no home, no rows; home B, none of A's; a row with A's id is refused. For each table the policy is taken off, and the catalogue test must notice. Foyer with one user refuses a second home. Foyer as a superuser does as well.
 
