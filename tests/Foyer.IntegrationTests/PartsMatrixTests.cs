@@ -226,7 +226,7 @@ public class PartsMatrixTests(Services services)
     [Fact] // Split only: in one container a part can't stop by itself.
     public async Task Stopped_says_so_quietly_and_comes_back_by_itself()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: true);
+        await using var foyer = await Arrangement.StartAsync(services, split: true, null, "--Logging:LogLevel:Foyer.Host.Parts=Warning");
         var (alex, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("child-robin"));
         foreach (var stopped in new[] { "beta", "alpha" })
         {
@@ -234,6 +234,14 @@ public class PartsMatrixTests(Services services)
             await CheckAsync(alex, true, stopped == "alpha" ? "stopped" : "on", stopped == "beta" ? "stopped" : "on", stopped + " stopped");
             await CheckAsync(robin, false, stopped == "alpha" ? "stopped" : "on", stopped == "beta" ? "stopped" : "on", stopped + " stopped");
             await foyer.StartOneAsync(stopped);
+            // It answers before it has said that it's running, and on a busy machine that can take longer than what's known of the parts is kept.
+            await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
+            {
+                await using var says = data.CreateCommand($"SELECT seen_at IS NOT NULL FROM home.parts WHERE id = '{stopped}'");
+                for (var i = 0; i < 300 && await says.ExecuteScalarAsync(TestContext.Current.CancellationToken) is not true; i++) await Task.Delay(100, TestContext.Current.CancellationToken);
+                Assert.True(await says.ExecuteScalarAsync(TestContext.Current.CancellationToken) is true, $"{stopped} never said that it's running");
+            }
+
             await Arrangement.SettleAsync();
             await CheckAsync(alex, true, "on", "on", stopped + " started again");
         }

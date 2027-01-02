@@ -470,6 +470,12 @@ public sealed class DeployRehearsalTests(Services services)
                 continue;
             }
 
+            if (table == Due)
+            {
+                await SameWorkAsync(data, rows);
+                continue;
+            }
+
             using var first = JsonDocument.Parse(rows[0]);
             var had = string.Join(',', first.RootElement.EnumerateObject().Where(c => (table, c.Name) != WorkedOut).Select(c => $"'{c.Name}'"));
             var now = await ListAsync(data, $"SELECT (SELECT jsonb_object_agg(c.key, c.value) FROM jsonb_each(to_jsonb(t)) c WHERE c.key IN ({had}))::text FROM {table} t");
@@ -498,6 +504,19 @@ public sealed class DeployRehearsalTests(Services services)
         static Dictionary<int, long> BySlot(IEnumerable<string> rows) => rows.Select(r => JsonDocument.Parse(r).RootElement).ToDictionary(r => r.GetProperty("slot").GetInt32(), r => r.GetProperty("moves").GetInt64());
         var (had, now) = (BySlot(before), BySlot(await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {Moves} t")));
         Assert.All(had, slot => Assert.True(now.TryGetValue(slot.Key, out var moves) && moves >= slot.Value, $"{Moves}: slot {slot.Key} went from {slot.Value} to {(now.ContainsKey(slot.Key) ? moves.ToString(System.Globalization.CultureInfo.InvariantCulture) : "nothing")}"));
+    }
+
+    /// <summary>When Foyer's own work is next due: all of it is due as a container starts, so the times are never what they were.</summary>
+    private const string Due = "home.due";
+
+    /// <summary>The same work, each once and whose it was, and no count of changes that went back: whoever had it would take a change for seen.</summary>
+    private static async Task SameWorkAsync(NpgsqlDataSource data, IReadOnlyList<string> before)
+    {
+        static Dictionary<(string, string, string, string), long> ByWork(IEnumerable<string> rows) => rows.Select(r => JsonDocument.Parse(r).RootElement)
+            .ToDictionary(r => (r.GetProperty("id").GetString()!, r.GetProperty("household_id").ToString(), r.GetProperty("part").GetString()!, r.GetProperty("job").GetString()!), r => r.GetProperty("turn").GetInt64());
+        var (had, now) = (ByWork(before), ByWork(await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {Due} t")));
+        Assert.All(had, work => Assert.True(now.TryGetValue(work.Key, out var turn) && turn >= work.Value, $"{Due}: {work.Key} is gone, or went back from {work.Value}"));
+        Assert.Equal(now.Count, now.Keys.Select(w => (w.Item2, w.Item3, w.Item4)).Distinct().Count());
     }
 
     private const string Medicines = "feeding.\"Medicines\"", ForBabies = "feeding.\"MedicinesForBabies\"";

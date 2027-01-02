@@ -1,5 +1,6 @@
 using Foyer.Host.Data;
 using Foyer.Host.Files;
+using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -17,9 +18,11 @@ internal sealed class FilesHome : IAsyncDisposable
 
     private FilesHome(string database, FileStore store)
     {
-        services = new ServiceCollection().AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
+        var homes = new Homes();
+        homes.Is(Guid.CreateVersion7());
+        services = new ServiceCollection().AddSingleton(homes).AddLogging().AddSingleton(NpgsqlDataSource.Create(database)).AddSingleton<TimeProvider>(clock).AddSingleton<ISettings>(new Chosen())
             .AddModuleDatabase<HomeDbContext>(HomeDbContext.Schema).AddModuleDatabase<PhotosDbContext>(Part).AddScoped<IFilesInUse, Photos>()
-            .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<FilesWatch>()
+            .AddSingleton(new ChosenStore(store)).AddSingleton<StoreMark>().AddSingleton<Foyer.Host.Parts.Presence>().AddSingleton<FilesWatch>()
             .AddKeyedSingleton<IFiles>(Part, (sp, _) => new PartFiles(Part, sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync)).BuildServiceProvider();
     }
 

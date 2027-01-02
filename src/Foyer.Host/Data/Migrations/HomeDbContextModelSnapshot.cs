@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102071121_EndedSessions";
+    public override string LastMigrationId => "20270102081902_EndedSessions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -441,6 +441,60 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.DueEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<int>("Failures")
+                    .HasColumnType("integer")
+                    .HasColumnName("failures");
+
+                b.Property<Guid?>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("Job")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("job");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<DateTimeOffset?>("TakenUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("taken_until");
+
+                b.Property<bool>("Tidy")
+                    .HasColumnType("boolean")
+                    .HasColumnName("tidy");
+
+                b.Property<long>("Turn")
+                    .HasColumnType("bigint")
+                    .HasColumnName("turn");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                var index = b.HasIndex("HouseholdId", "Part", "Job")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("due", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.EndedSessionEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -825,6 +879,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("name");
+
+                b.Property<DateTimeOffset?>("UsedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("used_at");
 
                 b.HasKey("Id");
 
@@ -1479,6 +1537,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("item");
+
+                b.Property<DateTimeOffset?>("PushSince")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("push_since");
 
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
@@ -2467,6 +2529,14 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.DueEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
                     .OnDelete(DeleteBehavior.Cascade);
             });
 

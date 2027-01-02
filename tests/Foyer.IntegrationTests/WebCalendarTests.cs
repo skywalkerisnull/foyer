@@ -138,7 +138,7 @@ public sealed class WebCalendarTests(Services services)
         await using var foyer = await Arrangement.StartAsync(services, false, null, null, s =>
         {
             // Only the one made here reads them.
-            foreach (var own in s.Where(d => d.ImplementationType == typeof(WebCalendarWatch)).ToList()) s.Remove(own);
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(Foyer.Host.Due.DueLoop)).ToList()) s.Remove(own);
         }, "--Home:WebCalendarsEach=1", "--Home:WebCalendarEvents=500", "--Home:WebCalendarSize=1048576", "--Home:WebCalendarRefresh=06:00:00", "--Home:WebCalendarLate=01:00:00");
         using var alex = await foyer.ApiAsync("parent");
         foyer.Outside.Calendars[Path] = (HttpStatusCode.OK, File([.. Enumerable.Range(0, 501).Select(i => Event("n" + i, i % 20))]));

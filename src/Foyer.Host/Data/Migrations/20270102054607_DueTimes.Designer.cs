@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20270102071121_EndedSessions")]
-partial class _20270102071121_EndedSessions
+[Migration("20270102054607_DueTimes")]
+partial class _20270102054607_DueTimes
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -439,19 +439,58 @@ partial class _20270102071121_EndedSessions
                     });
             });
 
-        modelBuilder.Entity("Foyer.Host.Data.EndedSessionEntity", b =>
+        modelBuilder.Entity("Foyer.Host.Data.DueEntity", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
-                b.Property<DateTimeOffset>("EndsAt")
+                b.Property<DateTimeOffset>("At")
                     .HasColumnType("timestamp with time zone")
-                    .HasColumnName("ends_at");
+                    .HasColumnName("at");
+
+                b.Property<int>("Failures")
+                    .HasColumnType("integer")
+                    .HasColumnName("failures");
+
+                b.Property<Guid?>("HouseholdId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("household_id");
+
+                b.Property<string>("Job")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("job");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<DateTimeOffset?>("TakenUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("taken_until");
+
+                b.Property<bool>("Tidy")
+                    .HasColumnType("boolean")
+                    .HasColumnName("tidy");
+
+                b.Property<long>("Turn")
+                    .HasColumnType("bigint")
+                    .HasColumnName("turn");
 
                 b.HasKey("Id");
 
-                b.ToTable("ended_sessions", "home");
+                b.HasIndex("At");
+
+                var index = b.HasIndex("HouseholdId", "Part", "Job")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("due", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
@@ -823,6 +862,10 @@ partial class _20270102071121_EndedSessions
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("name");
+
+                b.Property<DateTimeOffset?>("UsedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("used_at");
 
                 b.HasKey("Id");
 
@@ -1477,6 +1520,10 @@ partial class _20270102071121_EndedSessions
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("item");
+
+                b.Property<DateTimeOffset?>("PushSince")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("push_since");
 
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
@@ -2465,6 +2512,14 @@ partial class _20270102071121_EndedSessions
                 b.HasOne("Foyer.Host.Data.PersonEntity", null)
                     .WithMany()
                     .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.DueEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.HouseholdEntity", null)
+                    .WithMany()
+                    .HasForeignKey("HouseholdId")
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
