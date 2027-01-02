@@ -18,12 +18,16 @@ public partial class _20270102055249_KeptApartIndexed : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        // They can be read meanwhile.
+        _20270102055236_KeptApart.TakeAllAtOnce(migrationBuilder, "SHARE");
         migrationBuilder.IndexTheHome(_20270102055236_KeptApart.Schema, _20270102055236_KeptApart.Tables);
-        migrationBuilder.Sql("SET LOCAL lock_timeout = '5s'");
         foreach (var table in MadeOnce) migrationBuilder.CreateIndex($"IX_{table}_ClientId_home", table, ["household_id", "ClientId"], _20270102055236_KeptApart.Schema, unique: true);
-        migrationBuilder.Sql("SET LOCAL lock_timeout = DEFAULT");
     }
 
     /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.TakeIndexesAway(_20270102055236_KeptApart.Schema, _20270102055236_KeptApart.Tables);
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        _20270102055236_KeptApart.TakeAllAtOnce(migrationBuilder, "ACCESS EXCLUSIVE");
+        migrationBuilder.TakeIndexesAway(_20270102055236_KeptApart.Schema, _20270102055236_KeptApart.Tables);
+    }
 }

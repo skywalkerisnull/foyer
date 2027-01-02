@@ -88,6 +88,18 @@ public partial class ApartTests(Containers containers)
                 give.Parameters.Add(new() { Value = note });
                 Assert.Equal(1, await give.ExecuteNonQueryAsync(Ct));
                 given.Add(note);
+                // The app holds the child first, and then saves: the other way round.
+                await using (var held = await old.OpenConnectionAsync(Ct))
+                await using (var both = await held.BeginTransactionAsync(Ct))
+                {
+                    await using (var hold = new NpgsqlCommand("SELECT \"Id\" FROM \"Babies\" WHERE \"Id\" = 1 FOR KEY SHARE", held, both)) await hold.ExecuteNonQueryAsync(Ct);
+                    await using var save = new NpgsqlCommand(ADose, held, both);
+                    save.Parameters.Add(new() { Value = note + " held" });
+                    Assert.Equal(1, await save.ExecuteNonQueryAsync(Ct));
+                    await both.CommitAsync(Ct);
+                }
+
+                given.Add(note + " held");
                 if (Stopwatch.GetElapsedTime(began) is var took && took > longest) longest = took;
             }
         }, Ct);
@@ -238,7 +250,7 @@ public partial class ApartTests(Containers containers)
     {
         var rows = shared ? db.Set<T>(name) : db.Set<T>();
         // With an empty list EF Core would be asked to take off none, and that's the same as not asking.
-        return (filters.Length == 0 ? rows : rows.IgnoreQueryFilters(filters)).CountAsync(Ct);
+        return (filters.Length == 0 ? rows : rows.IgnoreQueryFilters(filters)).CountAsync(r => EF.Property<Guid>(r, HomesApart.Property) == Other, Ct);
     };
 
     /// <summary>The database refuses it as well, whatever asks: a record of one home can't be of another's child, medicine or food.</summary>
@@ -265,7 +277,9 @@ public partial class ApartTests(Containers containers)
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(1) });
         var before = await api.GetAsync<GetRecordsKeptResponse>("files/kept");
         await TheirsAsync(app);
-        Assert.Equal(before, await api.GetAsync<GetRecordsKeptResponse>("files/kept"));
+        var after = await api.GetAsync<GetRecordsKeptResponse>("files/kept");
+        after.DeletedBefore = before.DeletedBefore; // So long before it was asked.
+        Assert.Equal(before, after);
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(2) });
         Assert.True((await api.GetAsync<GetRecordsKeptResponse>("files/kept")).SizeBytes > before.SizeBytes);
     }
