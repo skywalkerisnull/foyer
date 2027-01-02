@@ -114,13 +114,14 @@ public static class KeepApart
     /// by itself. A table with no index that begins with the home gets one of the home alone. Only b-trees: what else there is, is the part's own to look at.
     /// </summary>
     public static void IndexTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, $"""
-            FOR r IN SELECT ic.relname, i.indrelid, i.indisunique, {Of("i.indexrelid")} AS of
+            FOR r IN SELECT ic.relname, i.indrelid, i.indisunique, i.indimmediate, {Of("i.indexrelid")} AS of
                 FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_am am ON am.oid = ic.relam
                 WHERE c.oid = ANY (ours) AND am.amname = 'btree' AND NOT EXISTS (SELECT 1 FROM pg_attribute h WHERE h.attrelid = c.oid AND h.attnum = ANY (i.indkey::int2[]) AND h.attname = 'household_id')
                   AND CASE WHEN i.indisunique THEN NOT {HasId} ELSE NOT EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum = i.indkey[0] AND a.attnotnull AND {IsId}) END
                   AND NOT EXISTS (SELECT 1 FROM pg_index n WHERE n.indrelid = c.oid AND n.indisunique = i.indisunique AND {Of("n.indexrelid")} = {WithHome(Of("i.indexrelid"))})
                 ORDER BY c.oid::regclass::text, ic.relname
             LOOP
+                IF NOT r.indimmediate THEN RAISE EXCEPTION '% of % is looked at only as a transaction ends, which an index is not: write its new one by hand.', r.relname, r.indrelid::regclass; END IF;
                 EXECUTE format('CREATE %s INDEX %I ON %s%s', CASE WHEN r.indisunique THEN 'UNIQUE' ELSE '' END, {Named("r.relname")}, r.indrelid::regclass, {WithHome("r.of")});
             END LOOP;
             FOR r IN SELECT c.relname, c.oid FROM pg_class c WHERE c.oid = ANY (ours)
