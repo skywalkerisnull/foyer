@@ -82,6 +82,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         ForAChild<FileGrpcService>(grpc);
         services.AddSingleton<Live>();
         services.AddSingleton<LiveChanges>();
+        services.AddScoped<IBeginsAHome, BeginsFeeding>();
         services.AddScoped<ZonedSession>();
         services.AddScoped<ITimezoneSessionService>(sp => sp.GetRequiredService<ZonedSession>());
         services.AddLumen(configuration);

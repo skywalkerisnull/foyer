@@ -257,6 +257,26 @@ public partial class ApartTests(Containers containers)
         return (filters.Length == 0 ? rows : rows.IgnoreQueryFilters(filters)).CountAsync(r => EF.Property<Guid>(r, HomesApart.Property) == Other, Ct);
     };
 
+    /// <summary>The first home's child came with a migration, which runs once. A later home's comes as it begins, and only the once, whatever has become of them.</summary>
+    [Fact]
+    public async Task A_later_home_begins_with_a_child_to_name()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        const string Child = """SELECT (to_jsonb(b) - 'household_id' - 'Id' - 'ClientId' - 'CreatedAt')::text FROM "Babies" b WHERE household_id = '""";
+        using (CurrentHome.Be(Other))
+        {
+            await using var scope = app.Services.CreateAsyncScope();
+            var begins = Assert.Single(scope.ServiceProvider.GetServices<IBeginsAHome>(), b => b.Part == "feeding");
+            await begins.BeginAsync(Ct);
+            await begins.BeginAsync(Ct);
+            Assert.Equal(await AskAsync(app.Database, $"{Child}{Containers.Home}'"), await AskAsync(app.Database, $"{Child}{Other}'"));
+            await AskAsync(app.Database, $"UPDATE \"Babies\" SET \"IsDeleted\" = true WHERE household_id = '{Other}'");
+            await begins.BeginAsync(Ct);
+        }
+
+        Assert.Equal(["1"], await AskAsync(app.Database, $"SELECT count(*) FROM \"Babies\" WHERE household_id = '{Other}'"));
+    }
+
     /// <summary>The database refuses it as well, whatever asks: a record of one home can't be of another's child, medicine or food.</summary>
     [Fact]
     public async Task A_record_cant_be_tied_to_another_homes()
