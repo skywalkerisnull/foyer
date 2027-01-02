@@ -12,7 +12,6 @@ public class FeedingService
     private readonly IRealTimeService _realTimeService;
     private readonly ILogger<FeedingService> _logger;
     private readonly SleepSessionService _sleepSessionService;
-    private readonly SleepStateSingleton _sleepState;
     private readonly SubmissionDedupService? _dedup;
 
     public FeedingService(
@@ -20,14 +19,12 @@ public class FeedingService
         IRealTimeService realTimeService,
         ILogger<FeedingService> logger,
         SleepSessionService sleepSessionService,
-        SleepStateSingleton sleepState,
         SubmissionDedupService? dedup = null)
     {
         _contextFactory = contextFactory;
         _realTimeService = realTimeService;
         _logger = logger;
         _sleepSessionService = sleepSessionService;
-        _sleepState = sleepState;
         _dedup = dedup;
     }
 
@@ -131,8 +128,6 @@ public class FeedingService
                 if (sleepWasEnded)
                 {
                     _logger.LogInformation("FeedingService: Successfully ended active sleep session");
-                    _sleepState.SetAwake();
-                    _logger.LogInformation("FeedingService: Updated sleep state to awake");
                 }
                 else
                 {

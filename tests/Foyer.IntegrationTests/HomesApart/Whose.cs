@@ -144,7 +144,12 @@ public static class Whose
     /// <summary>Kept in memory, and right as it is with many homes.</summary>
     public static readonly Dictionary<string, string> MemoryIsFine = new()
     {
+        ["Foyer.HomeMemory"] = "what's remembered of homes, each by itself and with one limit for all (ADR-0028, section 7). What keeps something by home keeps it there",
         ["Foyer.Host.Assistants.ToolSet"] = "which tools there are",
+        ["Foyer.Host.Infrastructure.LivePages"] = "open connections, each with the home of the sign-in it was opened with",
+        ["Feeding.Module.Live"] = "what may have changed in any home. Each home's own version is in HomeMemory",
+        ["Feeding.Module.ModuleChanges"] = "says which home changed",
+        ["Feeding.Services.ChangeSignal"] = "one connection that listens. Each notice names its home",
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",
@@ -158,6 +163,7 @@ public static class Whose
         ["Foyer.Host.Home.Homes"] = "which homes are here",
         ["Foyer.Host.Parts.FrontProof"] = "single-use, random, and for one home",
         ["Foyer.Host.Parts.ModuleSet"] = "the parts there are",
+        ["Foyer.Host.Parts.PartsStore"] = "when this container began, and how long a part may say nothing. What it knows of a home is in HomeMemory",
         ["Foyer.OwnCall"] = "the last word made and the last read, each with its home",
         ["Mise.Server.Coles.SearchToken"] = "the installation's agreement with a search",
         ["Prospera.Server.Feeds.FeedProviders"] = "the kinds of feed there are",
@@ -179,12 +185,8 @@ public static class Whose
         ["Feeding.Module.Api.Answers"] = "by conversation, of a chat that's off for good; goes with it",
         ["Feeding.Module.Api.RoomReadings"] = "one sensor station for the whole installation: a home's own, or absent",
         ["Feeding.Module.Api.Turns"] = "household in the key: a turn is named by child",
-        ["Feeding.Module.Live"] = "a version for each home",
-        ["Feeding.Module.ModuleChanges"] = "says which home changed",
         ["Feeding.Module.Web.CameraSource"] = "one camera for the whole installation: the first home's, and absent for others",
         ["Feeding.Module.Web.CameraWatchers"] = "household in the key",
-        ["Feeding.Services.ChangeSignal"] = "the home's id goes with the notice",
-        ["Feeding.Services.SleepStateSingleton"] = "household in the key: by child today, from all rows",
         ["Feeding.Services.SubmissionDedupService"] = "household in the key",
         ["Foyer.Host.Calendar.CalendarWatch"] = "the shared loop; by calendar, a random id",
         ["Foyer.Host.Calendar.WebCalendarWatch"] = "the shared loop; by calendar, a random id",
@@ -195,7 +197,6 @@ public static class Whose
         ["Foyer.Host.Lumen.Answers"] = "household in the key: answers being written",
         ["Foyer.Host.Models.ModelChoices"] = "by home: which model, and who was agreed to",
         ["Foyer.Host.Notifications.PagesSent"] = "household in the key: by subject",
-        ["Foyer.Host.Parts.PartsStore"] = "by home, then by subject: what's on, who may open what, zones, who's confirmed. By subject alone one account in two homes would have one home's rights in the other",
         ["Mise.Server.Notifications.NotificationQueue"] = "each item names its home",
         ["Mise.Server.Plans.WeekRule"] = "by home: which day weeks start on",
         ["Prospera.Server.Feeds.FeedRounds"] = "the shared loop",
@@ -287,16 +288,16 @@ public static class Whose
     /// <summary>Live pages.</summary>
     public static readonly Dictionary<string, string> Hubs = new()
     {
-        ["FeedingHub"] = "a group for each home",
-        ["CookHub"] = "a cook is found in the home first, and then its group joined",
+        ["FeedingHub"] = "a group for each home, which `LivePages` puts each connection in as it opens",
+        ["CookHub"] = "the same, and its own groups have the home in their names",
     };
 
     /// <summary>Files that tell live pages something, or put them in a group.</summary>
     public static readonly Dictionary<string, string> ToldByHubs = new()
     {
-        ["Modules/Feeding.Module/Live.cs"] = "tells everybody: has to tell one home. And each container tells only its own pages, so it has to hear of the others' changes",
+        ["Modules/Feeding.Module/Live.cs"] = "tells the home that changed. What may be any home's is told to each. It hears of other containers' changes by `ChangeSignal`",
         ["Modules/Feeding.Module/Api/FeedingHub.cs"] = "tells only who has just come",
-        ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group goes by a random id, the kitchen's has to be a home's",
+        ["Modules/Mise/Cooking/CookSessionNotifier.cs"] = "a cook's group and the kitchen's have the home in their names",
         ["Modules/Mise/Cooking/CookHub.cs"] = "joins those groups",
     };
 

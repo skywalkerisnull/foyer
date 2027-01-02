@@ -3,34 +3,24 @@ using Npgsql;
 
 namespace Feeding.Services;
 
-/// <summary>Something a program keeps in memory from the database, and must read again when another program changes it.</summary>
-public interface IKeptInMemory
-{
-    /// <summary>Reads it again. If that fails, what's kept stays as it was.</summary>
-    Task ReloadAsync(CancellationToken ct);
-}
-
 public interface IChangeSignal
 {
-    /// <summary>Tells the other programs on this database that something was saved. Call it after saving; it never throws.</summary>
+    /// <summary>Tells the other containers on this database that something of this home's was saved. Call it after saving; it never throws.</summary>
     Task SendAsync();
 
-    /// <summary>Another program saved something. What's kept in memory has already been read again.</summary>
-    event Func<Task>? Received;
+    /// <summary>Another container saved something of this home's. Of any home's, when it isn't said whose: after nobody listened for a while, or from a version that had one home.</summary>
+    event Func<Guid?, Task>? Received;
 }
 
-/// <summary>
-/// Today's app and the Foyer module run side by side on one database. PostgreSQL's NOTIFY says "something changed" between them,
-/// with nothing of what it was. <c>kept</c> is asked for late: what's kept may itself send this signal when it saves.
-/// </summary>
-public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptInMemory>> kept, ILogger<ChangeSignal> logger) : BackgroundService, IChangeSignal
+/// <summary>PostgreSQL's NOTIFY says between containers that something changed and in which home (ADR-0028), with nothing of what it was. One connection listens for all homes.</summary>
+public sealed class ChangeSignal(NpgsqlDataSource data, ILogger<ChangeSignal> logger) : BackgroundService, IChangeSignal
 {
     private const string Channel = "feeding_changed";
     private static readonly TimeSpan Quiet = TimeSpan.FromSeconds(30);
     private readonly string me = Guid.NewGuid().ToString("N");
     private volatile bool listening;
 
-    public event Func<Task>? Received;
+    public event Func<Guid?, Task>? Received;
 
     public bool IsListening => listening;
 
@@ -40,12 +30,12 @@ public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptIn
         {
             await using var command = data.CreateCommand("SELECT pg_notify($1, $2)");
             command.Parameters.Add(new() { Value = Channel });
-            command.Parameters.Add(new() { Value = me });
+            command.Parameters.Add(new() { Value = Said(me, CurrentHome.IdOrNone) });
             await command.ExecuteNonQueryAsync();
         }
         catch (Exception e) when (e is NpgsqlException or TimeoutException)
         {
-            logger.LogWarning(e, "Couldn't tell the other programs about a change. They'll see it at the next one.");
+            logger.LogWarning(e, "Couldn't tell the other containers about a change. They'll see it at the next one.");
         }
     }
 
@@ -64,7 +54,7 @@ public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptIn
             catch (Exception e)
             {
                 listening = false;
-                logger.LogWarning(e, "Stopped hearing changes from other programs. Trying again in a second.");
+                logger.LogWarning(e, "Stopped hearing changes from other containers. Trying again in a second.");
                 await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
         }
@@ -79,9 +69,8 @@ public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptIn
         connection.Notification += (_, n) => heard.Enqueue(n.Payload);
         await using (var listen = new NpgsqlCommand($"LISTEN {Channel}", connection)) await listen.ExecuteNonQueryAsync(ct);
         // Whatever was said while nobody listened.
-        await ReloadAsync(ct);
+        await AnnounceAsync(null);
         listening = true;
-        await AnnounceAsync();
         while (true)
         {
             if (heard.Count == 0 && !await connection.WaitAsync(Quiet, ct))
@@ -92,26 +81,26 @@ public sealed class ChangeSignal(NpgsqlDataSource data, Func<IEnumerable<IKeptIn
             }
 
             if (heard.Count == 0) continue;
-            var others = heard.Any(from => from != me);
+            var others = heard.Select(Read).Where(h => h.From != me).Select(h => h.Home).ToHashSet();
             heard.Clear();
-            // Our own too: a reload that began before our save could otherwise have the last, older word.
-            await ReloadAsync(ct);
-            if (others) await AnnounceAsync();
+            // One that doesn't say whose is for every home, and then nobody needs telling twice.
+            foreach (var home in others.Contains(null) ? [null] : others) await AnnounceAsync(home);
         }
     }
 
-    private async Task ReloadAsync(CancellationToken ct)
-    {
-        foreach (var one in kept()) await one.ReloadAsync(ct);
-    }
+    /// <summary>A version that had one home says only who it is, and looks only at whether that's itself.</summary>
+    internal static string Said(string from, Guid? home) => home is { } one ? $"{from}:{one:N}" : from;
 
-    private async Task AnnounceAsync()
+    internal static (string From, Guid? Home) Read(string said) =>
+        said.Split(':') is [var from, var home] && Guid.TryParseExact(home, "N", out var id) ? (from, id) : (said, null);
+
+    private async Task AnnounceAsync(Guid? home)
     {
-        foreach (var handler in Received?.GetInvocationList().Cast<Func<Task>>() ?? [])
+        foreach (var handler in Received?.GetInvocationList().Cast<Func<Guid?, Task>>() ?? [])
         {
             try
             {
-                await handler();
+                await handler(home);
             }
             catch (Exception e)
             {

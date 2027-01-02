@@ -121,9 +121,10 @@ public sealed class FeedingLookTests
         var (path, query) = address.Split('?') is [var p, var q] ? (p, "?" + q) : (address, "");
         var http = new DefaultHttpContext { Request = { Method = "GET", Path = path, QueryString = new(query) }, User = new(new ClaimsIdentity[] { new([], "test"), new Allowed(may ? new HashSet<string> { FeedingPolicies.Log } : []) }) };
         var accessor = new HttpContextAccessor { HttpContext = http };
+        using var home = CurrentHome.Be(Guid.NewGuid());
         using var api = new HttpClient(new Answers(entries, today ?? new())) { BaseAddress = new("http://foyer.example/") };
         var services = new ServiceCollection().AddLogging().AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()).AddSingleton<ISettings>(settings ?? new Chosen()).AddSingleton<IHttpContextAccessor>(accessor)
-            .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
+            .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton(new HomeMemory(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15))).AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
             .AddSingleton(s => new LumenSettings(s.GetRequiredService<IConfiguration>())).AddSingleton(s => new FeedingClient(api, s.GetRequiredService<CurrentBaby>()));
         services.AddCascadingValue(_ => (HttpContext)http);
         services.AddCascadingValue(_ => Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(http.User)));

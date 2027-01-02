@@ -45,6 +45,10 @@ public static class FoyerApp
         // Asked for late: the settings are remembered by home too.
         services.AddSingleton(sp => new HomeMemory(sp.GetRequiredService<TimeProvider>(), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryMost), () => sp.GetRequiredService<ISettings>().Get(ServerSettings.MemoryUnused)));
         services.AddSingleton<PartsStore>();
+        // In front of every part's hub: it gives each connection its home.
+        services.AddSingleton<LivePages>();
+        services.AddSingleton<ILivePages>(sp => sp.GetRequiredService<LivePages>());
+        services.Configure<Microsoft.AspNetCore.SignalR.HubOptions>(o => Microsoft.AspNetCore.SignalR.HubOptionsExtensions.AddFilter<LivePages>(o));
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
