@@ -51,7 +51,7 @@ public sealed class OneWayTests(Services services)
     }
 
     /// <summary>"kept" and "other", each with these homes' things: "a" counts 1 in the first and 2 in the other, and there are as many besides as are asked for.</summary>
-    private async Task<ServiceProvider> MadeAsync(int homes, int pool, int besides = 0, string more = "")
+    private async Task<ServiceProvider> MadeAsync(int homes, int pool, int besides = 0, string more = "", ISettings? chosen = null)
     {
         var database = await services.NewDatabaseAsync();
         var app = "app_" + Guid.NewGuid().ToString("N");
@@ -72,10 +72,56 @@ public sealed class OneWayTests(Services services)
         }
 
         var said = new NpgsqlConnectionStringBuilder(database) { Username = app, Password = "made-up", MaxPoolSize = pool, Timeout = 60 }.ConnectionString + more;
-        return new ServiceCollection().AddSingleton(_ => ModuleDatabase.Pool(said)).AddModuleDatabaseOfItsOwn<Kept>("kept").AddModuleDatabaseOfItsOwn<Other>("other").BuildServiceProvider();
+        return new ServiceCollection().AddSingleton<ISettings>(chosen ?? new Chosen()).AddSingleton(_ => ModuleDatabase.Pool(said)).AddModuleDatabaseOfItsOwn<Kept>("kept").AddModuleDatabaseOfItsOwn<Other>("other").BuildServiceProvider();
     }
 
     private static async Task<List<Guid>> HomesAsync(DbContext db) => await db.Set<Thing>().Select(t => t.HomeId).Distinct().ToListAsync(Ct);
+
+    /// <summary>However it's asked, PostgreSQL itself ends a question that goes on and on: one nobody waits for any more as well. One with a longer time of its own keeps it, and a connection forgets it.</summary>
+    [Fact, Setting("home.question_longest")]
+    public async Task A_question_without_end_is_ended_by_the_database()
+    {
+        var chosen = new Chosen();
+        await using var made = await MadeAsync(1, 1, chosen: chosen);
+        using var home = CurrentHome.Be(A);
+        async Task<string> HoldsAsync(TimeSpan? within = null)
+        {
+            await using var scope = made.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<Kept>();
+            if (within is { } time) db.Database.SetCommandTimeout(time);
+            return await db.Database.SqlQuery<string>($"SELECT current_setting('statement_timeout') AS \"Value\"").SingleAsync(Ct);
+        }
+
+        Assert.Equal("0", await HoldsAsync());
+        chosen.With(DatabaseSettings.QuestionLongest, 1);
+        Assert.Equal("1s", await HoldsAsync());
+        Assert.Equal("1min", await HoldsAsync(TimeSpan.FromMinutes(1)));
+        await using (var scope = made.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Kept>();
+            async Task EndedAsync(Func<Task> ask)
+            {
+                var began = System.Diagnostics.Stopwatch.StartNew();
+                var ended = await Record.ExceptionAsync(ask);
+                Assert.Equal(PostgresErrorCodes.QueryCanceled, (ended as PostgresException ?? ended?.InnerException as PostgresException)?.SqlState);
+                Assert.InRange(began.Elapsed, TimeSpan.FromSeconds(0.9), TimeSpan.FromSeconds(8));
+            }
+
+            await EndedAsync(() => db.Database.ExecuteSqlAsync($"SELECT pg_sleep(20)", Ct));
+            await EndedAsync(() => db.Set<Thing>().FromSql($"SELECT t.* FROM things t, pg_sleep(20)").ToListAsync(Ct));
+            await EndedAsync(async () =>
+            {
+                await db.Database.OpenConnectionAsync(Ct);
+                await using var own = db.CommandOfItsOwn("SELECT pg_sleep(20)");
+                await own.ExecuteNonQueryAsync(Ct);
+            });
+            // What it said is no reason for the next to fail.
+            Assert.Equal(1, await db.Set<Thing>().CountAsync(Ct));
+        }
+
+        chosen.With(DatabaseSettings.QuestionLongest, 0);
+        Assert.Equal("0", await HoldsAsync());
+    }
 
     /// <summary>A connection as the next to have it finds it, and nobody says anything.</summary>
     private static async Task<string> FoundAsync(IServiceProvider from)

@@ -28,7 +28,7 @@ public class ServerSettingsTests
     {
         Assert.Equal(
         [
-            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
+            "part_answer 1000", "part_connect 2000", "parts_beat 5s", "parts_silence 15s", "question_longest 0", "parts_kept 1000", "parts_make_do 30s", "settings_look 2s", "log_level Information", "signed_in_idle 30", "signed_in_most 180",
             "calendar_refresh 15m", "calendar_late 40m", "web_calendar_refresh 60m", "web_calendar_late 210m", "calendar_wait 4s", "web_calendars_each 10", "web_calendar_size 5 MB", "web_calendar_events 4200",
             "weather_refresh 240m", "house_weather_refresh 60m", "weather_kept 40",
             "house_wait 8s", "house_size 1 MB", "house_list_size 16 MB", "web_calendar_wait 15s", "weather_wait 10s", "weather_size 1 MB", "microsoft_wait 15s", "microsoft_size 8 MB", "push_wait 15s", "files_wait 20s",
