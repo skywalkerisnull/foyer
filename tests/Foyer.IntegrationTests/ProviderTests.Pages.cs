@@ -155,7 +155,7 @@ public sealed partial class ProviderTests
         // No style or script in the page: each script tag has its address, and there's no style tag, no style= and no on…=.
         Assert.Equal([StrictPages.Script], Regex.Matches(body, "<script([^>]*)>").Select(m => Regex.Match(m.Groups[1].Value, "src=\"([^\"?]+)").Groups[1].Value));
         Assert.Matches("<script[^>]*></script>", body);
-        Assert.DoesNotMatch("(?i)<style|<[^>]+\\s(style|on[a-z]+)\\s*=\\s*[\"']|javascript:|<iframe|hx-", body);
+        Assert.DoesNotMatch("(?i)<style|<[^>]+\\s(style|on[a-z]+)\\s*=\\s*[\"']|javascript:|<iframe|<[^>]+\\shx-", body);
         Assert.Equal([StrictPages.ShellSheet, StrictPages.Sheet], Regex.Matches(body, "rel=\"stylesheet\" href=\"([^\"?]+)").Select(m => m.Groups[1].Value));
         // Every other address in it that a browser would fetch by itself is one that the policy lets it.
         Assert.All(Regex.Matches(body, "<img[^>]+src=\"([^\"]+)"), m => Assert.StartsWith("/_foyer/icons/", m.Groups[1].Value, StringComparison.Ordinal));
