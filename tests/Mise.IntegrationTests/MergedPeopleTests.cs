@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using Foyer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,7 @@ public class MergedPeopleTests(MiseFixture fixture)
     public async Task Everything_that_named_the_second_names_the_first()
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>().AsTheOwner(scope.ServiceProvider, "mise");
         // Nothing of this is kept. Without foreign keys meanwhile, each row can stand by itself.
         await using var transaction = await db.Database.BeginTransactionAsync(Ct);
         await db.Database.ExecuteSqlAsync($"SET LOCAL session_replication_role = replica", Ct);

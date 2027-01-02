@@ -583,7 +583,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         await home.PostAsync<LinkUnambiguousTransfersResponse>("/prospera/v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest());
         await home.GetAsync<ListLearntTransfersResponse>("/prospera/v1/transfers:learnt");
         await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        var db = Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), scope.ServiceProvider, "prospera");
         await db.Database.ExecuteSqlAsync($"ALTER TABLE transactions SET (autovacuum_enabled = false)", Ct);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, note, occurrence)

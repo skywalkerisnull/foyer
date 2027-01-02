@@ -34,7 +34,7 @@ public class ImportSpeedTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         open.OpeningDate = Day(2020, 1, 1);
         var (account, other) = (await home.AddAsync(open), await home.AddAsync(open));
         await using var scope = factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        var db = Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), scope.ServiceProvider, "prospera");
         await db.Database.ExecuteSqlAsync($"ALTER TABLE transactions SET (autovacuum_enabled = false)", Ct);
 
         // Once each while there is little to read, so that starting up isn't timed.

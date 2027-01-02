@@ -123,11 +123,11 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
         if (factory is not null) await factory.DisposeAsync();
     }
 
-    /// <summary>Runs something against the database itself, for what the API can't set up or show.</summary>
+    /// <summary>Runs something against the database itself, as its owner, for what the API can't set up or show.</summary>
     internal async Task<T> WithDatabaseAsync<T>(Func<Server.Data.ProsperaDbContext, Task<T>> work, ProsperaFactory? host = null)
     {
         await using var scope = (host ?? Factory).Services.CreateAsyncScope();
-        return await work(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>());
+        return await work(Foyer.Tests.TheApp.AsTheOwner(scope.ServiceProvider.GetRequiredService<Server.Data.ProsperaDbContext>(), scope.ServiceProvider, "prospera"));
     }
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>

@@ -93,8 +93,8 @@ public class ShopTodayMigrationTests(MiseFixture fixture)
             await SqlAsync($"INSERT INTO {mise}.coles_sends (week_start, stockcode, name, quantity, sent_by, sent_at) VALUES ($1, '9000000', 'Made up beef mince 500g', 2, 'made up', $2)", saturday.AddDays(7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopping_checks (week_start, item_key, checked, checked_at) VALUES ($1, 'cucumber', true, $2)", saturday.AddDays(-7), shop);
             await SqlAsync($"INSERT INTO {mise}.shopped_weeks (week_start, via, shopped_by, shopped_at) VALUES ($1, 1, 'made up', $2)", saturday.AddDays(-7), shop);
-            await db.Database.MigrateAsync(Ct);
         }, Ct);
+        await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(home.Services, "mise", Ct);
 
         async Task<JsonNode> ListAsync(string path) => JsonNode.Parse(await who.GetStringAsync("/mise/v1/" + path, Ct))!;
         static string[] Keys(JsonNode list, bool ticked) => [.. list["items"]!.AsArray().Where(i => (i!["checked"]?.GetValue<bool>() ?? false) == ticked).Select(i => (string)i!["key"]!)];

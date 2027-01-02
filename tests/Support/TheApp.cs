@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Foyer.Tests;
@@ -19,4 +20,14 @@ public static class TheApp
 
     /// <summary>Both users' connections, as the server's files would have them.</summary>
     public static (string Key, string Value)[] Settings(string database) => [("ConnectionStrings:foyer", On(database)), ("ConnectionStrings:foyer-owner", database)];
+
+    /// <summary>A context of Foyer's own that asks as the owner from now on, for a test that changes a table or has to see past a policy. Before it has asked anything.</summary>
+    /// <param name="db">What's made to.</param>
+    /// <param name="services">Of the Foyer it's from.</param>
+    /// <param name="schemas">Where it looks.</param>
+    public static T AsTheOwner<T>(this T db, IServiceProvider services, string schemas) where T : DbContext
+    {
+        db.Database.SetDbConnection(ModuleDatabase.AsOwner(services, schemas), contextOwnsConnection: true);
+        return db;
+    }
 }

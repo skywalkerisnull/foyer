@@ -80,8 +80,8 @@ public class MealsMigrationTests(MiseFixture fixture)
         {
             await db.GetService<IMigrator>().MigrateAsync(Before, Ct);
             Assert.Contains(await db.Database.GetPendingMigrationsAsync(Ct), m => m.EndsWith("_Meals", StringComparison.Ordinal));
-            await db.Database.MigrateAsync(Ct);
         }, Ct);
+        await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(home.Services, "mise", Ct);
 
         Assert.Equal(before, await AllAsync());
     }

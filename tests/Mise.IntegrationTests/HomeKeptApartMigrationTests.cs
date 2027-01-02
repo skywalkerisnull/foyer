@@ -75,11 +75,10 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
         await MadeAsync(who, $"/mise/v1/recipes/{recipe}/notes", new { text = "Less salt.", cookSessionId = "" });
 
         // As Foyer does when it starts: the owner's work, outside the pool.
-        async Task MigrateAsync(string? to) =>
-            await ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", db => db.GetService<IMigrator>().MigrateAsync(to, Ct), Ct);
+        Task BackAsync() => ModuleDatabase.AsOwnerAsync<MiseDbContext>(home.Services, "mise", db => db.GetService<IMigrator>().MigrateAsync(Before, Ct), Ct);
 
         await using var data = NpgsqlDataSource.Create(connection);
-        await MigrateAsync(Before);
+        await BackAsync();
         Assert.Empty(await ColumnAsync(data, "SELECT table_name::text FROM information_schema.columns WHERE table_schema = 'mise' AND column_name = 'household_id'"));
         var before = await RowsAsync(data);
         Assert.All(new[] { "recipes", "recipe_ingredients", "meal_entries", "cook_sessions", "pantry_items", "freezer_batches", "saved_meals", "pizzas", "people" }, t => Assert.NotEmpty(before[t]));
@@ -105,7 +104,7 @@ public class HomeKeptApartMigrationTests(MiseFixture fixture, ITestOutputHelper 
             }
         }, Ct);
         var took = Stopwatch.StartNew();
-        await MigrateAsync(null);
+        await ModuleDatabase.MigrateItsOwnAsync<MiseDbContext>(home.Services, "mise", Ct);
         took.Stop();
         await enough.CancelAsync();
         await writing;
