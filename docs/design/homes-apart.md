@@ -381,7 +381,7 @@ Two or more containers may run the same part in front of one database. Each requ
 
 - **Proofs good once** (`ProofOnce`: `ModelProof`, `FrontProof`): `home.used_proofs`, the installation's. Whoever puts the row in first has the proof.
 - **Lumen's answers under way:** `home.lumen_answering` says which conversation has one and, each second, how far it is. Any container shows it and refuses a second question. Deleting the conversation stops it wherever it's written. If its container dies, the question can be asked again after 20 seconds (`Answers.Gone`).
-- **Feeding's live number:** `RecordsVersions`. It only goes up, and it's raised before anyone is told.
+- **Feeding's live number:** `RecordsVersions`. It only goes up, and it's raised before anyone is told. A page that gets another container than it had looks again whatever the number.
 - **Feeding's file between choosing and bringing in**, and what it then says: `HeldFiles`, for as long as `feeding.file_held`.
 - **Feeding's second press** was already the database's: `ClientId` is unique, and `MakeOnceAsync` answers with the record that's there. The guard in memory beside it did nothing and is gone. A repeat now also tells open pages, in case the first container died between saving and telling.
 

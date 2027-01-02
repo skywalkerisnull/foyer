@@ -17,6 +17,9 @@ namespace Feeding.Module;
 /// </summary>
 public class Live(IDbContextFactory<FeedingContext> contexts, TimeProvider clock)
 {
+    /// <summary>Which container this is, for as long as it runs.</summary>
+    public string Container { get; } = Guid.NewGuid().ToString("N");
+
     /// <summary>Ask before the records themselves: behind is only a look too many, ahead would be a change missed.</summary>
     public virtual async Task<string> VersionAsync(CancellationToken ct)
     {

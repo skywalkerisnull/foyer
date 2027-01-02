@@ -77,9 +77,14 @@ public partial class SeveralContainersTests(Containers containers)
         await here.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(2) });
         await using var page = new HubConnectionBuilder().WithUrl(new Uri(other.Address, "feeding/hubs/live"), o => o.Headers["Authorization"] = there.DefaultRequestHeaders.Authorization!.ToString()).Build();
         var told = new ConcurrentQueue<string>();
+        var from = new ConcurrentQueue<string>();
         page.On<string>("changed", told.Enqueue);
+        page.On<string>("container", from.Enqueue);
         await page.StartAsync(Ct);
         await UntilAsync(() => told.Count == 1);
+        // Said first. A page that had another before looks again, whatever the version.
+        Assert.Equal(other.Services.GetRequiredService<Live>().Container, Assert.Single(from));
+        Assert.NotEqual(one.Services.GetRequiredService<Live>().Container, from.First());
         Assert.Equal(VersionOf(await browser.PageAsync("/feeding/today")), told.Last());
         Assert.Equal(VersionOf(await browser.PageAsync(new Uri(other.Address, "feeding/today").AbsoluteUri)), told.Last());
 
