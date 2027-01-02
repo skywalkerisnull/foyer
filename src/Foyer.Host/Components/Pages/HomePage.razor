@@ -1,5 +1,6 @@
 @page "/"
 @inject PartsGateway Gateway
+@inject PartsStore Parts
 @inject HomeClient Api
 @inject ModuleSet Modules
 @inject TimeProvider Clock
@@ -8,7 +9,7 @@
 <PageTitle>Foyer</PageTitle>
 @if (cards is not null)
 {
-    <div class="wrap two">
+    <div class="wrap two" data-may="@(kept ? may : null)">
         <div class="head"><h1>@today</h1></div>
         <div class="col">
             <SignInsToCheck People="toCheck" OnHome="true" />
@@ -23,6 +24,7 @@
             }
 
             <AroundLine Of="around" />
+            @foreach (var part in notAll) { <p class="gone"><AreaTile Of="part" Small="true" />Some of what @part.Name has isn't here just now</p> }
         </div>
         <div class="col">
             @Cards(false)
@@ -44,7 +46,11 @@
     private IReadOnlyList<Merge> merges = [];
     private string today = "";
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
+    /// <summary>The card came, and something else of the part's didn't: each is asked for by itself.</summary>
+    private IReadOnlyList<ModuleInfo> notAll = [];
     private bool kept;
+    /// <summary>Whose Home it is, and what they may open and do. The worker never keeps one from before that changed (js/sw.js).</summary>
+    private string may = "";
     private GetSetupResponse? setup;
 
     /// <summary>Asked by the service worker (js/sw.js) for the Home it saves: without the parts that keep nothing on a device.</summary>
@@ -59,6 +65,7 @@
         var toSettle = !kept && Settings.Get(HomeSettings.SetupShown) && await Context.ManagesAsync() ? Api.SetupAsync(Context.RequestAborted) : null;
         var work = Api.AroundAsync(Context.RequestAborted);
         attention = await Api.AttentionAsync(Context.RequestAborted);
+        IEnumerable<string> late = attention.UnavailableParts;
         if (kept)
         {
             var left = attention.Items.Where(i => Modules.Known.FirstOrDefault(p => p.Id == i.Part) is { KeepsNothing: false }).ToList();
@@ -66,6 +73,7 @@
         }
 
         around = await work;
+        late = late.Concat(around.UnavailableParts);
         if (kept) around = AroundLine.ToKeep(around, Modules.Known);
 
         toCheck = Context.User.IsAdult() ? SignInsToCheck.For(await Api.PeopleAsync(Context.RequestAborted)) : [];
@@ -73,6 +81,14 @@
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
         if (toSettle is not null) setup = await toSettle;
         cards = [.. Modules.InOrder(await asked, c => c.Part.Id, Settings, Whom.Person(Context.User))];
+        if (kept)
+        {
+            string[] mine = [PeopleRules.Read(Context.User)?.Subject ?? "", Context.User.IsAdult() ? Roles.Adult : Roles.Child, .. cards.Select(c => c.Part.Id).Order(StringComparer.Ordinal), .. (await Parts.PermissionsAsync(Context.User, Context.RequestAborted)).Order(StringComparer.Ordinal)];
+            may = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join('\n', mine))))[..16];
+        }
+
+        // One whose card didn't come says so there.
+        notAll = [.. cards.Where(c => c.Answer is not null && late.Contains(c.Part.Id) && !(kept && c.Part.KeepsNothing)).Select(c => c.Part)];
     }
 
     private RenderFragment Cards(bool wide) => @<text>

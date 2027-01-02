@@ -31,62 +31,63 @@ internal static class QuietHours
 
     public static bool IsNow(SettingsReader settings, Guid person, DateTimeOffset now, TimeZoneInfo zone) => settings.Get(On, person)
         && Holds(settings.Get(From, person), settings.Get(Until, person), TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime));
+
+    /// <summary>When to look whether they're over: as they end by that clock, and within the hour whatever it does that night.</summary>
+    public static DateTimeOffset EndsAfter(SettingsReader settings, Guid person, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var here = TimeZoneInfo.ConvertTime(now, zone);
+        var left = (settings.Get(Until, person) - TimeOnly.FromDateTime(here.DateTime)) is var wait && wait > TimeSpan.Zero ? wait : TimeSpan.FromDays(1);
+        return now + (left < TimeSpan.FromHours(1) ? left : TimeSpan.FromHours(1));
+    }
 }
 
 /// <summary>
 /// Says once to each person how much was held back, once it isn't quiet for them any more: they ended, were turned off part-way or were moved. The front's work.
 /// </summary>
-internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock, ILogger<AfterQuiet> log) : BackgroundService
+internal sealed class AfterQuiet(IServiceProvider services) : IDueWork
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
-    {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
-            {
-                try
-                {
-                    await Telemetry.RoundAsync("home", "after quiet hours", async () =>
-                    {
-                        await using var scope = scopes.CreateAsyncScope();
-                        await RunAsync(scope.ServiceProvider, clock.GetUtcNow(), stoppingToken);
-                    });
-                }
-                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
-                {
-                    log.LogWarning(e, "Couldn't say what there was in quiet hours; trying again in a minute");
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Shutting down.
-        }
-    }
+    public const string Job = "after-quiet";
+    public string Part => ModuleSet.Home;
+    public string Name => Job;
+    public Task RunAsync(Moments moments, CancellationToken ct) => RunAsync(services, moments, ct);
 
     /// <param name="Item">Null when it was only ever for their phone.</param>
     /// <param name="Part">Whose it is: its kind's, or for a page somebody sent, the one the page is in.</param>
     internal sealed record Held(string Kind, string? Item, string Part = "");
 
-    internal static async Task RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken ct)
+    internal static Task RunAsync(IServiceProvider services, DateTimeOffset now, CancellationToken ct) => RunAsync(services, new Moments(now), ct);
+
+    internal static async Task RunAsync(IServiceProvider services, Moments moments, CancellationToken ct)
     {
+        var now = moments.Now;
         var (db, settings, zones) = (services.GetRequiredService<HomeDbContext>(), services.GetRequiredService<SettingsReader>(), services.GetRequiredService<IZones>());
         var people = await db.People.AsNoTracking().Where(p => p.Subject != null && db.NotificationsSent.Any(n => n.Held && n.PersonId == p.Id)).Select(p => new { p.Id, p.Subject, p.SignedInAsAdult }).ToListAsync(ct);
         if (people.Count == 0) return;
         var (notifier, modules, features) = (services.GetRequiredService<Notifier>(), services.GetRequiredService<ModuleSet>(), services.GetRequiredService<IFeatures>());
         // As they stand now: moved or turned off a moment ago, on whichever container.
         await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
-        var parts = await services.GetRequiredService<PartsStore>().AllAsync(ct);
+        var parts = await services.GetRequiredService<PartsStore>().AllNowAsync(ct);
         var kinds = modules.Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: ModuleSet.Home, Kind: PagesSent.Kind)).ToDictionary(k => Notifier.Key(k.Part, k.Kind));
         foreach (var person in people)
         {
-            if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
+            if (await zones.OfAsync(person.Subject!, ct) is var zone && QuietHours.IsNow(settings, person.Id, now, zone))
+            {
+                moments.LookAgainAt(QuietHours.EndsAfter(settings, person.Id, now, zone));
+                continue;
+            }
+
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart. Whatever fails before it's sent leaves the marks.
+            // Marked as being said before it is, as every notification is, so one container says it. The marks go once it's said, and if this one stops first the next says it. What's held meanwhile has no such mark, and is counted apart.
             var marked = await db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held).OrderBy(n => n.DueAt).ThenBy(n => n.Kind).ThenBy(n => n.About).ForUpdate().ToListAsync(ct);
-            // Off these and no others: one that's held meanwhile hasn't been counted.
-            foreach (var n in marked) n.Held = false;
+            if (marked.Count == 0) continue;
+            if (marked.Max(n => n.PushSince) + Notifier.SendingTakes(settings) is { } another && another > now)
+            {
+                // Whoever's saying it may have stopped.
+                moments.LookAgainAt(another);
+                continue;
+            }
+
+            foreach (var n in marked) n.PushSince = now;
             await db.SaveChangesAsync(ct);
             var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => new { n.Item, n.Part }).ToListAsync(ct);
             var letIn = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
@@ -97,10 +98,15 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
                     && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
                 .Select(h => h.Item is { } item && listed.Any(l => l.Item == item) ? h : h with { Item = null }).ToList();
             await transaction.CommitAsync(ct);
-            if (held.Count == 0) continue;
+            var said = db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held && n.PushSince != null);
             bool AdultsOnly(Held h) => parts.GetValueOrDefault(h.Part) is { } part && (part.NoChildren || part.AdultsOnly && !letIn.ContainsKey(part.Id));
             // A kind that's named says what its part does, so it goes to no phone that part's kept from.
-            await notifier.SendAsync(person.Id, ModuleSet.Home, QuietHours.Over, Says(held, k => (kinds[k].Part, kinds[k].Kind.Title)), null, held.All(AdultsOnly) || held.Any(h => h.Item is null && AdultsOnly(h)), ct);
+            if (held.Count > 0)
+            {
+                await notifier.SendAsync(person.Id, ModuleSet.Home, QuietHours.Over, Says(held, k => (kinds[k].Part, kinds[k].Kind.Title)), null, held.All(AdultsOnly) || held.Any(h => h.Item is null && AdultsOnly(h)), ct, still: () => said.ExecuteUpdateAsync(s => s.SetProperty(n => n.PushSince, services.GetRequiredService<TimeProvider>().GetUtcNow()), ct));
+            }
+
+            await said.SettleAsync(CancellationToken.None);
         }
     }
 

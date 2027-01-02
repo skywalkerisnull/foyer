@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Security.Claims;
 using Foyer.Host.Data;
+using Foyer.StandIns;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
@@ -271,6 +272,66 @@ public class CalendarJourneyTests(Services services, Browser browser)
         await Expect(page.Locator(".hero, .head").First).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
         await Expect(page.Locator(".week")).ToBeVisibleAsync();
+    }
+
+    /// <summary>A page fetched ahead while a part was slow isn't the one shown, once the part answers.</summary>
+    [Fact]
+    public async Task A_page_fetched_ahead_without_a_part_is_fetched_again()
+    {
+        var part = new Dawdler { DatesWait = Timeout.InfiniteTimeSpan };
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "epsilon"], () => [new Alpha(), part], null, "--Home:PartAnswer=1000");
+        var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 1280, Height = 900 } });
+        var ahead = await page.WaitForResponseAsync(r => new Uri(r.Url).AbsolutePath == "/calendar");
+        Assert.Contains("class=\"gone\"", await ahead.TextAsync(), StringComparison.Ordinal);
+        await page.WaitForTimeoutAsync(200);
+        part.DatesWait = TimeSpan.Zero;
+        await page.GetByRole(AriaRole.Link, new() { Name = "Calendar", Exact = true }).ClickAsync();
+        await Expect(page.Locator(".month")).ToBeVisibleAsync();
+        await Expect(page.Locator("main .gone")).ToHaveCountAsync(0);
+    }
+
+    /// <summary>The Home that's there without a connection is the last whole one, not a later one that a part was too slow for.</summary>
+    [Fact]
+    public async Task The_home_thats_kept_stays_whole_when_a_part_is_slow()
+    {
+        const string Saved = "async () => (await (await caches.open('foyer-pages-v1')).match('/'))?.headers.get('X-Saved') ?? ''";
+        const string Lacks = "async () => (await (await (await caches.open('foyer-pages-v1')).match('/')).text()).includes('Some of what Epsilon has')";
+        var part = new Dawdler();
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "epsilon"], () => [new Alpha(), part], null, "--Home:PartAnswer=1000");
+        var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.EvaluateAsync("async () => { await navigator.serviceWorker.ready; }");
+        await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller?.state === 'activated'");
+        await page.UntilAsync($"async () => (await ({Saved})()) !== ''");
+        // Whatever was still being saved is by now.
+        await page.WaitForTimeoutAsync(3000);
+        var whole = await page.EvaluateAsync<string>(Saved);
+
+        part.LookWait = Timeout.InfiniteTimeSpan;
+        await page.ReloadAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Some of what Epsilon has isn't here just now");
+        await page.WaitForTimeoutAsync(5000);
+        Assert.Equal((whole, false), (await page.EvaluateAsync<string>(Saved), await page.EvaluateAsync<bool>(Lacks)));
+
+        // An app that's closed to them meanwhile goes from it, though the rest is still slow. What they may open comes first.
+        using var api = await foyer.ApiAsync("parent");
+        var people = System.Text.Json.JsonDocument.Parse(await api.GetStringAsync("/v1/people", TestContext.Current.CancellationToken)).RootElement.GetProperty("people").EnumerateArray();
+        var robin = people.First(p => p.GetProperty("name").GetString() == "robin").GetProperty("id").GetString();
+        const string Dinner = "async () => (await (await (await caches.open('foyer-pages-v1')).match('/')).text()).includes('/alpha/')";
+        Assert.True(await page.EvaluateAsync<bool>(Dinner));
+        (await api.PatchAsync($"/v1/people/{robin}/access", new StringContent("""{"changes":{"alpha":false}}""", System.Text.Encoding.UTF8, "application/json"), TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await page.ReloadAsync();
+        await page.UntilAsync($"async () => !(await ({Dinner})())");
+        await page.Context.SetOfflineAsync(true);
+        await page.ReloadAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Some of what Epsilon has isn't here just now");
+        await Expect(page.Locator("main a[href^='/alpha/']")).ToHaveCountAsync(0);
+
+        // Back online, the saved page loads itself again.
+        part.LookWait = TimeSpan.Zero;
+        await page.Context.SetOfflineAsync(false);
+        await page.UntilAsync($"async () => !(await ({Lacks})())");
     }
 
     /// <summary>The household's day, from Settings to the heading, without a restart.</summary>
