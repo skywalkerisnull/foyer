@@ -6,7 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Parts;
 
-/// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
+/// <summary>
+/// Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.
+/// What's known is each home's, and by sign-in within it: one account may be an adult in one home and a child in another, and what one of them allows is nothing in the other (ADR-0028).
+/// </summary>
 public sealed class PartsStore : IParts
 {
     private readonly IServiceScopeFactory scopes;
@@ -14,15 +17,15 @@ public sealed class PartsStore : IParts
     private readonly Assets assets;
     private readonly ISettings settings;
     private readonly TimeProvider clock;
-    private readonly KeptAnswer<Known> kept;
+    private readonly HomeMemory memory;
     private readonly Settles silence;
+    private const string Name = "home.parts";
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
 
-    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock)
+    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, HomeMemory memory, TimeProvider clock)
     {
-        (this.scopes, this.modules, this.assets, this.settings, this.clock) = (scopes, modules, assets, settings, clock);
-        kept = new(clock, () => LagOf(settings), () => settings.Get(ServerSettings.PartsMakeDo), ReadAsync);
+        (this.scopes, this.modules, this.assets, this.settings, this.memory, this.clock) = (scopes, modules, assets, settings, memory, clock);
         silence = new(clock, longerIsSafe: true);
     }
 
@@ -41,6 +44,9 @@ public sealed class PartsStore : IParts
     private sealed record Known(IReadOnlyDictionary<string, PartStatus> Parts, IReadOnlyDictionary<string, Dictionary<string, bool>> Said, IReadOnlyDictionary<string, string> Zones, IReadOnlyList<KnownSignIn> SignIns, IReadOnlySet<string> Unconfirmed, bool AdultWithout, bool ChildWithout)
     {
         public IReadOnlyDictionary<string, bool>? Of(ClaimsPrincipal user) => PeopleRules.Read(user) is { } signIn ? Said.GetValueOrDefault(signIn.Subject) : null;
+
+        /// <summary>About how much memory it takes.</summary>
+        public long Bytes => 1000 + 1500L * Parts.Count + Said.Sum(s => 400 + 100L * s.Value.Count) + 200L * Zones.Count + 400L * SignIns.Count;
     }
 
     public async Task<PartState> StateAsync(string id, ClaimsPrincipal user, string? feature = null, CancellationToken ct = default)
@@ -78,15 +84,27 @@ public sealed class PartsStore : IParts
     /// <summary>Whether they have only their own word for who they are, as of a moment ago.</summary>
     internal async Task<bool> IsUnconfirmedAsync(ClaimsPrincipal user, CancellationToken ct) => PeopleRules.Read(user) is { } signIn && (await KnownAsync(ct)).Unconfirmed.Contains(signIn.Subject);
 
-    /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
-    public void Forget() => kept.Forget();
+    /// <summary>What was kept of this home is out of date: an adult has just changed something here.</summary>
+    public void Forget() => Mine.Forget();
 
     public async Task<bool> IsOnAsync(string id, CancellationToken ct = default) => (await AllAsync(ct)).GetValueOrDefault(id) is { On: true };
 
     /// <summary>Every installed part, whoever may open it.</summary>
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
 
-    private Task<Known> KnownAsync(CancellationToken ct) => kept.GetAsync(ct);
+    private Task<Known> KnownAsync(CancellationToken ct) => Mine.GetAsync(ct);
+
+    /// <summary>What's kept of the home this is asked for.</summary>
+    private KeptAnswer<Known> Mine => memory.Of(Name, () =>
+    {
+        KeptAnswer<Known>? own = null;
+        return own = new(clock, () => LagOf(settings), () => settings.Get(ServerSettings.PartsMakeDo), async ct =>
+        {
+            var known = await ReadAsync(ct);
+            memory.Weighs(Name, own!, known.Bytes);
+            return known;
+        });
+    });
 
     private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {

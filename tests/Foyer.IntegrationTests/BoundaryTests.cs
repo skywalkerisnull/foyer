@@ -372,7 +372,7 @@ public partial class BoundaryTests(Services services)
         {
             // Not known at all, in a server that has just come up: a page of ours, whole.
             var store = new Foyer.Host.Parts.PartsStore(foyer.Front.Services.GetRequiredService<IServiceScopeFactory>(), foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>(),
-                foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), foyer.Front.Services.GetRequiredService<ISettings>(), TimeProvider.System);
+                foyer.Front.Services.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), foyer.Front.Services.GetRequiredService<ISettings>(), new HomeMemory(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15)), TimeProvider.System);
             await Assert.ThrowsAsync<Foyer.Host.Parts.PartsUnknownException>(() => store.AllAsync(Ct));
         }
         finally
@@ -407,7 +407,7 @@ public partial class BoundaryTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var here = foyer.Front.Services;
-        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<IServiceScopeFactory>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), TimeProvider.System);
+        Foyer.Host.Parts.PartsStore New() => new(here.GetRequiredService<IServiceScopeFactory>(), here.GetRequiredService<Foyer.Host.Parts.ModuleSet>(), here.GetRequiredService<Foyer.Host.Infrastructure.Assets>(), here.GetRequiredService<ISettings>(), new HomeMemory(TimeProvider.System, () => 1 << 20, () => TimeSpan.FromMinutes(15)), TimeProvider.System);
         var (older, newer) = (New(), New());
         await older.BeatAsync(Ct);
         await newer.BeatAsync(Ct);

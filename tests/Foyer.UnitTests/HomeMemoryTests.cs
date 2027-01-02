@@ -74,7 +74,9 @@ public class HomeMemoryTests
             var home = Guid.NewGuid();
             Of(home).Said = home.ToString();
             Weighs(home, 10_000);
-            Assert.True(Of(home).Said is null || Of(home).Said == home.ToString());
+            // Or forgotten meanwhile, and begun anew.
+            var said = Of(home).Said;
+            Assert.True(said is null || said == home.ToString());
             return ValueTask.CompletedTask;
         });
         Of(A);
