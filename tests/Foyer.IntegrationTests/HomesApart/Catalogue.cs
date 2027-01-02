@@ -6,13 +6,22 @@ namespace Foyer.IntegrationTests.HomesApart;
 /// <param name="ClearsSome">Whether "set to nothing" names its columns.</param>
 public sealed record Points(string Table, string Name, string[] Columns, string At, string[] AtColumns, string Gone, bool ClearsSome);
 
-/// <param name="HasId">Whether a column of it is somebody's id (a uuid, a number the database counts, or what points at one), so that two homes can't meet there.</param>
+/// <param name="HasId">Whether a column of it is somebody's id (a uuid, a number the database counts, or what points at one), so that two homes can't meet there. One that's always the same is nobody's (<see cref="Fixed"/>).</param>
 public sealed record Unique(string Table, string Name, string[] Columns, bool IsKey, string Text, string Where, bool HasId);
 
+/// <summary>A key that's the same in every home, such as of a table with one row: a check says what it is, or it's that unless something else is said. A second home couldn't have its row.</summary>
+public sealed record Fixed(string Table, string Column, string By);
+
 /// <summary>What PostgreSQL itself says of the tables, and the rule for one that's kept apart (ADR-0028, section 3).</summary>
-public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string> WithHome, IReadOnlyList<Points> Points, IReadOnlyList<Unique> Uniques)
+public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string> WithHome, IReadOnlyList<Points> Points, IReadOnlyList<Unique> Uniques, IReadOnlyList<Fixed> Fixed)
 {
     public const string Home = "household_id";
+
+    /// <summary>For a column "a" of a table "c": what holds it to a value that's written out, be it only for some rows. Two ids compared with each other have none written out.</summary>
+    private const string Pinned = """
+        SELECT pg_get_constraintdef(k.oid) AS by FROM pg_constraint k WHERE k.contype = 'c' AND k.conrelid = c.oid AND a.attnum = ANY (k.conkey) AND pg_get_constraintdef(k.oid) ~ ('^CHECK \(\(' || quote_ident(a.attname) || ' = .*(''|\m[0-9])')
+        UNION ALL SELECT 'DEFAULT ' || pg_get_expr(d.adbin, d.adrelid) FROM pg_attrdef d WHERE d.adrelid = c.oid AND d.adnum = a.attnum AND pg_get_expr(d.adbin, d.adrelid) ~ '^(''[^'']*''::|[0-9]+$)'
+        """;
 
     /// <param name="schemas">As SQL has a list: <c>('home','mise')</c>.</param>
     public static async Task<Catalogue> ReadAsync(NpgsqlDataSource data, string schemas)
@@ -34,12 +43,18 @@ public sealed record Catalogue(IReadOnlyList<string> Tables, IReadOnlySet<string
             SELECT n.nspname || '.' || c.relname, ic.relname, coalesce((SELECT string_agg(a.attname, ',' ORDER BY k.i) FROM unnest(i.indkey::int2[]) WITH ORDINALITY k(n, i) JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k.n), ''),
               i.indisprimary::text, pg_get_indexdef(i.indexrelid), coalesce(pg_get_expr(i.indpred, i.indrelid), ''),
               (i.indexprs IS NULL AND EXISTS (SELECT 1 FROM unnest(i.indkey::int2[]) k JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k
-                WHERE a.attname <> '{Home}' AND (a.attnotnull OR NOT i.indnullsnotdistinct) AND (a.atttypid = 'uuid'::regtype OR a.attidentity <> ''
+                WHERE a.attname <> '{Home}' AND (a.attnotnull OR NOT i.indnullsnotdistinct) AND NOT EXISTS ({Pinned}) AND (a.atttypid = 'uuid'::regtype OR a.attidentity <> ''
                   OR EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_attribute fa ON fa.attrelid = f.confrelid AND fa.attnum = ANY (f.confkey) WHERE f.contype = 'f' AND f.conrelid = c.oid AND a.attnum = ANY (f.conkey) AND fa.attidentity <> ''))))::text
             FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_class ic ON ic.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE i.indisunique AND n.nspname IN {schemas} ORDER BY 1, 2
             """);
+        // One with the home in its key may have the rest fixed: each home has its own.
+        var pinned = await AskAsync(data, $"""
+            SELECT n.nspname || '.' || c.relname, a.attname, p.by FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY (i.indkey::int2[])
+            CROSS JOIN LATERAL ({Pinned}) p WHERE i.indisprimary AND n.nspname IN {schemas}
+              AND NOT EXISTS (SELECT 1 FROM pg_attribute h WHERE h.attrelid = c.oid AND h.attnum = ANY (i.indkey::int2[]) AND h.attname = '{Home}') ORDER BY 1, 2, 3
+            """);
         return new([.. tables.Select(t => t[0])], with.Select(t => t[0]).ToHashSet(),
-            [.. points.Select(p => new Points(p[0], p[1], p[2].Split(','), p[3], p[4].Split(','), p[5], p[6] == "true"))], [.. uniques.Select(u => new Unique(u[0], u[1], u[2].Split(','), u[3] == "true", u[4], u[5], u[6] == "true"))]);
+            [.. points.Select(p => new Points(p[0], p[1], p[2].Split(','), p[3], p[4].Split(','), p[5], p[6] == "true"))], [.. uniques.Select(u => new Unique(u[0], u[1], u[2].Split(','), u[3] == "true", u[4], u[5], u[6] == "true"))], [.. pinned.Select(f => new Fixed(f[0], f[1], f[2]))]);
     }
 
     /// <summary>What a table of a home's still lacks to be kept apart. Nothing when it is.</summary>

@@ -56,6 +56,7 @@ Step 1 comes after `people-3-sign-ins` and `people-4-merging`. It may land befor
 | The sources | SQL by hand, connection opened by hand, whole table held, shared cache, queue, hub and what tells it something, outside address |
 
 - **Foreign keys and unique indexes need no list.** A table on no list has to be kept apart already: it has the home, and so has each key that two homes could meet in. That rule has a test of its own, on tables that break it one way each.
+- **A key that's the same in every home is on a list, `Whose.FixedKeys`.** A check or a default with the value written out tells. Three tables have one: `home.weather_place`, `prospera.assumptions` and `prospera.budgets`. A second home couldn't have its row, and a uuid alone looks like somebody's own id.
 - **Settings need none either:** each declares who may set it.
 - **`Whose.NotYet`** has the home's tables that aren't kept apart. Each part's share of step 6 takes its own off, and the test says when one can go. Step 10 needs it empty.
 - In the same way, lines move from "has to change" to "is fine" as steps 2, 3, 4, 7 and 8 are done.
@@ -180,7 +181,7 @@ For each table of a home's, in this order:
 1. `household_id uuid NOT NULL`, **with the one home's id as its default.** So the version before, which doesn't know the column, still writes rows that are right. PostgreSQL notes it without writing the table again.
 2. A unique index on (home, id) where others point at it. There are 71.
 3. Foreign keys with the home, `NOT VALID`, then `VALIDATE`, which lets others write. `SET NULL` names its column.
-4. Unique indexes with the home, beside the old ones. `Upserts.cs` names the new one.
+4. Unique indexes with the home, beside the old ones. The same for a key that's the same in every home (`Whose.FixedKeys`), and for what points at it. `Upserts.cs` names the new one.
 5. The home first in the others.
 
 **In `home`, who's who** is where two homes would meet first:
