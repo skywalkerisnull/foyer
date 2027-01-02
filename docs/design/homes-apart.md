@@ -522,7 +522,7 @@ Each part has its own migrations and its own snapshot, so **two people collide o
 | | |
 |---|---|
 | People | In each home. Accounts above |
-| `sign_ins`, `kept_sign_ins`, `households` | The installation's. `memberships` are a home's |
+| `kept_sign_ins`, `households` | The installation's. `sign_ins` and `memberships` are a home's |
 | Who did it | Person ids in every part: ours, in 6b. The subject in `sign_ins`, `kept_sign_ins` and `accounts`: theirs |
 | Passkeys | At Foyer's one address, which never changes where it's shared |
 | Open to all | Only when this is done and people from outside have tried it |
