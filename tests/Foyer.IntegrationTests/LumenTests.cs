@@ -854,8 +854,13 @@ public class LumenTests(Services services)
     [Setting("home.lumen_unfinished.on")]
     public async Task Whoever_asked_is_told_that_foyer_stopped_before_lumen_had_answered()
     {
-        await using var foyer = await StartAsync();
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, null, s =>
+        {
+            // Only what's asked for here looks.
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(Foyer.Host.Due.DueLoop)).ToList()) s.Remove(own);
+        }, Arrangement.WithLumen);
         using var parent = await foyer.ApiAsync("parent");
+        await AgreeAsync(parent, "alpha", true);
         (await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/quiet", p256dh = System.Buffers.Text.Base64Url.EncodeToString([0x04, .. new byte[64]]), auth = System.Buffers.Text.Base64Url.EncodeToString(new byte[16]) }, Ct)).EnsureSuccessStatusCode();
         foyer.Gateway.Does = (_, _) => new("One two three.");
         // As a stop leaves it: the question, and nothing after it.
@@ -897,7 +902,8 @@ public class LumenTests(Services services)
         await SqlAsync(foyer, $"DELETE FROM home.lumen_messages WHERE NOT question AND conversation_id = '{left}'");
         await SqlAsync(foyer, $"UPDATE home.lumen_conversations SET asked_at = now() - interval '8 minutes' WHERE id = '{left}'");
         (await parent.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "home.lumen_unfinished", enabled = false } } }, Ct)).EnsureSuccessStatusCode();
-        await LookAsync();
+        // Looked at twice at once, as when one container takes over from another that isn't quite gone: neither takes back what the other told.
+        await Task.WhenAll(LookAsync(), LookAsync());
         Assert.Single(foyer.Pushes.Sent);
         Assert.True(await ListedAsync(left));
         (await parent.DeleteAsync("/v1/lumen/conversations/" + left, Ct)).EnsureSuccessStatusCode();
