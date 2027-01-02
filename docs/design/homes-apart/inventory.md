@@ -673,7 +673,8 @@ Every singleton and background service of ours with something in it that can cha
 | `Foyer.Host.About.Libraries.<Unsaid>k__BackingField` | Library | a list Foyer comes with |
 | `Foyer.Host.Assistants.ToolSet` | tools (Dictionary<String, ToolFacts>) | which tools there are |
 | `Foyer.Host.Auth.KeptSignIns` | asking (ConcurrentDictionary<Guid, Lazy<Task<Answer>>>), pausedUntil (ConcurrentDictionary<Guid, DateTimeOffset>) | by the session's id, which is random |
-| `Foyer.Host.Files.FilesWatch` | said (Dictionary<String, ValueTuple<String, String, Int32, Boolean>>), missing (Dictionary<String, Int32>), tidied (Nullable<DateTimeOffset>) | one round over the store; rows are asked for home by home |
+| `Foyer.Host.Files.FilesWatch` | said (Dictionary<String, ValueTuple<String, String, Int32, Boolean>>), missing (Dictionary<String, Int32>), tidied (Nullable<DateTimeOffset>) | one round over the store, a home's folder at a time |
+| `Foyer.Host.Files.FirstHome` | id (Nullable<Guid>) | the installation's: whose the files from before homes are, written down once |
 | `Foyer.Host.Files.StoreMark` | ours (Boolean), searched (Nullable<DateTimeOffset>) | whose the file store is: this installation's |
 | `Foyer.Host.Home.HouseholdFeatures` | all (FrozenDictionary<String, Setting<Boolean>>) | what the parts declare |
 | `Foyer.Host.Infrastructure.Assets` | hashes (ConcurrentDictionary<String, String>) | prints of Foyer's own files |
@@ -785,7 +786,7 @@ Left out: 56 static lists of words and figures that are only read, and what has 
 
 ## Files in the store
 
-Names are `{part}/{name}`, and the mark `foyer-mark.txt` is beside the parts' folders. Each becomes `homes/{household}/{part}/{name}`, put there by `PartFiles` and not by the part.
+A file is in its home's folder, `homes/{household}/{part}/{name}`, put there by `PartFiles` and not by the part. Those there before are under `{part}/{name}`, and are the first home's alone. The mark `foyer-mark.txt` is beside them all.
 
 | Part | Names |
 |---|---|
