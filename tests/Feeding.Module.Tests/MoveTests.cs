@@ -98,7 +98,7 @@ public class MoveTests(Containers containers)
     private static FeedingContext Open(string database) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options);
 
     /// <summary>Those since know where Foyer has the tables, and Foyer's own beside them: they come once these have been moved.</summary>
-    internal const string BeforeHomes = "20261231232358_BabyColour";
+    internal const string BeforeHomes = "20270102080620_MedicineMadeOnce";
     private static Task UpToHomesAsync(FeedingContext db) => db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(BeforeHomes, Ct);
 
     private const string BeforeBabies = "20261228071118_AddHowMeasuredSaid";
