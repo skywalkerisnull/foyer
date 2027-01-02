@@ -72,6 +72,12 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     public Counted? OfProvider(HttpContext context, bool page) => Again(context) || IsOurOwn(context) ? null : Of(SignedOut, (page ? "\rpage " : "\r") + Address(context.Connection.RemoteIpAddress));
 
     /// <summary>
+    /// Foyer's own pages for signing in, once an address has used what everything signed out may. As many again, for these alone: whatever else asks from a home locks nobody out, and nobody there can keep the
+    /// accounts' one connection busy with these either.
+    /// </summary>
+    public Counted OfSignInPages(HttpContext context) => Of(SignedOut, "\rsign-in " + Address(context.Connection.RemoteIpAddress));
+
+    /// <summary>
     /// Asked for by a browser to show by itself. It says so, and no page can have it say otherwise of a picture, a script or a frame. Passed on by js/sw.js it says only that somebody went there, or
     /// that it's asked for from Foyer itself, which no other site's page can say either. In doubt it's taken for a page: a sign-in refused here can't be finished at all.
     /// One too old to say is taken at what it accepts, and what accepts nothing in particular is no browser.
@@ -186,7 +192,12 @@ internal static class RequestLimitsPipeline
             if (limits.Now(context) is not { } counted || limits.Take(counted) is not { } wait) await next(context);
             else if (!RequestLimits.MaySignIn(context)) await RefuseAsync(context, wait);
             // Where those the provider won't let in are sent, and where Foyer's own asks who they are. To sign in again they'd come straight back.
-            else if (context.Request.Path == "/denied" || context.Request.Path.StartsWithSegments(Accounts.SignInPages.SignIn) || context.Request.Path.StartsWithSegments(Accounts.FirstPages.Code)) await next(context);
+            else if (context.Request.Path == "/denied") await next(context);
+            else if (context.Request.Path.StartsWithSegments(Accounts.SignInPages.SignIn) || context.Request.Path.StartsWithSegments(Accounts.FirstPages.Code))
+            {
+                if (limits.Take(limits.OfSignInPages(context)) is { } more) await RefuseAsync(context, more);
+                else await next(context);
+            }
             else await context.ChallengeAsync();
         });
     }
@@ -203,11 +214,16 @@ internal static class RequestLimitsPipeline
         if (AuthSetup.IsApiRequest(context.Request)) return context.Response.WriteAsJsonAsync(new { code = 8, message = Text, details = Array.Empty<object>() }, context.RequestAborted);
         // An installed app has no button of its own for going back or loading again.
         var isGet = HttpMethods.IsGet(context.Request.Method);
-        var (lost, again) = (isGet ? "" : "<p>What you sent wasn't saved.</p>", isGet ? "Try again" : "Go back to the page");
+        return SayAsync(context, Title, Text, isGet ? "" : "<p>What you sent wasn't saved.</p>", isGet ? "Try again" : "Go back to the page");
+    }
+
+    /// <summary>A whole page with nothing of the shell's, and a way back.</summary>
+    internal static Task SayAsync(HttpContext context, string title, string text, string more, string again)
+    {
         context.Response.ContentType = "text/html; charset=utf-8";
         // Styles are said on each: nothing is fetched, and the page's rules allow no sheet of its own.
         return context.Response.WriteAsync($"<!DOCTYPE html><html lang=\"en-AU\" style=\"color-scheme:light dark;background:light-dark(#f3f5f4,#0f1211);color:light-dark(#13211b,#eef2f0);font:16px/1.5 system-ui,sans-serif\">"
-            + $"<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{Title}</title></head><body style=\"max-width:32em;margin:0 auto;padding:48px 24px\"><h1 style=\"font-size:28px;line-height:1.2;margin:0 0 12px\">{Title}</h1>{lost}<p>{Text}</p>"
+            + $"<head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title></head><body style=\"max-width:32em;margin:0 auto;padding:48px 24px\"><h1 style=\"font-size:28px;line-height:1.2;margin:0 0 12px\">{title}</h1>{more}<p>{text}</p>"
             + "<p style=\"margin-top:24px\"><a style=\"display:inline-block;padding:11px 20px;border-radius:12px;font-weight:600;text-decoration:none;background:light-dark(#13211b,#eef2f0);color:light-dark(#fff,#0f1211)\""
             + $" href=\"{System.Text.Encodings.Web.HtmlEncoder.Default.Encode(ComeBack.To(context))}\">{again}</a></p></body></html>", context.RequestAborted);
     }

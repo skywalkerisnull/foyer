@@ -116,6 +116,6 @@ public class OfflineDataTests(MiseFixture fixture)
         var client = await fixture.PageClientAsync("child-" + Guid.NewGuid().ToString("N")[..8]);
         var page = await client.GetAsync("/mise/recipes", Ct);
         Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Contains(page.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [], c => c.StartsWith("foyer.af=", StringComparison.Ordinal));
+        Assert.Contains(page.Headers.TryGetValues("Set-Cookie", out var cookies) ? cookies : [], c => c.StartsWith("__Host-foyer.af=", StringComparison.Ordinal));
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Antiforgery;
 using System.Collections.Immutable;
 using System.Security.Claims;
 using System.Security.Cryptography;
@@ -37,9 +38,10 @@ internal static class ProviderSetup
 
     public static IServiceCollection AddProvider(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddSingleton<IAntiforgeryAdditionalDataProvider, StrictForms>();
         var at = AccountsSetup.PublicAddress(configuration);
         services.AddScoped<AccountSessions>();
-        services.AddScoped<FirstPerson>().AddScoped<LetBackIn>();
+        services.AddSingleton<FirstPerson.Somebody>().AddScoped<FirstPerson>().AddScoped<LetBackIn>().AddSingleton(new LetBackIn.Offer(false));
         services.AddSingleton<Runners>();
         services.AddSingleton<SigningKeys>();
         services.AddSingleton<Tidying>();
@@ -165,7 +167,7 @@ internal static class ProviderSetup
     {
         app.MapSignIn();
         app.MapFirst();
-        app.MapInvitation();
+        if (app.Services.GetRequiredService<LetBackIn.Offer>().Yes) app.MapInvitation();
         app.MapAccount();
         app.MapGet(Authorize, AuthorizeAsync).AllowAnonymous();
         // No form of a page: whoever asks proves which program it is.

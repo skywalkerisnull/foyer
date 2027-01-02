@@ -195,6 +195,67 @@ public class AccountsJourneyTests(Services services, Browser browser)
         Assert.Empty(refused);
     }
 
+    /// <summary>What a script could try if one ever got into an ordinary page of Foyer's, where it has the same cookies as its owner. Each way to a strict page is shut by the browser or by Foyer.</summary>
+    [Fact]
+    public async Task A_script_in_an_ordinary_page_reaches_no_strict_one()
+    {
+        await using var foyer = await StartAsync(services, false);
+        var (page, _) = await OpenAsync(390);
+        await Reader.OnAsync(page);
+        await BeginAsync(page, foyer);
+        // With Foyer's own worker in between, as it is from the second visit on.
+        await page.EvaluateAsync("() => navigator.serviceWorker.ready");
+        await page.ReloadAsync();
+        Assert.Equal("403 0", await page.EvaluateAsync<string>("async () => { const got = await fetch('/account/codes'); return got.status + ' ' + (await got.text()).length; }"));
+        Assert.Equal("403", await page.EvaluateAsync<string>("""
+            async () => {
+              const form = new FormData();
+              form.set('__RequestVerificationToken', document.querySelector('[name=__RequestVerificationToken]').value);
+              return '' + (await fetch('/account/codes/new', { method: 'POST', body: form })).status;
+            }
+            """));
+        // In a window of its own, straight away or after an ordinary page that could be reached. The same is tried of an ordinary one, to know that it would be seen.
+        foreach (var (by, reached) in new[] { ("w = window.open('/people')", true), ("w = window.open('/account')", false), ("w = window.open('/people'); await until(() => at(w) === '/people'); w.location = '/account'", false) })
+        {
+            var opening = page.Context.WaitForPageAsync();
+            var saw = page.EvaluateAsync<bool>($$"""
+                async () => {
+                  const until = async (done) => { for (let n = 0; n < 50 && !done(); n++) await new Promise((go) => setTimeout(go, 100)); };
+                  const at = (one) => { try { return one.document.querySelector('h1') && one.location.pathname; } catch { return null; } };
+                  let w;
+                  {{by}};
+                  const last = {{(reached ? "'/people'" : "'/account'")}};
+                  await until(() => at(w) === last || w.closed);
+                  return at(w) === last;
+                }
+                """);
+            var opened = await opening;
+            Assert.Equal((by, reached), (by, await saw));
+            if (!reached)
+            {
+                // It did open, for whoever is sitting there, who can use it.
+                await opened.WaitForURLAsync("**/account");
+                await Expect(opened.Locator("h1")).ToHaveTextAsync("Your account");
+            }
+
+            await opened.CloseAsync();
+        }
+
+        Assert.Equal("NotAllowedError", await page.EvaluateAsync<string>("() => navigator.credentials.get({ publicKey: { challenge: new Uint8Array(32) } }).then(() => 'given', (why) => why.name)"));
+        // Its own form, sent to a strict page with the token of the page it's in.
+        await page.EvaluateAsync("""
+            () => {
+              const form = Object.assign(document.createElement('form'), { method: 'post', action: '/account/username' });
+              form.append(Object.assign(document.createElement('input'), { name: '__RequestVerificationToken', value: document.querySelector('[name=__RequestVerificationToken]').value }));
+              form.append(Object.assign(document.createElement('input'), { name: 'username', value: 'lexi' }));
+              document.body.append(form);
+              form.submit();
+            }
+            """);
+        await page.WaitForURLAsync("**/account/username");
+        await Expect(page.Locator("body")).Not.ToContainTextAsync("Your username will be");
+    }
+
     private static ILocator Link(IPage page, string name) => page.GetByRole(AriaRole.Link, new() { Name = name });
 
     [Fact]

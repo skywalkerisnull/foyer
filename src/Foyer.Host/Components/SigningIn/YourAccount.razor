@@ -5,15 +5,19 @@
         {
             <p class="tell">Somebody has tried to guess your password many times today. Until tomorrow it's only taken on devices you've signed in on before. Your passkeys and codes work as always.</p>
         }
+        @if (PasswordIsNew is not null || Ways.Any(w => w.New is not null))
+        {
+            <p class="tell">A way in was added to your account lately. If that wasn't you, remove it here, and get new recovery codes.</p>
+        }
         <section>
             <div class="sh"><h2>Your ways in</h2></div>
             @foreach (var way in Ways)
             {
-                <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span><a href="@($"{AccountPages.Passkeys}/{way.Id}")" aria-label="Change @way.Name">Change</a></div>
+                <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@(way.New is null ? way.Used : $"{way.New} · {way.Used}")</small></span><a href="@($"{AccountPages.Passkeys}/{way.Id}")" aria-label="Change @way.Name">Change</a></div>
             }
             @if (HasPassword)
             {
-                <div class="li"><Icon Name="key" /><span class="grow"><strong>Your password</strong><small>With the numbers from your app</small></span><a href="@AccountPages.Password" aria-label="Change your password">Change</a></div>
+                <div class="li"><Icon Name="key" /><span class="grow"><strong>Your password</strong><small>@(PasswordIsNew is null ? "With the numbers from your app" : $"{PasswordIsNew} · with the numbers from your app")</small></span><a href="@AccountPages.Password" aria-label="Change your password">Change</a></div>
             }
             <div class="li"><Icon Name="page" /><span class="grow"><strong>Recovery codes</strong><small>@(Codes == 0 ? "None left" : $"{Codes} of {AccountManager.RecoveryCodes} left")</small></span><a href="@CodesPages.New" aria-label="New recovery codes">New ones</a></div>
             @if (Ways.Count < Passkeys.Most || !HasPassword)
@@ -36,6 +40,8 @@
 @code {
     [Parameter] public string? Username { get; set; }
     [Parameter] public bool HasPassword { get; set; }
+    /// <summary>"Added today", if it was lately.</summary>
+    [Parameter] public string? PasswordIsNew { get; set; }
     /// <summary>Wrong tries from everywhere have reached a day's worth.</summary>
     [Parameter] public bool Held { get; set; }
     /// <summary>How many of their recovery codes haven't been used.</summary>

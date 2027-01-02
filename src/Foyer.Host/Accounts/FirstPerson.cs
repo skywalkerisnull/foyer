@@ -7,15 +7,22 @@ namespace Foyer.Host.Accounts;
 /// The first person of a Foyer that runs alone: whoever can type a command on its server (docs/design/accounts.md). Between its pages, what they've said is in a cookie only Foyer can read. Nothing
 /// is saved and the code isn't used until their passkey is made: then it's all done together, or none of it is.
 /// </summary>
-internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, PersonDirectory people, ClosedCookies cookies, IConfiguration configuration, TimeProvider clock)
+internal sealed class FirstPerson(AccountsDbContext db, AccountManager accounts, OneTimeCodes codes, Passkeys passkeys, NewPasswords passwords, PersonDirectory people, ClosedCookies cookies, FirstPerson.Somebody somebody, IConfiguration configuration, TimeProvider clock)
 {
     internal const string Cookie = "first";
 
     /// <summary>Who they'll be. The ids are made once, so that done again after a failure it's the same person and not a second one.</summary>
     internal sealed record Begun(string Code, Guid Id, string Subject, string Name);
 
+    /// <summary>That somebody has an account. Nobody's is ever the last to go, so once it's so it stays so, and every stranger at the sign-in page is a question less for the one connection there is.</summary>
+    internal sealed class Somebody
+    {
+        private volatile bool here;
+        public bool IsHere { get => here; set => here = value; }
+    }
+
     /// <summary>Whether there's still to be one.</summary>
-    public async Task<bool> IsToComeAsync(CancellationToken ct) => !await db.Accounts.AnyAsync(ct);
+    public async Task<bool> IsToComeAsync(CancellationToken ct) => !somebody.IsHere && !(somebody.IsHere = await db.Accounts.AnyAsync(ct));
 
     /// <summary>They typed the code. False when it isn't good.</summary>
     public async Task<bool> BeginAsync(HttpContext http, string? typed, CancellationToken ct)

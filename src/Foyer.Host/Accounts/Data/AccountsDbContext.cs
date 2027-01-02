@@ -62,6 +62,7 @@ public sealed partial class AccountsDbContext(DbContextOptions<AccountsDbContext
             e.ToTable("one_time_codes");
             e.Property(c => c.Id).ValueGeneratedNever();
             e.Property(c => c.Purpose).HasMaxLength(40);
+            e.Property(c => c.Replaces).HasMaxLength(200);
             e.HasIndex(c => c.Hash).IsUnique();
         });
         model.Entity<SpentEntity>(e =>

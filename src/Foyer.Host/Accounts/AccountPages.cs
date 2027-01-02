@@ -46,19 +46,21 @@ internal static class AccountPages
 
             // The question "is it still you?" goes with any of them that asks it.
             if (Before(who.Session, who.Account) is { } first && !http.Request.Path.StartsWithSegments(first) && !(first == AgainPages.Lost && http.Request.Path == Ask)) return Results.LocalRedirect(first);
+            // Leave to choose a password is for its own pages. Anywhere else of these they've gone on to something else, and it's over.
+            if (http.Request.Cookies.ContainsKey(ClosedCookies.Name(NewPasswords.Cookie)) && !http.Request.Path.StartsWithSegments(NewPassword) && !http.Request.Path.StartsWithSegments(AgainPages.Password)) NewPasswords.Forget(http);
             http.Items[Item] = who;
             return await next(context);
         });
 
         pages.MapCodes();
         pages.MapAgain();
-        pages.MapLetIn();
+        if (app.Services.GetRequiredService<LetBackIn.Offer>().Yes) pages.MapLetIn();
         MapPassword(pages);
         MapUsername(pages);
         pages.MapGet(Account, async (HttpContext http, AccountsDbContext db, Attempts attempts, IZones zones, TimeProvider clock, CancellationToken ct) =>
         {
             var (_, account) = http.Who();
-            return StrictPages.Page<YourAccount>(new { account.Username, HasPassword = account.PasswordHash is not null, Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = await WaysAsync(db, zones, clock, account, ct) });
+            return StrictPages.Page<YourAccount>(new { account.Username, HasPassword = account.PasswordHash is not null, PasswordIsNew = await NewPasswordAsync(db, zones, clock, account, ct), Held = account.PasswordHash is not null && await attempts.IsHeldAsync(account, ct), Codes = await db.RecoveryCodes.CountAsync(c => c.AccountId == account.Id && c.UsedAt == null, ct), Ways = await WaysAsync(db, zones, clock, account, ct) });
         });
 
         pages.MapGet(Passkeys + "/{id}", async (string id, string? wrong, HttpContext http, AccountsDbContext db, CancellationToken ct) =>
@@ -76,14 +78,12 @@ internal static class AccountPages
             what is { Length: > 0 and < 2000 } ? Results.Content(await passkeys.AskAgainAsync(http, http.Who().Account, What(http, what)), "application/json") : Results.BadRequest());
 
         pages.MapGet(Add, async (string? wrong, HttpContext http, CancellationToken ct) => StrictPages.Page<BeforeAdding>(new { By = await StillAsync(http, Act.AddWay, wrong, ct) }));
-        pages.MapPost(Add, async ([FromForm(Name = Token)] string? _, HttpContext http, Passkeys passkeys, NewPasswords passwords, CancellationToken ct) =>
+        pages.MapPost(Add, async ([FromForm(Name = Token)] string? _, HttpContext http, Passkeys passkeys, CancellationToken ct) =>
         {
             if (!await IsThemAsync(http, Act.AddWay, Adding, ct)) return Results.LocalRedirect(Add + "?wrong=1");
-            var (session, account) = http.Who();
-            var may = account.PasswordHash is null;
-            if (may) passwords.Begin(http, Whose(session), await UsernameAsync(http, account, ct));
+            var account = http.Who().Account;
             // Only now does this browser get what a passkey can be made from.
-            return StrictPages.Page<AddPasskey>(new { Device = DeviceKind.Of(http.Request), Options = await passkeys.AskToMakeAsync(http, account), MayPassword = may });
+            return StrictPages.Page<AddPasskey>(new { Device = DeviceKind.Of(http.Request), Options = await passkeys.AskToMakeAsync(http, account), MayPassword = account.PasswordHash is null });
         });
         pages.MapPost(Passkeys, async ([FromForm(Name = Token)] string? _, [FromForm] string? answer, HttpContext http, CancellationToken ct) => Results.LocalRedirect(await AddPasskeyAsync(http, answer, ct) is null ? Add + "?wrong=1" : Account));
 
@@ -142,9 +142,17 @@ internal static class AccountPages
     internal static async Task<IReadOnlyList<WayIn>> WaysAsync(AccountsDbContext db, IZones zones, TimeProvider clock, Account account, CancellationToken ct)
     {
         var zone = await zones.OfAsync(account.Subject, ct);
-        var ways = await db.Passkeys.AsNoTracking().Where(p => p.AccountId == account.Id).OrderBy(p => p.MadeAt).Select(p => new { p.Id, p.Name, p.UsedAt }).ToListAsync(ct);
-        return [.. ways.Select(w => new WayIn(WebEncoders.Base64UrlEncode(w.Id), w.Name ?? Unnamed, Used(w.UsedAt, zone, clock.GetUtcNow())))];
+        var ways = await db.Passkeys.AsNoTracking().Where(p => p.AccountId == account.Id).OrderBy(p => p.MadeAt).Select(p => new { p.Id, p.Name, p.UsedAt, p.MadeAt }).ToListAsync(ct);
+        return [.. ways.Select(w => new WayIn(WebEncoders.Base64UrlEncode(w.Id), w.Name ?? Unnamed, Used(w.UsedAt, zone, clock.GetUtcNow()), New(w.MadeAt, account, zone, clock.GetUtcNow())))];
     }
+
+    /// <summary>When a way in was added, for two weeks: whoever's account it is may not have been the one who did. Null for what came with the account, and after that.</summary>
+    private static string? New(DateTimeOffset at, Account account, TimeZoneInfo zone, DateTimeOffset now) =>
+        at < now.AddDays(-14) || at < account.MadeAt.AddHours(1) ? null : "Added" + Used(at, zone, now)["Used".Length..];
+
+    /// <summary>The same of their password, which has its app's date.</summary>
+    private static async Task<string?> NewPasswordAsync(AccountsDbContext db, IZones zones, TimeProvider clock, Account account, CancellationToken ct) => account.PasswordHash is null ? null
+        : await db.AuthenticatorKeys.Where(k => k.AccountId == account.Id).Select(k => (DateTimeOffset?)k.MadeAt).FirstOrDefaultAsync(ct) is { } at ? New(at, account, await zones.OfAsync(account.Subject, ct), clock.GetUtcNow()) : null;
 
     /// <summary>What this one has to do before anything else here, or anywhere in Foyer: the address it's at, and those under it. Null when there's nothing.</summary>
     internal static string? Before(SessionEntity session, Account account) => session.Methods.Contains(AccountSessions.Recovered) ? AgainPages.Again
@@ -180,12 +188,12 @@ internal static class AccountPages
         pages.MapGet(ChangePassword, async (string? wrong, HttpContext http, TimeProvider clock, CancellationToken ct) =>
         {
             var by = await StillAsync(http, Act.AddWay, wrong, ct);
-            return by.Password ? StrictPages.Page<BeforeNewPassword>(new { By = by with { Asks = by.Asks && !JustNow(http, clock) } }) : Results.LocalRedirect(Account);
+            return StrictPages.Page<BeforeNewPassword>(new { By = by with { Asks = by.Asks && !JustNow(http, clock) } });
         });
         pages.MapPost(ChangePassword, async ([FromForm(Name = Token)] string? _, HttpContext http, NewPasswords passwords, TimeProvider clock, CancellationToken ct) =>
         {
             if (!JustNow(http, clock) && !await IsThemAsync(http, Act.AddWay, Changing, ct)) return Results.LocalRedirect(ChangePassword + "?wrong=1");
-            passwords.Begin(http, Whose(http.Who().Session), await UsernameAsync(http, http.Who().Account, ct));
+            passwords.Begin(http, Whose(http.Who().Session), await UsernameAsync(http, http.Who().Account, ct), NewPasswords.OnAnAccount);
             return Results.LocalRedirect(NewPassword);
         });
         pages.MapPassword(NewPassword, Add, (http, ct) => Task.FromResult<PasswordPages.Chooser?>(new(Whose(http.Who().Session), http.Who().Account.Username ?? "", MayRename: false, MayBegin: false)), async (http, chosen, numbers, ct) => await SavePasswordAsync(http, chosen, numbers, ct) ? Account : null);
@@ -310,7 +318,7 @@ internal static class AccountPages
 }
 
 /// <summary>One of somebody's ways in, as their page shows it.</summary>
-public sealed record WayIn(string Id, string Name, string Used);
+public sealed record WayIn(string Id, string Name, string Used, string? New = null);
 
 /// <summary>"Is it still you?": who's asked, and how they can show it.</summary>
 /// <param name="Name">What they're called.</param>

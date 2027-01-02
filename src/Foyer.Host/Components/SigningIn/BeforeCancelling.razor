@@ -1,0 +1,14 @@
+<Sheet Title="Cancel the invitation" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Cancel the invitation for @Name?</h1><p>The code you gave them stops working. You can make another.</p></div>
+        <div class="does">
+            <form method="post" action="@($"{InvitationPages.LetIn}/{Person}/cancel")"><AntiforgeryToken /><button class="btn big p">Cancel it</button></form>
+            <a class="plain" href="/people/@Person">Go back and leave it</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public Guid Person { get; set; }
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+}

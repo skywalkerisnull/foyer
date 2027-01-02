@@ -32,7 +32,7 @@ internal static class PasswordPages
         [
             pages.MapGet(at, async (string? wrong, HttpContext http, NewPasswords passwords, CancellationToken ct) =>
             {
-                if (await who(http, ct) is not { } one || (passwords.Of(http, one.For) ?? (one.MayBegin ? passwords.Begin(http, one.For, one.Username) : null)) is not { } chosen) return Results.LocalRedirect(instead);
+                if (await who(http, ct) is not { } one || (passwords.Of(http, one.For) ?? (one.MayBegin ? passwords.Begin(http, one.For, one.Username, NewPasswords.Lasts) : null)) is not { } chosen) return Results.LocalRedirect(instead);
                 return StrictPages.Page<ChoosePassword>(new { At = at, Instead = instead, chosen.Username, one.MayRename, Wrong = Enum.TryParse<Refusal>(wrong, out var what) ? what : Refusal.None });
             }),
             pages.MapPost(at, async ([FromForm(Name = Token)] string? _, [FromForm] string? username, [FromForm] string? password, HttpContext http, NewPasswords passwords, CancellationToken ct) =>

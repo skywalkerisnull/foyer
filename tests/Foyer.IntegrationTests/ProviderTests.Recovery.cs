@@ -206,7 +206,7 @@ public sealed partial class ProviderTests
     [Theory, MemberData(nameof(Both))]
     public async Task An_adult_lets_somebody_back_in_with_a_new_account(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, Own(Public));
+        await using var foyer = await LettingInAsync(services, split);
         var (alex, sam) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"));
         var (phone, old, browser) = (await PasskeyOfAsync(foyer, alex), await PasskeyOfAsync(foyer, sam), new Browser(foyer));
         await SignInAsync(browser, phone, "/");
@@ -258,7 +258,7 @@ public sealed partial class ProviderTests
     [InlineData("refused")]
     public async Task Let_back_in_and_cut_short_its_put_right_by_itself(string by)
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await using var foyer = await LettingInAsync(services);
         var (alex, sam) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"));
         var (phone, browser) = (await PasskeyOfAsync(foyer, alex), new Browser(foyer));
         await SignInAsync(browser, phone, "/");
@@ -306,7 +306,7 @@ public sealed partial class ProviderTests
     [Fact]
     public async Task The_first_person_cut_short_is_one_person_all_the_same()
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await using var foyer = await LettingInAsync(services);
         var (browser, token) = await AlmostFirstAsync(foyer, await CodeAsync(foyer), "Alex");
         // Only as it's all saved at the end.
         await RunAsync(foyer.Database, "CREATE FUNCTION accounts.no() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''cut short''; END'; CREATE CONSTRAINT TRIGGER no AFTER INSERT ON accounts.accounts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION accounts.no()");
@@ -321,11 +321,76 @@ public sealed partial class ProviderTests
         Assert.Equal((1L, 1L), (await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.people"), await AskAsync<long>(foyer.Database, "SELECT count(*) FROM home.sign_ins")));
     }
 
+    /// <summary>Until step 8 tells everybody of it, nobody is let back in by another, and no page says that they could be.</summary>
+    [Fact]
+    public async Task Letting_somebody_back_in_is_offered_nowhere_yet()
+    {
+        var (foyer, browser, _) = await SignedInAsync(services);
+        await using var _ = foyer;
+        await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam");
+        var sam = await PersonAsync(foyer, "Sam");
+        Assert.DoesNotContain("back in", (await browser.GoAsync($"/people/{sam}")).Body, StringComparison.Ordinal);
+        foreach (var page in new[] { SignInPages.Lost, SignInPages.Nothing }) Assert.DoesNotMatch("(?i)adult", (await browser.GoAsync(page)).Body);
+        foreach (var page in new[] { SignInPages.AskAtHome, InvitationPages.Invitation, InvitationPages.Passkey, InvitationPages.Password, $"{InvitationPages.LetIn}/{sam}", $"{InvitationPages.LetIn}/{sam}/cancel" })
+            Assert.Equal((page, HttpStatusCode.NotFound), (page, (await browser.GoAsync(page)).Status));
+        var token = TokenIn((await browser.GoAsync(AccountPages.Add)).Body);
+        foreach (var page in new[] { InvitationPages.Invitation, InvitationPages.Passkey, InvitationPages.Ask, InvitationPages.Password, $"{InvitationPages.LetIn}/{sam}" })
+            Assert.InRange((int)(await PostAsync(browser, page, token)).Status, 400, 499);
+        Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.one_time_codes"));
+    }
+
+    /// <summary>An invitation is for the account they've lost. Found again, or another by now, it's good for nothing; and until then an adult can see that it's there and take it back.</summary>
+    [Fact]
+    public async Task An_invitation_ends_when_its_not_needed()
+    {
+        await using var foyer = await LettingInAsync(services);
+        var (alex, sam) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"));
+        var (phone, its, browser, person) = (await PasskeyOfAsync(foyer, alex), await PasskeyOfAsync(foyer, sam), new Browser(foyer), await PersonAsync(foyer, "Sam"));
+        await SignInAsync(browser, phone, "/");
+        var fresh = new Browser(foyer);
+        var token = TokenIn((await fresh.GoAsync(InvitationPages.Invitation)).Body);
+        async Task<bool> IsGoodAsync(string code) => (await PostAsync(fresh, InvitationPages.Invitation, token, ("code", code))).To == InvitationPages.Passkey;
+
+        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+        var code = await InviteAsync(browser, phone, person);
+        Assert.True(await IsGoodAsync(code));
+        Assert.Contains($"href=\"{InvitationPages.LetIn}/{person}/cancel\"", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+        var page = await browser.GoAsync($"{InvitationPages.LetIn}/{person}/cancel");
+        Assert.Contains("Cancel the invitation for Sam?", page.Body, StringComparison.Ordinal);
+        Assert.Equal("/people/" + person, (await PostAsync(browser, $"{InvitationPages.LetIn}/{person}/cancel", TokenIn(page.Body))).To);
+        Assert.False(await IsGoodAsync(code));
+        Assert.DoesNotContain("Cancel the invitation", (await browser.GoAsync($"/people/{person}")).Body, StringComparison.Ordinal);
+
+        // They signed in as before after all.
+        code = await InviteAsync(browser, phone, person);
+        await SignInAsync(new Browser(foyer), its, "/account");
+        Assert.False(await IsGoodAsync(code));
+        Assert.Equal(0L, await AskAsync<long>(foyer.Database, "SELECT count(*) FROM accounts.one_time_codes"));
+
+        // They sign in with something else by now, which an adult gave them.
+        code = await InviteAsync(browser, phone, person);
+        await RunAsync(foyer.Database, $"UPDATE home.people SET subject = 'another' WHERE id = '{person}'");
+        Assert.False(await IsGoodAsync(code));
+    }
+
+    /// <summary>The pages of it are as strict as the others.</summary>
+    [Fact]
+    public async Task The_invitation_pages_let_nothing_in()
+    {
+        await using var foyer = await LettingInAsync(services);
+        await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex");
+        var stranger = new Browser(foyer);
+        await StrictAsync(stranger, SignInPages.AskAtHome, SignInPages.Ask);
+        foreach (var page in new[] { InvitationPages.Invitation, InvitationPages.Invitation + "?wrong=1" }) await StrictAsync(stranger, page, InvitationPages.Ask);
+        foreach (var at in new[] { InvitationPages.Invitation, InvitationPages.Passkey, InvitationPages.Ask, InvitationPages.Password }) Assert.Equal((at, HttpStatusCode.BadRequest), (at, (await PostAsync(stranger, at, "")).Status));
+        Assert.Contains("An adult there can invite you again", (await stranger.GoAsync(SignInPages.Nothing)).Body, StringComparison.Ordinal);
+    }
+
     /// <summary>Nobody but a confirmed adult of this home, about somebody else; and an invitation is worth no more than who made it, when it's used.</summary>
     [Fact]
     public async Task Only_an_adult_who_still_is_one_lets_anybody_back_in()
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await using var foyer = await LettingInAsync(services);
         var (alex, _, robin, jo) = (await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"), await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam"), await AddAsync(foyer, "Robin", MembershipEntity.Child, "robin"), await AddAsync(foyer, "Jo", null, "jo"));
         var sam = await PersonAsync(foyer, "Sam");
         var (phone, browser) = (await PasskeyOfAsync(foyer, alex), new Browser(foyer));

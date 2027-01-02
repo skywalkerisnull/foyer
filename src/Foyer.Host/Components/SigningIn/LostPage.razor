@@ -3,11 +3,16 @@
     <div class="say"><h1>Let's get you back in</h1><p>Which of these do you have?</p></div>
     <div class="ways">
         <a class="row" href="@SignInPages.Code"><Icon Name="page" /><span><strong>My paper with the ten codes</strong><small>You're in straight away</small></span><Icon Name="right" /></a>
-        <a class="row" href="@SignInPages.AskAtHome"><Icon Name="people" /><span><strong>Another adult at home</strong><small>They can let you in again</small></span><Icon Name="right" /></a>
+        @if (LetsIn)
+        {
+            <a class="row" href="@SignInPages.AskAtHome"><Icon Name="people" /><span><strong>Another adult at home</strong><small>They can let you in again</small></span><Icon Name="right" /></a>
+        }
         <a class="row" href="@SignInPages.Nothing"><Icon Name="shut" /><span><strong>I have none of these</strong></span><Icon Name="right" /></a>
     </div>
 </Sheet>
 
 @code {
     [Parameter, EditorRequired] public DeviceKind Device { get; set; } = null!;
+    /// <summary>Whether another adult can let them back in (<see cref="LetBackIn.Offer"/>).</summary>
+    [Parameter] public bool LetsIn { get; set; }
 }

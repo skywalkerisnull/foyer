@@ -19,7 +19,7 @@ internal static class SignInPages
     public static void MapSignIn(this WebApplication app)
     {
         var pages = app.MapStrict(Ask);
-        MapByName(pages);
+        MapByName(pages, app.Services.GetRequiredService<LetBackIn.Offer>().Yes);
         pages.MapGet(SignIn, async (string? to, string? again, string? wrong, HttpContext http, AccountSessions sessions, KnownDevices devices, FirstPerson first, CancellationToken ct) =>
         {
             // Signed in already, in another window perhaps. One let in by a recovery code may have found a passkey after all. Asked who they are again, they still have to say.
@@ -50,7 +50,7 @@ internal static class SignInPages
     }
 
     /// <summary>The ways that take a username (<see cref="ByName"/>), and where to go without any.</summary>
-    private static void MapByName(RouteGroupBuilder pages)
+    private static void MapByName(RouteGroupBuilder pages, bool letsIn)
     {
         static IResult Wait(HttpContext http, Waiting wait, string to)
         {
@@ -83,9 +83,9 @@ internal static class SignInPages
             return found.Wait is { } wait ? Wait(http, wait, "/") : Results.LocalRedirect(found.Who is null ? Code + "?wrong=1" : AgainPages.Again);
         }).AllowAnonymous();
 
-        pages.MapGet(Lost, (HttpContext http) => StrictPages.Page<LostPage>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
-        pages.MapGet(AskAtHome, (HttpContext http) => StrictPages.Page<Components.SigningIn.AskAtHome>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
-        pages.MapGet(Nothing, (HttpContext http) => StrictPages.Page<NothingLeft>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
+        pages.MapGet(Lost, (HttpContext http) => StrictPages.Page<LostPage>(new { Device = DeviceKind.Of(http.Request), LetsIn = letsIn })).AllowAnonymous();
+        if (letsIn) pages.MapGet(AskAtHome, (HttpContext http) => StrictPages.Page<Components.SigningIn.AskAtHome>(new { Device = DeviceKind.Of(http.Request) })).AllowAnonymous();
+        pages.MapGet(Nothing, (HttpContext http) => StrictPages.Page<NothingLeft>(new { Device = DeviceKind.Of(http.Request), LetsIn = letsIn })).AllowAnonymous();
     }
 
     /// <summary>A page of these, and where they're going after it.</summary>

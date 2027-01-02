@@ -38,6 +38,8 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
         var session = new SessionEntity { Id = Guid.NewGuid(), AccountId = account.Id, Methods = shown.Methods, MadeAt = now, ProvedAt = now, UsedAt = now, EndsAt = now + (idle < most ? idle : most) };
         await db.BulkInsertAsync([session], ct);
         if (!shown.IsRecovery) await devices.RememberAsync(http, account, ct);
+        // They're in, so nobody needs to let them in again.
+        await db.OneTimeCodes.Where(c => c.Replaces == account.Subject).ExecuteDeleteAsync(ct);
         await transaction.CommitAsync(ct);
         await http.SignInAsync(Scheme, new ClaimsPrincipal(new ClaimsIdentity([new Claim("sid", session.Id.ToString("N"))], Scheme)),
             new AuthenticationProperties { IsPersistent = true, IssuedUtc = now, ExpiresUtc = now + most });

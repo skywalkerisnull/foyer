@@ -29,7 +29,9 @@ internal static class AccountsSetup
     internal static string OneConnection(IConfiguration configuration)
     {
         var c = ModuleDatabase.Limited(configuration.GetConnectionString(Connection) is { Length: > 0 } own ? own : configuration.GetConnectionString("foyer") ?? throw new InvalidOperationException("ConnectionStrings:foyer is not configured."), 1);
-        (c.MinPoolSize, c.MaxPoolSize, c.ApplicationName) = (0, 1, "foyer-accounts");
+        (c.MinPoolSize, c.MaxPoolSize) = (0, 1);
+        // Theirs, if the connection is their own and says one.
+        if (c.ApplicationName is not { Length: > 0 } || configuration.GetConnectionString(Connection) is not { Length: > 0 }) c.ApplicationName = "foyer-accounts";
         return c.ConnectionString;
     }
 
@@ -49,7 +51,7 @@ internal static class AccountsSetup
         services.AddScoped<IPasskeyHandler<Account>, PasskeyHandler<Account>>();
         services.AddScoped<Passkeys>();
         services.AddScoped<ClosedCookies>().AddScoped<PaperCodes>().AddScoped<KnownDevices>().AddScoped<Attempts>().AddScoped<StolenPasswords>().AddScoped<NewPasswords>().AddScoped<ByName>().AddSingleton<SlowHashes>();
-        services.AddHttpClient(StolenPasswords.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(3), 1 << 20));
+        services.AddHttpClient(StolenPasswords.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(3), 1 << 20)).RemoveAllLoggers();
         services.Configure<IdentityPasskeyOptions>(o =>
         {
             // By name and never from the request. By itself Identity takes the addresses under it too: only this very one may use them.

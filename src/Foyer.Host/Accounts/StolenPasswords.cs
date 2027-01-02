@@ -35,6 +35,8 @@ internal sealed class StolenPasswords(IHttpClientFactory clients, IConfiguration
         try
         {
             using var asks = new HttpRequestMessage(HttpMethod.Get, new Uri(Address, hash[..5])) { Headers = { { "Add-Padding", "true" }, { "User-Agent", "Foyer" } } };
+            // Few passwords begin with these five characters, so they're in no trace.
+            asks.Options.Set(Calendar.WebCalendars.Secret, true);
             using var got = await clients.CreateClient(Client).SendAsync(asks, ct);
             got.EnsureSuccessStatusCode();
             // Each line is the rest of a hash and how often it was seen. Padding was seen no times.

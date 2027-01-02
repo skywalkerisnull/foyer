@@ -725,7 +725,7 @@ public sealed class DeployRehearsalTests(Services services)
             using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = who.Subject }), Ct);
             using var back = await browser.GetAsync(login.Headers.Location, Ct);
             Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
-            return back.Headers.GetValues("Set-Cookie").Select(c => c.Split('=')[0]).Single(n => n is "foyer.auth" or "foyer.session");
+            return back.Headers.GetValues("Set-Cookie").Select(c => c.Split('=')[0]).Single(n => n is "foyer.auth" or "foyer.session" or "__Host-foyer.session");
         }
 
         public async Task<HttpClient> ApiAsync((string Subject, string Name, string Username, string ObjectId) who)

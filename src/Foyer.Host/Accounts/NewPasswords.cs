@@ -17,12 +17,14 @@ public enum Refusal
 /// Choosing a password and adding an authenticator app, which are never one without the other. Between the pages both are in that browser alone, closed, and the password only as its hash: nothing is saved until
 /// the app's first numbers are right.
 /// </summary>
-internal sealed class NewPasswords(AccountsDbContext db, AccountManager accounts, IPasswordHasher<Account> hasher, SlowHashes slow, StolenPasswords stolen, ClosedCookies cookies, Spent spent)
+internal sealed class NewPasswords(AccountsDbContext db, AccountManager accounts, IPasswordHasher<Account> hasher, SlowHashes slow, StolenPasswords stolen, ClosedCookies cookies, Spent spent, TimeProvider clock)
 {
     internal const string Cookie = "password";
 
-    /// <summary>To find the app, or to get one first.</summary>
-    private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(30);
+    /// <summary>To find the app, or to get one first. Counted from the beginning, and not begun again by what they do meanwhile.</summary>
+    internal static readonly TimeSpan Lasts = TimeSpan.FromMinutes(30);
+    /// <summary>On an account there is already, where it's leave to add a way in, given because they've just shown who they are.</summary>
+    internal static readonly TimeSpan OnAnAccount = TimeSpan.FromMinutes(10);
 
     /// <param name="Id">Saved once.</param>
     /// <param name="For">Whose: an account's session, or one who has no account yet. It's good for nobody else.</param>
@@ -30,15 +32,16 @@ internal sealed class NewPasswords(AccountsDbContext db, AccountManager accounts
     /// <param name="Hash">Empty until they've chosen one.</param>
     /// <param name="Secret">What the app and Foyer will both know.</param>
     /// <param name="Says">What's known of the password.</param>
-    internal sealed record Chosen(Guid Id, string For, string Username, string Hash, string Secret, PasswordSays Says);
+    /// <param name="Until">When it's over, whatever they've done by then.</param>
+    internal sealed record Chosen(Guid Id, string For, string Username, string Hash, string Secret, PasswordSays Says, DateTimeOffset Until);
 
     public Chosen? Of(HttpContext http, string whose) => cookies.Of<Chosen>(http, Cookie) is { } chosen && chosen.For == whose ? chosen : null;
 
     /// <summary>They may choose one: they've shown who they are, or are only now becoming somebody.</summary>
-    public Chosen Begin(HttpContext http, string whose, string username)
+    public Chosen Begin(HttpContext http, string whose, string username, TimeSpan lasts)
     {
-        var begun = new Chosen(Guid.NewGuid(), whose, username, "", accounts.GenerateNewAuthenticatorKey(), PasswordSays.Fine);
-        cookies.Keep(http, Cookie, begun, Lasts);
+        var begun = new Chosen(Guid.NewGuid(), whose, username, "", accounts.GenerateNewAuthenticatorKey(), PasswordSays.Fine, clock.GetUtcNow() + lasts);
+        cookies.Keep(http, Cookie, begun, lasts);
         return begun;
     }
 
@@ -51,7 +54,7 @@ internal sealed class NewPasswords(AccountsDbContext db, AccountManager accounts
         var says = await stolen.OfAsync(password, ct);
         if (says == PasswordSays.Stolen) return Refusal.Stolen;
         var hash = await slow.DoAsync(() => hasher.HashPassword(null!, password), ct);
-        cookies.Keep(http, Cookie, chosen with { Username = name, Hash = hash, Says = says }, Lasts);
+        cookies.Keep(http, Cookie, chosen with { Username = name, Hash = hash, Says = says }, chosen.Until - clock.GetUtcNow());
         return Refusal.None;
     }
 

@@ -4,6 +4,8 @@ using System.Net;
 using Foyer.Host.Accounts;
 using Foyer.Host.Data;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.IntegrationTests;
 
@@ -52,14 +54,13 @@ public sealed partial class ProviderTests
     [InlineData("recovery")]
     public async Task An_invitation_goes_with_whoever_is_put_out(string how)
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await using var foyer = await LettingInAsync(services);
         var (alex, _) = await WithPasswordAsync(foyer, "Alex", Sentence);
         await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam");
         var phone = await PasskeyOfAsync(foyer, alex);
         var browser = await OnAPhoneAsync(foyer, phone);
         var paper = await PaperOfAsync(foyer, browser, phone);
         var second = await AddWayAsync(browser, phone, TokenIn((await browser.GoAsync(AccountPages.Add)).Body));
-        await SignInAsync(browser, phone, "/");
         var code = await InviteAsync(browser, phone, await PersonAsync(foyer, "Sam"));
         await TakeAwayAsync(how, foyer, browser, phone, IdOf(second), paper[0]);
         var fresh = new Browser(foyer);
@@ -145,7 +146,7 @@ public sealed partial class ProviderTests
     [InlineData("username")]
     public async Task Nothing_is_saved_by_a_session_that_ended_meanwhile(string what)
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await using var foyer = await LettingInAsync(services);
         await using var other = await BesideAsync(foyer, services);
         var phone = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"));
         await AddAsync(foyer, "Sam", MembershipEntity.Adult, "sam");
@@ -203,7 +204,48 @@ public sealed partial class ProviderTests
 
     /// <summary>To where a password may be chosen, by somebody who has none.</summary>
     private static async Task MayChooseAsync(Browser browser, MadeUpAuthenticator phone, string token) =>
-        await PostAsync(browser, AccountPages.Add, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Adding)));
+        Assert.Equal(AccountPages.NewPassword, (await PostAsync(browser, AccountPages.ChangePassword, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Changing)))).To);
+
+    /// <summary>"Use a password instead" asks who it is for itself, and what it gives is over as soon as they do something else, or ten minutes after it began.</summary>
+    [Fact]
+    public async Task Leave_to_add_a_way_in_is_for_that_one_way_and_ends_with_it()
+    {
+        var (foyer, browser, phone) = await SignedInAsync(services);
+        await using var _ = foyer;
+        var token = TokenIn((await browser.GoAsync(AccountPages.Add)).Body);
+        async Task<bool> MayAsync() => (await browser.GoAsync(AccountPages.NewPassword)).Path == AccountPages.NewPassword;
+        // Shown for a passkey, it's good for no password, whether one is then made or not.
+        var added = await PostAsync(browser, AccountPages.Add, token, ("answer", await StillAsync(browser, phone, token, AccountPages.Adding)));
+        Assert.Contains($"href=\"{AccountPages.ChangePassword}\"", added.Body, StringComparison.Ordinal);
+        Assert.False(await MayAsync());
+        await AddWayAsync(browser, phone, token);
+        Assert.False(await MayAsync());
+        Assert.Equal(AccountPages.ChangePassword + "?wrong=1", (await PostAsync(browser, AccountPages.ChangePassword, token)).To);
+        Assert.Contains("You're about to add a password", WebUtility.HtmlDecode((await browser.GoAsync(AccountPages.ChangePassword)).Body), StringComparison.Ordinal);
+
+        // Given for a password, it ends with anything else: going back, another way in, and the time it has, which choosing one doesn't begin again.
+        foreach (var gone in new[] { AccountPages.Account, AccountPages.Add, AccountPages.Username })
+        {
+            await MayChooseAsync(browser, phone, token);
+            Assert.True(await MayAsync());
+            await browser.GoAsync(gone);
+            Assert.False(await MayAsync(), gone);
+        }
+
+        await MayChooseAsync(browser, phone, token);
+        using (var form = new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), KeyValuePair.Create("password", Sentence)]))
+        using (var chosen = await browser.Http.PostAsync(AccountPages.NewPassword, form, Ct))
+        {
+            var age = System.Text.RegularExpressions.Regex.Match(string.Join('\n', chosen.Headers.GetValues("Set-Cookie")), ClosedCookies.Name(NewPasswords.Cookie) + "=.*max-age=([0-9]+)").Groups[1].Value;
+            Assert.InRange(int.Parse(age, System.Globalization.CultureInfo.InvariantCulture), 1, 599);
+        }
+
+        await RunAsync(foyer.Database, "UPDATE accounts.accounts SET made_at = now() - interval '1 year'; UPDATE accounts.passkeys SET made_at = now() - interval '1 year'");
+        Assert.DoesNotContain("A way in was added", (await browser.GoAsync(AccountPages.Account)).Body, StringComparison.Ordinal);
+        await AddWayAsync(browser, phone, token);
+        var page = (await browser.GoAsync(AccountPages.Account)).Body;
+        foreach (var says in new[] { "A way in was added to your account lately", "Added today" }) Assert.Contains(says, page, StringComparison.Ordinal);
+    }
 
     /// <summary>The thief still has the lost phone when its owner comes back by a code. They may sign in with it, as it isn't removed yet, and then take nothing away without showing who they are.</summary>
     [Fact]
@@ -246,13 +288,169 @@ public sealed partial class ProviderTests
         return await TokensAsync(foyer, back);
     }
 
-    /// <summary>How often somebody waited in vain for a connection to this database of the accounts.</summary>
+    private static async Task<(HttpStatusCode Status, string Body, HttpResponseMessage Answer)> SayingAsync(Browser browser, HttpMethod how, string path, (string What, string How, string From) says, params (string Key, string Value)[] form)
+    {
+        using var ask = new HttpRequestMessage(how, path) { Headers = { { "Sec-Fetch-Dest", says.What }, { "Sec-Fetch-Mode", says.How }, { "Sec-Fetch-Site", says.From } } };
+        if (how == HttpMethod.Post) ask.Content = new FormUrlEncodedContent(form.Select(f => KeyValuePair.Create(f.Key, f.Value)));
+        var got = await browser.Http.SendAsync(ask, Ct);
+        return (got.StatusCode, await got.Content.ReadAsStringAsync(Ct), got);
+    }
+
+    /// <summary>A script that got into an ordinary page of Foyer's is at the same address, with the same cookies and a token of its own. It reads none of the strict pages and sends none of their forms.</summary>
+    [Fact]
+    public async Task A_script_in_another_page_reads_and_sends_nothing_strict()
+    {
+        var (foyer, browser, phone) = await SignedInAsync(services);
+        await using var _ = foyer;
+        var strict = TokenIn((await browser.GoAsync(CodesPages.New)).Body);
+        await PostAsync(browser, CodesPages.New, strict, ("answer", await StillAsync(browser, phone, strict, CodesPages.Making)));
+        var codes = CodesIn((await browser.GoAsync(CodesPages.Codes)).Body);
+        Assert.Equal(10, codes.Length);
+        foreach (var (what, how) in new[] { ("empty", "cors"), ("empty", "same-origin"), ("empty", "navigate"), ("iframe", "navigate"), ("object", "navigate"), ("image", "no-cors"), ("document", "cors") })
+        {
+            foreach (var page in new[] { CodesPages.Codes, CodesPages.Check, AccountPages.Account, SignInPages.SignIn, FirstPages.Code })
+            {
+                var (status, body, _) = await SayingAsync(browser, HttpMethod.Get, page, (what, how, "same-origin"));
+                Assert.Equal((what, page, HttpStatusCode.Forbidden, ""), (what, page, status, body));
+            }
+        }
+
+        // Its own page's token is no good here, as what a form sends. Nor is theirs, had it one, sent by the script itself or from another site.
+        var (ordinary, asPage) = (TokenIn((await browser.GoAsync("/people/new")).Body), ("document", "navigate", "same-origin"));
+        Assert.NotEqual("", ordinary);
+        var number = codes.Select(c => ("code", c)).ToArray();
+        foreach (var code in number)
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await SayingAsync(browser, HttpMethod.Post, CodesPages.Check, asPage, ("__RequestVerificationToken", ordinary), code)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SayingAsync(browser, HttpMethod.Post, CodesPages.Check, ("empty", "cors", "same-origin"), ("__RequestVerificationToken", strict), code)).Status);
+            Assert.Equal(HttpStatusCode.Forbidden, (await SayingAsync(browser, HttpMethod.Post, CodesPages.Check, ("document", "navigate", "same-site"), ("__RequestVerificationToken", strict), code)).Status);
+        }
+
+        Assert.Equal(0L, await CodesLeftAsync(foyer));
+        // What the one script asks for is no page, and takes no other page's token.
+        Assert.Equal(HttpStatusCode.Forbidden, (await SayingAsync(browser, HttpMethod.Post, AccountPages.Ask, asPage, ("__RequestVerificationToken", strict), ("what", "x"))).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await SayingAsync(browser, HttpMethod.Post, AccountPages.Ask, ("empty", "cors", "same-origin"), ("__RequestVerificationToken", ordinary), ("what", "x"))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await SayingAsync(browser, HttpMethod.Post, AccountPages.Ask, ("empty", "cors", "same-origin"), ("__RequestVerificationToken", strict), ("what", "x"))).Status);
+
+        // Opened by another page, a strict one is out of its reach; and no other page may ask for a passkey.
+        foreach (var page in new[] { "/", "/people", "/no-such-page" })
+        {
+            using var got = await browser.Http.GetAsync(page, Ct);
+            Assert.Equal((page, false, "publickey-credentials-get=(), publickey-credentials-create=()"), (page, got.Headers.Contains("Cross-Origin-Opener-Policy"), got.Headers.GetValues("Permissions-Policy").Single()));
+        }
+
+        // A browser that doesn't say what it's asking for is told so, and gets nothing.
+        var old = new Browser(foyer) { SaysWhatFor = false };
+        foreach (var (name, value) in browser.Jar) old.Jar[name] = value;
+        var refused = await old.GoAsync(CodesPages.Codes);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.Status);
+        Assert.Contains("This browser is too old", refused.Body, StringComparison.Ordinal);
+        Assert.Empty(CodesIn(refused.Body));
+    }
+
+    /// <summary>A home that signs in with another provider sees nothing of it.</summary>
+    [Fact]
+    public async Task Without_its_own_accounts_Foyer_says_nothing_new()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        using var http = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false }) { BaseAddress = foyer.Address };
+        foreach (var page in new[] { "/", "/account", "/sign-in", "/denied" })
+        {
+            using var got = await http.GetAsync(page, Ct);
+            Assert.Equal((page, false, false), (page, got.Headers.Contains("Cross-Origin-Opener-Policy"), got.Headers.Contains("Permissions-Policy")));
+        }
+    }
+
+    /// <summary>A stranger at the sign-in page costs the accounts' one connection nothing: it isn't asked before there's something to ask about. Here it answers nobody.</summary>
+    [Fact]
+    public async Task The_sign_in_pages_wait_for_no_database()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public));
+        await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex");
+        // Whether there's anybody yet is asked until there is.
+        Assert.Equal(SignInPages.SignIn, (await new Browser(foyer).GoAsync(FirstPages.Code)).Path);
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var held = await data.OpenConnectionAsync(Ct);
+        await using var all = await held.BeginTransactionAsync(Ct);
+        await using (var stop = new Npgsql.NpgsqlCommand("LOCK TABLE accounts.accounts, accounts.sessions, accounts.devices, accounts.passkeys, accounts.attempts IN ACCESS EXCLUSIVE MODE", held, all)) await stop.ExecuteNonQueryAsync(Ct);
+        using var soon = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        soon.CancelAfter(TimeSpan.FromSeconds(10));
+        foreach (var page in new[] { SignInPages.SignIn, SignInPages.Other, SignInPages.Password, SignInPages.Code, SignInPages.Lost, SignInPages.Nothing })
+        {
+            using var got = await new Browser(foyer).Http.GetAsync(page, soon.Token);
+            Assert.Equal((page, HttpStatusCode.OK), (page, got.StatusCode));
+        }
+    }
+
+    /// <summary>The pages for signing in have an allowance of their own, so whatever else asks from a home locks nobody out. It ends too, or one address could keep everybody's sign-in busy.</summary>
+    [Fact]
+    public async Task The_sign_in_pages_have_an_allowance_of_their_own()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public, "--Home:RateSignedOut=120"));
+        await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex");
+        async Task<int> UntilRefusedAsync(Browser from, string page)
+        {
+            for (var n = 0; n < 5000; n++)
+            {
+                using var got = await from.Http.GetAsync(page, Ct);
+                if (got.StatusCode == HttpStatusCode.TooManyRequests) return n;
+            }
+
+            return int.MaxValue;
+        }
+
+        using var busy = From(foyer, "192.0.2.7").Http;
+        for (var n = 0; n < 120 + 20; n++) (await busy.GetAsync("/v1/people", Ct)).Dispose();
+        var sitting = From(foyer, "192.0.2.7");
+        Assert.InRange(await UntilRefusedAsync(sitting, SignInPages.SignIn), 120, 120 * 3);
+        using var others = await From(foyer, "192.0.2.8").Http.GetAsync(SignInPages.SignIn, Ct);
+        Assert.Equal(HttpStatusCode.OK, others.StatusCode);
+    }
+
+    /// <summary>What the browser sent to each container, as it came.</summary>
+    private sealed class Seen : Microsoft.AspNetCore.Hosting.IStartupFilter
+    {
+        public ConcurrentQueue<(int Port, string Path, string Cookies)> All { get; } = [];
+
+        public Action<Microsoft.AspNetCore.Builder.IApplicationBuilder> Configure(Action<Microsoft.AspNetCore.Builder.IApplicationBuilder> next) => app =>
+        {
+            Microsoft.AspNetCore.Builder.UseExtensions.Use(app, async (HttpContext context, RequestDelegate go) =>
+            {
+                All.Enqueue((context.Connection.LocalPort, context.Request.Path, context.Request.Headers.Cookie.ToString()));
+                await go(context);
+            });
+            next(app);
+        };
+    }
+
+    /// <summary>A part's container has no use for what Foyer's accounts keep in a browser, and with it could be somebody there. It gets the session and the forms' cookie, and its own.</summary>
+    [Fact]
+    public async Task No_part_is_given_what_the_accounts_keep_in_a_browser()
+    {
+        var seen = new Seen();
+        await using var foyer = await Arrangement.StartAsync(services, true, null, null, s => s.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter>(seen), Own(Public));
+        var phone = await PasskeyOfAsync(foyer, await AddAsync(foyer, "Alex", MembershipEntity.Adult, "alex"));
+        var browser = new Browser(foyer);
+        Assert.Equal("/alpha/plan", (await SignInAsync(browser, phone, "/alpha/plan")).Path);
+        browser.Jar["alpha-kind"] = "a";
+        seen.All.Clear();
+        Assert.Contains(browser.Jar.Keys, k => k == AccountSessions.Cookie);
+        // A page, a card on Home, and a form.
+        foreach (var page in new[] { "/alpha/plan", "/" }) Assert.Equal((page, HttpStatusCode.OK), (await browser.GoAsync(page)) is var (p, s, _) ? (p, s) : default);
+        await PostAsync(browser, "/alpha/plan", "");
+        var (front, parts) = (foyer.Address.Port, seen.All.Where(s => s.Port != foyer.Address.Port).ToList());
+        Assert.Contains(seen.All, s => s.Port == front && s.Cookies.Contains(AccountSessions.Cookie, StringComparison.Ordinal));
+        foreach (var at in new[] { "/alpha/plan", "/alpha/_parts/card" }) Assert.Contains(parts, s => s.Path == at && s.Cookies.Contains("__Host-foyer.session", StringComparison.Ordinal) && s.Cookies.Contains("alpha-kind=a", StringComparison.Ordinal));
+        Assert.All(parts, s => Assert.DoesNotMatch("__Host-foyer\\.(?!session|af=)", s.Cookies));
+    }
+
+    /// <summary>How often somebody waited in vain for a connection of this name.</summary>
     private sealed class Waits : IDisposable
     {
         private readonly MeterListener listener = new();
         public ConcurrentQueue<string> InVain { get; } = [];
 
-        public Waits(string database)
+        public Waits(string name)
         {
             listener.InstrumentPublished = (i, l) =>
             {
@@ -262,7 +460,7 @@ public sealed partial class ProviderTests
             {
                 foreach (var tag in tags)
                 {
-                    if (count > 0 && tag.Value is string pool && pool.Contains(database, StringComparison.Ordinal) && pool.Contains("foyer-accounts", StringComparison.Ordinal)) InVain.Enqueue(pool);
+                    if (count > 0 && tag.Value is string pool && pool == name) InVain.Enqueue(pool);
                 }
             }
 
@@ -278,10 +476,11 @@ public sealed partial class ProviderTests
     [Fact]
     public async Task One_connection_is_enough_for_everything()
     {
-        await using var foyer = await Arrangement.StartAsync(services, false, null, Own(Public, "--ConnectionStrings:accounts={database};Timeout=1"));
-        using var waits = new Waits(new Npgsql.NpgsqlConnectionStringBuilder(foyer.Database).Database!);
+        var name = "one-" + Guid.NewGuid().ToString("N")[..8];
+        await using var foyer = await LettingInAsync(services, false, $"--ConnectionStrings:accounts={{database}};Timeout=1;Application Name={name}");
+        using var waits = new Waits(name);
         // It hears them.
-        await using (var held = Npgsql.NpgsqlDataSource.Create(new Npgsql.NpgsqlConnectionStringBuilder(foyer.Database) { ApplicationName = "foyer-accounts", MaxPoolSize = 1, MinPoolSize = 0, Timeout = 1 }.ConnectionString))
+        await using (var held = Npgsql.NpgsqlDataSource.Create(new Npgsql.NpgsqlConnectionStringBuilder(foyer.Database) { ApplicationName = name, MaxPoolSize = 1, MinPoolSize = 0, Timeout = 1 }.ConnectionString))
         {
             await using var one = await held.OpenConnectionAsync(Ct);
             await Assert.ThrowsAsync<Npgsql.NpgsqlException>(async () => await held.OpenConnectionAsync(Ct));
@@ -295,6 +494,7 @@ public sealed partial class ProviderTests
         foreach (var page in new[] { "/", "/people", "/settings", AccountPages.Account, AccountPages.Username }) Assert.Equal((page, HttpStatusCode.OK), ((await browser.GoAsync(page)) is var (p, s, _) ? (p, s) : default));
         var (sam, app) = await WithPasswordAsync(foyer, "Sam", Sentence);
         Assert.NotNull(sam);
+        await Arrangement.SettleAsync();
         var theirs = await OnAPhoneAsync(foyer);
         await PasswordAsync(theirs, "sam", Sentence);
         Assert.Equal("/", (await NumbersAsync(theirs, app.Next())).To);

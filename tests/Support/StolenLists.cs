@@ -11,10 +11,13 @@ public sealed class StolenLists : HttpMessageHandler
     public bool Answering { get; set; } = true;
     /// <summary>All it was ever told.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<string> Asked { get; } = new();
+    /// <summary>Whether everything it was asked was marked as not for the traces.</summary>
+    public bool Secretly { get; private set; } = true;
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Asked.Enqueue($"{request.Method} {request.RequestUri} {string.Join(' ', request.Headers.Select(h => $"{h.Key}={string.Join(',', h.Value)}"))} {request.Content?.ToString() ?? "-"}");
+        Secretly &= request.Options.TryGetValue(Foyer.Host.Calendar.WebCalendars.Secret, out _);
         if (!Answering) throw new HttpRequestException("It isn't there.");
         var start = request.RequestUri!.AbsolutePath[^5..];
 #pragma warning disable CA5350 // As the real one is kept.

@@ -25,8 +25,14 @@ internal static class InvitationPages
             if (!await AccountPages.IsThemAsync(http, Act.LetBackIn, Letting(person), ct)) return Results.LocalRedirect($"{LetIn}/{person}?wrong=1");
             var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct);
             if (yes is not { } may) return StrictPages.Page<CantLetIn>(new { Why = why });
-            return await letting.InviteAsync(http.Who().Session, person, ct) is not { } code ? Results.LocalRedirect(AccountPages.Account)
+            return await letting.InviteAsync(http.Who().Session, may.Who, ct) is not { } code ? Results.LocalRedirect(AccountPages.Account)
                 : StrictPages.Page<SendInvitation>(new { Person = person, may.Who.Name, At = new Uri(AccountsSetup.PublicAddress(configuration), Invitation).AbsoluteUri, Code = code });
+        });
+        // From the person's page, which is an ordinary one and can send nothing here.
+        pages.MapGet(LetIn + "/{person:guid}/cancel", async (Guid person, HttpContext http, LetBackIn letting, CancellationToken ct) =>
+        {
+            var (yes, why) = await letting.MayAsync(http.Who().Account, person, ct);
+            return yes is { } may ? (IResult)StrictPages.Page<BeforeCancelling>(new { Person = person, may.Who.Name }) : StrictPages.Page<CantLetIn>(new { Why = why });
         });
         pages.MapPost(LetIn + "/{person:guid}/cancel", async (Guid person, [FromForm(Name = Token)] string? _, HttpContext http, LetBackIn letting, CancellationToken ct) =>
         {

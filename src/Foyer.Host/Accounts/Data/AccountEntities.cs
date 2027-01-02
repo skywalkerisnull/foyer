@@ -93,6 +93,8 @@ public sealed class OneTimeCodeEntity
     public Guid? MadeBy { get; set; }
     /// <summary>Whom it's about: a person at home.</summary>
     public Guid? About { get; set; }
+    /// <summary>The subject whose place it gives away. It's good only while that's still who they sign in as, and is gone once that account signs in.</summary>
+    public string? Replaces { get; set; }
     public DateTimeOffset MadeAt { get; set; }
     public DateTimeOffset EndsAt { get; set; }
     public DateTimeOffset? UsedAt { get; set; }

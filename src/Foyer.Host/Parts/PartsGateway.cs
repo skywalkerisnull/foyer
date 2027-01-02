@@ -17,7 +17,7 @@ public sealed record FromPart<T>(ModuleInfo Part, T? Answer) where T : class;
 /// </summary>
 public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore parts, ISettings settings, IConfiguration configuration, IHttpContextAccessor accessor, IAntiforgery antiforgery, IServiceProvider services, OwnCall own, ILogger<PartsGateway> log)
 {
-    public const string FormCookie = "foyer.af";
+    public const string FormCookie = "__Host-foyer.af";
     private string firstPage = "";
 
     public Task<IReadOnlyList<FromPart<string>>> CardsAsync(ClaimsPrincipal user, CancellationToken ct)
@@ -103,6 +103,11 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         return await Task.WhenAll(asked);
     }
 
+    /// <summary>A browser's cookies as a part may have them: with the session and the forms' own, and its own of course, and without what Foyer's accounts keep for themselves. No part has any use for those.</summary>
+    internal static string ForParts(string? header) => header is null || !header.Contains("__Host-foyer.", StringComparison.Ordinal) ? header ?? ""
+        : string.Join("; ", header.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Where(c => !c.StartsWith("__Host-foyer.", StringComparison.Ordinal)
+            || c.StartsWith(FormCookie + "=", StringComparison.Ordinal) || c.StartsWith(Auth.AuthSetup.SessionCookie, StringComparison.Ordinal)));
+
     private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, object? words, CancellationToken ct) where T : class
     {
         // Out here: having no home to ask for is a mistake of ours, and not a part that didn't answer.
@@ -119,7 +124,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             // came from the session or from an app.
             if (what == "_parts/card")
             {
-                if (accessor.HttpContext?.Request.Headers.Cookie.ToString() is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session + firstPage);
+                if (ForParts(accessor.HttpContext?.Request.Headers.Cookie.ToString()) is { Length: > 0 } session) request.Headers.TryAddWithoutValidation("Cookie", session + firstPage);
             }
             else if (accessor.HttpContext is { } context && await AccessTokenHandler.TokenAsync(context) is { } token)
             {
@@ -136,5 +141,18 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
             log.LogWarning(ex, "{Part} didn't answer for {What}.", part.Id, what);
             return new FromPart<T>(part, null);
         }
+    }
+}
+
+/// <summary>The forms' cookie. Always marked for https, which its name needs, and a browser takes from localhost too: antiforgery itself refuses to work at all without https when told to mark it.</summary>
+internal sealed class FormsCookie : CookieBuilder
+{
+    public FormsCookie() => (Name, Path, HttpOnly, SameSite, IsEssential, SecurePolicy) = (PartsGateway.FormCookie, "/", true, SameSiteMode.Strict, true, CookieSecurePolicy.SameAsRequest);
+
+    public override CookieOptions Build(HttpContext context, DateTimeOffset expiresFrom)
+    {
+        var made = base.Build(context, expiresFrom);
+        made.Secure = true;
+        return made;
     }
 }
