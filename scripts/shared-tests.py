@@ -114,6 +114,9 @@ def run(folder, number):
         trx = f"results/{number}/{suite}.trx"
         command = ["dotnet", "test", suite_dll(suite), "--results-directory", f"results/{number}", "--logger", f"trx;LogFileName={suite}.trx", "--logger", "console;verbosity=normal",
                    "--filter", "|".join(f"FullyQualifiedName~{c}." for c in sorted({owner(t) for t in listed}))]
+        if suite == "Prospera.IntegrationTests":
+            # Its own setting is half the processors, for a machine with many.
+            command += ["--", f"xUnit.MaxParallelThreads={os.cpu_count()}"]
         code = subprocess.run(command).returncode
         left = missing(listed, [t for t, _, _ in results(trx)]) if os.path.exists(trx) else ["any of them"]
         if left:
