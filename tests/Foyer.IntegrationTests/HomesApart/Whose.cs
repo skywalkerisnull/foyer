@@ -16,6 +16,7 @@ public static class Whose
         ["potager.__migrations"] = "which migrations have run",
         ["tablinum.__migrations"] = "which migrations have run",
         ["home.households"] = "the list of homes. Reached through functions alone",
+        ["home.deleted_homes"] = "which homes are deleted, so that one that comes back with a backup goes again: an id and a time, and nothing of the home's",
         ["home.kept_sign_ins"] = "a browser's session, found by its random id. An account's sessions are ended across its homes (ADR-0029). Gains which home it's for",
         ["home.vapid_keys"] = "one push key for the installation, or phones would need signing up again",
         ["home.setting_trials"] = "trials of the installation's own settings",
@@ -151,6 +152,8 @@ public static class Whose
         ["Foyer.Host.Auth.KeptSignIns"] = "by the session's id, which is random",
         ["Foyer.Host.Files.FilesWatch"] = "one round over the store; rows are asked for home by home",
         ["Foyer.Host.Files.StoreMark"] = "whose the file store is: this installation's",
+        ["Foyer.Host.ClosingHome.ClosedHomes"] = "which homes are closed, by home",
+        ["Foyer.Host.ClosingHome.HomeDeleting"] = "what was last said in the log of why a home couldn't be deleted",
         ["Foyer.Host.TakingHome.HomeExports"] = "a bell: that somebody has asked for a copy, and nothing of who",
         ["Foyer.Host.Home.HouseholdFeatures"] = "what the parts declare",
         ["Foyer.Host.Infrastructure.Assets"] = "prints of Foyer's own files",
@@ -244,6 +247,7 @@ public static class Whose
     /// <summary>Background services that do a home's work, and know of one. The shared loop takes most of them (docs/design/due-and-sync.md).</summary>
     public static readonly Dictionary<string, string> WorkHasToChange = new()
     {
+        ["Foyer.Host.ClosingHome.HomeDeletingWatch"] = "the shared loop. It looks through all homes already",
         ["Foyer.Host.TakingHome.HomeExportsWatch"] = "what's due of each home that asked for a copy",
         ["Feeding.Module.Web.CameraSource"] = "one home's: the camera in the server's files",
         ["Feeding.Module.Api.RoomReadings"] = "one home's: the station in the server's files",
@@ -308,6 +312,7 @@ public static class Whose
     /// <summary>SQL by hand, as <c>RawSqlTests</c> has it: what becomes of each.</summary>
     public static readonly Dictionary<string, string> Sql = new()
     {
+        ["Foyer.Host/ClosingHome/HomesRows.cs"] = "names the home itself, as well as going through its connection. Its lists of tables are the database's own",
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "by home: when a home's records were replaced becomes a row",
         ["Foyer.Host/TakingHome/HomesTables.cs"] = "names the home itself, as well as going through its connection",
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "what says it",
@@ -343,7 +348,6 @@ public static class Whose
     /// <summary>Parts that keep files, and under which names. The home goes in front of each, put there by <c>PartFiles</c> and not by the part (step 8).</summary>
     public static readonly Dictionary<string, string> Files = new()
     {
-        ["home"] = "`exports/{export}.zip`, a home's copy of everything for a few days",
         ["mise"] = "`recipe-photos/{photo}/large.jpg` and `small.jpg`",
     };
 
@@ -398,6 +402,7 @@ public static class Whose
         ["Auth"] = "the installation's",
         ["Authentication"] = "the installation's",
         ["Authorization"] = "the installation's",
+        ["Deleting"] = "the installation's: whether homes are deleted, and where it's kept which were",
         ["DataProtection"] = "the installation's",
         ["ForwardedHeaders"] = "the installation's",
         ["Kestrel"] = "the installation's",

@@ -1,0 +1,38 @@
+@page "/settings/close"
+@using Foyer.Host.ClosingHome
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+<PageTitle>Close this home</PageTitle>
+@if (said is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><a class="backto" href="/setup">Setup</a><h1>Close this home</h1><p class="lead">For when your family stops using Foyer. It closes for everyone at once.</p></div>
+        @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
+        <section>
+            <h2>What happens</h2>
+            <ul class="how">
+                <li><strong>Nothing works</strong> but signing in, taking a copy of everything, and opening it again. Reminders stop too.</li>
+                <li><strong>Every adult is told</strong>, and any of them can open it again. Then it’s all as it was.</li>
+                <li>@if (said.IsDeletedHere) { <text><strong>After @said.KeptDays days it’s deleted for good</strong>, with every record, photo and paper. Nobody can bring it back then.</text> }
+                    else { <text><strong>It’s kept.</strong> This Foyer doesn’t delete homes by itself. Ask whoever runs it if you want yours gone.</text> }</li>
+            </ul>
+            <div class="btns"><a class="btn" href="/settings/export">Take a copy of everything first</a></div>
+        </section>
+        <section>
+            <h2>Close it</h2>
+            <form method="post" action="@ClosingHomeEndpoints.Close" hx-boost="false">
+                <AntiforgeryToken />
+                <label class="pick"><input type="checkbox" name="sure" value="true" required /> I know this closes Foyer for everyone at home</label>
+                <div class="btns"><button class="btn danger">Close this home</button><a class="btn" href="/setup">Leave it open</a></div>
+            </form>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private Closing? said;
+
+    protected override async Task OnInitializedAsync() => said = await Api.ClosingAsync(Context.RequestAborted);
+}

@@ -31,6 +31,7 @@ public sealed partial class PersonColumnsTests
         ["press"] = "one press of a button", ["for_budget_id"] = "a budget", ["sent_changes.sent_by"] = "a sign-in",
         ["files_mark.mark"] = "the mark of a file store", ["lumen_drafts.instead"] = "another draft", ["parts.instance"] = "a container", ["setting_trials.id"] = "a trial", ["settings_version.began"] = "a database", ["server_settings_version.began"] = "a database", ["running_parts.instance"] = "a container",
         ["server_setting_values.changed_by"] = "a copy of setting_values.changed_by, which the database keeps in step", ["server_setting_changes.changed_by"] = "the same",
+        ["households.closed_by"] = "as they were called then", ["deleted_homes.home"] = "a home",
         ["merges.other_id"] = "who is gone by now, and is meant to be", ["merges.by_name"] = "as they were called then", ["merges.by_subject"] = "a sign-in", ["merges.by_issuer"] = "a sign-in's", ["merges.by_object_id"] = "a sign-in's",
         ["access_changes.by_whom"] = "as they were called then", ["access_changes.who"] = "as they were called then", ["sign_ins.linked_by"] = "as they were called then",
         ["feature_choices.subject"] = "what a part looks after: a child's is moved by HouseholdSettings.FollowAsync", ["setting_changes.subject"] = "the same", ["setting_values.subject"] = "the same",

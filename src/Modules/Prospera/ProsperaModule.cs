@@ -238,6 +238,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         new("sent_forms", "Which forms were sent, so that none is done twice."),
         new("rule_counts", "How many payments each rule would find, worked out again when it’s wanted."),
         new("household_version", "A count that moves as anything changes."),
+        new("What “Start again” kept", "The records as they were before somebody started again or put some back. They go by themselves within days. To have them in a copy, put them back first.") { IsElsewhere = true },
     ];
 
     public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)

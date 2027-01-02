@@ -12,7 +12,7 @@ internal sealed class ChosenStore
 
     public ChosenStore(IConfiguration configuration, IServiceProvider services, ILogger<ChosenStore> log)
     {
-        var kind = Read(configuration, "Store") ?? VolumeStore.Name;
+        var kind = new Said(configuration, Section, UsualFolder, UsualBucket).Read("Store") ?? VolumeStore.Name;
         if (TryMake(kind, configuration, services, out var store, out var doubt)) Store = store;
         else log.LogWarning("Files such as photos can't be kept, so none are offered. {Doubt} docs/getting-started.md says how to choose where they go.", Doubt = doubt);
     }
@@ -25,22 +25,27 @@ internal sealed class ChosenStore
     /// <summary>Why there's none, by the name of the variable that's wrong and never what's in it.</summary>
     public string? Doubt { get; }
 
-    public static bool TryMake(string kind, IConfiguration configuration, IServiceProvider services, [NotNullWhen(true)] out FileStore? store, [NotNullWhen(false)] out string? doubt)
+    public static bool TryMake(string kind, IConfiguration configuration, IServiceProvider services, [NotNullWhen(true)] out FileStore? store, [NotNullWhen(false)] out string? doubt) =>
+        TryMake(new(configuration, Section, UsualFolder, UsualBucket), kind, services, out store, out doubt);
+
+    /// <summary>For another place that's said the same way, in a section of its own.</summary>
+    internal static bool TryMake(Said said, string kind, IServiceProvider services, [NotNullWhen(true)] out FileStore? store, [NotNullWhen(false)] out string? doubt)
     {
         (store, doubt) = kind.ToLowerInvariant() switch
         {
-            VolumeStore.Name => Volume(Read(configuration, "Folder") ?? UsualFolder),
-            S3Store.Name => S3(configuration),
-            AzureStore.Name => Azure(configuration),
+            VolumeStore.Name => Volume(said),
+            S3Store.Name => S3(said),
+            AzureStore.Name => Azure(said),
             DatabaseStore.Name => (new DatabaseStore(services.GetRequiredService<IServiceScopeFactory>(), services.GetRequiredService<TimeProvider>()), (string?)null),
-            _ => (null, $"{Variable("Store")} isn't one of {string.Join(", ", Kinds)}."),
+            _ => (null, $"{said.Variable("Store")} isn't one of {string.Join(", ", Kinds)}."),
         };
         return doubt is null;
     }
 
-    private static (FileStore?, string?) Volume(string folder)
+    private static (FileStore?, string?) Volume(Said said)
     {
-        if (!Path.IsPathRooted(folder)) return (null, $"{Variable("Folder")} has to be a whole path.");
+        var folder = said.Read("Folder") ?? said.UsualFolder;
+        if (!Path.IsPathRooted(folder)) return (null, $"{said.Variable("Folder")} has to be a whole path.");
         try
         {
             var store = new VolumeStore(folder);
@@ -49,21 +54,21 @@ internal sealed class ChosenStore
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            return (null, $"Foyer can't write in the folder for them ({Variable("Folder")}, or {UsualFolder} without it). It needs a volume there that belongs to user 1654.");
+            return (null, $"Foyer can't write in the folder for them ({said.Variable("Folder")}, or {said.UsualFolder} without it). It needs a volume there that belongs to user 1654.");
         }
     }
 
-    private static (FileStore?, string?) S3(IConfiguration configuration)
+    private static (FileStore?, string?) S3(Said said)
     {
-        if (Missing(configuration, "Endpoint", "AccessKey", "SecretKey") is { } missing) return (null, missing);
-        if (!Uri.TryCreate(Read(configuration, "Endpoint"), UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")) return (null, $"{Variable("Endpoint")} isn't an address starting with http:// or https://.");
-        return (new S3Store(endpoint, Read(configuration, "Bucket") ?? UsualBucket, Read(configuration, "AccessKey")!, Read(configuration, "SecretKey")!, Read(configuration, "Region") ?? S3Store.Usual), null);
+        if (Missing(said, "Endpoint", "AccessKey", "SecretKey") is { } missing) return (null, missing);
+        if (!Uri.TryCreate(said.Read("Endpoint"), UriKind.Absolute, out var endpoint) || endpoint.Scheme is not ("http" or "https")) return (null, $"{said.Variable("Endpoint")} isn't an address starting with http:// or https://.");
+        return (new S3Store(endpoint, said.Read("Bucket") ?? said.UsualBucket, said.Read("AccessKey")!, said.Read("SecretKey")!, said.Read("Region") ?? S3Store.Usual), null);
     }
 
-    private static (FileStore?, string?) Azure(IConfiguration configuration)
+    private static (FileStore?, string?) Azure(Said said)
     {
-        var container = Read(configuration, "Container") ?? UsualBucket;
-        if (Read(configuration, "ConnectionString") is { } whole)
+        var container = said.Read("Container") ?? said.UsualBucket;
+        if (said.Read("ConnectionString") is { } whole)
         {
             try
             {
@@ -71,31 +76,35 @@ internal sealed class ChosenStore
             }
             catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
             {
-                return (null, $"{Variable("ConnectionString")} isn't a connection string for Azure Blob Storage.");
+                return (null, $"{said.Variable("ConnectionString")} isn't a connection string for Azure Blob Storage.");
             }
         }
 
-        if (Missing(configuration, "Account", "AccountKey") is { } missing) return (null, $"{missing} {Variable("ConnectionString")} does instead.");
-        if (!Uri.TryCreate(Read(configuration, "Account"), UriKind.Absolute, out var account) || account.Scheme is not ("http" or "https")) return (null, $"{Variable("Account")} isn't an address starting with https://.");
+        if (Missing(said, "Account", "AccountKey") is { } missing) return (null, $"{missing} {said.Variable("ConnectionString")} does instead.");
+        if (!Uri.TryCreate(said.Read("Account"), UriKind.Absolute, out var account) || account.Scheme is not ("http" or "https")) return (null, $"{said.Variable("Account")} isn't an address starting with https://.");
         try
         {
             // Its name is the first piece of its address.
             var at = new BlobUriBuilder(account) { BlobContainerName = container };
-            return (new AzureStore(new BlobContainerClient(at.ToUri(), new StorageSharedKeyCredential(at.AccountName, Read(configuration, "AccountKey")), AzureStore.Options)), null);
+            return (new AzureStore(new BlobContainerClient(at.ToUri(), new StorageSharedKeyCredential(at.AccountName, said.Read("AccountKey")), AzureStore.Options)), null);
         }
         catch (Exception e) when (e is FormatException or ArgumentException)
         {
-            return (null, $"{Variable("Account")} and {Variable("AccountKey")} aren't an account's address and its key.");
+            return (null, $"{said.Variable("Account")} and {said.Variable("AccountKey")} aren't an account's address and its key.");
         }
     }
 
-    private static string? Missing(IConfiguration configuration, params string[] keys) =>
-        keys.Where(k => Read(configuration, k) is null).Select(Variable).ToList() is { Count: > 0 } none ? $"{string.Join(" and ", none)} {(none.Count == 1 ? "isn't" : "aren't")} set." : null;
+    private static string? Missing(Said said, params string[] keys) =>
+        keys.Where(k => said.Read(k) is null).Select(said.Variable).ToList() is { Count: > 0 } none ? $"{string.Join(" and ", none)} {(none.Count == 1 ? "isn't" : "aren't")} set." : null;
 
-    private static string Variable(string key) => $"{Section}__{key}";
+    /// <summary>Where what's said of a place is found, and what it is when nothing is.</summary>
+    internal sealed record Said(IConfiguration Configuration, string Section, string UsualFolder, string UsualBucket)
+    {
+        public string Variable(string key) => $"{Section}__{key}";
 
-    /// <summary>Compose sends a variable that isn't in .env as empty.</summary>
-    private static string? Read(IConfiguration configuration, string key) => configuration[$"{Section}:{key}"]?.Trim() is { Length: > 0 } said ? said : null;
+        /// <summary>Compose sends a variable that isn't in .env as empty.</summary>
+        public string? Read(string key) => Configuration[$"{Section}:{key}"]?.Trim() is { Length: > 0 } said ? said : null;
+    }
 }
 
 /// <summary>One part's files: under its own id, and never waited for longer than whoever runs Foyer says.</summary>

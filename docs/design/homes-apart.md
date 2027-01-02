@@ -397,44 +397,61 @@ A release or more after step 10, a pull request for each part. Old unique indexe
 
 ### 16. Export, closing, deleting, putting one back
 
-As ADR-0028, section 11. The export is built; the rest is as follows, and not yet.
+As ADR-0028, section 11. The export and closing are built. Deleting is built, and off.
 
 #### The export, as built
 
 An adult asks for it at `/settings/export`, and it's made in the background by `HomeExports`. Each part writes its own share, where it runs (`PartCopies`, `HomesTables`): a zip with each table as JSON, one record on a line, and its files. The front puts them together, with `README.txt` and `foyer.json` saying what's there and what isn't, and keeps the file in the file store for `home.export_kept` days, 3 unless the home says otherwise.
 
 - **Which tables:** every one in the part's own model and schema, but for its `Installations`. Nothing is listed, so a new one is in it. A part says only what it **keeps back**, in `IModule.KeptBack`, with why, and the README repeats that.
-- **Kept back:** keys and tokens, how people sign in, what's one person's own (talks with Lumen, notifications, calendars they don't share, choices of their own), and what's only of use to this Foyer.
+- **Kept back:** keys and tokens, how people sign in, what's one person's own (talks with Lumen, notifications, calendars they don't share, choices of their own), and what's only of use to this Foyer. The README names each thing that was left out and why, the apps whoever asked can't open, those that don't run here, and what "Start again" kept.
+- **What's private to somebody is for that person's own copy,** which is the account's, at `/account` (docs/design/accounts.md): their talks with Lumen, what they were told of, their own calendars. This isn't the way to it, not even for one's own.
 - **People who are in another home too:** their account, its address and its id aren't in it. So nobody can tell from two homes' copies that somebody is in both, or that there's another home.
 - **Whose it is:** whoever asked, and nobody else. It has the parts they may open, and the README names those they can't. An adult who isn't let into the money doesn't get it this way. Asked again at the download, in case that has changed.
 - **Until step 6 is done in a part,** its tables are taken whole, as there's only one home. With two, such a part refuses.
 - **JSON, not CSV:** a spreadsheet runs what's in a cell that starts with `=`, and a bank's or a calendar's words come from outside. JSON also tells nothing from an empty word, which reading it in again needs.
-- **Still to do:** "Is it still you?" before the download, and nothing for three days after a recovery, once accounts are in (`Act` in `Accounts/AskAgain`). Its watch becomes due work when the shared loop lands. Prospera's kept copies from starting again are in schemas of their own and aren't in it: they come with its share of step 6.
+- **Still to do:** "Is it still you?" before the download, and nothing for three days after a recovery, once accounts are in (`Act` in `Accounts/AskAgain`). Its watch becomes due work when the shared loop lands. Prospera's kept copies from starting again are in schemas of their own and aren't in it, and the README says so: they come as rows with the home (step 8).
 - **To know:** a file store in the database holds the whole file in memory and in one row, so there a large home's copy is heavy. What's in the file store isn't encrypted by Foyer, and this has everything in it: that's why it's kept for days and not weeks.
 
-#### Closing, to be built
+#### Closing, as built
 
-- **Where it's said:** `home.households` gets `closed_at`, `closed_by` and `deletes_at`, and `Homes` knows them, as every request asks. `deletes_at` is written as it's closed, 30 days on, so a promise made isn't changed by a setting later.
-- **Who:** an adult, after "Is it still you?", on a page that says what will happen and offers the export first. All adults are told, on their phones and by mail where there is one.
-- **What works then:** one gate, just after the one that says the home. It lets through signing in and out, the page that says it's closed, the export, and opening it again. Everything else goes to that page; the API and assistants are refused. Parts are only reached through the front, so nothing in them changes.
-- **Jobs:** the shared loop leaves a closed home's rows alone, but for the export's and the deleting. So this waits for the loop: today's jobs would each have to ask.
-- **Opening again:** any adult, until `deletes_at`. Nothing was changed, so nothing is put back. What fell due meanwhile isn't told late.
+- **Where it's said:** `home.households` has `closed_at`, `closed_by` (a name) and `deletes_at`. `deletes_at` is written as it's closed, `home.closed_kept` days on (30), so a promise made isn't changed by a setting later. `ClosedHomes` asks as often as which parts are on, one question for all homes.
+- **Who:** an adult, in a browser, at `/settings/close`, which says what will happen and offers the export first. The other adults are told on their phones. They can't turn that off.
+- **What works then:** `ClosedGate`, in the front, lets through signing in and out, `/closed`, the export and opening again: what's marked `[WhileClosed]`. Every other page goes to `/closed`; the API, live pages and assistants are refused. What a phone did offline stays on it. Parts are only reached through the front, so nothing in them changed.
+- **Nobody is told anything of a closed home,** and what fell due meanwhile isn't told late: `Notifier` sees to both.
+- **Opening again:** any adult, until it's marked as deleted. Nothing was changed, so nothing is put back.
+- **Still to do:** "Is it still you?" before closing, and mail to those adults, once accounts are in. The shared loop has to leave a closed home out, but for the export and the deleting; until then its jobs go on fetching the weather and the calendars, for nobody.
 
-#### Deleting, to be built
+#### Deleting, as built, and off
 
-- **Off** by the server's own setting until it has been rehearsed. While it's off, a closed home stays closed and its page says that it's kept.
-- **First the mark:** the home's id and the day, in a place that isn't the database, before the first row goes. Started with a database that has a home that's marked, Foyer closes it before it answers anything and deletes it again.
-- **Then each part,** asked as for the export: its tables by its model, those that point at others first, by the database's own foreign keys as the old ones are there until step 14. A thousand rows at a time, each lot on its own, so nobody waits and one that's stopped goes on from there. A part without the home in all its tables refuses, and then nothing is deleted anywhere.
-- **Then its files,** by its folder (step 8), `home`'s own tables, and its line in the list of homes.
-- **Then it's counted,** in every table with the home in it by the database's own list, not by the models. Anything left is a failure that's said, not a warning.
-- **Left alone:** an account isn't the home's. Someone who was only in this home still has theirs, in no home.
-- **To decide first:** where the mark is. The file store won't do where it's the database, and the folder with Foyer's keys goes into the same backup and comes back old. It may have to be a place whoever runs Foyer names, without which deleting can't be turned on.
+`HomeDeleting` does it, when the server's files say `Deleting__On=true`. It's not a setting on a page, as it can't be undone. Off also stops one that's half done. While it's off, `/closed` says that the home is kept.
 
-It waits for step 6 in every part, as until then no part can tell whose its rows are.
+1. **Can it?** Each part is asked, where it runs (`PartDeletes`). A table that doesn't say whose its rows are, a copy of a part's tables in a schema beside its own, a part that doesn't answer, or records of one that isn't running here: with any of them nothing goes anywhere, and the log says why. **So until step 6 is done in every part, and the five tables of step 5 are split for good, it always refuses.**
+2. **The mark:** the home's id and the time, outside the database first and then in `home.deleted_homes`. From then on it can't be opened again.
+3. **Each part's** files and rows, then `home`'s own, by the database's own list of tables and not the models', as some tables are in no model. Those that point at others go first, by the keys that are there. A thousand rows at a time; tables in a ring, or that point at themselves, go at once.
+4. **Then it's counted,** in every table of the database. Anything left is an error in the log, and it's gone on with in a minute. The line in `home.households` goes last: while it's there, it isn't done.
+
+An account isn't the home's, and is left alone. Someone who was only in this home still has theirs, in no home.
+
+**The mark is kept in two places, and both are only added to.** The one outside is a folder, `/var/lib/foyer/deleted` unless `Deleting__Folder` says otherwise, or a store of its own, said as the file store is: `Deleting__Store=azure`, with a container kept apart from the database's backups (`Deleting__Container`, `foyer-deleted`), or `s3`. Only ids and times are in it. As Foyer starts, each place is told what only the other knew, and a home that's here and marked is deleted before anybody is answered.
+
+- **Without a place outside,** deleting is refused where there's more than one home. In a container, a folder that no volume was put at doesn't count, as it goes with the container.
+- **Named and not there,** Foyer doesn't start: it couldn't tell whether a home it shows is deleted.
+- **With parts in containers of their own,** one may not be up yet as the front starts. The home is shut from the first request all the same, and it's gone on with each minute.
+- **Of the one home there is,** Foyer starts once more afterwards, and begins with a new one.
+
+**Before it's turned on anywhere:**
+
+- Step 6 in every part, and the two releases after step 5.
+- Step 8: then the home's whole folder goes. Until then it's the files its records name, and those that were to be removed.
+- Prospera's kept copies, as rows with the home (step 8).
+- The shared loop leaves out homes that are closed or marked. Until then a job could write a row for a home that's going; it would be found by the count, and go the next minute.
+- Step 9: a home begun after the only one was deleted needs its first rows.
+- The rehearsal (step 17), with a backup put back.
 
 **Tests:** both go by the list of tables. A and B are full. A is exported: the file has every row of A's and nothing of B's. A is deleted: nothing of A's in any table or file, and B's rows are the same as before. A is put back from a copy, and is as it was. A backup from before the deletion is put back, and A goes again.
 
-**Taken back by:** closing can be undone for 30 days. Deleting can't, and is off until this was rehearsed.
+**Taken back by:** the version before doesn't know that a home is closed, and shows it open; going forward again, it's closed still. Closing can be undone for 30 days. Deleting can't, and is off until this was rehearsed.
 
 ### 17. The rehearsal of a shared Foyer
 

@@ -1,6 +1,7 @@
 @page "/settings/export"
 @using Foyer.Host.TakingHome
 @attribute [Authorize(Policy = Policies.Adult)]
+@attribute [Foyer.Host.ClosingHome.WhileClosed]
 @inject HomeClient Api
 @inject IZones Zones
 <PageTitle>A copy of everything</PageTitle>

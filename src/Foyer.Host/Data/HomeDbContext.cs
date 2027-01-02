@@ -54,6 +54,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public DbSet<HomeMonthEntity> HomeMonths => Set<HomeMonthEntity>();
     public DbSet<MoveEntity> Moves => Set<MoveEntity>();
     public DbSet<HomeExportEntity> Exports => Set<HomeExportEntity>();
+    public DbSet<DeletedHomeEntity> DeletedHomes => Set<DeletedHomeEntity>();
     public DbSet<MovingJobEntity> MovingJobs => Set<MovingJobEntity>();
 
     /// <summary>PostgreSQL's own, for a query: what's long is compared without being sent.</summary>
@@ -102,6 +103,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
     public override IReadOnlyDictionary<Type, string> Installations { get; } = new Dictionary<Type, string>
     {
         [typeof(HouseholdEntity)] = "the list of homes",
+        [typeof(DeletedHomeEntity)] = "which homes are deleted, and stay so when a backup is put back",
         [typeof(KeptSignInEntity)] = "a browser's session, found by its random id",
         [typeof(VapidKeyEntity)] = "one push key for all, or phones would need signing up again",
         [typeof(SettingTrialEntity)] = "trials of the installation's own settings",
@@ -151,6 +153,16 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : Par
             e.Property(h => h.Id).HasColumnName("id");
             e.Property(h => h.Name).HasColumnName("name").HasMaxLength(60);
             e.Property(h => h.CreatedAt).HasColumnName("created_at");
+            e.Property(h => h.ClosedAt).HasColumnName("closed_at");
+            e.Property(h => h.ClosedBy).HasColumnName("closed_by").HasMaxLength(40);
+            e.Property(h => h.DeletesAt).HasColumnName("deletes_at");
+        });
+        model.Entity<DeletedHomeEntity>(e =>
+        {
+            e.ToTable("deleted_homes");
+            e.HasKey(h => h.Home);
+            e.Property(h => h.Home).HasColumnName("home").ValueGeneratedNever();
+            e.Property(h => h.At).HasColumnName("at");
         });
         model.Entity<MembershipEntity>(e =>
         {
@@ -958,6 +970,21 @@ public sealed class HouseholdEntity
     public Guid Id { get; set; }
     public required string Name { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+    /// <summary>Since when nothing works in it (ADR-0028, section 11). Null while it's open, and then so are the next two.</summary>
+    public DateTimeOffset? ClosedAt { get; set; }
+    /// <summary>Who closed it, by name.</summary>
+    public string? ClosedBy { get; set; }
+    /// <summary>When it may be deleted. Written as it's closed, so a setting changed later doesn't change what was promised.</summary>
+    public DateTimeOffset? DeletesAt { get; set; }
+}
+
+/// <summary>
+/// A home that's deleted, or being deleted: the mark, which is put here and outside the database before its first row goes. It stays for good, so that a backup from before is known to have a home in it that's to go again.
+/// </summary>
+public sealed class DeletedHomeEntity
+{
+    public Guid Home { get; set; }
+    public DateTimeOffset At { get; set; }
 }
 
 /// <summary>Someone's place in a household. Written beside <see cref="PersonEntity"/>; what they may do still comes from their sign-in.</summary>

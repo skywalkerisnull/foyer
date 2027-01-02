@@ -37,7 +37,7 @@ public class ServerSettingsTests
             "ask_lasts 60m", "yes_lasts 15m", "asks_waiting 10", "noes_until_pause 3", "no_lasts 60m", "between_asks 5m",
             "fetch_ahead 2s", "fetched_fresh 30s", "new_build_look 5m", "offline_form 8s", "offline_send 20s", "offline_again 15s", "offline_save 5m", "saved_page_after 5s",
             "form_too_big 200 MB", "search_longest 100", "devices_each 20",
-            "push_life 60m", "notices_sent_kept 30", "files_kept 30", "heard_back 1440m", "sent_changes_kept 60", "assistant_acts_kept 90",
+            "push_life 60m", "notices_sent_kept 30", "closed_kept 30", "files_kept 30", "heard_back 1440m", "sent_changes_kept 60", "assistant_acts_kept 90",
         ], ServerSettings.All.Select(s => s.Id["home.".Length..] + " " + s switch
         {
             Setting<TimeSpan> t => t.Of(t.Usual) is var time && time.TotalSeconds % 60 == 0 ? $"{time.TotalMinutes}m" : $"{t.Of(t.Usual).TotalSeconds}s",

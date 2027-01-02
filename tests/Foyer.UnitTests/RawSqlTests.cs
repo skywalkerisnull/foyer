@@ -7,6 +7,7 @@ public sealed partial class RawSqlTests
 {
     private static readonly Dictionary<string, string> Kept = new()
     {
+        ["Foyer.Host/ClosingHome/HomesRows.cs"] = "deletes a home's rows from every table there is, by the database's own list, in the order its keys allow",
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "a schema's comment is PostgreSQL's own, and no table's",
         ["Foyer.Host/TakingHome/HomesTables.cs"] = "writes out every table a home has, whatever it is, as it's read",
         ["Foyer.Shared/Data/SaysTheHome.cs"] = "says the home in front of every question",

@@ -12,8 +12,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.TakingHome;
 
 /// <summary>What's in a copy, as a computer reads it.</summary>
+/// <param name="NotOpen">Apps whoever asked can't open, by name. Their records are still in Foyer.</param>
+/// <param name="NotRunning">Apps this Foyer doesn't run.</param>
 /// <param name="Format">Goes up when a copy made before couldn't be read the same way.</param>
-internal sealed record ExportPage(int Format, Guid Home, string Name, DateTimeOffset MadeAt, string Foyer, IReadOnlyList<TakenPart> Parts, IReadOnlyList<string> WithoutParts)
+internal sealed record ExportPage(int Format, Guid Home, string Name, DateTimeOffset MadeAt, string Foyer, IReadOnlyList<TakenPart> Parts, IReadOnlyList<string> NotOpen, IReadOnlyList<string> NotRunning)
 {
     public const string Page = "foyer.json";
 }
@@ -138,7 +140,8 @@ internal sealed class HomeExports(IServiceScopeFactory scopes, PartCopies parts,
             }
 
             var name = await InAsync(db => db.Households.Where(h => h.Id == CurrentHome.Id).Select(h => h.Name).SingleAsync(ct));
-            var page = new ExportPage(1, CurrentHome.Id, name, clock.GetUtcNow(), build.Value, taken, [.. modules.Known.Where(m => !export.Parts.Contains(m.Id)).Select(m => m.Name)]);
+            var page = new ExportPage(1, CurrentHome.Id, name, clock.GetUtcNow(), build.Value, taken, Without(true), Without(false));
+            IReadOnlyList<string> Without(bool installed) => [.. modules.Known.Where(m => !export.Parts.Contains(m.Id) && modules.IsInstalled(m.Id) == installed).Select(m => m.Name)];
             await using (var json = await zip.CreateEntry(ExportPage.Page).OpenAsync(ct)) await JsonSerializer.SerializeAsync(json, page, TakenPart.Plain, ct);
             await using var words = await zip.CreateEntry("README.txt").OpenAsync(ct);
             await words.WriteAsync(Encoding.UTF8.GetBytes(ReadMe(page, id => modules.Known.FirstOrDefault(m => m.Id == id)?.Name ?? "Foyer itself")), ct);
@@ -197,10 +200,16 @@ internal sealed class HomeExports(IServiceScopeFactory scopes, PartCopies parts,
             foreach (var why in part.KeptBack.GroupBy(l => l.Why)) Say($"    {string.Join("; ", why.Select(l => l.Columns.Count == 0 ? l.Table : $"{l.Table} ({string.Join(", ", l.Columns)})"))}. {why.Key}");
         }
 
-        if (page.WithoutParts.Count > 0)
+        if (page.NotOpen.Count > 0)
         {
             Say();
-            Say($"Not in this copy at all: {string.Join(", ", page.WithoutParts)}. Either whoever asked for it can't open {(page.WithoutParts.Count == 1 ? "it" : "them")}, or {(page.WithoutParts.Count == 1 ? "it isn't" : "they aren't")} running here.");
+            Say($"Closed to whoever asked for this copy, so not in it: {string.Join(", ", page.NotOpen)}. The records are still in Foyer, and somebody who can open {(page.NotOpen.Count == 1 ? "it" : "them")} can take a copy of their own.");
+        }
+
+        if (page.NotRunning.Count > 0)
+        {
+            Say();
+            Say($"Not running in this Foyer, so not in this copy: {string.Join(", ", page.NotRunning)}.");
         }
 
         return words.ToString();

@@ -84,6 +84,7 @@ public static class FoyerApp
         services.AddSingleton(_ => new HeardBackBell(hear));
         services.AddScoped<HeardBackQueue>();
         if (hear.Length > 0) services.AddHostedService<HeardBackReader>();
+        services.AddSingleton<ClosingHome.ClosedHomes>();
         services.AddScoped<Notifier>();
         services.AddScoped<INotifier>(sp => sp.GetRequiredService<Notifier>());
         // Files such as photos, each part's under its own name (ADR-0024). Looked after by whichever container the part runs in.
@@ -94,6 +95,7 @@ public static class FoyerApp
         {
             services.AddKeyedSingleton<IFiles>(ModuleSet.Home, (sp, part) => new Files.PartFiles((string)part!, sp.GetRequiredService<Files.ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<Files.StoreMark>().IsOursAsync, TimeSpan.FromHours(1)));
             services.AddSingleton<TakingHome.PartCopies>().AddSingleton<TakingHome.HomeExports>().AddHostedService<TakingHome.HomeExportsWatch>();
+            services.AddSingleton<ClosingHome.DeletedMarks>().AddSingleton<ClosingHome.PartDeletes>().AddSingleton<ClosingHome.HomeDeleting>().AddHostedService<ClosingHome.HomeDeletingWatch>();
             // However long a part takes: whoever makes the copy can stop it.
             services.AddHttpClient(TakingHome.PartCopies.Client, c => c.Timeout = Timeout.InfiniteTimeSpan)
                 .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) });
@@ -209,6 +211,7 @@ public static class FoyerApp
             using var _ = CurrentHome.IdOrNone is null ? null : Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
             await next(context);
         });
+        if (modules.IsFront) app.UseMiddleware<ClosingHome.ClosedGate>();
         app.UseMiddleware<WhoGate>();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
@@ -226,6 +229,7 @@ public static class FoyerApp
         app.MapPartsHere(modules);
         PartsAboutPeople.MapDoor(app, modules);
         TakingHome.PartCopies.MapDoor(app, modules);
+        ClosingHome.PartDeletes.MapDoor(app, modules);
         app.MapRazorComponents<App>().AddAdditionalAssemblies([.. modules.Here.Select(m => m.Pages).Distinct()]);
         if (modules.IsFront)
         {
@@ -236,6 +240,7 @@ public static class FoyerApp
             app.MapGrpcService<SetupGrpcService>();
             app.MapGrpcService<Moving.MovingGrpcService>();
             app.MapGrpcService<TakingHome.TakingHomeGrpcService>();
+            app.MapGrpcService<ClosingHome.ClosingHomeGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<YourSettingsGrpcService>();
             app.MapGrpcService<RunningGrpcService>();
@@ -258,6 +263,7 @@ public static class FoyerApp
             app.MapSetupEndpoints();
             Moving.MovingEndpoints.MapMovingEndpoints(app);
             TakingHome.TakingHomeEndpoints.MapTakingHomeEndpoints(app);
+            ClosingHome.ClosingHomeEndpoints.MapClosingHomeEndpoints(app);
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
         }
@@ -295,6 +301,8 @@ public static class FoyerApp
         var parts = app.Services.GetRequiredService<PartsStore>();
         if (modules.IsFront) await parts.InstallAsync(ct);
         await parts.BeatAsync(ct);
+        // A backup that was put back may have a home in it that's deleted. That goes before anybody is answered.
+        if (modules.IsFront) await app.Services.GetRequiredService<ClosingHome.HomeDeleting>().AtStartAsync(ct);
         await app.StartAsync(ct);
     }
 

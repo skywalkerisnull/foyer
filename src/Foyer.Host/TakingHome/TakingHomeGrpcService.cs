@@ -12,7 +12,7 @@ using System.Security.Claims;
 namespace Foyer.Host.TakingHome;
 
 /// <summary>A home's own copy of everything it keeps (ADR-0028, section 11). Each adult's is their own: it has what they may open, and nobody else can get it.</summary>
-[Authorize(Policy = Policies.Adult)]
+[Authorize(Policy = Policies.Adult), ClosingHome.WhileClosed]
 internal sealed class TakingHomeGrpcService(HomeDbContext db, HomeExports exports, PersonDirectory people, PartsStore parts, ModuleSet modules, ISettings settings, [FromKeyedServices(ModuleSet.Home)] IFiles files, TimeProvider clock)
     : TakingHomeService.TakingHomeServiceBase
 {

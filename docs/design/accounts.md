@@ -46,7 +46,7 @@ The adult then sees who took it and says "Yes, that's Sam", which is ADR-0014's 
 
 **Shared.** The same, but starting with "Make an account": a name, an email and its code, a passkey, the recovery codes. Then "Start a home" or "I have an invitation". An account with no home can do nothing else.
 
-**Your account** (`/account`) has the methods, the recovery codes (how many are left, never which), where you're signed in, what has happened lately, a copy of what the account holds, and "Close my account".
+**Your account** (`/account`) has the methods, the recovery codes (how many are left, never which), where you're signed in, what has happened lately, a copy of what the account holds, and "Close my account". That copy also has what's private to this person in each home they're in: their talks with Lumen, what they were told of, their own calendars. A home's own copy leaves those out, for every adult (docs/design/homes-apart.md, step 16). `IModule.KeptBack` names them, as `KeptBack.Own`.
 
 ## Signing in, inside
 

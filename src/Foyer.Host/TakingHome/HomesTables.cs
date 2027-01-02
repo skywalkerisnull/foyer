@@ -14,7 +14,8 @@ namespace Foyer.Host.TakingHome;
 internal sealed record TakenTable(string Name, long Rows);
 
 /// <param name="Columns">Empty when it's the whole of the table, or the rows that aren't the home's.</param>
-internal sealed record NotTaken(string Table, IReadOnlyList<string> Columns, string Why);
+/// <param name="IsElsewhere">It isn't a table, and is called what people call it.</param>
+internal sealed record NotTaken(string Table, IReadOnlyList<string> Columns, string Why, bool IsElsewhere = false);
 
 /// <summary>What of one part is in the copy. It's the last thing written of it, so a part without one didn't finish.</summary>
 /// <param name="Missing">Files its records name that weren't where files are kept.</param>
@@ -100,7 +101,7 @@ internal static class HomesTables
             }
         }
 
-        var about = new TakenPart(part, taken, [.. back.Select(l => new NotTaken(l.Table, l.Columns, l.Why))], count, missing);
+        var about = new TakenPart(part, taken, [.. back.Select(l => new NotTaken(l.Table, l.Columns, l.Why, l.IsElsewhere))], count, missing);
         await using var page = await Entry(zip, TakenPart.Page).OpenAsync(ct);
         await JsonSerializer.SerializeAsync(page, about, TakenPart.Plain, ct);
     }

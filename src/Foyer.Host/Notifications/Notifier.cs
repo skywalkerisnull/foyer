@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, ClosingHome.ClosedHomes closed, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, ModuleSet modules, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     private static readonly Counter<long> Pushes = Telemetry.Meter.CreateCounter<long>("foyer.notifications", null, "Notifications handed to a push service, by part, kind and what became of them.");
 
@@ -25,6 +25,8 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
 
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {
+        // Nobody is told anything of a home that's closed, and what was due meanwhile isn't told late.
+        if (await closed.OfAsync(CurrentHome.Id, ct) is not null) return [];
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return [];
         await house.TakeUpAsync(ct);
         var key = Key(module, kind);
@@ -42,6 +44,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(notice.About?.Length ?? 0, notice.Occasion?.Length ?? 0), Notice.LongestAbout, nameof(notice));
         // The same as AttentionKey asks: otherwise it would go by its words, and could be neither withdrawn nor heard of.
         if (notice.About is { } id && string.IsNullOrWhiteSpace(id) || (notice.About + notice.Occasion).Any(char.IsControl)) throw new ArgumentException("What a notice is about, and its occasion, are ids: not empty, and with no control characters.", nameof(notice));
+        if (await closed.OfAsync(CurrentHome.Id, ct) is not null) return false;
         if (kind.Feature is { } needs && !features.On(needs) || (await parts.AllAsync(ct)).GetValueOrDefault(module) is not { On: true } part) return false;
         var choice = Key(module, kind);
         if (await db.People.AsNoTracking().Where(p => p.Subject == subject).Select(p => new

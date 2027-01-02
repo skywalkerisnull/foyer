@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20270102055815_TakingHome";
+    public override string LastMigrationId => "20270102061057_ClosingHome";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -495,6 +495,21 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.DeletedHomeEntity", b =>
+            {
+                b.Property<Guid>("Home")
+                    .HasColumnType("uuid")
+                    .HasColumnName("home");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.HasKey("Home");
+
+                b.ToTable("deleted_homes", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
             {
                 b.Property<string>("Feature")
@@ -940,9 +955,22 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<DateTimeOffset?>("ClosedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("closed_at");
+
+                b.Property<string>("ClosedBy")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("closed_by");
+
                 b.Property<DateTimeOffset>("CreatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("created_at");
+
+                b.Property<DateTimeOffset?>("DeletesAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("deletes_at");
 
                 b.Property<string>("Name")
                     .IsRequired()

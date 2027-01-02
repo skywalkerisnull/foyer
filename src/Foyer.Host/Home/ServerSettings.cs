@@ -173,6 +173,9 @@ internal static class ServerSettings
     /// <summary>More than a week, which is the longest anything is listed and as early as anyone may ask to be told.</summary>
     public static Setting<int> SentKept { get; } = Runs(Kept, Setting.Number("home.notices_sent_kept", "Home:NoticesSentKept", "How long it's remembered which notifications were sent",
         "So that nobody is told the same thing twice.", 30, 8, 90), "days", Takes.NextRound);
+    /// <summary>What a home was promised as it was closed is kept to, whatever this says later.</summary>
+    public static Setting<int> ClosedKept { get; } = Runs(Kept, Setting.Number("home.closed_kept", "Home:ClosedKept", "How long a closed home is kept",
+        "Until then any adult of it can open it again. After that it's deleted for good, if the server's files turn that on. Homes closed before keep the day they were told.", 30, 7, 365), "days");
     /// <summary>At least a few days, as a backup is brought back that old.</summary>
     public static Setting<int> FilesKept { get; } = Runs(Kept, Setting.Number("home.files_kept", "Home:FilesKept", "How long a removed photo's file is kept",
         "Nobody can see it. It's for bringing back a backup from before it was removed, so no shorter than your oldest backup. Files that nothing names go after as long. Made shorter, those older go within hours, and that can't be undone.", 30, 3, 365), "days", Takes.NextRound);
@@ -195,6 +198,6 @@ internal static class ServerSettings
         AskLasts, YesLasts, AsksWaiting, NoesUntilPause, NoLasts, BetweenAsks,
         .. InScripts.Select(s => s.Setting), SavedPageAfter,
         FormTooBig, SearchLongest, DevicesEach,
-        PushLife, SentKept, FilesKept, HeardBack, SentChangesKept, ActsKept,
+        PushLife, SentKept, ClosedKept, FilesKept, HeardBack, SentChangesKept, ActsKept,
     ];
 }

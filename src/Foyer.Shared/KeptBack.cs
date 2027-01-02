@@ -15,6 +15,9 @@ public sealed record KeptBack(string Table, string Why, params string[] Columns)
 
     /// <summary>Only these rows of it, as the database would be asked.</summary>
     public string? Where { get; init; }
+
+    /// <summary><see cref="Table"/> is in words: what's left out is kept somewhere else than in a table of the part's.</summary>
+    public bool IsElsewhere { get; init; }
 }
 
 /// <summary>A schema and the context that knows its tables. Each way of adding a context (<see cref="ModuleDatabase"/>) adds one of these, so what goes by all of a home's tables can't miss a part's.</summary>

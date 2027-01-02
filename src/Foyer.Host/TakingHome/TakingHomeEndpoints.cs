@@ -13,8 +13,8 @@ internal static class TakingHomeEndpoints
 
     public static void MapTakingHomeEndpoints(this WebApplication app)
     {
-        app.MapPost(Page + "/start", ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) => PressAsync(() => api.StartHomeExportAsync(ct))).RequireAuthorization(Policies.Adult);
-        app.MapPost(Page + "/delete", ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) => PressAsync(() => api.DeleteHomeExportAsync(ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost(Page + "/start", ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) => PressAsync(() => api.StartHomeExportAsync(ct))).RequireAuthorization(Policies.Adult).WithMetadata(new ClosingHome.WhileClosedAttribute());
+        app.MapPost(Page + "/delete", ([FromForm] IFormCollection _, HomeClient api, CancellationToken ct) => PressAsync(() => api.DeleteHomeExportAsync(ct))).RequireAuthorization(Policies.Adult).WithMetadata(new ClosingHome.WhileClosedAttribute());
         app.MapGet(File, async (HttpContext http, HomeDbContext db, HomeExports exports, PersonDirectory people, PartsStore parts, ModuleSet modules, [FromKeyedServices(ModuleSet.Home)] IFiles files, CancellationToken ct) =>
         {
             // An assistant speaks as its person, and is never given this.
@@ -27,7 +27,7 @@ internal static class TakingHomeEndpoints
             http.Response.RegisterForDisposeAsync(file);
             http.Response.ContentLength = file.Size;
             return Results.Stream(file.Content, "application/zip", string.Create(CultureInfo.InvariantCulture, $"foyer-{export.DoneAt:yyyy-MM-dd}.zip"));
-        }).RequireAuthorization(Policies.Adult);
+        }).RequireAuthorization(Policies.Adult).WithMetadata(new ClosingHome.WhileClosedAttribute());
     }
 
     private static async Task<IResult> PressAsync(Func<Task> press)

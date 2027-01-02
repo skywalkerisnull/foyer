@@ -1,0 +1,47 @@
+@page "/closed"
+@using Foyer.Host.ClosingHome
+@attribute [Authorize(Policy = Policies.Member)]
+@attribute [SaysClosed]
+@inject HomeClient Api
+@inject IZones Zones
+@inject NavigationManager Nav
+<PageTitle>This home is closed</PageTitle>
+@if (said is { State: ClosingState.Deleted })
+{
+    <div class="wrap narrow"><section class="empty"><h1>This home was deleted</h1><p>It was closed, and its days are up. It can’t be opened again.</p>@Out</section></div>
+}
+else if (said is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>This home is closed</h1><p class="lead">@said.ClosedBy closed it on @On(said.ClosedAt).</p></div>
+        @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
+        <section>
+            <p>@(said.IsDeletedHere ? $"Everything is still here until {On(said.DeletesAt)}. Then it’s deleted for good." : "Everything is still here. This Foyer doesn’t delete homes by itself.")</p>
+            @if (Context.User.IsAdult())
+            {
+                <form method="post" action="/closed/open" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn p">Open it again</button><a class="btn" href="/settings/export">Take a copy of everything</a></div></form>
+            }
+            else { <p>An adult at home can open it again.</p> }
+            @Out
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    private Closing? said;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        var now = await Api.ClosingAsync(Context.RequestAborted);
+        if (now.State == ClosingState.Open) Nav.NavigateTo("/");
+        else said = now;
+    }
+
+    private static RenderFragment Out => @<form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><div class="btns"><button class="btn">Sign out</button></div></form>;
+
+    private string On(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+}

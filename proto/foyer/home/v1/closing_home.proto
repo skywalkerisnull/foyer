@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// Closing a home (ADR-0028, section 11). While it's closed nothing works but signing in, taking a copy of everything and opening it again. Nothing is changed until its days are up, and then it's
+// deleted, if whoever runs Foyer has turned that on.
+service ClosingHomeService {
+  // Whether this home is closed. Anyone in it may ask.
+  rpc GetClosing(GetClosingRequest) returns (GetClosingResponse) {
+    option (google.api.http) = {get: "/v1/home/closing"};
+  }
+
+  // Closes it, for everyone. Adults only, and not by an assistant. The other adults are told.
+  rpc CloseHome(CloseHomeRequest) returns (CloseHomeResponse) {
+    option (google.api.http) = {
+      post: "/v1/home/closing"
+      body: "*"
+    };
+  }
+
+  // Opens it again, as it was. Any adult, until it has begun to be deleted.
+  rpc OpenHomeAgain(OpenHomeAgainRequest) returns (OpenHomeAgainResponse) {
+    option (google.api.http) = {delete: "/v1/home/closing"};
+  }
+}
+
+enum ClosingState {
+  CLOSING_STATE_UNSPECIFIED = 0;
+  CLOSING_STATE_OPEN = 1;
+  CLOSING_STATE_CLOSED = 2;
+  // Its days are up. It's being deleted, or has been, and can't be opened again.
+  CLOSING_STATE_DELETED = 3;
+}
+
+message Closing {
+  ClosingState state = 1;
+  // For one that's closed: when, and by whom.
+  google.protobuf.Timestamp closed_at = 2;
+  string closed_by = 3;
+  // When it's deleted. It was said as it was closed, and doesn't move.
+  google.protobuf.Timestamp deletes_at = 4;
+  // Whether homes are deleted here at all. Without it, one that's closed is kept until whoever runs Foyer sees to it.
+  bool is_deleted_here = 5;
+  // How long one that's closed now would be kept.
+  int32 kept_days = 6;
+}
+
+message GetClosingRequest {}
+message GetClosingResponse {
+  Closing closing = 1;
+}
+
+message CloseHomeRequest {
+  // They've read what it does, and mean it.
+  bool sure = 1;
+}
+message CloseHomeResponse {
+  Closing closing = 1;
+}
+
+message OpenHomeAgainRequest {}
+message OpenHomeAgainResponse {
+  Closing closing = 1;
+}

@@ -86,12 +86,15 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
 
     private static bool IsPage(HttpRequest request) => !AuthSetup.IsApiRequest(request) && !AuthSetup.IsHubRequest(request) && !ComeBack.IsFragment(request.Path) && !request.Headers.ContainsKey(SentChanges.Header);
 
-    internal static async Task RefuseAsync(HttpContext context)
+    internal static Task RefuseAsync(HttpContext context) => RefuseAsync(context, QueryHelpers.AddQueryString(Page, "to", ComeBack.AfterSignIn(context)), PersonDirectory.NotYet);
+
+    /// <summary>A page goes to one that says what's the matter; anything else is told.</summary>
+    internal static async Task RefuseAsync(HttpContext context, string page, string why)
     {
         var (request, response) = (context.Request, context.Response);
         if (request.Headers.ContainsKey(SentChanges.Header))
         {
-            // From a phone's queue: only an answer of 500 or more leaves it there, whichever build the phone has. It goes once they've said who they are.
+            // From a phone's queue: only an answer of 500 or more leaves it there, whichever build the phone has. It goes once they can come in.
             NoErrorPage(context);
             response.StatusCode = StatusCodes.Status503ServiceUnavailable;
             return;
@@ -101,7 +104,7 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
         {
             response.ContentType = "application/grpc";
             response.Headers["grpc-status"] = ((int)Grpc.Core.StatusCode.FailedPrecondition).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            response.Headers["grpc-message"] = Uri.EscapeDataString(PersonDirectory.NotYet);
+            response.Headers["grpc-message"] = Uri.EscapeDataString(why);
             return;
         }
 
@@ -109,21 +112,20 @@ internal sealed class WhoGate(RequestDelegate next, PartsStore parts)
         {
             NoErrorPage(context);
             response.StatusCode = StatusCodes.Status403Forbidden;
-            if (!ComeBack.IsFragment(request.Path)) await response.WriteAsJsonAsync(new { code = (int)Grpc.Core.StatusCode.FailedPrecondition, message = PersonDirectory.NotYet, details = Array.Empty<object>() }, context.RequestAborted);
+            if (!ComeBack.IsFragment(request.Path)) await response.WriteAsJsonAsync(new { code = (int)Grpc.Core.StatusCode.FailedPrecondition, message = why, details = Array.Empty<object>() }, context.RequestAborted);
             return;
         }
 
-        var ask = QueryHelpers.AddQueryString(Page, "to", ComeBack.AfterSignIn(context));
         if (ComeBack.WantsNoPage(request))
         {
             // A piece of a page can't be the question: htmx goes to it as a page.
             NoErrorPage(context);
             response.StatusCode = StatusCodes.Status403Forbidden;
-            response.Headers["HX-Redirect"] = ask;
+            response.Headers["HX-Redirect"] = page;
             return;
         }
 
-        response.Redirect(ask);
+        response.Redirect(page);
     }
 
     internal static void NoErrorPage(HttpContext context)

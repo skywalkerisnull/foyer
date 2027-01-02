@@ -354,6 +354,19 @@ The message goes through Apple, Google or Mozilla, encrypted so that they can't 
 
 Without a connection, pages you've opened lately still open, and much of what you'd log or tick waits on the phone until it's back. A bar at the top says so.
 
+## Closing a home, and deleting it
+
+An adult can close the home in **Setup**. Then nothing works but signing in, taking a copy of everything and opening it again. Every adult is told, and any of them can open it for 30 days.
+
+After that it's deleted only if you've turned that on, with `FOYER_DELETING_ON=true` in `.env`. It can't be undone. **It isn't ready yet:** until every app's records say whose they are, Foyer refuses, and the log says why.
+
+Foyer remembers which homes were deleted in two places: the database, and the Docker volume `foyer-deleted`. So if you put back a backup from before, the home is deleted again before anybody can open it. That only works if the second place isn't put back with the first:
+
+- Leave `foyer-deleted` out of the database's backups, and never put an older one back.
+- Only homes' ids and times are in it. A folder of the server's own does too: `FOYER_DELETED_FOLDER`.
+- With a compose file of your own, `Deleting__Store` can be `azure` or `s3` in place of a volume, with the same lines as for files under `Deleting__`. Give it a container or bucket of its own: `foyer-deleted` unless `Deleting__Container` or `Deleting__Bucket` says otherwise.
+- If Foyer says that it can't tell which homes are deleted and doesn't start, that place is named and can't be reached.
+
 ## Where files go
 
 Photos are kept as files. `FOYER_FILES_STORE` in `.env` says where, and [`example.env`](../deploy/example.env) has the lines each one needs:

@@ -76,10 +76,14 @@ services:
       Files__Account: ${FOYER_FILES_ACCOUNT:-}
       Files__AccountKey: ${FOYER_FILES_ACCOUNT_KEY:-}
       Files__Container: ${FOYER_FILES_CONTAINER:-}
+      # Deleting homes that were closed, once their days are up. It can't be undone, so it's off until this says true.
+      Deleting__On: ${FOYER_DELETING_ON:-}
     volumes:
       - foyer-keys:/var/lib/foyer/keys
       # A folder of the server's own instead, when FOYER_FILES_FOLDER names one. It has to belong to uid 1654.
       - ${FOYER_FILES_FOLDER:-foyer-files}:/var/lib/foyer/files
+      # Which homes were deleted, so that a backup that's put back doesn't bring one back. Only ever added to. Keep it out of the database's backups, and never put an older one back.
+      - ${FOYER_DELETED_FOLDER:-foyer-deleted}:/var/lib/foyer/deleted
       # Readable by the container's user (uid 1654). Make it on the server and never copy it off.
       - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
     networks:
@@ -163,4 +167,5 @@ networks:
 volumes:
   foyer-keys:
   foyer-files:
+  foyer-deleted:
   foyer-s3:

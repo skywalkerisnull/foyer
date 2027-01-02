@@ -88,7 +88,7 @@ public sealed partial class TakingHomeTests(Services services)
         Assert.Equal(foyer.Home, page.Home);
         Assert.Equal(parts.Append("home").Order(), page.Parts.Select(p => p.Part).Order());
         var taken = page.Parts.SelectMany(p => p.Tables.Select(t => $"{p.Part}.{t.Name}")).ToHashSet();
-        var back = page.Parts.SelectMany(p => p.KeptBack.Select(k => (Table: $"{p.Part}.{k.Table}", k.Columns, k.Why))).ToList();
+        var back = page.Parts.SelectMany(p => p.KeptBack.Where(k => !k.IsElsewhere).Select(k => (Table: $"{p.Part}.{k.Table}", k.Columns, k.Why))).ToList();
         var whole = back.Where(k => k.Columns.Count == 0).Select(k => k.Table).ToHashSet();
 
         // The database and the copy know the same tables: none is missing without a word, and none is the installation's.
@@ -134,6 +134,9 @@ public sealed partial class TakingHomeTests(Services services)
         var words2 = Text(zip, "README.txt");
         Assert.Contains("cook_help_messages", words2, StringComparison.Ordinal);
         Assert.Contains(KeptBack.Own, words2, StringComparison.Ordinal);
+        // Everything that was left out is, by its name.
+        Assert.DoesNotContain(page.Parts.SelectMany(p => p.KeptBack), k => !words2.Contains(k.Table, StringComparison.Ordinal) || !words2.Contains(k.Why, StringComparison.Ordinal) || k.Columns.Any(c => !words2.Contains(c, StringComparison.Ordinal)));
+        Assert.Equal(!split, words2.Contains("What “Start again” kept", StringComparison.Ordinal));
 
         bool IsBack(Planted.Word w) => whole.Contains(w.Table) && !taken.Contains(w.Table) || back.Any(k => k.Table == w.Table && k.Columns.Contains(w.Column));
     }
@@ -243,7 +246,8 @@ public sealed partial class TakingHomeTests(Services services)
         {
             Assert.Equal(["home", "mise"], JsonSerializer.Deserialize<ExportPage>(Text(zip, ExportPage.Page), TakenPart.Plain)!.Parts.Select(p => p.Part));
             Assert.DoesNotContain(zip.Entries, e => e.FullName.StartsWith("tablinum/", StringComparison.Ordinal));
-            Assert.Contains("Not in this copy at all: Tablinum", Text(zip, "README.txt"), StringComparison.Ordinal);
+            Assert.Contains("Closed to whoever asked for this copy, so not in it: Tablinum. The records are still in Foyer", Text(zip, "README.txt"), StringComparison.Ordinal);
+            Assert.DoesNotContain("Not running", Text(zip, "README.txt"), StringComparison.Ordinal);
         }
 
         // Another adult's isn't this one, and a child and an assistant have none.
