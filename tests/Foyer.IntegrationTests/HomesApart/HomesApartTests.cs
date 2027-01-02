@@ -188,8 +188,8 @@ public sealed partial class HomesApartTests(Found found, Services services) : IC
         Assert.NotEmpty(listed);
         Same(listed, Whose.Sql.Keys, nameof(Whose.Sql));
         Same(found.In(Opens()), Whose.OpensByHand.Keys, nameof(Whose.OpensByHand));
-        // A whole table is every home's, and nobody holds one. What is a home's own rule about all its rows is a turn.
-        Assert.Empty(found.In(WholeTable()).Except(["Modules/Prospera/StartAgain/KeptCopies.cs"]));
+        // A whole table is every home's, and nobody holds one. What is a home's own rule about all its rows is a turn. A migration does, as the table itself changes.
+        Assert.Empty(found.In(WholeTable()).Except(["Foyer.Shared/Data/KeepApart.cs", "Modules/Prospera/StartAgain/KeptCopies.cs"]));
         // Every other turn goes through TurnTaking, which is the one place that has to put the home in its name.
         Same(found.In(Advisory()), ["Foyer.Shared/Data/TurnTaking.cs", "Foyer.Shared/ModuleDatabase.cs"], "… nowhere: a turn goes through TakeTurnAsync");
     }
