@@ -146,7 +146,7 @@ Near the codes it also says where to keep them, and what's lost without them: "W
 |---|---|---|
 | I can't get in | Let's get you back in. Which of these do you have? | My paper with the ten codes (You're in straight away) · Another adult at home (They can let you in again) · The server Foyer runs on (For whoever looks after it) · I have none of these |
 | A recovery code | Type one of your codes. Any one you haven't crossed out. *Your username, Recovery code* | **Let me in** · I don't have my paper |
-| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password doesn't work any more. First, make a new way in on this phone. Then you'll get ten new codes, and the old paper can go. Finish within half an hour, or you'll have to begin again. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
+| In again | You're in. Cross that code out. Everywhere else has been signed out, and your old password doesn't work meanwhile. First, make a new way in on this phone. Then you'll get ten new codes. Keep the old paper until you've pressed Done on the last page. Until then nothing counts, and after half an hour it's all as it was. Your money pages stay shut for three days, in case this wasn't you. | **Make my passkey** |
 | Another adult | Ask somebody at home. Another adult opens Foyer, goes to People, and sends you a new invitation. You'll have a new account in your old place. What only you could see doesn't come along, such as your own calendars and your money pages. | **I have my invitation** · Go back |
 | None of these | Then this account can't be opened. Nobody can open it for you: not us, and not anybody who rings and says they can. If you find your paper or your old phone one day, it will work again. You can still come home. An adult there can invite you again. Living alone? Whoever looks after the server can let you in. | **Go back** |
 
@@ -274,7 +274,7 @@ This is where accounts are stolen: whoever can't break the front door says they'
 
 What holds for all of them:
 
-- **Everything else of theirs is told at once**: each signed-in device, the bell, mail where there is any. "This wasn't me" is one press, needs no sign-in on a signed-in device, stops a recovery that's waiting and holds the account until they've signed in with a method.
+- **Everything else of theirs is told at once**: each signed-in device, the bell, mail where there is any. "This wasn't me" is one press, needs no sign-in on a signed-in device, and stops a recovery that's waiting. What it does once one is finished is under "Before any real home uses accounts".
 - **When it's done**, every other session and token ends, the old password goes, new recovery codes are made, and they make a passkey before anything else.
 - **For three days afterwards** nothing in the ten-minute column above works, and Prospera stays shut. An old method they still have lifts that. Nothing else does.
 - **Trying is limited** for the account and the address, and every answer is the same, account or not.
@@ -287,18 +287,29 @@ So a stolen mailbox by itself gets nobody into a home with two adults. In a home
 
 Somebody else may have the phone, or the paper. So a code begins a recovery that **has to be finished within 30 minutes**, by "Done" on "Is anything lost?":
 
-- **While it lasts** only whoever typed the code opens the account: the browser it's in, and any way in made in it. An old passkey or password, however right, gets a page that says somebody is getting back in and how long that may take. Another code goes on with the same 30 minutes, and what was made before it is gone.
-- **Finished,** the old paper and the old password are gone for good.
-- **Not finished in time,** it never was: the old ways in, the old sessions and the rest of the paper work again, and what was made in it is gone. Only an old passkey that was removed in it stays removed. `/account` says that somebody used a code. A code used is used.
+- **Nothing of it counts before "Done".** What's ticked there to be removed goes then, and the old paper, the old password and the other sessions with it, all in one transaction. The pages say so: keep the old paper until then.
+- **While it lasts** only the browser the code was typed in goes on with it. Everything else gets a page that says somebody is getting back in and how long that may take: an old passkey or password, however right, and the new passkey too, as it may have reached the lost phone by an Apple or Google account they share. Whoever loses that browser types another code from the old paper. It goes on with the same 30 minutes, and what was made before it is gone.
+- **Finished,** the old paper and the old password are gone for good. The page says to take a lost phone off the Apple or Google account first: a new passkey that reaches the phone opens the account from then on.
+- **Not finished in time,** it never was: the account is exactly as it was, but for the codes that were used. `/account` says that somebody used one.
 - **Then no code begins another for 30 minutes more**, so whoever has the other ways in always has that long to sign in and get new codes, and the paper is worth nothing. Having to wait doesn't use a code up.
 
 | | What they can do to the owner | What the owner does |
 |---|---|---|
-| **Somebody has the phone, and can unlock it** | Before a recovery, whatever the owner could do in the account. During it, nothing. If the owner doesn't finish, they're back in | Types a code, makes a new way in and new codes, takes the phone off the list, "Done". Half an hour is enough, and another code begins again an hour after the first |
+| **Somebody has the phone, and can unlock it** | Before a recovery, whatever the owner could do in the account: take away the owner's other ways in, so that only the paper is left, or make new codes, and then the paper is worth nothing for good. During a recovery, nothing. After it, they're in again if the phone is still on the owner's Apple or Google account and the new passkey reaches it, or if the owner didn't finish | Takes the phone off that account at Apple or Google. Types a code, makes a new way in and new codes, ticks the phone, "Done". Left unfinished, another code begins again an hour after the first. If the paper is worth nothing: another adult, or the server's command (step 8) |
 | **Somebody has the paper, with the username on it** | Keeps the owner out for 30 minutes at a time, with at least 30 between, as often as there are codes left. **Or finishes, takes the owner's passkeys off, and has the account** | Signs in as always when the time is over, reads what happened and gets new codes. That ends it. If the thief has finished, and the owner's ways in are gone: another adult, or the server's command (step 8) |
 | **One has the phone and the other the paper** | The paper is the stronger. The phone can't stop a recovery, only outlast one that isn't finished | As above |
 
-That the paper alone is enough is the plan's choice for a home of its own ("In at once"). Step 8's notices are what tells the owner while there's still time, which is one more reason why no real home has this before them.
+That the paper alone is enough is the plan's choice for a home of its own ("In at once"), and the page with the codes says so. **A notice will usually come too late to stop a recovery**: it takes a thief a few minutes. What it does is have the owner hear of it, and stop the account. So step 8 needs a way back as well, below.
+
+### Before any real home uses accounts
+
+All three are part of step 8, and none is built yet:
+
+1. **The notices.** As a code is used, and as a recovery is finished: to every device of the person's, every other adult, and mail where there is any.
+2. **`foyer let-in` at the server** (below), for whoever has nothing left.
+3. **A way back after a recovery that wasn't the owner's.** "This wasn't me" can be pressed from the notice, and from a way in that the recovery removed. **It never hands the account over**, as the lost phone is exactly what a thief may have. It stops the account on every device and tells the other adults, and that's all. Getting in again is then by another adult or by `foyer let-in`, and by nothing else: not by a code, and not by a way in from before or after. So whoever presses it wrongly, or from a stolen phone, costs the owner time and never the account. A way in that was removed is kept for this alone, for 30 days.
+
+**Not yet looked at by somebody else.** The second review's last look didn't take place. Until somebody has looked again, no real home uses accounts. It's these: the strict pages' files and the service worker; the old cookie names; the sign-in pages' own allowance; and live pages being cut off when their session ends.
 
 **Another adult.** ADR-0014 has this already, as moving a sign-in. The place, and the home's records of them, go to the new account. Connections, calendars, private choices and assistants don't, and every part that's only for those let in is shut to it. The old account stays as it was, and may still be recovered. This is for a real loss, and the old account is told. So that one adult can't quietly take another's place:
 
@@ -559,7 +570,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 | 5 | **Sessions.** The list, ending one or all, in a second or two | The same for a home on Entra ID |
 | 6 | **Asking again**, on everything in the table. Off for Entra ID | The test that lists the methods |
 | 7 | **Inviting, to one home that's named in it, and children's accounts**, with "I have a code" | A family of five is in, with no mail |
-| 8 | **Recovery alone:** the waits, "This wasn't me", a new account in somebody's place, `foyer let-in` | Every row of the right-hand column, and every way to stop it |
+| 8 | **Recovery alone:** the notices, the waits, "This wasn't me" and the way back after a recovery that wasn't the owner's, a new account in somebody's place, `foyer let-in` | Every row of the right-hand column, and every way to stop it |
 | | **Then getting-started says to use this, with Entra ID and Keycloak as other ways.** Here a home that runs alone has all it needs. It waits for 8, and so for 6b in every part | |
 | 9 | **Assistants from Foyer**, API tokens. Also for a home on Entra ID | Claude Code and Claude on the web connect to a test Foyer |
 | 10 | **Google, Microsoft, Apple, one's own**, and joining | Against stand-ins. Then each once by hand, with an account made for it |
@@ -599,7 +610,7 @@ How 4 came out:
 - **A password and its app are saved together**, when the app's first numbers are right. Before that both are in such a cookie too.
 - **The wrong tries** (`Attempts`) are counted before anything is checked, so that many at once count as many, and a right one is taken off again. Five are free; then one minute, five, 15, and an hour each time, until a day goes by with none. They're counted for a name at an address (for IPv6, its /64), or for a name on a device that has signed in with it: a stranger can't hold that one up. A hundred a day for one name, from everywhere, holds a password on other devices only, and `/account` says so. Twenty different names an hour from one address. Recovery codes wait by the first and third. Passkeys never wait.
 - **A name nobody has** costs the same work: one slow hash for a password and ten for a recovery code, however many are left. Two are worked out at a time in a container, so that guessing can't take the whole computer; what waits for it is passwords and codes, and never passkeys.
-- **Coming back by a code** forgets the devices and puts the password and its app aside, and no session from before it stands. The session it gives opens nothing but making a new way in, then ten new codes, and then **"Is anything lost?"** (`/account/lost`): each passkey by name with when it was last used and "Remove" beside it, and "Sign out everywhere else", ticked. Removing one ends them whatever is ticked. Only when nothing was removed and the tick taken away do they stand again. It has half an hour, see "A code from paper, and who else has what".
+- **Coming back by a code** puts the password and its app aside, and no session from before it stands meanwhile. The session it gives opens nothing but making a new way in, then ten new codes, and then **"Is anything lost?"** (`/account/lost`): each passkey by name with when it was last used and "Remove" to tick beside it, "Sign out everywhere else", ticked, and "Done". Nothing counts before that. Removing one ends the others whatever is ticked. Only when nothing was removed and the tick taken away do they stand again. It has half an hour, and an invitation the account made waits meanwhile; see "A code from paper, and who else has what".
 - **What's taken away takes with it whoever was using it.** Signing in, removing a way in, changing a password and coming back each lock the account's row and look there again, in the transaction that saves. So a sign-in that was under way when its passkey went gets no session, and a page opened before saves nothing. The codes an account made end with it too, as they do when one place is signed out from the list. So does its word for somebody who has used one and is still waiting for their place: that account goes.
 - **Leave to choose a password** is asked for by itself, lasts ten minutes and ends with the password or on any other page of the account. `/account` says for two weeks that a way in was added.
 - **The pages for signing in** have an allowance of their own for an address, as large as the one for everything signed out, and ask the database nothing until there's something to ask about.

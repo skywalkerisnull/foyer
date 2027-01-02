@@ -1,20 +1,25 @@
 <Sheet Title="Is anything lost?" In="true">
     <div class="in-page">
-        <div class="say"><h1>Is anything lost?</h1><p>Each of these still opens Foyer. If you've lost your phone, remove it here.</p></div>
-        <section>
-            <div class="sh"><h2>Your ways in</h2></div>
-            @foreach (var way in Ways)
-            {
-                <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span>
-                    @if (Ways.Count > 1 || HasPassword)
-                    {
-                        <form method="post" action="@(AgainPages.Lost + "/remove")"><AntiforgeryToken /><input type="hidden" name="id" value="@way.Id" /><button class="btn" aria-label="Remove @way.Name">Remove</button></form>
-                    }
-                </div>
-            }
-        </section>
+        <div class="say"><h1>Is anything lost?</h1><p><strong>Nothing has changed until you press Done.</strong> Until then keep the old paper, and stay in this browser.</p></div>
+        @if (Wrong)
+        {
+            <p class="wrong" role="alert">Nothing was done. One way in has to stay, so leave at least one without a tick.</p>
+        }
         <form method="post" action="@AgainPages.Lost">
             <AntiforgeryToken />
+            <section>
+                <div class="sh"><h2>Your ways in</h2></div>
+                <p>Each of these opens Foyer. If you've lost a phone, <strong>first take it off your Apple or Google account</strong>, or it may get the passkey you've just made. Then tick what was on it.</p>
+                @foreach (var way in Ways)
+                {
+                    <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span>
+                        @if (Ways.Count > 1 || HasPassword)
+                        {
+                            <label class="pick"><input type="checkbox" name="gone" value="@way.Id" aria-label="Remove @way.Name" />Remove</label>
+                        }
+                    </div>
+                }
+            </section>
             <label class="pick"><input type="checkbox" name="others" value="1" checked />Sign out everywhere else</label>
             <div class="does"><button class="btn big p">Done</button></div>
         </form>
@@ -24,4 +29,6 @@
 @code {
     [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];
     [Parameter] public bool HasPassword { get; set; }
+    /// <summary>They ticked every one.</summary>
+    [Parameter] public bool Wrong { get; set; }
 }

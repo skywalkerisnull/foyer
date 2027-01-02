@@ -25,25 +25,28 @@ internal static class AgainPages
         // Once there's a way in and new codes, and before anything else of Foyer. For them who typed the code and nobody else: whoever has the lost phone isn't let in before this is done.
         var after = all.MapGroup("");
         after.AddEndpointFilter(async (context, next) => context.HttpContext.Who() is { Account.RecoveredAt: not null } who && who.Session.Methods.Contains(AccountSessions.CameBack) ? await next(context) : Results.LocalRedirect(AccountPages.Account));
-        after.MapGet(Lost, async (HttpContext http, AccountsDbContext db, IZones zones, TimeProvider clock, CancellationToken ct) => StrictPages.Page<WhatsLost>(new
+        after.MapGet(Lost, async (string? wrong, HttpContext http, AccountsDbContext db, IZones zones, TimeProvider clock, CancellationToken ct) => StrictPages.Page<WhatsLost>(new
         {
-            Ways = await AccountPages.WaysAsync(db, zones, clock, http.Who().Account, ct), HasPassword = http.Who().Account.PasswordHash is not null,
+            Ways = await AccountPages.WaysAsync(db, zones, clock, http.Who().Account, ct), HasPassword = http.Who().Account.PasswordHash is not null, Wrong = wrong is not null,
         }));
-        after.MapPost(Lost + "/remove", async ([FromForm(Name = Token)] string? _, [FromForm] string? id, HttpContext http, CancellationToken ct) =>
+        // Nothing of a recovery counts before this. All of it at once: what's lost goes, and the old paper and password with it. Closed before, the account is as it was.
+        after.MapPost(Lost, async ([FromForm(Name = Token)] string? _, [FromForm] string[]? gone, [FromForm] string? others, HttpContext http, AccountSessions sessions, Recovery recovery, Passkeys passkeys, AccountsDbContext db, CancellationToken ct) =>
         {
-            if (AccountPages.Read(id ?? "") is { } key) await AccountPages.RemovePasskeyAsync(http, key, ct);
-            return Results.LocalRedirect(Lost);
-        });
-        after.MapPost(Lost, async ([FromForm(Name = Token)] string? _, [FromForm] string? others, HttpContext http, AccountSessions sessions, Recovery recovery, AccountsDbContext db, CancellationToken ct) =>
-        {
-            var session = http.Who().Session;
+            var (session, ends) = (http.Who().Session, others is not null || gone is { Length: > 0 });
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             if (await sessions.HoldAsync(session, ct) is not { RecoveredAt: not null } account) return Results.LocalRedirect(AccountPages.Account);
-            // Not ticked, they stand again as they did.
-            if (others is not null) await sessions.OthersOutAsync(http, account, session.Id, ct);
+            foreach (var one in gone ?? [])
+            {
+                // One always stays. Nothing was done then, and they're asked again.
+                if (AccountPages.Read(one) is not { } key || !await passkeys.RemoveAsync(account, key, ct)) return Results.LocalRedirect(Lost + "?wrong=1");
+            }
+
+            // Not ticked, and nothing removed: they stand again as they did.
+            if (ends) await sessions.OthersOutAsync(http, account, session.Id, ct);
+            else await sessions.DropCodesOfAsync(account.Id, ct);
             await recovery.FinishAsync(account, ct);
             await transaction.CommitAsync(ct);
-            if (others is not null) await sessions.SayAsync(account);
+            if (ends) await sessions.SayAsync(account);
             else await sessions.StandAgainAsync(account, ct);
             return Results.LocalRedirect("/");
         });

@@ -51,7 +51,6 @@ public sealed partial class ProviderTests
     [InlineData("passkey")]
     [InlineData("password")]
     [InlineData("new password")]
-    [InlineData("recovery")]
     public async Task An_invitation_goes_with_whoever_is_put_out(string how)
     {
         await using var foyer = await LettingInAsync(services);

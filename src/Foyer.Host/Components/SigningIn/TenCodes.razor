@@ -17,7 +17,11 @@
                 }
             </ol>
         </section>
-        <p class="n">With your passport is a good place. Not on your phone: you'd lose both at once.</p>
+        @if (KeepsOld)
+        {
+            <p class="tell">Keep the old paper until you've pressed Done, on the last page. These only count from then on.</p>
+        }
+        <p class="n">Whoever has this paper can open your account with it, and needs nothing else. With your passport is a good place. Not on your phone: you'd lose both at once.</p>
         <div class="does">
             <button class="btn big p" type="button" data-print>Print them</button>
             <a class="plain" href="@CodesPages.Check">I've written them down</a>
@@ -28,6 +32,8 @@
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<string> Codes { get; set; } = [];
     [Parameter, EditorRequired] public string Username { get; set; } = "";
+    /// <summary>They're getting back in with an older paper, which is the good one until they've finished.</summary>
+    [Parameter] public bool KeepsOld { get; set; }
     /// <summary>It ends the set-up of a new Foyer.</summary>
     [Parameter] public bool IsFirst { get; set; }
 }

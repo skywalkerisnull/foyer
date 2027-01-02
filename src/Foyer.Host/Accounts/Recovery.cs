@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Accounts;
 
 /// <summary>
-/// Getting back in with a code from paper, from the code to "Is anything lost?" (docs/design/accounts.md, "A code from paper, and who else has what"). While it lasts only whoever typed the code opens the
+/// Getting back in with a code from paper, from the code to "Is anything lost?" (docs/design/accounts.md, "A code from paper, and who else has what"). While it lasts only the browser the code was typed in opens the
 /// account, as somebody else may have the phone. Not finished in <see cref="Lasts"/>, it never was: everything is as before it, as somebody else may have the paper.
 /// Nothing runs by the clock: what's over is put back by whoever comes next.
 /// </summary>
@@ -84,6 +84,7 @@ internal sealed class Recovery(AccountsDbContext db, NewPasswords passwords, End
     {
         await db.Passkeys.Where(p => p.AccountId == id && p.MadeAt >= began).ExecuteDeleteAsync(ct);
         await db.RecoveryCodes.Where(c => c.AccountId == id && c.MadeAt >= began).ExecuteDeleteAsync(ct);
+        await db.Devices.Where(d => d.AccountId == id && d.UsedAt >= began).ExecuteDeleteAsync(ct);
         await passwords.DropAsync(id, ct);
         if (await db.PasswordsAside.AsNoTracking().FirstOrDefaultAsync(p => p.AccountId == id, ct) is not { } aside) return;
         await db.Accounts.Where(a => a.Id == id).ExecuteUpdateAsync(a => a.SetProperty(x => x.PasswordHash, aside.Hash).SetProperty(x => x.PasswordSays, aside.Says), ct);

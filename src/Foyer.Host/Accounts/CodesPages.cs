@@ -36,7 +36,7 @@ internal static class CodesPages
                 (shown, username) = await paper.MakeAsync(http, session, account, ct);
             }
 
-            return StrictPages.Page<TenCodes>(new { shown.Codes, Username = username, IsFirst = await IsFirstAsync(db, account, ct) });
+            return StrictPages.Page<TenCodes>(new { shown.Codes, Username = username, KeepsOld = account.RecoveredAt is not null, IsFirst = await IsFirstAsync(db, account, ct) });
         });
         pages.MapGet(Check, async (string? wrong, HttpContext http, PaperCodes paper, AccountsDbContext db, CancellationToken ct) => paper.Of(http, http.Who().Session) is { } shown
             ? StrictPages.Page<TypeOneBack>(new { shown.Asked, Wrong = wrong is not null, IsFirst = await IsFirstAsync(db, http.Who().Account, ct) }) : Results.LocalRedirect(Codes));
