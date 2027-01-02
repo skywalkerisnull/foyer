@@ -151,6 +151,7 @@ public static class KeepApart
     /// <summary>
     /// The third migration. Each unique key and index that two homes could both meet is made again with the home first. So is each other index, unless it begins with somebody's id that's always there: that finds the rows
     /// by itself. A table with no index that begins with the home gets one of the home alone. Only b-trees: what else there is, is the part's own to look at.
+    /// Then the tables that have rows are counted (ANALYZE): until PostgreSQL knows that one home has most of them, it may pick the index of the home over a better one.
     /// </summary>
     public static void IndexTheHome(this MigrationBuilder migration, string schema, params string[] tables) => migration.Sql(Do(schema, tables, Takes.Writing, $"""
             FOR r IN SELECT ic.relname, i.indrelid, i.indisunique, i.indimmediate, {Of("i.indexrelid")} AS of
@@ -167,6 +168,11 @@ public static class KeepApart
                 AND NOT EXISTS (SELECT 1 FROM pg_index i JOIN pg_attribute h ON h.attrelid = c.oid AND h.attnum = i.indkey[0] WHERE i.indrelid = c.oid AND i.indpred IS NULL AND h.attname = 'household_id') ORDER BY c.relname
             LOOP
                 EXECUTE format('CREATE INDEX %I ON %s (household_id)', {Named("'IX_' || r.relname")}, r.oid::regclass);
+            END LOOP;
+            -- Nothing was written, so PostgreSQL wouldn't count the new column by itself. Not a table with no rows: it would be taken for empty until it's counted again.
+            FOR r IN SELECT c AS of FROM unnest(ours) c LOOP
+                EXECUTE format('SELECT 1 FROM %s LIMIT 1', r.of::regclass) INTO homes;
+                IF homes IS NOT NULL THEN EXECUTE format('ANALYZE %s', r.of::regclass); END IF;
             END LOOP;
         """));
 

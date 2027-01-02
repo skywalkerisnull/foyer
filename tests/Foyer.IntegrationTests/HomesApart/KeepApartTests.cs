@@ -111,6 +111,9 @@ public sealed class KeepApartTests(Services services)
         Assert.Equal("3 1", await AskAsync(database, $"SELECT concat_ws(' ', (SELECT count(*) FROM t.thing WHERE household_id = '{A}'), (SELECT count(*) FROM t.day WHERE household_id = '{A}'))"));
         Assert.Equal("0", await AskAsync(database, "SELECT count(*) FROM pg_constraint WHERE connamespace = 't'::regnamespace AND NOT convalidated"));
 
+        // PostgreSQL knows whose the rows are, without waiting to count them itself.
+        Assert.Equal(Ours.Order(StringComparer.Ordinal), (await AskAsync(database, "SELECT string_agg(tablename, ',' ORDER BY tablename COLLATE \"C\") FROM pg_stats WHERE schemaname = 't' AND attname = 'household_id'")).Split(','));
+
         var all = await AskAsync(database, Everything);
         Assert.Contains("ON DELETE SET NULL (inside_id)", all, StringComparison.Ordinal);
         Assert.Contains("ON DELETE SET NULL (number) DEFERRABLE INITIALLY DEFERRED", all.Split('\n').Single(l => l.Contains("FK_day_part_home", StringComparison.Ordinal)), StringComparison.Ordinal);
