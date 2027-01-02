@@ -94,6 +94,8 @@ Median of 1,500, twice: nothing said 0.42 and 0.36 ms; the home and the schema i
 
 None stopped using an index, and 268 that read whole tables use one. Prospera's reconciliations by account went from 12 ms to 43.
 
+Five more couldn't be asked again outside Foyer, so **nothing is known of them from here**. Four add days to a date, among them Prospera's search for two payments that are one transfer, which reads payments against payments.
+
 **Step 6's migrations,** through EF Core: 0.2 to 1 second for each part, 325 foreign keys. The longest wait was 0.23 s for someone reading and 0.24 for someone writing; in three migrations, 0.06 and 0.07. With a table held by somebody else it gave up after five seconds, and that part was as before.
 
 ## Not measured

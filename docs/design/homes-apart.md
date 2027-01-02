@@ -192,7 +192,7 @@ For each table of a home's, in this order:
 
 **In three migrations for each part:** 1 and 2 with the keys `NOT VALID`; `VALIDATE`; 4 and 5. Each migration is one transaction, and what the first `ALTER` locks stays locked to its end, so `VALIDATE` in the same one lets nobody write. Tried with 235,000 rows: under a second for each part. The longest anyone waited was 0.24 seconds with one migration, and 0.07 with three.
 
-**One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower.
+**One question to look at:** Prospera's reconciliations by account took 12 ms, and 43 with 31 homes, as it reads every home's reconciliations for each payment it counts. Of 717 questions it's the only one that became much slower. Prospera's search for two payments that are one transfer wasn't among them, and has to be measured too.
 
 **In `home`, who's who** is where two homes would meet first:
 
