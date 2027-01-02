@@ -81,7 +81,8 @@ public class ReminderTrialTests(MiseFixture fixture)
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<MiseDbContext>();
-            db.Add(new KitchenTimerEntity { Id = kitchen, Label = "Eggs", DurationSeconds = 600, State = KitchenTimerEntity.Running, StartedAt = timed.AddMinutes(-10), EndsAt = timed, CreatedAt = timed, UpdatedAt = timed });
+            // Changed now and not then: pages go by the latest change to any timer.
+            db.Add(new KitchenTimerEntity { Id = kitchen, Label = "Eggs", DurationSeconds = 600, State = KitchenTimerEntity.Running, StartedAt = timed.AddMinutes(-10), EndsAt = timed, CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow });
             await db.SaveChangesAsync(Ct);
         }
 
@@ -109,6 +110,11 @@ public class ReminderTrialTests(MiseFixture fixture)
             }
 
             await LookAsync(home.Services, often, now);
+        }
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<MiseDbContext>().Set<KitchenTimerEntity>().Where(t => t.Id == kitchen).ExecuteDeleteAsync(Ct);
         }
 
         string[] kinds = ["start_by", "early_steps", "thaw", "cook_timers"];
