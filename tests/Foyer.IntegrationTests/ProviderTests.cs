@@ -40,7 +40,7 @@ public sealed partial class ProviderTests(Services services)
         /// <summary>One from before 2023 doesn't.</summary>
         public bool SaysWhatFor { get; init; } = true;
 
-        private static bool IsStrictly(string path) => new[] { AccountPages.Account, SignInPages.SignIn, FirstPages.Code }.Any(p => path == p || path.StartsWith(p + "/", StringComparison.Ordinal));
+        private static bool IsStrictly(string path) => new[] { AccountPages.Account, SignInPages.SignIn, FirstPages.Code, Foyer.Host.Auth.AskingAgain.GoOn }.Any(p => path == p || path.StartsWith(p + "/", StringComparison.Ordinal));
 
         public Browser(Arrangement foyer) : base(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false })
         {

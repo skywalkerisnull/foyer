@@ -616,6 +616,15 @@ How 5 came out, for Foyer's own accounts:
 - **A live page is cut off** when its session ends, and so is a picture that goes on (`EndedSessions.GoOnAsync`). It's asked who it is once, as it's opened, so the front remembers which session each was opened with. Every part's go through the front. With several fronts, another one cuts off its own when it next reads the list, at its next request.
 - **Left:** the same for a home on Entra ID, whose sessions end with the hour as before; and assistants in the list, with step 9.
 
+How 6 came out, for Foyer's own accounts:
+
+- **The list is on the methods themselves** (`[Fresh(...)]`, and `[FreshSometimes(...)]` where only some uses need it, such as making somebody an adult). A test has it by name. The API refuses by itself, with 401 and the words of RFC 9470 (`insufficient_user_authentication`, `max_age`), and the pages ask because it did.
+- **When they last showed who they are** is `auth_time` in the token. Showing it again changes the session's time, not the session.
+- **A page opens again by itself. A form is kept and shown** (`/go-on`, a strict page): "Thank you. It hasn't been done yet", and a button. It's kept closed in their own browser for 15 minutes, for that person in that home. One too long for a cookie, or with a file, is lost, as when a session ends.
+- **Lumen** may look at Prospera when the person showed who they are within 12 hours, and does none of the acts in the list. **An assistant from outside is never fresh**, so in a home with Foyer's own accounts it can't read Prospera at all.
+- **Off for a home on Entra ID**, with no switch for it yet: it couldn't be tried without Microsoft.
+- **Not asked, as they aren't in the list:** connecting Home Assistant, disconnecting anything, agreeing to a new recipient, starting Foyer again.
+
 **To prove early**, as throwaway work, as each could change the plan:
 
 1. Passkeys from the home-screen app on an iPhone. *(In step 3, or sooner by hand. Easier than it was: it's all one address now.)*
