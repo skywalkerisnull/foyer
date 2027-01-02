@@ -50,7 +50,16 @@ internal static class ProviderSetup
             (c.Cookie.Name, c.Cookie.HttpOnly, c.Cookie.SecurePolicy, c.Cookie.SameSite, c.Cookie.Path) = (AccountSessions.Cookie, true, CookieSecurePolicy.Always, SameSiteMode.Lax, "/");
             // Its row says how long.
             c.SlidingExpiration = false;
+            c.Events.OnRedirectToLogin = context =>
+            {
+                // What was sent is lost, so they come back to the page it's on.
+                var to = HttpMethods.IsGet(context.Request.Method) ? context.Request.Path + context.Request.QueryString : AccountPages.Account;
+                context.Response.Redirect(SignInPages.SignIn + "?to=" + Uri.EscapeDataString(to));
+                return Task.CompletedTask;
+            };
         });
+        // By the account's own cookie and no other way: not Foyer's, and no token.
+        services.AddAuthorizationBuilder().AddPolicy(AccountPages.Policy, p => p.AddAuthenticationSchemes(AccountSessions.Scheme).RequireAuthenticatedUser());
         services.AddOpenIddict()
             .AddCore(o =>
             {
@@ -156,6 +165,7 @@ internal static class ProviderSetup
     {
         app.MapSignIn();
         app.MapFirst();
+        app.MapAccount();
         app.MapGet(Authorize, AuthorizeAsync).AllowAnonymous();
         // No form of a page: whoever asks proves which program it is.
         app.MapPost(Token, TokenAsync).AllowAnonymous().DisableAntiforgery();

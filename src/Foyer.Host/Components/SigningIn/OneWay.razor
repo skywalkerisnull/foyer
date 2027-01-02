@@ -1,0 +1,36 @@
+<Sheet Title="@Name" In="true">
+    <div class="in-page">
+        <div class="say"><h1>@Name</h1></div>
+        <form method="post" action="@At">
+            <AntiforgeryToken />
+            <div class="field">
+                <label for="name">What you call it</label>
+                <input class="box tall" id="name" name="name" value="@Name" required maxlength="@AccountRules.NameMax" autocomplete="off" />
+                @if (Wrong)
+                {
+                    <p class="wrong" role="alert">Type a name, of @AccountRules.NameMax letters at most.</p>
+                }
+            </div>
+            <div class="does"><button class="btn big p">Save</button></div>
+        </form>
+        <div class="does">
+            @if (Only)
+            {
+                <p class="n">It's your only way in, so it can't be removed. Add another first.</p>
+            }
+            else
+            {
+                <a class="plain" href="@(At + "/remove")">Remove it</a>
+            }
+            <a class="plain" href="@AccountPages.Account">Go back</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    private string At => $"{AccountPages.Passkeys}/{Id}";
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public bool Only { get; set; }
+    [Parameter] public bool Wrong { get; set; }
+}

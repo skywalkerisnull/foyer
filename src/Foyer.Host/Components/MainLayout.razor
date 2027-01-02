@@ -56,6 +56,11 @@
                 <summary class="av" style="--c:var(--p@(me.Colour))" aria-label="@me.Name: your menu">@me.Name[..1].ToUpperInvariant()</summary>
                 <div class="pop r">
                     <p class="who">@me.Name</p>
+                    @if (OwnAccounts)
+                    {
+                        @* A whole page, and never put inside this one (Accounts/StrictPages). *@
+                        <a class="row" href="/account" hx-boost="false"><Icon Name="key" /><span>Your account</span></a>
+                    }
                     @if (Inside)
                     {
                     @if (Sends is { } page)
@@ -158,6 +163,8 @@
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Inject] private IConfiguration Configuration { get; set; } = null!;
+    private bool OwnAccounts => Auth.FoyerAuthOptions.IsOwnProvider(Configuration);
     private IReadOnlyList<Area>? areas;
     private Area here = null!;
     private Tab? current;

@@ -535,7 +535,7 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 
 **Size:** large. Steps 1 to 8 are most of it, and 8 and 15 are where not to hurry.
 
-**Built:** 1 and 2. How 2 came out, where the plan left it open:
+**Built:** 1 and 2, and of 3 all but trying it by hand on real phones. How 2 came out, where the plan left it open:
 
 - Foyer has no client secret to set or lose. It proves itself to its provider with a word made from `foyer-keys`, good for two minutes.
 - Four addresses are public while it's on: `/connect/authorize`, `/connect/token`, `/.well-known/openid-configuration` and `/.well-known/jwks`. And `/signout`, which is Foyer's own button and ends the account's session in that browser too: Foyer's cookie may be over before the account's is, and asked to sign in first, they'd be signed straight back in. It takes only a form of Foyer's own.
@@ -543,6 +543,15 @@ Each is a pull request or two, deploys alone, and is off until said. **Until ste
 - A refresh token is good once. Used again within two minutes it's taken for an answer that was lost; later it ends that sign-in.
 - Who's an adult is what `home.memberships` says, and nothing else (`PlaceHere`, `TokenSays.LeftToTheHome`; ADR-0028, step 2c). Somebody with an account and no place in the home is nobody there. It's asked on every request and never believed from a cookie. An adult says it on a person's page, and what a sign-in was before no longer writes over it.
 - The issuer is `Auth:PublicUrl`, and `home.sign_ins` keeps the issuer beside the subject. **So a changed address has to change those rows too**, or nobody is known. That belongs to "When a home that runs alone changes its address".
+
+How 3 came out:
+
+- **The addresses added**, each there only while it's on. Public: `/sign-in` and, under it, `/other`, `/passkey` (what the browser is to ask for) and `/forget` ("I'm not Alex"); `/welcome` and, under it, `/name`, `/passkey` and `/passkey/ask`. Once somebody has an account, everything under `/welcome` sends to `/sign-in`, and before that `/sign-in` sends to `/welcome`. `/account` and what's under it ask for the account's own session, and no token opens them.
+- **A way that isn't built yet isn't offered.** "Use a password instead", "I have a code" and "None of these work" come with their steps, and so does changing a username. The first person's steps say "of 2" until recovery codes make a third. **So until step 4 whoever loses their only passkey has no way back**, and this isn't for a real home before then.
+- **Nothing is written for the first person until their passkey is there.** What they've typed waits in an encrypted cookie. Then, in one transaction, Foyer looks again that nobody has an account, uses up the code, and makes the account, the passkey and the person. Of several who get that far, one gets in.
+- **If somebody of that name is there as an adult and has no sign-in**, as in a home that was on another provider, the first person is them. Never a child, and never somebody who signs in.
+- **Asking every time** is one place, `AskAgain.GoodFor`, with no time at all for the four acts. The question is made for one act in one session, and its answer is refused for any other. What a browser makes a new passkey from is only given after that.
+- **Removing a way in** ends the account's other sessions, and the other devices forget whose they are. The last one can't be removed.
 
 **To prove early**, as throwaway work, as each could change the plan:
 

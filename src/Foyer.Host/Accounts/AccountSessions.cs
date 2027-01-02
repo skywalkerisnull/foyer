@@ -63,6 +63,13 @@ internal sealed class AccountSessions(AccountsDbContext db, ISettings settings, 
         return db.Sessions.Where(s => s.Id == id && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
     }
 
+    /// <summary>All of an account's but this one.</summary>
+    public Task EndOthersAsync(Account account, Guid here, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return db.Sessions.Where(s => s.AccountId == account.Id && s.Id != here && s.EndedAt == null).ExecuteUpdateAsync(s => s.SetProperty(x => x.EndedAt, now), ct);
+    }
+
     /// <summary>Those that are over, a month on.</summary>
     public Task TidyAsync(CancellationToken ct)
     {

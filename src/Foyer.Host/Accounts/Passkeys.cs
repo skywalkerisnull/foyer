@@ -18,7 +18,7 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
 
     /// <summary>To find a phone and touch it. The browser is told five minutes.</summary>
     private static readonly TimeSpan Lasts = TimeSpan.FromMinutes(6);
-    private const string Make = "make", In = "in";
+    private const string Make = "make", In = "in", Again = "again";
     internal static string Cookie(string what) => "__Host-foyer.passkey-" + what;
 
     /// <summary>What a browser is given to make one for this account, as JSON.</summary>
@@ -77,6 +77,29 @@ internal sealed class Passkeys(IPasskeyHandler<Account> handler, AccountManager 
         // would have it back. And never to fewer than another sign-in has just written.
         return await db.Passkeys.Where(p => p.Id == id && p.AccountId == given.User.Id && (p.SignCount < count || (p.SignCount == 0 && count == 0)))
             .ExecuteUpdateAsync(p => p.SetProperty(x => x.SignCount, count).SetProperty(x => x.BackedUp, backedUp).SetProperty(x => x.UsedAt, now), ct) == 1 ? given.User : null;
+    }
+
+    /// <summary>What a browser is given for somebody to show that it's still them, for one thing they're about to do.</summary>
+    /// <param name="context">Theirs.</param>
+    /// <param name="account">Who it has to be.</param>
+    /// <param name="what">The one thing, so that the answer is good for nothing else.</param>
+    public async Task<string> AskAgainAsync(HttpContext context, Account account, string what)
+    {
+        var asked = await handler.MakeRequestOptionsAsync(account, context);
+        Keep(context, Again, what + "\n" + asked.AssertionState);
+        return asked.RequestOptionsJson;
+    }
+
+    /// <summary>Whether it is. Once for each time it was asked.</summary>
+    public async Task<bool> IsStillAsync(HttpContext context, Account account, string what, string answer, CancellationToken ct) =>
+        await TakeAsync(context, Again, ct) is { } state && state.StartsWith(what + "\n", StringComparison.Ordinal) && await AnsweredAsync(context, state[(what.Length + 1)..], answer, ct) is { } who && who.Id == account.Id;
+
+    /// <summary>Removes one of theirs, in the caller's transaction. False when it isn't there, or it's their last way in.</summary>
+    public async Task<bool> RemoveAsync(Account account, byte[] id, CancellationToken ct)
+    {
+        // One at a time, so that of their last two, removed at once, one stays.
+        await db.Accounts.AsNoTracking().Where(a => a.Id == account.Id).ForUpdate().FirstOrDefaultAsync(ct);
+        return await db.Passkeys.AnyAsync(p => p.AccountId == account.Id && p.Id != id, ct) && await db.Passkeys.Where(p => p.Id == id && p.AccountId == account.Id).ExecuteDeleteAsync(ct) == 1;
     }
 
     private ITimeLimitedDataProtector Protector(string what) => keys.CreateProtector("foyer.accounts.passkey.v1", what).ToTimeLimitedDataProtector();

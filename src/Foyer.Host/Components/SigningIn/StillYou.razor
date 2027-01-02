@@ -1,0 +1,34 @@
+@* "Is it still you?", for one thing they're about to do (Accounts/AskAgain). *@
+<Sheet Title="Is it still you?" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Is it still you, @Name?</h1><p>@ChildContent</p></div>
+        <div class="does">
+            @if (Wrong)
+            {
+                <p class="wrong" role="alert">That didn't work. Please try again.</p>
+            }
+            @if (Asks)
+            {
+                <WithPasskey Does="get" Action="@Action" Ask="@AccountPages.Ask">
+                    <input type="hidden" name="what" value="@What" />
+                    <button class="btn big p two-lines"><span>Yes, it's me</span><small>Use your face, finger or PIN</small></button>
+                </WithPasskey>
+            }
+            else
+            {
+                <form method="post" action="@Action"><AntiforgeryToken /><button class="btn big p">Go on</button></form>
+            }
+            <a class="plain" href="@AccountPages.Account">@Back</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public string What { get; set; } = "";
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [Parameter] public bool Wrong { get; set; }
+    [Parameter] public bool Asks { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

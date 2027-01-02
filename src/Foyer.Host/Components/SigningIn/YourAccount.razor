@@ -1,0 +1,30 @@
+<Sheet Title="Your account" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Your account</h1></div>
+        <section>
+            <div class="sh"><h2>Your ways in</h2></div>
+            @foreach (var way in Ways)
+            {
+                <div class="li"><Icon Name="key" /><span class="grow"><strong>@way.Name</strong><small>@way.Used</small></span><a href="@($"{AccountPages.Passkeys}/{way.Id}")" aria-label="Change @way.Name">Change</a></div>
+            }
+            @if (Ways.Count < Passkeys.Most)
+            {
+                <a class="link" href="@AccountPages.Add"><Icon Name="plus" /><span class="grow"><strong>Add another way</strong></span><Icon Name="right" /></a>
+            }
+            else
+            {
+                <p class="n">That's as many as there can be. Remove one to add another.</p>
+            }
+        </section>
+        @if (Username is not null)
+        {
+            <p class="n">Your username: <strong>@Username</strong></p>
+        }
+        <div class="does"><a class="plain" href="/">Back to Foyer</a></div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter] public string? Username { get; set; }
+    [Parameter] public IReadOnlyList<WayIn> Ways { get; set; } = [];
+}

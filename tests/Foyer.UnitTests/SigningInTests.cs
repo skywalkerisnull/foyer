@@ -32,4 +32,30 @@ public class SigningInTests
     [InlineData("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 Chrome/149.0.0.0 Safari/537.36", false, "computer", "Chromebook")]
     [InlineData("", false, "computer", "Computer")]
     public void A_device_is_called_what_people_call_it(string says, bool tablet, string word, string name) => Assert.Equal(new DeviceKind(word, name), DeviceKind.Of(says, tablet));
+
+    /// <summary>The owner was asked. Ten minutes instead is one line, in <see cref="AskAgain"/>.</summary>
+    [Fact]
+    public void What_would_give_an_account_away_asks_every_time()
+    {
+        var now = new DateTimeOffset(2027, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        var session = new SessionEntity { Id = Guid.Empty, Methods = ["hwk"], ProvedAt = now };
+        Assert.All(Enum.GetValues<Act>(), a => Assert.True(AskAgain.Asks(a, session, now) && AskAgain.Asks(a, session, now.AddSeconds(-5)), a.ToString()));
+    }
+
+    [Theory]
+    [InlineData(null, "Not used yet")]
+    [InlineData("2027-01-01T14:30:00Z", "Used today")]
+    [InlineData("2027-01-01T13:30:00Z", "Used 1 January")]
+    [InlineData("2026-12-28T00:00:00Z", "Used 28 December 2026")]
+    public void When_a_way_in_was_used_is_by_their_own_clock(string? at, string says) => Assert.Equal(says,
+        AccountPages.Used(at is null ? null : DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture), TimeZoneInfo.CreateCustomTimeZone("x", TimeSpan.FromHours(10), "x", "x"), new(2027, 1, 2, 3, 0, 0, TimeSpan.Zero)));
+
+    [Theory]
+    [InlineData("{}", "iPhone 2")]
+    [InlineData("{\"authenticatorAttachment\":\"platform\"}", "iPhone 2")]
+    [InlineData("{\"authenticatorAttachment\":\"cross-platform\"}", "Another device")]
+    [InlineData("{\"authenticatorAttachment\":7}", "iPhone 2")]
+    [InlineData("[]", "iPhone 2")]
+    [InlineData("no", "iPhone 2")]
+    public void A_new_way_in_is_named_after_what_its_on(string answer, string name) => Assert.Equal(name, AccountPages.NewName(answer, new("phone", "iPhone"), ["iphone"]));
 }
