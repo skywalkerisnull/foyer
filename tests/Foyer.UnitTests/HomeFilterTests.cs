@@ -48,6 +48,44 @@ public sealed partial class HomeFilterTests
         protected override void OnPartModelCreating(ModelBuilder model) => model.Entity<Thing>().ToTable("things");
     }
 
+    private sealed class Dish
+    {
+        public Guid Id { get; set; }
+        public List<Herb> Herbs { get; } = [];
+    }
+
+    private sealed class Herb
+    {
+        public Guid Id { get; set; }
+        public List<Dish> Dishes { get; } = [];
+    }
+
+    private sealed class Joined(DbContextOptions<Joined> options) : PartDbContext(options)
+    {
+        protected override void OnPartModelCreating(ModelBuilder model) => model.Entity<Dish>().HasMany(d => d.Herbs).WithMany(h => h.Dishes).UsingEntity("dish_herbs");
+    }
+
+    /// <summary>The table between two that have many of each other, which no class stands for.</summary>
+    [Fact]
+    public async Task One_with_no_class_of_its_own_is_kept_apart_too()
+    {
+        await using var db = new Joined(Nowhere<Joined>());
+        var between = db.Model.FindEntityType("dish_herbs")!;
+        Assert.True(between.HasSharedClrType && between.IsKeptApart());
+        var home = Guid.NewGuid();
+        using (CurrentHome.Be(home))
+        {
+            Assert.Equal(3, db.Set<Dish>().Include(d => d.Herbs).ToQueryString().Split(".household_id = ").Length - 1);
+            var dish = new Dish { Id = Guid.NewGuid() };
+            dish.Herbs.Add(new Herb { Id = Guid.NewGuid() });
+            db.Add(dish);
+            db.ChangeTracker.DetectChanges();
+            Assert.Equal(home, Assert.Single(db.ChangeTracker.Entries(), e => e.Metadata == between).Property(HomesApart.Property).CurrentValue);
+        }
+
+        using (CurrentHome.Be(Guid.NewGuid())) Assert.Contains("another home's", (await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync(TestContext.Current.CancellationToken))).Message, StringComparison.Ordinal);
+    }
+
     private static DbContextOptions<T> Nowhere<T>() where T : DbContext => new DbContextOptionsBuilder<T>().UseNpgsql("Host=nowhere").Options;
 
     [Fact]
