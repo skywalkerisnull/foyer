@@ -57,7 +57,10 @@ public sealed class AccessTokenHandler(IHttpContextAccessor accessor, OwnCall? o
             if (context.Items[AssistantCall.Item] is string proof) request.Headers.TryAddWithoutValidation(AssistantCall.Header, proof);
         }
 
-        return await base.SendAsync(request, ct);
+        var response = await base.SendAsync(request, ct);
+        if (NotFresh.Read(response) is not { } what) return response;
+        response.Dispose();
+        throw new ApiNotFreshException(what);
     }
 
     private static readonly object Already = new();

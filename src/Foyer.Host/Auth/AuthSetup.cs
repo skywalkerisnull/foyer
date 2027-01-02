@@ -159,6 +159,14 @@ internal static class AuthSetup
                         return;
                     }
 
+                    // They're signed in, and asked whether it's still them: it says itself where they go afterwards.
+                    if (context.Properties.Items.Remove(AskingAgain.Item, out var what))
+                    {
+                        (context.ProtocolMessage.Prompt, context.ProtocolMessage.Parameters[AskingAgain.About]) = (OpenIdConnectPrompt.Login, what);
+                        if (await KeptSignIns.OfflineAsync(context.Options, context.HttpContext.RequestAborted) is { } also) context.ProtocolMessage.Scope += " " + also;
+                        return;
+                    }
+
                     var back = ComeBack.AfterSignIn(context.HttpContext);
                     context.Properties.RedirectUri = back;
                     if (context.Request.Headers.ContainsKey("HX-Request"))
@@ -252,13 +260,14 @@ internal static class AuthSetup
         }
 
         services.AddScoped<IAuthorizationHandler, ConfirmedAdultHandler>();
+        services.AddSingleton<Freshness>().AddSingleton<IAuthorizationHandler, FreshHandler>().AddSingleton<IAuthorizationMiddlewareResultHandler, FreshAnswers>().AddSingleton<KeptForms>();
         var policies = services.AddAuthorizationBuilder();
         foreach (var id in permissions.Select(p => p.Id)) policies.AddPolicy(id, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.May(id)));
         policies
             .AddPolicy(Policies.Member, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child))
             .AddPolicy(Assistants.McpSetup.Policy, p => p.RequireAuthenticatedUser().RequireAssertion(c => c.User.IsMember() && c.User.IsAssistant()))
             .AddPolicy(Policies.Adult, p => p.RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult).AddRequirements(new ConfirmedAdult()))
-            .AddPolicy(Policies.RunsFoyer, p => p.RequireAuthenticatedUser().RequireAssertion(c => ServersOwn.Names(configuration, RunsFoyer.Key, c.User)))
+            .AddPolicy(Policies.RunsFoyer, p => p.RequireAuthenticatedUser().AddRequirements(new FreshRequirement(FreshFor.Running)).RequireAssertion(c => ServersOwn.Names(configuration, RunsFoyer.Key, c.User)))
             // Deny by default (IDN-032): anything not explicitly public needs a household role.
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().RequireClaim(Roles.ClaimType, Roles.Adult, Roles.Child).Build());
 

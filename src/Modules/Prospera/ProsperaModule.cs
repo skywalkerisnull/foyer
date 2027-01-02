@@ -72,7 +72,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<AskedCounts>();
         services.AddScoped<PersonClock>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, MemberHandler>();
-        services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement()));
+        services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement(), new FreshRequirement(FreshFor.Money)));
 
         services.AddScoped<ChangeRecorder>();
         services.AddScoped<AccountBalances>();

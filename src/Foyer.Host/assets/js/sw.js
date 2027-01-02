@@ -132,7 +132,7 @@ self.addEventListener('fetch', (event) => {
   }
   if (request.headers.has('X-Foyer-Live')) return;
   // Signing in and somebody's account: nothing between them and the server, and nothing of them kept. Passed on from here a page is no longer said to be one, and Foyer gives these to nobody else.
-  if (/^\/(account|sign-in|welcome)(\/|$)/.test(url.pathname)) return;
+  if (/^\/(account|sign-in|welcome|go-on)(\/|$)/.test(url.pathname)) return;
   if (request.method === 'POST' && request.mode === 'navigate') event.respondWith(post(request));
   if (request.method !== 'GET') return;
   if (request.mode === 'navigate') event.respondWith(page(event, url));

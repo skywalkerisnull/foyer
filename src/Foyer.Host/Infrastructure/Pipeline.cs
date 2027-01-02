@@ -221,6 +221,10 @@ internal static class Pipeline
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await context.ChallengeAsync(OpenIdConnectDefaults.AuthenticationScheme);
         }
+        catch (ApiNotFreshException e) when (!context.Response.HasStarted)
+        {
+            await AskingAgain.AskAsync(context, e.For);
+        }
         catch (ApiForbiddenException) when (!context.Response.HasStarted)
         {
             Refuse(context, StatusCodes.Status403Forbidden);

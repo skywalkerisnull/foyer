@@ -1,0 +1,24 @@
+@* What they were doing when they were asked who they are (Auth/AskingAgain). Pressed by them, and never by itself. *@
+<Sheet Title="Thank you" In="true">
+    <div class="in-page">
+        <div class="say"><h1>Thank you. It hasn't been done yet.</h1><p>You were about to @About. What you typed is still here.</p></div>
+        <div class="does">
+            <form method="post" action="@To">
+                <AntiforgeryToken />
+                @foreach (var field in Fields)
+                {
+                    <input type="hidden" name="@field.Key" value="@field.Value" />
+                }
+                <button class="btn big p">Go on, and do it</button>
+            </form>
+            <a class="plain" href="@From">Go back without doing it</a>
+        </div>
+    </div>
+</Sheet>
+
+@code {
+    [Parameter, EditorRequired] public string To { get; set; } = "";
+    [Parameter, EditorRequired] public string From { get; set; } = "/";
+    [Parameter, EditorRequired] public string About { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<KeyValuePair<string, string>> Fields { get; set; } = [];
+}

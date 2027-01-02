@@ -45,6 +45,7 @@ public sealed class BankFeedGrpcService(
     public override async Task<ListBankFeedsResponse> ListBankFeeds(ListBankFeedsRequest request, ServerCallContext context) => new() { Feeds = { await ReadAsync(null, context.CancellationToken) } };
 
     [Authorize(Policy = ProsperaPolicies.Change)]
+    [Fresh(FreshFor.Bank)]
     public override async Task<CreateBankFeedResponse> CreateBankFeed(CreateBankFeedRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -71,6 +72,7 @@ public sealed class BankFeedGrpcService(
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
+    [Fresh(FreshFor.Bank)]
     public override async Task<SetBankFeedKeyResponse> SetBankFeedKey(SetBankFeedKeyRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

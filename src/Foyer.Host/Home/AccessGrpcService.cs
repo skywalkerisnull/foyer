@@ -1,3 +1,4 @@
+using Foyer.Host.Auth;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
@@ -16,6 +17,7 @@ internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, Perso
         new() { Access = await ReadAsync(await FindAsync(request.PersonId, context), context) };
 
     [Authorize(Policy = Policies.Adult)]
+    [FreshSometimes(FreshFor.LettingIn)]
     public override async Task<UpdatePersonAccessResponse> UpdatePersonAccess(UpdatePersonAccessRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -91,6 +93,7 @@ internal sealed class AccessGrpcService(HomeDbContext db, SignIns signIns, Perso
                 throw RpcErrors.Invalid("changes", $"Someone has to stay in {name}. Let another adult in first.");
             }
 
+            if (opens == true) Freshness.Must(context, FreshFor.LettingIn);
             if (opens is { } now) await letting.NoteAsync(id, person.Name, me.Name, now, clock.GetUtcNow(), ct);
         }
     }

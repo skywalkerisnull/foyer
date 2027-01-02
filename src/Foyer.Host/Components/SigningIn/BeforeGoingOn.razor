@@ -1,0 +1,12 @@
+<StillYou By="By" Action="@AccountPages.Still" What="@AccountPages.GoingOn" Back="Go back to Home without doing it" BackTo="/">
+    <Fields><input type="hidden" name="to" value="@To" /></Fields>
+    <ChildContent>You're about to @About, so Foyer checks first.@if (!Long) { @(" After this it won't ask again for ten minutes.") }</ChildContent>
+</StillYou>
+
+@code {
+    [Parameter, EditorRequired] public Still By { get; set; } = null!;
+    [Parameter, EditorRequired] public string To { get; set; } = "/";
+    [Parameter, EditorRequired] public string About { get; set; } = "";
+    /// <summary>It's for the day, which needs no saying.</summary>
+    [Parameter] public bool Long { get; set; }
+}

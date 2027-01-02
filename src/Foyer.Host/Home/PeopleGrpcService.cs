@@ -1,3 +1,4 @@
+using Foyer.Host.Auth;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
@@ -26,12 +27,14 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
         new() { Person = await SayAsync(await FindAsync(request.Id, context.CancellationToken), context) };
 
     [Authorize(Policy = Policies.Adult)]
+    [FreshSometimes(FreshFor.Adults)]
     public override async Task<CreatePersonResponse> CreatePerson(CreatePersonRequest request, ServerCallContext context)
     {
         // They're somebody themselves before they add another, who could otherwise be them.
         await directory.EnsureAsync(SignInOf(context), context.CancellationToken);
         var entity = new PersonEntity { Id = Guid.CreateVersion7(), Name = "", NameKey = "", CreatedAt = clock.GetUtcNow() };
         Apply(entity, request.Person);
+        if (entity.Role == (short)HouseholdRole.Adult) Freshness.Must(context, FreshFor.Adults);
         if (entity.Colour == 0) entity.Colour = PeopleRules.NextColour(await db.People.Select(p => p.Colour).ToListAsync(context.CancellationToken));
         db.People.Add(entity);
         await records.WriteAsync(entity, null, context.CancellationToken);
@@ -40,6 +43,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     }
 
     [Authorize(Policy = Policies.Adult)]
+    [FreshSometimes(FreshFor.Adults)]
     public override async Task<UpdatePersonResponse> UpdatePerson(UpdatePersonRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -57,6 +61,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
         {
             // It says what they may do.
             NotAnAssistant(context);
+            Freshness.Must(context, FreshFor.Adults);
             await signIns.MustSayAsync(me, context.GetHttpContext().User, ct);
             await signIns.SayKindAsync(entity, entity.Role, me, ct);
         }
@@ -96,6 +101,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     }
 
     [Authorize(Policy = Policies.Adult)]
+    [Fresh(FreshFor.WhoIsWho)]
     public override async Task<ConfirmSignInResponse> ConfirmSignIn(ConfirmSignInRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);
@@ -104,6 +110,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     }
 
     // Anyone may give up a place that's only their own word (SignIns.MoveAsync has the rest).
+    [Fresh(FreshFor.WhoIsWho)]
     public override async Task<MoveSignInResponse> MoveSignIn(MoveSignInRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);
@@ -113,6 +120,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     }
 
     [Authorize(Policy = Policies.Adult)]
+    [Fresh(FreshFor.WhoIsWho)]
     public override async Task<MergePeopleResponse> MergePeople(MergePeopleRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);
@@ -158,6 +166,7 @@ internal sealed class PeopleGrpcService(HomeDbContext db, Merging merging, House
     }
 
     [Authorize(Policy = Policies.Adult)]
+    [Fresh(FreshFor.WhoIsWho)]
     public override async Task<ApproveMergeResponse> ApproveMerge(ApproveMergeRequest request, ServerCallContext context)
     {
         NotAnAssistant(context);

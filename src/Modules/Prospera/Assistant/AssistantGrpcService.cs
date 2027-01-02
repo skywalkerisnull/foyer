@@ -24,6 +24,7 @@ public sealed class AssistantGrpcService(
     public override async Task<GetAssistantAccessResponse> GetAssistantAccess(GetAssistantAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(context.CancellationToken) };
 
+    [Fresh(FreshFor.Assistant)]
     public override async Task<AllowAssistantResponse> AllowAssistant(AllowAssistantRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;

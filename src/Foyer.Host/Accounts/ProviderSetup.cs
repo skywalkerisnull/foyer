@@ -187,7 +187,10 @@ internal static class ProviderSetup
             if (request.HasPromptValue(PromptValues.None)) return Refused(Errors.LoginRequired);
             // Back here afterwards, without having to be asked again: that they've just shown it is what the token then says.
             var query = http.Request.Query.Where(q => q.Key != Parameters.Prompt).SelectMany(q => q.Value, (q, v) => KeyValuePair.Create(q.Key, v));
-            return Results.LocalRedirect(QueryHelpers.AddQueryString(SignInPages.SignIn, new Dictionary<string, string?> { ["to"] = Authorize + QueryString.Create(query), ["again"] = found is null ? null : "1" }));
+            var back = Authorize + QueryString.Create(query);
+            // It's them as far as this browser knows, and Foyer says what it's for: asked as "Is it still you?", and their session goes on.
+            if (found is not null && AskingAgain.Words(http.Request.Query[AskingAgain.About]) is not null) return Results.LocalRedirect(QueryHelpers.AddQueryString(AccountPages.Still, "to", back));
+            return Results.LocalRedirect(QueryHelpers.AddQueryString(SignInPages.SignIn, new Dictionary<string, string?> { ["to"] = back, ["again"] = found is null ? null : "1" }));
         }
 
         if (AccountPages.Before(who.Session, who.Account) is { } first) return request.HasPromptValue(PromptValues.None) ? Refused(Errors.InteractionRequired) : Results.LocalRedirect(first);

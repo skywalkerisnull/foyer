@@ -38,7 +38,7 @@
                     </details>
                 }
             }
-            <a class="plain" href="@AccountPages.Account">@Back</a>
+            <a class="plain" href="@BackTo">@Back</a>
         </div>
     </div>
 </Sheet>
@@ -49,6 +49,7 @@
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     [Parameter, EditorRequired] public string What { get; set; } = "";
     [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [Parameter] public string BackTo { get; set; } = AccountPages.Account;
     /// <summary>What else is sent with it.</summary>
     [Parameter] public RenderFragment? Fields { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }

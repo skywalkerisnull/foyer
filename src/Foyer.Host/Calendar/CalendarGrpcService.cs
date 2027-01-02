@@ -173,6 +173,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         return new() { Calendar = ToContract(await db.Calendars.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw RpcErrors.NotFound("Calendar")) };
     }
 
+    [Fresh(FreshFor.Calendar)]
     public override async Task<CreateCalendarResponse> CreateCalendar(CreateCalendarRequest request, ServerCallContext context)
     {
         if ((short)request.Sharing is var sharing && sharing is < CalendarEntity.NotShared or > CalendarEntity.Full) throw RpcErrors.Invalid("sharing", "Choose how much of it to share.");

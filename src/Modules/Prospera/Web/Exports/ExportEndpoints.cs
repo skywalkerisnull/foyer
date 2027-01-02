@@ -143,7 +143,7 @@ internal static class ExportEndpoints
             {
                 return Results.Redirect(FormPage.Of(context));
             }
-        }).WithMetadata(new FormPageMetadata(page)).AddEndpointFilter(LinkedPerson.RequireAsync);
+        }).WithMetadata(new FormPageMetadata(page), new FreshAttribute(FreshFor.Copy)).AddEndpointFilter(LinkedPerson.RequireAsync);
 
     private static Task<BudgetPeriod> PeriodAsync(ProsperaApiClient api, BudgetAddress at, CancellationToken ct) =>
         api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = at.View, Date = at.Date.ToProto() }, ct);

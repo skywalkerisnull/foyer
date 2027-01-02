@@ -69,6 +69,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
         return new() { Connection = await NowAsync(ConnectionStore.HomeAssistant, null, ct) };
     }
 
+    [Fresh(FreshFor.Calendar)]
     public override async Task<BeginMicrosoft365Response> BeginMicrosoft365(BeginMicrosoft365Request request, ServerCallContext context)
     {
         var (address, handshake) = await BeginAsync(ConnectionStore.Microsoft365, request.ReturnTo, context);
@@ -78,6 +79,7 @@ internal sealed class ConnectionsGrpcService(ConnectionStore store, HomeAssistan
     public override async Task<FinishMicrosoft365Response> FinishMicrosoft365(FinishMicrosoft365Request request, ServerCallContext context) =>
         new() { Connection = await FinishAsync(ConnectionStore.Microsoft365, request.Handshake, request.State, request.Code, context) };
 
+    [Fresh(FreshFor.Calendar)]
     public override async Task<BeginGoogleResponse> BeginGoogle(BeginGoogleRequest request, ServerCallContext context)
     {
         var (address, handshake) = await BeginAsync(ConnectionStore.Google, request.ReturnTo, context);

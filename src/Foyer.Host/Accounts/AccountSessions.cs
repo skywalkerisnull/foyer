@@ -62,6 +62,17 @@ internal sealed class AccountSessions(AccountsDbContext db, KnownDevices devices
     public async Task<Account?> HoldAsync(SessionEntity session, CancellationToken ct) =>
         await LockAsync(session.AccountId, ct) is { } account && await Standing(session.Id, clock.GetUtcNow()).AnyAsync(ct) ? account : null;
 
+    /// <summary>They've shown again who they are, in a session that goes on. False when it has ended meanwhile.</summary>
+    public async Task<bool> ShownAgainAsync(SessionEntity session, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await HoldAsync(session, ct) is null) return false;
+        var now = clock.GetUtcNow();
+        await db.Sessions.Where(s => s.Id == session.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ProvedAt, now), ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
     /// <summary>Whose this browser's is, and that it still stands.</summary>
     public async Task<(SessionEntity Session, Account Account)?> OfAsync(HttpContext http, CancellationToken ct) =>
         Id((await http.AuthenticateAsync(Scheme)).Principal) is { } id ? await StandsAsync(id, ct) : null;

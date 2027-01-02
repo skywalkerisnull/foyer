@@ -265,7 +265,7 @@ public static class FoyerApp
             app.MapGrpcService<ModelsGrpcService>();
             app.MapModelsDoor();
             app.MapHomeEndpoints();
-            if (ProviderSetup.IsHere(app.Configuration, true)) app.MapProvider();
+            if (ProviderSetup.IsHere(app.Configuration, true)) { app.MapProvider(); app.MapGoOn(); }
             app.MapSetupEndpoints();
             Moving.MovingEndpoints.MapMovingEndpoints(app);
             app.MapNotificationEndpoints();

@@ -1,3 +1,4 @@
+using Foyer.Host.Auth;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
@@ -45,9 +46,12 @@ internal sealed class AssistantsGrpcService(AssistantStore store, ToolSet tools,
         },
     };
 
+    [FreshSometimes(FreshFor.Assistant)]
     public override async Task<AnswerAssistantAskResponse> AnswerAssistantAsk(AnswerAssistantAskRequest request, ServerCallContext context)
     {
         if (!Guid.TryParse(request.Id, out var id)) throw RpcErrors.NotFound("Question");
+        // A no takes nothing but the no.
+        if (request.Yes || request.LookOnly) Freshness.Must(context, FreshFor.Assistant);
         await store.AnswerAsync(id, await MeAsync(context), request.Yes, request.LookOnly, request.HasHours ? request.Hours : null, context.CancellationToken);
         return new();
     }

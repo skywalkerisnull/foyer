@@ -1,3 +1,4 @@
+using Foyer.Host.Auth;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
@@ -26,6 +27,7 @@ internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsS
     }
 
     [Authorize(Policy = Policies.Adult)]
+    [FreshSometimes(FreshFor.LettingIn)]
     public override async Task<UpdatePartResponse> UpdatePart(UpdatePartRequest request, ServerCallContext context)
     {
         var info = modules.Known.FirstOrDefault(m => m.Id == request.Id);
@@ -41,6 +43,7 @@ internal sealed class PartsGrpcService(HomeDbContext db, SignIns signIns, PartsS
             && (request.HasLetInOnly && !request.LetInOnly || request.HasAdultsOnly && request.AdultsOnly != now.AdultsOnly))
         {
             if (!LettingIn.MayChange(now, await letting.AdultsInAsync(info.Id, context.CancellationToken), me.Id)) throw RpcErrors.Invalid("who", $"Only an adult who's in {info.Name} can open it to others.");
+            Freshness.Must(context, FreshFor.LettingIn);
         }
 
         if (info is null || !await parts.SetAsync(info.Id, request.HasOn ? request.On : null, request.HasAdultsOnly ? request.AdultsOnly : null, request.HasLetInOnly ? request.LetInOnly : null, me.Id, context.CancellationToken)) throw RpcErrors.NotFound("Part");

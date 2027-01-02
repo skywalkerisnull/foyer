@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Foyer.Host.Auth;
 using Foyer.Host.Components.SigningIn;
 using Foyer.Host.Home;
 using Microsoft.AspNetCore.Authentication;
@@ -16,7 +17,9 @@ namespace Foyer.Host.Accounts;
 internal static class AccountPages
 {
     public const string Policy = "foyer.account", Account = SignInPages.AccountPage, Add = Account + "/add", Passkeys = Account + "/passkeys", Ask = Account + "/ask",
-        Password = Account + "/password", ChangePassword = Password + "/change", NewPassword = Password + "/new", Username = Account + "/username";
+        Password = Account + "/password", ChangePassword = Password + "/change", NewPassword = Password + "/new", Username = Account + "/username", Still = Account + "/still-you";
+
+    internal const string GoingOn = "go on";
 
     private const string Token = "__RequestVerificationToken";
     private const string Item = "foyer.account.who";
@@ -53,6 +56,7 @@ internal static class AccountPages
         });
 
         MapSignedIn(pages);
+        MapStill(pages);
         pages.MapCodes();
         pages.MapAgain();
         if (app.Services.GetRequiredService<LetBackIn.Offer>().Yes) pages.MapLetIn();
@@ -180,7 +184,7 @@ internal static class AccountPages
     {
         // Just signed in with the one that has to go. They've shown both halves already, and the app's numbers work once.
         static bool JustNow(HttpContext http, TimeProvider clock) =>
-            http.Who() is { Account.PasswordSays: PasswordSays.Stolen, Session: var session } && session.Methods.Contains("pwd") && clock.GetUtcNow() - session.ProvedAt < TimeSpan.FromMinutes(10);
+            http.Who() is { Account.PasswordSays: PasswordSays.Stolen, Session: var session } && session.Methods.Contains("pwd") && clock.GetUtcNow() - session.MadeAt < TimeSpan.FromMinutes(10);
 
         pages.MapGet(Password, async (HttpContext http, AccountsDbContext db, CancellationToken ct) =>
         {
@@ -276,6 +280,22 @@ internal static class AccountPages
             await transaction.CommitAsync(ct);
             return Results.LocalRedirect(Account);
         });
+    }
+
+    /// <summary>Asked by the provider for something of Foyer's that needs them fresh. Their session stays as it is, and only says when they last showed it.</summary>
+    private static void MapStill(RouteGroupBuilder pages)
+    {
+        static string? About(string to) => QueryHelpers.ParseQuery(to[(to.IndexOf('?', StringComparison.Ordinal) + 1)..]).GetValueOrDefault(AskingAgain.About);
+        static async Task<IResult> AskAsync(HttpContext http, string? to, string? wrong, CancellationToken ct)
+        {
+            // Only ever for a sign-in that's being finished.
+            if (SignInPages.Back(to) is var back && (!back.StartsWith(ProviderSetup.Authorize + "?", StringComparison.Ordinal) || About(back) is var about && AskingAgain.Words(about) is null)) return Results.LocalRedirect(Account);
+            return StrictPages.Page<BeforeGoingOn>(new { To = back, About = AskingAgain.Words(about), Long = new FreshRequirement(Enum.Parse<FreshFor>(about!)).IsToOpen, By = await StillAsync(http, Act.GoOn, wrong, ct) });
+        }
+
+        pages.MapGet(Still, (string? to, HttpContext http, CancellationToken ct) => AskAsync(http, to, null, ct));
+        pages.MapPost(Still, async ([FromForm(Name = Token)] string? _, [FromForm] string? to, HttpContext http, AccountSessions sessions, CancellationToken ct) =>
+            await IsThemAsync(http, Act.GoOn, GoingOn, ct) && await sessions.ShownAgainAsync(http.Who().Session, ct) ? Results.LocalRedirect(SignInPages.Back(to)) : await AskAsync(http, to, "1", ct));
     }
 
     internal static bool Asks(HttpContext http, Act act) => AskAgain.Asks(act, http.Who().Session, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
