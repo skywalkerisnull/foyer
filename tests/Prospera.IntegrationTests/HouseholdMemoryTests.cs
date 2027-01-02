@@ -204,9 +204,11 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         var alex = ProsperaFixture.NewSubject();
         using var api = await LoadDemoAsync(host, alex);
         Task<string> VersionAsync() => WithAsync(host, db => HouseholdVersion.ReadAsync(db, Ct));
+        // The first time Foyer knows them, who they are there is written down. That's once: opening anything moves nothing after it, and nor does signing in again.
+        using (await ProsperaFixture.PageClientAsync(host, alex)) await api.GetStringAsync("/prospera/v1/me", Ct);
+        Assert.Equal(1, await WithAsync(host, db => db.People.CountAsync(p => p.HomePersonId != null, Ct)));
         var before = await VersionAsync();
 
-        // Signing in too.
         using var page = await ProsperaFixture.PageClientAsync(host, alex);
         var addresses = host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.Parameters.Count == 0 && e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.Contains("GET") != false)

@@ -92,12 +92,13 @@ public class TransferSpeedTests(ProsperaFixture fixture) : IClassFixture<Prosper
             END $d$;
             """, ct);
 #pragma warning restore EF1002
-        // The setting is a new connection's.
-        Npgsql.NpgsqlConnection.ClearAllPools();
+        // The setting is a new connection's. What it's for is looked at too: without it this would be as quick as ever, and say nothing.
+        await db.Database.CloseConnectionAsync();
+        factory.Services.GetRequiredService<Npgsql.NpgsqlDataSource>().Clear();
+        Assert.Equal(role, await db.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(ct));
 
         var found = await TimeAsync("suggest", () => home.GetAsync<ListTransferSuggestionsResponse>("/prospera/v1/transfers:suggest"));
         Assert.Equal(1500, found.Suggestions.Count);
-        Assert.Equal(role, await db.Database.SqlQuery<string>($"SELECT current_user::text AS \"Value\"").SingleAsync(ct));
     }
 
     private static async Task<T> TimeAsync<T>(string what, Func<Task<T>> call, bool timed = true)

@@ -15,6 +15,9 @@ public partial class _20270102060331_KeptApartIndexed : Migration
     {
         migrationBuilder.IndexTheHome("prospera", _20270102060036_KeptApart.Tables);
         migrationBuilder.Sql("CREATE INDEX \"IX_transactions_amount_cents_date\" ON transactions (household_id, amount_cents, date) WHERE transfer_account_id IS NULL");
+        // An account's balance comes from this one alone, and it's now asked for with the home. The version before uses it as it did.
+        migrationBuilder.DropIndex(name: "IX_transactions_account_id_date_id", table: "transactions");
+        migrationBuilder.Sql("CREATE INDEX \"IX_transactions_account_id_date_id\" ON transactions (account_id, date DESC, id) INCLUDE (amount_cents, household_id)");
     }
 
     /// <inheritdoc />
@@ -22,5 +25,7 @@ public partial class _20270102060331_KeptApartIndexed : Migration
     {
         migrationBuilder.TakeIndexesAway("prospera", _20270102060036_KeptApart.Tables);
         migrationBuilder.DropIndex(name: "IX_transactions_amount_cents_date", table: "transactions");
+        migrationBuilder.DropIndex(name: "IX_transactions_account_id_date_id", table: "transactions");
+        migrationBuilder.Sql("CREATE INDEX \"IX_transactions_account_id_date_id\" ON transactions (account_id, date DESC, id) INCLUDE (amount_cents)");
     }
 }

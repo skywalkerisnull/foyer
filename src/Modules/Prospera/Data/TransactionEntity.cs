@@ -155,7 +155,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         // What makes a row in a bank file one that is already here.
         e.HasIndex(t => new { t.AccountId, t.BankId }).IsUnique().HasFilter("bank_id IS NOT NULL");
         e.HasIndex(t => new { t.AccountId, t.Date, t.AmountCents, t.MatchText, t.Occurrence }).IsUnique().HasFilter("bank_id IS NULL");
-        // The list, for one account or all, and an account's balance on a date from the index alone.
+        // The list, for one account or all, and an account's balance on a date from the index alone. In the database it has the home as well, as every question names that.
         e.HasIndex(t => new { t.AccountId, t.Date, t.Id }).IsDescending(false, true, false).IncludeProperties(t => t.AmountCents);
         e.HasIndex(t => new { t.Date, t.Id }).IsDescending(true, false);
         // Finds the other half of a possible transfer, or of one that went straight through an account.
